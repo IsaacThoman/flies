@@ -166,20 +166,21 @@ export class Eyes {
     stage.sun.layers.enable(EYE_LAYER);
   }
 
-  /** The other flies this device lives, besides the followed one: each looks round with eyes of its own. */
-  company(lives: readonly Life[]) {
+  /** Keep each living fly’s picture when it changes position in the roster. */
+  company(lives: readonly Life[], followed = this.#sights[0].life) {
     const sights = this.#sights;
-    for (let i = sights.length - 1; i >= 1; i--) {
-      if (lives.includes(sights[i].life)) continue;
+    for (let i = sights.length - 1; i >= 0; i--) {
+      if (sights[i].life === followed || lives.includes(sights[i].life)) continue;
       const [gone] = sights.splice(i, 1);
       gone.dropped = true;
       if (!gone.pending) gone.target?.dispose();
     }
-    for (let i = 0; i < lives.length; i++) {
-      if (sights[i + 1]?.life === lives[i]) continue;
-      const k = sights.findIndex((s) => s.life === lives[i]);
-      const sight = k > 0 ? sights.splice(k, 1)[0] : new Sight(lives[i]);
-      sights.splice(i + 1, 0, sight);
+    for (let i = 0; i <= lives.length; i++) {
+      const life = i === 0 ? followed : lives[i - 1];
+      if (sights[i]?.life === life) continue;
+      const k = sights.findIndex((s) => s.life === life);
+      const sight = k >= 0 ? sights.splice(k, 1)[0] : new Sight(life);
+      sights.splice(i, 0, sight);
     }
   }
 

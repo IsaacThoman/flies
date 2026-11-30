@@ -1,5 +1,5 @@
 // The other flies this device lives, beside the one the player follows
-// (Settings → Flies). Each is a whole fly of its own: its own brain (a
+// (the fly’s book). Each is a whole fly of its own: its own brain (a
 // BrainDriver of its own: a worker in a browser, a thread on the Apple TV),
 // body and senses, in the same world, off the same food. They meet one
 // another and the followed fly as bodies (Life.crowd) and see each other with
@@ -25,7 +25,7 @@ import type { Felt } from "./places/types.ts";
 
 export type Companion = {
   readonly life: Life;
-  /** Its place in line when it came, 1 on (0 is the followed fly's): the fly it is kept as. */
+  /** Its place in line when it came, starting at 0: the fly it is kept as. */
   readonly slot: number;
   /** How it is posed this frame, for drawing it and for the table. */
   readonly pose: FlyPose;
@@ -42,6 +42,24 @@ export type Companion = {
   retryAt: number;
 };
 
+/** Prefer the chosen slot, then the current living fly if the chosen one is away. */
+export function followedFly<T extends { slot: number }>(roster: readonly T[], slot: number, current: T): T {
+  return roster.find((fly) => fly.slot === slot) ?? (roster.includes(current) ? current : roster[0]);
+}
+
+export function companyFly(life: Life, slot: number): Companion {
+  return {
+    life, slot, pose: { ...RESTING_POSE }, colour: COLOURS[slot % COLOURS.length], id: 0,
+    felt: { air: { x: 0, y: 0, z: 0 }, contacts: new Contacts(), looming: [] },
+    air: { x: 0, y: 0, z: 0 }, wind: { x: 0, y: 0, z: 0 },
+    tries: 0, retryAt: -1,
+  };
+}
+
+export function poseCompanyFly({ life, pose }: Companion) {
+  poseOf(life.body, life.intent, life.eating, life.hunger.fullness, life.songSide, life.activity === "sleeping", pose);
+}
+
 /** A companion whose brain has failed gets a new one after each of these waits, seconds; once they are spent, it is taken off. */
 export const COMPANION_RETRIES = [5, 30] as const;
 
@@ -52,6 +70,7 @@ export class Company {
   readonly list: Companion[] = [];
   /** Flies taken off because their brains wouldn't run: the device lives that many fewer until the player asks for another count. */
   lost = 0;
+  failedSlots = 0;
   readonly #world: World;
   readonly #newBrain: () => BrainDriver;
   readonly #arrive: (c: Companion) => void;
@@ -77,22 +96,35 @@ export class Company {
       const i = this.list.length;
       let slot = 1;
       while (this.list.some((c) => c.slot === slot)) slot++;
-      const life = new Life(this.#world, this.#newBrain());
-      life.share(pantry);
-      life.tendsPantry = false;
-      const [x, z, yaw, y] = spot(i);
-      life.setDown(x, z, yaw, y);
-      const c: Companion = { life, slot, pose: { ...RESTING_POSE }, colour: COLOURS[(i + 1) % COLOURS.length], id: 0, felt: { air: { x: 0, y: 0, z: 0 }, contacts: new Contacts(), looming: [] }, air: { x: 0, y: 0, z: 0 }, wind: { x: 0, y: 0, z: 0 }, tries: 0, retryAt: -1 };
-      this.list.push(c);
-      this.#arrive(c);
+      this.#add(slot, pantry, spot(i));
     }
   }
 
-  /** Remove slots whose confirmed lease ended while waiting for a new room seating. */
-  restrict(slots: number) {
-    const before = this.list.length;
-    for (let i = before - 1; i >= 0; i--) if (this.list[i].slot >= slots) this.#remove(i);
-    return this.list.length !== before;
+  /** Reconcile the living slots without shifting the records of flies that stay. */
+  select(slots: number, pantry: Pantry): boolean {
+    let changed = false;
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      if (slots & (1 << this.list[i].slot)) continue;
+      this.#remove(i);
+      changed = true;
+    }
+    for (let slot = 1; slots >> slot; slot++) {
+      if (!(slots & (1 << slot)) || this.list.some((c) => c.slot === slot)) continue;
+      this.#add(slot, pantry, companionSpot(this.#world, slot - 1));
+      changed = true;
+    }
+    if (changed) this.list.sort((a, b) => a.slot - b.slot);
+    return changed;
+  }
+
+  #add(slot: number, pantry: Pantry, [x, z, yaw, y]: Spot) {
+    const life = new Life(this.#world, this.#newBrain());
+    life.share(pantry);
+    life.tendsPantry = false;
+    life.setDown(x, z, yaw, y);
+    const c = companyFly(life, slot);
+    this.list.push(c);
+    this.#arrive(c);
   }
 
   #remove(i: number) {
@@ -117,6 +149,7 @@ export class Company {
       if (c.retryAt < 0) {
         if (c.tries < COMPANION_RETRIES.length) c.retryAt = time + COMPANION_RETRIES[c.tries];
         else {
+          this.failedSlots |= 1 << c.slot;
           this.#remove(i);
           this.lost++;
           changed = true;
@@ -141,8 +174,7 @@ export class Company {
   pose() {
     for (let i = 0; i < this.list.length; i++) {
       const c = this.list[i];
-      const life = c.life;
-      poseOf(life.body, life.intent, life.eating, life.hunger.fullness, life.songSide, life.activity === "sleeping", c.pose);
+      poseCompanyFly(c);
     }
   }
 

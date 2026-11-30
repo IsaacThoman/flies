@@ -145,6 +145,35 @@ export const foods = {
     gloss(g, 55, 64, 8, 2.5, -0.45);
   },
   "food-scent-drops": vial,
+  "food-ketchup": (g: Ctx) => {
+    const red = { fill: "#ec705b", edge: "#993f36" };
+    g.beginPath();
+    g.moveTo(37, 30);
+    g.quadraticCurveTo(32, 45, 30, 71);
+    g.quadraticCurveTo(29, 86, 41, 88);
+    g.lineTo(59, 88);
+    g.quadraticCurveTo(71, 86, 70, 71);
+    g.quadraticCurveTo(68, 45, 63, 30);
+    g.closePath();
+    paint(g, red);
+    box(g, JAM, 38, 22, 24, 12, 4);
+    box(g, red, 45, 12, 10, 12, 3);
+    oval(g, { fill: "#ffeace", edge: "#ac6749" }, 50, 61, 14, 18);
+    oval(g, red, 50, 63, 8, 6);
+    gloss(g, 37, 47, 3, 6, 0.2);
+  },
+  "food-soda": (g: Ctx) => {
+    box(g, AQUA, 29, 16, 42, 70, 8);
+    oval(g, SUGAR, 50, 18, 20, 7);
+    oval(g, WATER, 52, 18, 6, 2.5);
+    g.beginPath();
+    g.moveTo(35, 66);
+    g.bezierCurveTo(50, 68, 49, 46, 65, 49);
+    stroke(g, WHITE, 4);
+    oval(g, { fill: WHITE, edge: AQUA.edge }, 43, 50, 4, 4);
+    oval(g, { fill: WHITE, edge: AQUA.edge }, 57, 36, 3, 3);
+    gloss(g, 35, 34, 2, 6);
+  },
   "food-clear": (g: Ctx) => {
     box(g, COFFEE, 59, 11, 14, 48, 7);
     poly(g, HONEY, [52, 46, 73, 50, 81, 78, 31, 83, 35, 66]);

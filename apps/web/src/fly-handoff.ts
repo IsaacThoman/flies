@@ -75,7 +75,7 @@ export class FlyHandoff {
   #retire = false;
   #generation = 0;
   #next = 0;
-  #count = 1;
+  #wanted = 1;
   #acceptCloud = false;
   #rosterReady = false;
   #retry = false;
@@ -110,7 +110,8 @@ export class FlyHandoff {
   }
 
   #awayCompanion() {
-    for (let i = 1; i < this.#count; i++) {
+    for (let i = 1; i < SLOTS; i++) {
+      if (!(this.#wanted & (1 << i))) continue;
       const owner = this.#slots[i].checkpoint?.lease.holder;
       if (this.epoch(i) === null && owner && owner.session !== this.#session) return i;
     }
@@ -119,7 +120,7 @@ export class FlyHandoff {
 
   get livingCount() {
     let count = 0;
-    while (count < this.#count && this.epoch(count) !== null) count++;
+    for (let i = 0; i < SLOTS; i++) if ((this.#wanted & (1 << i)) && this.epoch(i) !== null) count++;
     return count;
   }
 
@@ -198,10 +199,18 @@ export class FlyHandoff {
   changed() { this.#next = 0; }
 
   setCount(count: number) {
-    if (count === this.#count) return;
-    for (let i = this.#count; i < count; i++) this.#slots[i].seek = true;
-    for (let i = count; i < this.#count; i++) this.#slots[i].seek = false;
-    this.#count = count;
+    this.setSlots((1 << count) - 1);
+  }
+
+  /** A gap in the roster keeps its record without taking its lease. Slot zero anchors the handoff. */
+  setSlots(mask: number) {
+    const wanted = mask | 1;
+    if (wanted === this.#wanted) return;
+    for (let i = 1; i < SLOTS; i++) {
+      const bit = 1 << i;
+      if ((this.#wanted ^ wanted) & bit) this.#slots[i].seek = !!(wanted & bit);
+    }
+    this.#wanted = wanted;
     this.changed();
   }
 
@@ -219,7 +228,8 @@ export class FlyHandoff {
   wake() {
     if (!this.#hidden) return;
     this.#hidden = false;
-    for (let i = 0; i < this.#count; i++) {
+    for (let i = 0; i < SLOTS; i++) {
+      if (!(this.#wanted & (1 << i))) continue;
       this.#slots[i].seen = null;
       this.#slots[i].seek = true;
     }
@@ -263,7 +273,7 @@ export class FlyHandoff {
       if (!this.#rosterReady) return;
       for (let i = 0; i < SLOTS && generation === this.#generation; i++) {
         const current = this.#slots[i];
-        const releasing = this.#retire || i >= this.#count;
+        const releasing = this.#retire || !(this.#wanted & (1 << i));
         if (!releasing && current.confirmed && this.epoch(i) === null) {
           current.confirmed = 0;
           current.seek = true;
@@ -309,7 +319,7 @@ export class FlyHandoff {
     // New slots are inserted atomically with their first checkpoint. Local slot conflicts stay intact until the player chooses.
     if (this.#rosterReady) {
       let complete = true;
-      for (let i = 0; i < this.#count; i++) if (!this.#slots[i].checkpoint) complete = false;
+      for (let i = 0; i < SLOTS; i++) if ((this.#wanted & (1 << i)) && !this.#slots[i].checkpoint) complete = false;
       if (complete) return true;
     }
     const raw = (await this.#read([ROSTER]))[ROSTER] ?? null;
@@ -333,7 +343,7 @@ export class FlyHandoff {
       const local = isID(original?.id) && !used.has(original.id)
         ? original
         : displaced.find((fly) => isID(fly?.id) && !used.has(fly.id));
-      if (i >= this.#count && !local) continue;
+      if (!(this.#wanted & (1 << i)) && !local) continue;
       const payload = local ?? { v: FLY_VERSION, id: this.#make(), born: this.#wall(), at: this.#wall() };
       const id = payload.id as string;
       used.add(id);
@@ -395,7 +405,7 @@ export class FlyHandoff {
         slot.pending = null;
       } else {
         this.#retry = !this.#hidden;
-        if (releasing && !this.#hidden) slot.seek = i < this.#count;
+        if (releasing && !this.#hidden) slot.seek = !!(this.#wanted & (1 << i));
       }
       return;
     }

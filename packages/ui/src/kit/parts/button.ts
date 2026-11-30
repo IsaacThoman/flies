@@ -10,7 +10,7 @@ import { GLASS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { Widget } from "../widget.ts";
 import type { Kit, Surface } from "../widget.ts";
 
-export type ButtonOptions = { label?: string; icon?: IconId; primary?: boolean };
+export type ButtonOptions = { label?: string; icon?: IconId; primary?: boolean; labelSize?: number };
 
 const ICON = 28;
 
@@ -20,11 +20,12 @@ export class Button extends Widget {
   #icon: Sprite | null = null;
   #iconId: IconId | undefined;
   #label: string;
+  readonly #labelSize: number;
   readonly primary: boolean;
 
   /** The width a button with these contents wants, design units. */
   static widthFor(kit: Kit, options: ButtonOptions) {
-    const text = options.label ? Math.ceil(measure(kit.g, options.label, TYPE.emphasis)) : 0;
+    const text = options.label ? Math.ceil(measure(kit.g, options.label, options.labelSize ?? TYPE.emphasis)) : 0;
     const icon = options.icon ? ICON + (text ? SPACE.sm : 0) : 0;
     return Math.max(SIZE.pill, text + icon + 2 * SPACE.xl);
   }
@@ -32,6 +33,7 @@ export class Button extends Widget {
   constructor(surface: Surface, id: string, options: ButtonOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#label = options.label ?? "";
+    this.#labelSize = options.labelSize ?? TYPE.emphasis;
     this.primary = options.primary ?? false;
     this.glass.jelly = this.primary;
     if (this.primary) this.glass.tint(...GLASS.jelly);
@@ -41,7 +43,8 @@ export class Button extends Widget {
     this.#card = this.card("label", 1, 1, (g, w, h, hits) => {
       if (this.#label) {
         const x = this.#iconId ? ICON + SPACE.sm : 0;
-        write(g, this.#label, (w + x) / 2, h / 2 + 1, { size: TYPE.emphasis, ink: this.primary ? "onJelly" : "ink", align: "center", width: w - x - 2 * SPACE.lg });
+        const pad = this.#labelSize < TYPE.emphasis ? SPACE.xs : SPACE.lg;
+        write(g, this.#label, (w + x) / 2, h / 2 + 1, { size: this.#labelSize, ink: this.primary ? "onJelly" : "ink", align: "center", width: w - x - 2 * pad });
       }
       this.target(hits, 0, 0, w, h);
     });
@@ -79,7 +82,7 @@ export class Button extends Widget {
     this.resize(this.#card, w, h);
     this.#card.place(0, 0, w, h);
     if (this.#icon) {
-      const text = this.#label ? Math.ceil(measure(this.kit.g, this.#label, TYPE.emphasis)) + SPACE.sm : 0;
+      const text = this.#label ? Math.ceil(measure(this.kit.g, this.#label, this.#labelSize)) + SPACE.sm : 0;
       const x = this.#label ? (w - ICON - text) / 2 : (w - ICON) / 2;
       this.#icon.place(Math.round(x), Math.round((h - ICON) / 2), ICON, ICON);
     }

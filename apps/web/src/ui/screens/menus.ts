@@ -18,6 +18,7 @@ import { PLACES } from "../../places/catalog.ts";
 import { WALLPAPER_DELAYS } from "../../settings.ts";
 import type { EyesDetail, OverlayOpacity, OverlaySize, Settings, ShowWhen, StatsKind } from "../../settings.ts";
 import { fitMenu, menuSpace, titleLayout } from "../layout.ts";
+import { STRINGS } from "../strings.ts";
 import { drawWordmark } from "../wordmark.ts";
 import { MenuScreen } from "./menu-screen.ts";
 import type { SettingsPage, Shell } from "./types.ts";
@@ -30,6 +31,7 @@ export function titleScreen(shell: Shell) {
     // With others, where there is a way to reach them.
     ...(shell.canPlayOnline ? [{ kind: "action" as const, id: "online", label: "Online" }] : []),
     { kind: "action", id: "journal", label: "Journal" },
+    ...(shell.openFlyBook ? [{ kind: "action" as const, id: "fly-book", label: STRINGS.flyBook.title }] : []),
     { kind: "action", id: "about", label: "About" },
   ];
   const rows = () => shell.titleExtra?.() ?? [...items, ...(shell.titleActions?.() ?? [])];
@@ -46,6 +48,7 @@ export function titleScreen(shell: Shell) {
       if (shell.titleAction?.(item.id)) return;
       if (item.id === "play") shell.play();
       else if (item.id === "watch") shell.watch();
+      else if (item.id === "fly-book") shell.openFlyBook?.();
       else shell.open(item.id as "about" | "settings" | "online" | "journal");
     },
     // The world behind the menu is the game: tapping it plays.
@@ -106,7 +109,6 @@ const TOUR: Option<Settings["wallpaperPlaces"]>[] = [
   { value: "home", label: "Home only" },
   { value: "turns", label: "Each in turn" },
 ];
-const flyCounts = (most: number): Option<number>[] => Array.from({ length: most }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
 const ON_OFF: Option<boolean>[] = [
   { value: false, label: "Off" },
   { value: true, label: "On" },
@@ -126,8 +128,6 @@ const PAGES: Record<SettingsPage, { heading: string; rows: (shell: Shell) => Men
       choice("wallpaperCamera", "Camera", CAMERA),
       // Only when there is somewhere else to live: its home, and whether the screensaver goes round the others.
       ...(PLACES.length > 1 ? [choice("place", "Where it lives", PLACE), choice("wallpaperPlaces", "Places", TOUR)] : []),
-      // How many flies live here; only where this device can run more than one brain.
-      ...(shell.maxFlies > 1 ? [choice("flies", "Flies", flyCounts(shell.maxFlies))] : []),
       // Whether the sky follows the weather outside, only where the Apple TV can tell it.
       ...(shell.weatherOutside ? [choice("realWeather", "Real weather", ON_OFF)] : []),
       // How its day goes: livelier than a fly's, or as a fly's.

@@ -5,7 +5,7 @@
 // "supposed" to do next.
 
 import type { BrainSenses } from "@fly/brain";
-import type { Food, Pantry, Vec3, World } from "@fly/world";
+import type { Food, OdorEncounter, Pantry, Vec3, World } from "@fly/world";
 import { AMBIENT_TEMPERATURE, ODORANTS, smellAt, tasteIntensity } from "@fly/world";
 import { ease } from "./behavior.ts";
 import { FLY_HEIGHT, FLY_LENGTH, HEAD_AHEAD, HEAD_UP, MOUTH_AHEAD, MOUTH_UP, STEP_UP } from "./motion.ts";
@@ -176,7 +176,7 @@ export class SenseTracker {
     return this.#touched;
   }
 
-  update(input: SenseInput): BrainSenses {
+  update(input: SenseInput, encounter?: OdorEncounter): BrainSenses {
     const dt = Number.isFinite(input.dt) ? Math.max(0, input.dt) : 0;
     const { body, world, pantry } = input;
     const out = this.senses;
@@ -288,15 +288,15 @@ export class SenseTracker {
     out.legsLeft = body.onFeet ? legMovement(body.groundSpeed, body.turnRate, 1) : 0;
     out.legsRight = body.onFeet ? legMovement(body.groundSpeed, body.turnRate, -1) : 0;
     // Smell: the food's odour at each antenna's third segment, carried by the air (@fly/world plume.ts), on the ground or in the air.
-    this.#smell(body, pantry, input.wind ?? input.air, 1, this.#odorLeft);
-    this.#smell(body, pantry, input.wind ?? input.air, -1, this.#odorRight);
+    this.#smell(body, pantry, input.wind ?? input.air, 1, this.#odorLeft, encounter);
+    this.#smell(body, pantry, input.wind ?? input.air, -1, this.#odorRight, encounter);
     return out;
   }
 
   /** What one antenna smells, at its tip, where its smell sensilla are. */
-  #smell(body: FlyBody, pantry: Pantry, wind: Vec3, side: 1 | -1, into: Float64Array) {
+  #smell(body: FlyBody, pantry: Pantry, wind: Vec3, side: 1 | -1, into: Float64Array, encounter?: OdorEncounter) {
     const tip = body.point(HEAD_AHEAD + ANTENNA_AHEAD, HEAD_UP, side * ANTENNA_SIDE, this.#probe);
-    smellAt(pantry.foods, wind, tip.x, tip.y, tip.z, into);
+    smellAt(pantry.foods, wind, tip.x, tip.y, tip.z, into, encounter);
   }
 
   /** The air's temperature at that antenna's tip, where its arista's thermoreceptors are, at the arista's base (Gallio et al. 2011). */

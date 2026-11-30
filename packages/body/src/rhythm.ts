@@ -155,6 +155,8 @@ export class Rhythm {
   /** Sleep bouts begun, and seconds asleep in all, counted up as they happen. */
   bouts = 0;
   slept = 0;
+  /** Observed seconds in the current awake or asleep state. */
+  stateSeconds = 0;
 
   constructor(hours: number, sun: Sun = SUMMER, pressure?: number, pace: DayPace = "natural") {
     this.hours = wrap(hours);
@@ -195,6 +197,7 @@ export class Rhythm {
     clockAt(this.hours, this.sun, this.clock, this.pace);
     this.still = moving ? 0 : this.still + dt;
     const asleep = this.asleep;
+    this.stateSeconds = asleep === wasAsleep ? this.stateSeconds + dt : 0;
     if (asleep && !wasAsleep) this.bouts++;
     if (asleep) this.slept += dt;
     this.pressure = pressureAfter(this.pressure, dt, asleep);
