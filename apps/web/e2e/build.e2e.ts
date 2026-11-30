@@ -147,10 +147,15 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   await waitFor(page, "ringOpen=true");
   await tap("slot-build");
   const state = await waitFor(page, "buildMode=on,ringOpen=false");
-  // Both cells are in the anchored work area across the tested aspect ratios.
-  await waitForGameTime(page, 1.5);
-  // Keep the real fly clear of the test cells, within the camera’s work area.
+  // Use the same surface and viewpoint on each device. Keep the real fly
+  // clear of the two cells but in the work area that the camera maintains.
   await setDown(page, -40, -207, 0);
+  await page.evaluate(() => {
+    const { director } = (globalThis as unknown as { __fly: Game }).__fly;
+    director.recentreBuild({ x: -40, y: 0, z: -175 });
+    director.turnBy(-director.yaw, 0);
+  });
+  await waitForGameTime(page, 1.5);
   const landing = await worldPoint(page, -55, -174);
   const destination = await worldPoint(page, -23, -174);
   for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
