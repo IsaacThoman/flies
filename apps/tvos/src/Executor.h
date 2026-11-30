@@ -34,7 +34,8 @@ class Executor {
 
  private:
   void runGL(int op, const int32_t *w, int words);
-  void resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, bool alpha);
+  void resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, int overlayWidth, int overlayHeight);
+  void beginOverlay();
   void present();
   void readPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *dst);
   void texImage(const int32_t *w);
@@ -81,6 +82,9 @@ class Executor {
   std::unordered_map<int, GLuint> shaderTypes_;
   // The default framebuffer: multisampled (when antialiased) and resolved into the layer's.
   GLuint displayFBO_ = 0, displayRB_ = 0, displayDepthRB_ = 0;
+  GLuint worldFBO_ = 0, worldColorRB_ = 0;
+  int drawableWidth_ = 0, drawableHeight_ = 0;
+  bool overlayPass_ = false;
   GLuint msaaFBO_ = 0, msaaColorRB_ = 0, msaaDepthRB_ = 0;
   GLuint defaultFBO_ = 0;
   int width_ = 0, height_ = 0;

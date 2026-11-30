@@ -146,17 +146,21 @@ const uint8_t *Executor::payload(const int32_t *p, std::vector<uint8_t> &holder,
 // ---------------------------------------------------------------------------------------------
 // Default framebuffer and presenting
 
-void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, bool alpha) {
-  (void)alpha;
+void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, int overlayWidth, int overlayHeight) {
   if (w == width_ && h == height_ && displayFBO_) return;
   width_ = w; height_ = h; hasDepth_ = depth; hasStencil_ = stencil;
+  // The TV game has no MSAA. Other host scenes keep their existing resolve path.
+  const bool crisp = !antialias && overlayWidth > w && overlayHeight > h;
+  const int dw = crisp ? overlayWidth : w, dh = crisp ? overlayHeight : h;
   DisplayTarget *display = display_;
-  dispatch_sync(dispatch_get_main_queue(), ^{ [display layoutForCanvasWidth:w height:h]; });
-  GLuint del[] = { displayRB_, displayDepthRB_, msaaColorRB_, msaaDepthRB_ };
-  glDeleteRenderbuffers(4, del);
-  GLuint fbs[] = { displayFBO_, msaaFBO_ };
-  glDeleteFramebuffers(2, fbs);
+  dispatch_sync(dispatch_get_main_queue(), ^{ [display layoutForCanvasWidth:dw height:dh]; });
+  GLuint del[] = { displayRB_, displayDepthRB_, msaaColorRB_, msaaDepthRB_, worldColorRB_ };
+  glDeleteRenderbuffers(5, del);
+  GLuint fbs[] = { displayFBO_, msaaFBO_, worldFBO_ };
+  glDeleteFramebuffers(3, fbs);
   displayRB_ = displayDepthRB_ = msaaColorRB_ = msaaDepthRB_ = displayFBO_ = msaaFBO_ = 0;
+  worldFBO_ = worldColorRB_ = 0;
+  overlayPass_ = false;
 
   glGenFramebuffers(1, &displayFBO_);
   glBindFramebuffer(GL_FRAMEBUFFER, displayFBO_);
@@ -166,8 +170,17 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
   GLint rw = 0, rh = 0;
   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &rw);
   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &rh);
-  if (rw != w || rh != h) HostLog(1, [NSString stringWithFormat:@"display renderbuffer is %dx%d for a %dx%d canvas", rw, rh, w, h]);
+  drawableWidth_ = rw; drawableHeight_ = rh;
+  if (rw != dw || rh != dh) HostLog(1, [NSString stringWithFormat:@"display renderbuffer is %dx%d, requested %dx%d", rw, rh, dw, dh]);
   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, displayRB_);
+  if (crisp) {
+    glGenFramebuffers(1, &worldFBO_);
+    glBindFramebuffer(GL_FRAMEBUFFER, worldFBO_);
+    glGenRenderbuffers(1, &worldColorRB_);
+    glBindRenderbuffer(GL_RENDERBUFFER, worldColorRB_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, worldColorRB_);
+  }
   GLenum depthFormat = stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24;
   GLenum depthAttachment = stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
   if (antialias) {
@@ -191,14 +204,14 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
     if (depth || stencil) {
       glGenRenderbuffers(1, &displayDepthRB_);
       glBindRenderbuffer(GL_RENDERBUFFER, displayDepthRB_);
-      glRenderbufferStorage(GL_RENDERBUFFER, depthFormat, rw, rh);
+      glRenderbufferStorage(GL_RENDERBUFFER, depthFormat, crisp ? w : rw, crisp ? h : rh);
       glFramebufferRenderbuffer(GL_FRAMEBUFFER, depthAttachment, GL_RENDERBUFFER, displayDepthRB_);
     }
-    defaultFBO_ = displayFBO_;
+    defaultFBO_ = crisp ? worldFBO_ : displayFBO_;
   }
   GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
   if (status != GL_FRAMEBUFFER_COMPLETE) HostLog(2, [NSString stringWithFormat:@"default framebuffer incomplete: 0x%x", status]);
-  HostLog(0, [NSString stringWithFormat:@"default framebuffer %dx%d%s", rw, rh, antialias ? " 4x MSAA" : ""]);
+  HostLog(0, [NSString stringWithFormat:@"default framebuffer %dx%d%s, drawable %dx%d", crisp ? w : rw, crisp ? h : rh, antialias ? " 4x MSAA" : "", rw, rh]);
   // Start the new buffers cleared, without touching the app's clear values, masks or scissor.
   if (scissorTest_) glDisable(GL_SCISSOR_TEST);
   glColorMask(1, 1, 1, 1); glDepthMask(1); glStencilMask(0xffffffff);
@@ -220,10 +233,31 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
   }
 }
 
+void Executor::beginOverlay() {
+  if (!worldFBO_ || overlayPass_) return;
+  // Keep the screen's WebGL dimensions and viewport cache at the world's size.
+  // Only the final UI quad uses this binding and viewport, until PRESENT restores both.
+  if (scissorTest_) glDisable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, worldFBO_);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, displayFBO_);
+  glBlitFramebuffer(0, 0, width_, height_, 0, 0, drawableWidth_, drawableHeight_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  if (displayDepthRB_) {
+    const GLenum discard[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
+    glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, hasStencil_ ? 2 : 1, discard);
+  }
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(readFB_));
+  glViewport(0, 0, drawableWidth_, drawableHeight_);
+  overlayPass_ = true;
+}
+
 void Executor::present() {
   if (!displayFBO_) return;
   if (scissorTest_) glDisable(GL_SCISSOR_TEST);
-  if (msaaFBO_) {
+  if (worldFBO_) {
+    beginOverlay();
+    glViewport(0, 0, width_, height_);
+    overlayPass_ = false;
+  } else if (msaaFBO_) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaFBO_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, displayFBO_);
     glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -600,7 +634,8 @@ void Executor::runGL(int op, const int32_t *w, int words) {
   switch (op) {
     case OP_NOP: break;
     case OP_PRESENT: present(); break;
-    case OP_RESIZE_DEFAULT_FB: resizeDefault(w[1], w[2], w[3], w[4], w[5], w[6]); break;
+    case OP_RESIZE_DEFAULT_FB: resizeDefault(w[1], w[2], w[3], w[4], w[5], words > 7 ? w[7] : 0, words > 8 ? w[8] : 0); break;
+    case OP_BEGIN_OVERLAY: beginOverlay(); break;
     case OP_RELEASE_IMAGE: gPayloads.releaseImage(w[1]); break;
     case OP_READ_PIXELS:
       if (!deferReads_ || !deferRead(w[1], w[2], w[3], w[4], w[5], w[6], w[7])) readPixels(w[1], w[2], w[3], w[4], w[5], w[6], (void *)(intptr_t)w[7]);

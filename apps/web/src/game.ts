@@ -25,7 +25,7 @@ import { BrainMeter } from "./brain/meter.ts";
 import { Company, companionSpot } from "./company.ts";
 import { Remembered, liveAway } from "./fly-record.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
-import { TV_FRAME, worldSize } from "./display.ts";
+import { TV_FRAME, tvOverlay, worldSize } from "./display.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
 import { EyesInset, insetWanted } from "./eyes/inset.ts";
@@ -195,7 +195,8 @@ export class Game implements Shell {
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
   readonly prints: Footprints;
   readonly meter = new BrainMeter();
-  readonly overlay = new Overlay();
+  readonly #tvOverlay = tvOverlay();
+  readonly overlay = new Overlay(this.#tvOverlay);
   readonly bubbles: Bubbles;
   readonly hands: Hands;
   readonly handsView: HandsView;
@@ -400,6 +401,7 @@ export class Game implements Shell {
     this.outside.enabled = this.settings.realWeather;
     this.outside.update(Date.now(), true);
     const time = this.hands.timeOfDay;
+    this.#tvOverlay?.enable();
     this.stage = new Stage(canvas, time === "clock" ? timeAt(this.outside.lightHours(clockHours(new Date()))) : time, scene);
     this.#followLight(true);
     this.fireflies = new Fireflies(this.stage.scene);
@@ -1464,6 +1466,7 @@ export class Game implements Shell {
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
       this.why.update(dt, showWhy);
       this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      this.#tvOverlay?.begin();
       stage.renderer.render(this.overlay.scene, this.overlay.camera);
       if (!this.#ready) {
         // The TV's splash can give way once both the world and its loading panel are drawn.
@@ -1752,7 +1755,7 @@ export class Game implements Shell {
     const pressed = remote.presses.length > 0 || remote.touch.touching || devices.at > this.#seenInput;
     this.#seenInput = devices.at;
     const idle = (nowMs - Math.max(remote.lastInputAt, devices.at)) / 1000;
-    const after = this.settings.wallpaperAfter;
+    const after = this.#tvOverlay?.probe ? 0 : this.settings.wallpaperAfter;
     const current = this.nav.current;
 
     if (this.wallpaper) {
@@ -2366,7 +2369,7 @@ export class Game implements Shell {
       return;
     }
     const screen = this.screens[current];
-    if (screen.update(dt)) overlay.dirty = true;
+    if (screen.update(dt) && !(current === "title" && this.#tvOverlay?.probe === "idle")) overlay.dirty = true;
     overlay.redraw(dt, current, (g, hits) => {
       screen.draw(g, this.time, hits);
       if (stats) drawStats(g, this, this.#hudLayout.statsX, this.#hudLayout.statsY);
@@ -2566,6 +2569,10 @@ export class Game implements Shell {
     d.fps = String(this.fps);
     d.device = this.devices.current;
     d.frame = `${this.shape.width}x${this.shape.height}`;
+    if (this.#tvOverlay) {
+      d.overlayPixels = `${this.overlay.canvas.width}x${this.overlay.canvas.height}`;
+      d.overlayRedraws = String(this.overlay.redraws);
+    }
     d.yaw = this.director.yaw.toFixed(4);
     d.pitch = this.director.pitch.toFixed(4);
     d.reach = this.director.reach.toFixed(1);

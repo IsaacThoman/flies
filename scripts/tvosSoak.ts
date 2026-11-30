@@ -55,6 +55,20 @@ function chooseFlies(flies: number): Step[] {
   ];
 }
 
+function overlaySoakConfig(minutes: number, overlayResolution: string, overlayProbe: string) {
+  if (!["legacy", "720p", "1080p"].includes(overlayResolution)) throw Error("--overlay must be legacy, 720p or 1080p");
+  if (overlayProbe !== "idle" && overlayProbe !== "animated") throw Error("--redraw must be idle or animated");
+  if (!Number.isFinite(minutes) || minutes < 1) throw Error("--minutes must be at least 1");
+  const drive: Step[] = [
+    ["wait", { ready: "true", screen: "title", brain: "running" }],
+    ["sleep", 10000],
+    ["log", "overlay sample start"],
+    ["sleep", minutes * 60_000],
+    ["log", "overlay sample complete"],
+  ];
+  return { script: "game.js", url: "http://fly.local/?alone", logFile: true, stats: 5, overlayResolution, overlayProbe, drive };
+}
+
 /** How far along the shelf one tool is from another: Right for more, Left for fewer. */
 const along = (from: string, to: string) => TOOLS.findIndex((t) => t.id === to) - TOOLS.findIndex((t) => t.id === from);
 
@@ -251,14 +265,18 @@ async function tableSoak(device: string, minutes: number, rooms: string, flies =
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const device = args[args.indexOf("--device") + 1];
-  if (!args.includes("--device") || !device) throw Error("Use --device <paired Apple TV UDID> [--minutes 30] [--flies 1-3] [--table [--rooms wss://…/rooms]]");
+  if (!args.includes("--device") || !device) throw Error("Use --device <paired Apple TV UDID> [--minutes 30] [--flies 1-3] [--table [--rooms wss://…/rooms]] or [--overlay legacy|720p|1080p --redraw idle|animated]");
   const minutes = args.includes("--minutes") ? Number(args[args.indexOf("--minutes") + 1]) : 30;
   const flies = args.includes("--flies") ? Number(args[args.indexOf("--flies") + 1]) : undefined;
+  const config = args.includes("--overlay")
+    ? overlaySoakConfig(minutes, args[args.indexOf("--overlay") + 1], args.includes("--redraw") ? args[args.indexOf("--redraw") + 1] : "animated")
+    : null;
+  if (config && (args.includes("--table") || flies !== undefined)) throw Error("The overlay soak uses the title and the current fly count");
   if (args.includes("--table")) {
     await tableSoak(device, minutes, args.includes("--rooms") ? args[args.indexOf("--rooms") + 1] : APP_ROOMS, flies);
     process.exit(0);
   }
-  const result = spawnSync(process.execPath, ["scripts/tvos.ts", "run", "--device", device, "--detached", "--config", JSON.stringify(soakConfig(minutes, flies))], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
+  const result = spawnSync(process.execPath, ["scripts/tvos.ts", "run", "--device", device, "--detached", "--config", JSON.stringify(config ?? soakConfig(minutes, flies))], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

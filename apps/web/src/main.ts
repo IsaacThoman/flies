@@ -6,7 +6,7 @@ import { accessibilityEnabled, browserAccessibility } from "./accessibility/brow
 import { AT_ROOT_PROPERTY } from "@fly/contracts";
 import type { NativeThermal } from "@fly/contracts";
 import { HitMap } from "@fly/ui";
-import { Display } from "./display.ts";
+import { Display, tvOverlay } from "./display.ts";
 import { createBrains } from "./brain/create.ts";
 import { Game } from "./game.ts";
 import type { Inputs } from "./game.ts";
@@ -54,7 +54,8 @@ if (game) {
   let page: Page | null = null;
   // A host that says how hot the device is: the game holds to what it can sustain.
   const thermal = (globalThis as { __native?: { thermalState?: NativeThermal } }).__native?.thermalState;
-  if (thermal) game.warmth = new Warmth(() => thermal(), storage());
+  // The overlay soak compares the same render load in each run and logs the actual device warmth.
+  if (thermal && !tvOverlay()?.probe) game.warmth = new Warmth(() => thermal(), storage());
   if (!native) {
     game.quality = new Quality(storage(), (globalThis as { __quality?: number }).__quality ?? null);
     game.applySettings(false);

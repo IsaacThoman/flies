@@ -111,8 +111,9 @@ when constructing a brain.
    in `packages/brain/README.md`.
 2. **Say what is real.** Anything shown to the player as "the brain doing X"
    has to be the brain doing X.
-3. **640×480.** On the TV the game renders 640×480 and is stretched to the
-   screen, laid out for 16:9. Elsewhere the frame uses approximately the same
+3. **640×480.** On the TV the world frame is 640×480 and is stretched to the
+   screen, laid out for 16:9. The experimental TV menu and HUD pass has its
+   own 16:9 pixel buffer. Elsewhere the frame uses approximately the same
    pixel budget, with rounded dimensions following the screen's shape between
    aspect ratios 1:4 and 4:1; more extreme shapes stretch it. The world can
    render at lower resolution than the overlays (`apps/web/src/display.ts`).

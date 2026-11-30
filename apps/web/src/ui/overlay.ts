@@ -1,4 +1,4 @@
-// The in-engine 2D layer: a canvas the size of the frame, laid out in design
+// The in-engine 2D layer: a canvas laid out in design
 // units, uploaded as a texture and drawn over the world on one quad. It is
 // redrawn and uploaded only when something on it changes, at most
 // MAX_REDRAWS times a second, since an upload costs the Apple TV time. Each
@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { HitMap } from "@fly/ui";
 import { TV_FRAME } from "../display.ts";
-import type { Frame } from "../display.ts";
+import type { Frame, TVOverlay } from "../display.ts";
 
 export const MAX_REDRAWS = 30;
 
@@ -26,11 +26,13 @@ export class Overlay {
   redraws = 0;
   #since = 1;
   #frame: Frame = TV_FRAME;
+  readonly #tv?: TVOverlay;
 
-  constructor() {
+  constructor(tv?: TVOverlay) {
+    this.#tv = tv;
     this.canvas = document.createElement("canvas");
-    this.canvas.width = TV_FRAME.width;
-    this.canvas.height = TV_FRAME.height;
+    this.canvas.width = tv?.width ?? TV_FRAME.width;
+    this.canvas.height = tv?.height ?? TV_FRAME.height;
     const g = this.canvas.getContext("2d");
     if (!g) throw new Error("No 2D canvas for the overlay");
     this.g = g;
@@ -50,9 +52,10 @@ export class Overlay {
   /** The frame changed shape: the canvas follows it, and is drawn again at once. */
   resize(frame: Frame) {
     this.#frame = frame;
-    if (this.canvas.width !== frame.width || this.canvas.height !== frame.height) {
-      this.canvas.width = frame.width;
-      this.canvas.height = frame.height;
+    const { width, height } = this.#tv ?? frame;
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
       // A texture's storage is its first size: a new one for the new size.
       this.texture.dispose();
     }
@@ -67,7 +70,8 @@ export class Overlay {
     this.#since = 0;
     this.dirty = false;
     const g = this.g;
-    const { width, height, design } = this.#frame;
+    const { width, height } = this.canvas;
+    const { design } = this.#frame;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, width, height);
     g.setTransform(width / design.width, 0, 0, height / design.height, 0, 0);
