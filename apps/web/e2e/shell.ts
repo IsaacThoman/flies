@@ -1,12 +1,71 @@
 import type { Page } from "playwright";
 import { canvasPoint, readState, targetOf, waitFor } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
+import type { Game } from "../src/game.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
+import type { CameraKind } from "../src/ui/shell/ring.ts";
 import { FRAMINGS, SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
 
 type Tap = (point: Pt) => Promise<void>;
+const homeOrder: readonly HomeTileId[] = ["fly", "notebook", "album", "places", "lessons", "visit", "watch", "settings"];
+
+export async function focusHome(page: Page, id: HomeTileId | "play") {
+  const wait = (spec: string) => waitFor(page, `screen=home,${spec}`, 8_000);
+  let { focus } = await wait("ring=true");
+  const wanted = homeOrder.indexOf(id as HomeTileId);
+  for (let step = 0; step < homeOrder.length && focus !== id; step++) {
+    const from = homeOrder.indexOf(focus as HomeTileId);
+    const key = id === "play" ? "ArrowDown" : from < 0 ? "ArrowUp"
+      : from < 4 && wanted >= 4 ? "ArrowDown" : from >= 4 && wanted < 4 ? "ArrowUp"
+        : from < wanted ? "ArrowRight" : "ArrowLeft";
+    await page.keyboard.press(key);
+    ({ focus } = await wait(`focus~^(?!${focus}$).+`));
+  }
+  if (focus !== id) throw new Error(`Home focus is ${focus}, expected ${id}`);
+}
+
+export async function seedHomeSightings(page: Page) {
+  await waitFor(page, "notebookToday~.+", 8_000);
+  await page.evaluate(() => {
+    const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
+    // Use a destination and two tools, regardless of the day's natural selection.
+    notebook.unlock("kitchen");
+    const old = notebook.state;
+    if (!old.today) throw new Error("No daily sightings to set up the Home tour");
+    notebook.apply({ ...old, today: { ...old.today, entries: ["spot:kitchen", "feather:face", "meal:honey"] } });
+  });
+}
+
+export async function focusRingSlot(page: Page, slot: SlotId) {
+  const { focus } = await waitFor(page, "screen=play,ringOpen=true,ring=true", 8_000);
+  const from = SLOTS.findIndex(({ id }) => id === focus);
+  const to = SLOTS.findIndex(({ id }) => id === slot);
+  if (from < 0) throw new Error(`Tool ring focus ${focus}`);
+  const right = (to - from + SLOTS.length) % SLOTS.length;
+  const dir = right <= SLOTS.length / 2 ? 1 : -1;
+  for (let i = from; i !== to;) {
+    i = (i + dir + SLOTS.length) % SLOTS.length;
+    await page.keyboard.press(dir === 1 ? "ArrowRight" : "ArrowLeft");
+    await waitFor(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8_000);
+  }
+}
+
+export async function revealFlyBookFocus(page: Page) {
+  const showing = () => (globalThis as unknown as { __fly: Game }).__fly.flyBook?.accessSurface?.showingFocus;
+  if (await page.evaluate(showing)) return;
+  await page.keyboard.press("ArrowRight");
+  await (await page.waitForFunction(showing, undefined, { timeout: 8_000 })).dispose();
+}
+
+export async function waitForCameraFocus(page: Page, kind: CameraKind) {
+  const focused = await page.waitForFunction((id) => {
+    const { ring } = (globalThis as unknown as { __fly: Game }).__fly;
+    return ring.isOpen && ring.surface.focus.current?.id === id;
+  }, `camera-${kind}`, { timeout: 8_000 });
+  await focused.dispose();
+}
 
 export async function clickKit(page: Page, id: string, index?: number) {
   const p = await canvasPoint(page, await targetOf(page, `kit:${id}`, index));

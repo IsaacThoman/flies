@@ -11,8 +11,8 @@
 // fingertip), which a left-button drag over the table carries. A mouse wheel's clicks and a pinch bring it in and take it
 // out, and nothing else; a trackpad's two-finger scroll turns it round and up,
 // as a drag does. A click or a tap uses the tool where it lands; a double
-// click or tap in the air takes the camera back to Follow's distance and
-// height, still on the same side of the fly. Where they leave the camera it
+// click or tap anywhere takes the camera back to Follow's distance and
+// height, still on the same side of the fly (its second click uses nothing). Where they leave the camera it
 // stays: nothing else moves it.
 
 import { sameTarget } from "@fly/ui";
@@ -52,6 +52,8 @@ export interface PlayTarget {
   holdCamera(held: boolean): void;
   /** Back to Follow's distance and height, on the same side of the fly. */
   home(): void;
+  /** A double click or tap on the world goes back to Follow too (not in the viewfinder, where each tap is a shot). */
+  recentresOnWorld(): boolean;
 }
 
 /** A drag the screen's width turns the camera this far round the fly (radians), and one its height this far up. */
@@ -189,12 +191,16 @@ export class PlayControls {
           const hit = target.hudAt(g.x, g.y);
           target.hud("up", g.x, g.y, hit, g.tap && grip.valid && grip.swiped === 0 && sameTarget(grip.hit, hit));
         } else if (grip.kind === "press") {
-          if (g.tap && target.tool() === "once" && !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
+          // A double click or tap on the table is the same as in the air: its first click used the tool, its second goes back to Follow.
+          if (g.double && target.recentresOnWorld()) target.home();
+          else if (g.tap && target.tool() === "once" && !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
           if (!mouse) target.unaim();
         } else if (grip.kind === "tool") {
+          if (g.double && target.recentresOnWorld()) target.home();
           if (!mouse) target.unaim();
         } else if (grip.kind === "place") {
-          if (g.tap && !target.hudAt(g.x, g.y)) target.use();
+          if (g.double && target.recentresOnWorld()) target.home();
+          else if (g.tap && !target.hudAt(g.x, g.y)) target.use();
           if (!mouse) target.unaim();
         } else if (grip.kind === "turn") {
           target.holdCamera(false);

@@ -229,8 +229,9 @@ test("the entire animated notebook reward keeps clear of a fading lens", () => {
   const print = landed(layer, PRINT_W, PRINT_H);
   assert.ok(print);
   assert.ok(print.y >= rect.y + rect.height);
-  // Within the television's title-safe edges, as the HUD is.
-  assert.ok(print.x >= hud.badge.x && print.x + PRINT_W <= hud.home.x + hud.home.w);
+  // Within the television's title-safe area, which is its frame's safe area.
+  const { safe, design } = TV_FRAME;
+  assert.ok(print.x >= safe.left && print.x + PRINT_W <= design.width - safe.right);
   assert.ok(print.x + PRINT_W <= fly.x - fly.radius || print.x >= fly.x + fly.radius || print.y >= fly.y + fly.radius || print.y + PRINT_H <= fly.y - fly.radius);
 });
 

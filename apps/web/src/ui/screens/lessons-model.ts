@@ -1,3 +1,4 @@
+import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import { LESSON_SMELLS, LESSONS_SIGHTINGS } from "../../lessons/catalog.ts";
 import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
@@ -14,7 +15,8 @@ export function lessonsLayout(frame: Frame, locked: boolean) {
   const short = !portrait && safe.h < 360;
   const narrow = portrait && safe.w < 285;
   const side = !portrait;
-  const margin = narrow ? 4 : portrait || short ? 8 : Math.min(36, safe.h * 0.075);
+  // The TV's safe area is its title-safe area, already well in from the edge.
+  const margin = narrow ? 4 : portrait || short || frame === TV_FRAME ? 8 : Math.min(36, safe.h * 0.075);
   const w = portrait ? Math.max(1, Math.min(368, safe.w - 2 * margin)) : sheetWidth(safe.w, margin, short ? 680 : 568);
   const columns = short && w >= 458 ? 2 : 1;
   const compact = short && columns === 1;

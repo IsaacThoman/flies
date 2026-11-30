@@ -38,7 +38,7 @@ test("lessons require both the notebook unlock and a ready brain at home", () =>
 test("the lessons sheet leaves room for the fly on TV, tablet and phone", () => {
   const tv = lessonsLayout(TV_FRAME, true);
   assert.ok(tv.x > (TV_FRAME.design.width - tv.w) / 2);
-  assert.equal(tv.y, (TV_FRAME.design.height - tv.h) / 2);
+  assert.ok(Math.abs(tv.y - (TV_FRAME.design.height - tv.h) / 2) < 1e-9);
   const tablet = frameFor(1194, 834, undefined, true);
   const side = lessonsLayout(tablet, false);
   assert.equal(side.side, true);

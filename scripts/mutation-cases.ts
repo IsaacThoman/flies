@@ -61,7 +61,8 @@ export const campaigns: Campaign[] = [
       ["invalid-choice", "(!valid || valid(value))", "true"],
       ["day-negative", "value >= 0", "true"],
       ["day-date", "saved.date !== date", "saved.date === date"],
-      ["learned-literal", "saved[lesson] === true", "!!saved[lesson]"],
+      ["learned-literal", "if (value === true)", "if (value)"],
+      ["practised-twice", "times >= TWICE", "times >= 1"],
     ],
   },
   {

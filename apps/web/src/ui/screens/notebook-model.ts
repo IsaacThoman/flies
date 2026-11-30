@@ -1,5 +1,6 @@
 import { CHAPTER_COLOR } from "@fly/ui";
 import type { BookEntry, IconId, TabItem } from "@fly/ui";
+import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import { CATALOG, ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Chapter, NotebookEntry } from "../../notebook/catalog.ts";
@@ -26,7 +27,8 @@ export const notebookDate = (at: number) => Number.isFinite(new Date(at).getTime
 export function notebookLayout(frame: Frame) {
   const safe = safeRect(frame);
   const portrait = safe.w < safe.h * 0.9;
-  const margin = frame.coarse ? 8 : 28;
+  // The TV's safe area is its title-safe area, already well in from the edge.
+  const margin = frame === TV_FRAME ? 8 : frame.coarse ? 8 : 28;
   const side = !portrait;
   const w = side ? sheetWidth(safe.w, margin, 660) : Math.max(1, Math.min(740, safe.w - 2 * margin));
   const wide = w >= 490;

@@ -140,9 +140,10 @@ test("Settings scrolls the focused row into the clip across frame shapes", () =>
     for (let i = 0; i < 10; i++) screen.press("down", false);
     assert.equal(screen.focusId, "stats");
     step(screen, 1);
-    assert.ok(row.bounds(box).y + box.h > clip.wy + clip.h);
+    assert.ok(row.drawnBounds(box).y + box.h > clip.wy + clip.h, "it scrolls in, not jumps");
+    assert.ok(row.bounds(box).y + box.h <= clip.wy + clip.h, "it is going into the clip");
     step(screen, 60);
-    assert.ok(row.bounds(box).y >= clip.wy);
+    assert.ok(row.drawnBounds(box).y >= clip.wy);
     assert.ok(box.y + box.h <= clip.wy + clip.h);
     assert.equal(layer.hitAt(box.x + box.w / 2, box.y + box.h / 2, 0, screen.id)?.hit.id, "stats");
 

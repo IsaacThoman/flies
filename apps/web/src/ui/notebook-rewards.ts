@@ -7,7 +7,6 @@
 
 import { Sparkle } from "@fly/ui";
 import type { IconId, Kit } from "@fly/ui";
-import { TV_FRAME } from "../display.ts";
 import { LESSONS_UNLOCK } from "../lessons/catalog.ts";
 import type { Frame } from "../display.ts";
 import type { Picture } from "../journal/capture.ts";
@@ -381,15 +380,11 @@ export class NotebookRewards {
   #place(item: RewardItem, stage: RewardStage) {
     const { frame, fly, hud, pictures, controls } = stage;
     const { design, safe } = frame;
-    const foot = frame === TV_FRAME ? 24 : 8;
     const lane = this.#lane;
     const w = (item.kind === "unlock" ? ENVELOPE_W : PRINT_W) + 2 * PAD;
     const h = (item.kind === "unlock" ? ENVELOPE_H : PRINT_H) + 2 * PAD;
-    // On a television, inside the HUD's title-safe edges; elsewhere, the safe area's.
-    const tv = frame === TV_FRAME;
-    const leftEdge = tv ? hud.badge.x : safe.left + 8;
-    const rightEdge = tv ? hud.home.x + hud.home.w : design.width - safe.right - 8;
-    lane.begin(leftEdge, hud.topClear, rightEdge, design.height - safe.bottom - foot, fly.x, fly.y, fly.radius);
+    // The safe area is the television's title-safe area there.
+    lane.begin(safe.left + 8, hud.topClear, design.width - safe.right - 8, design.height - safe.bottom - 8, fly.x, fly.y, fly.radius);
     if (frame.coarse && controls) controls.reserveRewardSpace(lane);
     else {
       const hand = hud.handZone;

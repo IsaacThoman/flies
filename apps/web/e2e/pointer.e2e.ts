@@ -522,6 +522,22 @@ async function mouse() {
     assert.equal((await readState(page)).food, foodBeforeDoubleClick, "a double click in the air drops nothing");
     await waitWithin(page, `view=follow,reach~^11\\.1$,yaw=${before}`, 15);
 
+    step("mouse: a double click on the table drops one sugar, not two, and takes the camera back to Follow too");
+    for (let i = 0; i < 2; i++) await page.mouse.wheel(0, 100);
+    await waitFor(page, "reach>13");
+    const dropped = () => game<number>(page, "g.hands.falling.length + g.life.pantry.foods.filter(f => f.kind !== 'patch' && f.kind !== 'found').length");
+    const droppedBefore = await dropped();
+    await withTableCamera(page, async () => {
+      const spot = await tableAway(page);
+      assert.ok(spot, "table away from the fly and clear of the controls");
+      const at = await canvasPoint(page, spot);
+      await page.mouse.move(at.x, at.y);
+      await waitFor(page, "pointer=free");
+      await doubleClick(page, at.x, at.y);
+    });
+    assert.equal(await dropped(), droppedBefore + 1, "the second click of a double click uses nothing");
+    await waitWithin(page, "view=follow,reach~^11\\.1$", 15);
+
     step("keys: numbers pick Ring slots and hide the pointer Home button");
     await pickSlot(page, "feather");
     await waitFor(page, "tool=feather,device=keys");

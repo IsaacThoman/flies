@@ -64,13 +64,26 @@ export type Frame = {
   unit: number;
 };
 
+/**
+ * A television may cut its picture's edges, so the Apple TV keeps text and
+ * controls inside its title-safe area: 60 of 1080 lines in from the top and
+ * bottom and 80 of 1920 columns in from the sides, as tvOS's own safe area
+ * has it. Design units.
+ */
+export const TV_TITLE_SAFE: Insets = Object.freeze({
+  top: (60 / 1080) * TV_DESIGN_HEIGHT,
+  right: (80 / 1920) * TV_DESIGN_WIDTH,
+  bottom: (60 / 1080) * TV_DESIGN_HEIGHT,
+  left: (80 / 1920) * TV_DESIGN_WIDTH,
+});
+
 /** The Apple TV's frame. */
 export const TV_FRAME: Frame = Object.freeze({
   width: TV_WIDTH,
   height: TV_HEIGHT,
   aspect: TV_ASPECT,
   design: Object.freeze({ width: TV_DESIGN_WIDTH, height: TV_DESIGN_HEIGHT }),
-  safe: Object.freeze({ ...NO_INSETS }),
+  safe: TV_TITLE_SAFE,
   coarse: false,
   unit: 1080 / TV_DESIGN_HEIGHT,
 }) as Frame;

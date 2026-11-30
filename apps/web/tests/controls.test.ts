@@ -10,7 +10,7 @@ import type { Gesture } from "../src/input.ts";
  * A stand-in for the game: the bottom fifth of the screen is the HUD, the
  * top third is the air, the rest the table. It writes down what it is asked.
  */
-function rig(tool: ToolUse = "once") {
+function rig(tool: ToolUse = "once", recentres = true) {
   const asked: string[] = [];
   const hand: Hit = { kind: KIT_HIT, id: "in-hand", index: 2, value: 0, x: 0, y: 0, w: 0, h: 0 };
   const target: PlayTarget = {
@@ -29,6 +29,7 @@ function rig(tool: ToolUse = "once") {
     zoom: (factor) => asked.push(`zoom ${factor.toFixed(3)}`),
     holdCamera: (held) => asked.push(held ? "hold" : "let go"),
     home: () => asked.push("home"),
+    recentresOnWorld: () => recentres,
   };
   let now = 0;
   const controls = new PlayControls(() => ({ width: 800, height: 450 }), () => now);
@@ -98,6 +99,21 @@ test("a double click or tap in the air takes the camera back to Follow", () => {
   asked.length = 0;
   send(false, down(0.5, 0.2, 0, true), up(0.5, 0.2), down(0.5, 0.2, 0, true), up(0.5, 0.2, true, true));
   assert.ok(asked.includes("home"));
+});
+
+test("a double click or tap on the table uses the tool once and goes back to Follow", () => {
+  for (const tool of ["once", "place", "hold"] as const) {
+    for (const mouse of [true, false]) {
+      const { asked, send } = rig(tool);
+      send(mouse, down(0.5, 0.6, 0, !mouse), up(0.5, 0.6), down(0.5, 0.6, 0, !mouse), up(0.5, 0.6, true, true));
+      assert.equal(asked.filter((a) => a === "use").length, tool === "hold" ? 0 : 1, `${tool}: used once`);
+      assert.equal(asked.filter((a) => a === "home").length, 1, `${tool}: recentred`);
+    }
+  }
+  // In the viewfinder each tap is a shot, quick or not.
+  const { asked, send } = rig("once", false);
+  send(true, down(0.5, 0.6), up(0.5, 0.6), down(0.5, 0.6), up(0.5, 0.6, true, true));
+  assert.deepEqual(asked.filter((a) => a === "use" || a === "home"), ["use", "use"]);
 });
 
 test("a trackpad: a pinch brings the camera in or out, and a scroll turns it round and up as a drag would; over the carousel the wheel and the trackpad step kinds", () => {

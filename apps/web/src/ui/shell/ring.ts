@@ -185,31 +185,46 @@ export class Ring {
     this.surface.focusOn(this.bubbles[i]);
   }
 
-  /** A button while it is open: arrows step round it, Select takes, Back or Play/Pause closes. */
+  /**
+   * A button while it is open: Select takes, Back or Play/Pause closes, and
+   * the arrows step round the ring, one slot at a time, never by where the
+   * bubbles are (they are still flying out as it opens): Right clockwise,
+   * Left back, Up and Down along it towards its top or its bottom. Up on the
+   * Camera opens its kinds instead.
+   */
   press(button: KitButton, repeat: boolean) {
     if (button === "back" || button === "playPause") {
       if (!repeat) this.close();
       return;
     }
-    const current = this.surface.focus.current as IconBubble | null;
-    const kind = current ? this.#cameraKinds.indexOf(current) : -1;
-    if (this.surface.showingFocus) {
-      if (kind >= 0 && (button === "left" || button === "right")) {
-        this.surface.focusOn(this.#cameraKinds[(kind + this.#cameraKinds.length + (button === "left" ? -1 : 1)) % this.#cameraKinds.length]);
-        return;
-      }
-      if (kind >= 0 && button === "down") {
-        if (!repeat) this.surface.focusOn(this.bubbles[CAMERA_SLOT]);
-        return;
-      }
-      if (current === this.bubbles[CAMERA_SLOT] && button === "up") {
-        if (repeat) return;
-        this.#showCamera(true);
-        this.surface.focusOn(this.#cameraKinds[0]);
-        return;
-      }
+    if (button === "select") {
+      this.surface.press(button, repeat);
+      return;
     }
-    this.surface.press(button, repeat);
+    const s = this.surface;
+    if (!s.showingFocus) {
+      // Opened by a pointer: the first arrow shows where focus is.
+      if (!repeat) s.showFocus(true);
+      return;
+    }
+    const current = s.focus.current as IconBubble | null;
+    const kind = current ? this.#cameraKinds.indexOf(current) : -1;
+    // On the Camera's kinds, Left and Right go round them and Down goes back to the Camera.
+    if (kind >= 0) {
+      if (button === "left" || button === "right") s.focusOn(this.#cameraKinds[(kind + this.#cameraKinds.length + (button === "left" ? -1 : 1)) % this.#cameraKinds.length]);
+      else if (button === "down" && !repeat) s.focusOn(this.bubbles[CAMERA_SLOT]);
+      return;
+    }
+    // Up on the Camera opens its kinds.
+    if (current === this.bubbles[CAMERA_SLOT] && button === "up") {
+      if (repeat) return;
+      this.#showCamera(true);
+      s.focusOn(this.#cameraKinds[0]);
+      return;
+    }
+    const n = SLOTS.length;
+    const at = Math.max(0, this.pointed);
+    s.focusOn(this.bubbles[(at + ringStep(button, at, n) + n) % n]);
   }
 
   point(p: KitPoint) {
@@ -274,4 +289,20 @@ export class Ring {
     this.onTake?.(i);
     this.close();
   }
+}
+
+/**
+ * Which way an arrow steps round a ring of `n` slots numbered clockwise from
+ * the top, from slot `at`: 1 clockwise, -1 back, 0 nowhere. Up and Down go
+ * the shorter way towards the top or the bottom slot, and stop there; from
+ * the other end they set off clockwise.
+ */
+export function ringStep(button: "up" | "down" | "left" | "right", at: number, n: number): 1 | 0 | -1 {
+  if (button === "right") return 1;
+  if (button === "left") return -1;
+  const bottom = n / 2;
+  if (button === "up" ? at === 0 : at === bottom) return 0;
+  // The right half (between the top and the bottom) goes down clockwise; the left half goes up clockwise.
+  const right = at > 0 && at < bottom;
+  return (button === "down") === (right || at === 0) ? 1 : -1;
 }

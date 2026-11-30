@@ -284,7 +284,7 @@ test("on the TV it is at full size under what it sees", () => {
   const nerves = nervesLayout(TV_FRAME);
   assert.equal(nerves.scale, 1);
   assert.equal(nerves.across, false);
-  assert.deepEqual(nerves.rects["top-right"][1], { x: 812 - NERVES_PANEL.width, y: 124, width: NERVES_PANEL.width, height: NERVES_PANEL.height });
+  assert.deepEqual(nerves.rects["top-right"][1], { x: 812 - NERVES_PANEL.width, y: 134 + 2 / 3, width: NERVES_PANEL.width, height: NERVES_PANEL.height });
 });
 
 test("the nervous system shows only in play, never over the loading screen, Home, a menu or the full picture", () => {

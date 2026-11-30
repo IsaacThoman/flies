@@ -1,6 +1,7 @@
 // Spatial focus: the remote's arrows, a pad's d-pad and the keyboard's arrow
 // keys move focus to whatever is next in that direction on the screen, by
-// where things are drawn now, not by a list's order. Nothing is laid out
+// where things are laid out, not by a list's order, and not by where they are
+// mid-animation: a press as a screen opens lands where the player sees it going. Nothing is laid out
 // twice and a screen of tabs, a grid and a button row needs no wiring.
 //
 // Of the things beyond the focused one in that direction, those overlapping
@@ -19,7 +20,7 @@ export interface Focusable {
   readonly focusable: boolean;
   /** Members of a group are entered at the one last focused. */
   readonly group: string;
-  /** Where it is on the screen now (design units), written into `out`. */
+  /** Where it is laid out on the screen (design units), once anything moving it has settled, written into `out`. */
   bounds(out: Box): Box;
 }
 
