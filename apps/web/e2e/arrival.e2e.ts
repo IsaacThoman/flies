@@ -153,7 +153,7 @@ async function run() {
         let name = opened.flyName;
         assert.ok(name, "the fly has a suggested name");
         if (shots) {
-          await targetOf(page, "kit:name-keep");
+          await waitForGameTime(page, 0.6);
           await shot(page, `${device}/name`);
         }
         if (device === "keys") {
