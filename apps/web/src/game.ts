@@ -180,8 +180,6 @@ const VEIL_IN = 0.9;
 const QUIET_AFTER = 60;
 /** How often the clock, the forecast and the weather outside are looked at again, s: the light moves on that slowly. */
 const CLOCK_EVERY = 2;
-/** Seconds of sustained tickling or blowing that distinguish a hold from a press. */
-const HOLD_TAUGHT = 0.5;
 /** A pad's right stick at full tilt: radians a second round the fly, and up; and Q or E held, round, W or S, up. */
 const PAD_ROUND = 2.4;
 const PAD_UP = 1.2;
@@ -488,8 +486,6 @@ export class Game implements Shell {
   #shelf: ShelfChoices;
   /** What the player has done that a hint would show, as saved: a hint, once its lesson is learned, goes for good. */
   #learned: Learned = loadLearned(saveStore.legacy);
-  /** Seconds the held tool has been tickling or blowing. */
-  #held = 0;
   /** The weather outside's state when last logged. */
   #outsideState = "";
   readonly #inputs: Inputs;
@@ -2298,8 +2294,6 @@ export class Game implements Shell {
     const holding = remote.held.has("select") || (this.#controls.holding && this.#aim.onWorld);
     this.hands.update(dt, { use: false, holding: playing && holding, eye: this.#eye }, life.body, life.pantry);
     this.#moveFinger(dt, playing);
-    this.#held = this.hands.stroking || this.hands.blowing ? this.#held + dt : 0;
-    if (this.#held > HOLD_TAUGHT) this.#learn(this.hands.current.id);
     if (living) {
       this.#live(dt);
       this.#feel();
@@ -3016,7 +3010,6 @@ export class Game implements Shell {
     // Never held yet: the kind its tool last had, as the hand kept it.
     if (i < 0) i = Math.max(0, this.#kinds.findIndex((k) => k.variant === this.hands.variants[k.tool]));
     this.#holdKind(i);
-    this.#learn("tools");
   }
 
   /** Holds the slot's `index`th kind: the In-hand strip, Left and Right, a key. */
@@ -3056,7 +3049,6 @@ export class Game implements Shell {
       return;
     }
     this.#holdKind((Math.max(0, this.#heldKind) + dir + n) % n);
-    this.#learn("tools");
   }
 
   /** The Sky's weather, round and round. */
@@ -3078,7 +3070,6 @@ export class Game implements Shell {
     this.#shelf.view = { kind: view, at: Date.now() };
     saveShelf(this.#shelf);
     this.#syncCamera();
-    this.#learn("view");
   }
 
   /** Opens the Ring round the hand (or, for a pointer, over what's in hand), on the slot in hand. */
@@ -3240,8 +3231,7 @@ export class Game implements Shell {
     if (this.hands.current.id === "feed") {
       this.#useTool();
       if (this.hands.events.dropped) {
-        this.#learn("feed");
-        a.dropped();
+            a.dropped();
       }
     }
     a.offered();
@@ -3342,8 +3332,7 @@ export class Game implements Shell {
     }
     if (hands.current.id === "finger") {
       this.finger.use();
-      this.#learn("finger");
-      return;
+        return;
     }
     this.#copyEye();
     hands.update(0, { use: true, holding: true, eye: this.#eye, mirrored: this.life.mirrored }, this.life.body, this.life.pantry);
@@ -3446,8 +3435,6 @@ export class Game implements Shell {
       },
       use: () => {
         this.#useTool();
-        if (this.hands.events.dropped) this.#learn("feed");
-        if (this.hands.events.swooped) this.#learn("swoop");
       },
       hud: (type, x, y, hit, tap) => {
         const { width, height } = this.shape.design;
@@ -3605,8 +3592,7 @@ export class Game implements Shell {
     const hit = this.#cast(x, y);
     if (hit) {
       this.hands.movePointer(hit.point, hit.normal);
-      this.#learn("hand");
-    }
+      }
     aim.onWorld = !!hit;
     return !!hit;
   }
@@ -3678,8 +3664,6 @@ export class Game implements Shell {
         if (hands.current.id === "sky") this.#stepWeather();
         else if (hands.current.id !== "view") {
           this.#useTool();
-          if (hands.events.dropped) this.#learn("feed");
-          if (hands.events.swooped) this.#learn("swoop");
         }
         break;
       case "back":
@@ -3690,7 +3674,6 @@ export class Game implements Shell {
 
   #variantChanged(dial: Dial = 0) {
     const id = this.hands.current.id;
-    if (id === "sky" || id === "view") this.#learn(id);
     if (id === "sky") {
       this.#followLight();
       this.online?.chooseWorld(this.hands.timeOfDay, this.hands.weather);
@@ -3723,7 +3706,6 @@ export class Game implements Shell {
 
   /** The finger moved on the touch surface: the pointer moves the same way across the screen, staying on the world. */
   #movePointer(dx: number, dy: number) {
-    this.#learn("hand");
     const camera = this.director.camera;
     const p = this.hands.pointer;
     const ndc = this.#ndc.set(p.x, p.y, p.z).project(camera);
