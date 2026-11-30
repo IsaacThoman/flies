@@ -82,8 +82,10 @@ try {
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: Game }).__fly.company.list[0].life.meals += 3;
   });
-  await click(page, "fly-book-fly-1");
-  await waitFor(page, "flyBookSlot=1");
+  await waitFor(page, "flyBookSlot=1,focus=fly-book-fly-1");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await waitFor(page, "focus=fly-book-follow");
   await click(page, "fly-book-follow");
   await waitFor(page, "flyBookDialog=confirm");
   await click(page, "dialog-action");
@@ -104,8 +106,12 @@ try {
 
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=play");
-  await clickKit(page, "badge", 1);
-  await waitFor(page, "screen=play,followedFly=0");
+  await page.keyboard.down("ArrowUp");
+  try {
+    await waitFor(page, "screen=play,followedFly=0");
+  } finally {
+    await page.keyboard.up("ArrowUp");
+  }
   await clickKit(page, "badge", 1);
   await waitFor(page, "screen=play,followedFly=1");
   await clickKit(page, "badge", 0);

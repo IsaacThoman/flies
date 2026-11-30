@@ -1,6 +1,6 @@
 import type { AtlasImage } from "../../cards/atlas.ts";
 import { Spring } from "../../cards/motion.ts";
-import { Glass, Group, Scrim, Target } from "../../cards/quad.ts";
+import { FocusRing, Glass, Group, Scrim, Target } from "../../cards/quad.ts";
 import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
 import { uiPreferences } from "../../preferences.ts";
@@ -39,6 +39,9 @@ export class EntryCell extends Widget {
   readonly #paperShadow: Scrim | null;
   readonly #paperMount: Scrim | null;
   readonly #mounted: boolean;
+  readonly #ring: FocusRing | null;
+
+  override get drawsFocus() { return this.#mounted; }
   readonly #target = new Target();
   #entry: BookEntry;
   #starCount = 0;
@@ -67,6 +70,7 @@ export class EntryCell extends Widget {
     this.#caption.hittable = false;
     this.#caption.opacity = 0;
     this.#caption.motion().opacity.tune(MOTION.fade);
+    this.#ring = mountOnPaper ? this.layer.add(new FocusRing(), this.root) : null;
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.setEntry(entry, color);
@@ -87,7 +91,7 @@ export class EntryCell extends Widget {
     this.#picture.rotation = entry.photo && this.#mounted ? -0.028 : 0;
     if (this.#picture.silhouette) {
       this.#picture.tint(0.32 + color[0] * 0.12, 0.30 + color[1] * 0.12, 0.29 + color[2] * 0.12);
-      this.#picture.opacity = 0.55;
+      this.#picture.opacity = 0.66;
     } else {
       this.#picture.tint(unseen ? 0.035 : 1, unseen ? 0.07 : 1, unseen ? 0.13 : 1);
       this.#picture.opacity = unseen ? 0.36 : 1;
@@ -125,7 +129,7 @@ export class EntryCell extends Widget {
     this.#mat.place(x + inset, inset, tileW - 2 * inset, tileH - 2 * inset).radius = this.ringRadius / 2;
     const photo = this.#entry.state !== "unseen" && this.#entry.photo;
     const image = this.#picture.image;
-    const scale = (photo ? 0.91 : this.#picture.silhouette ? 0.70 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
+    const scale = (photo ? 0.91 : this.#picture.silhouette ? 0.82 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
     const pw = image.w * scale;
     const ph = image.h * scale;
     const settle = this.#picture.silhouette ? Math.min(8, (tileH - ph) / 3) : 0;
@@ -149,9 +153,11 @@ export class EntryCell extends Widget {
       this.#stars[i].place((w - this.#starCount * star) / 2 + i * star, y, star, star);
     }
     this.#target.place(0, 0, w, h);
+    this.#ring?.focus(0, 0, w, h, this.ringRadius, true);
   }
 
   protected override restyle() {
+    if (this.#ring) this.#ring.visible = this.focused;
     const show = !!this.#entry.metadata || this.#entry.state === "unseen" || this.focused || this.hovered;
     this.#caption.motion().opacity.to(show ? 1 : 0);
   }
