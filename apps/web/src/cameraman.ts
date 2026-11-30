@@ -224,7 +224,7 @@ export class Cameraman {
   /** The screensaver starts, or starts again, on the next of its shots: the whole place's straight away, the others from where the camera is. */
   start() {
     this.#rechoose = true;
-    if (this.style === "whole") this.#started = false;
+    if (!this.title && this.style === "whole") this.#started = false;
     this.#shotTime = 0;
     this.#shot = (this.#shot + 1) % WALLPAPER.length;
     this.#scoutIn = 0;

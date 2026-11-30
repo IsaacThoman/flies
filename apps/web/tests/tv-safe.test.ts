@@ -33,7 +33,6 @@ import type { Shell } from "../src/ui/screens/types.ts";
 import { VisitScreen } from "../src/ui/screens/visit.ts";
 import { AboutScreen } from "../src/ui/shell/about.ts";
 import { BuildPalette } from "../src/ui/shell/build.ts";
-import { HomeScreen } from "../src/ui/shell/home.ts";
 import { Ring } from "../src/ui/shell/ring.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import type { KitScreen } from "../src/ui/shell/screen.ts";
@@ -43,7 +42,7 @@ import { PlayHud } from "../src/ui/shell/hud.ts";
 import { Recorder } from "../src/why/recorder.ts";
 import { ReplayView, cardLayout } from "../src/why/replay.ts";
 import { blankCanvas } from "./canvas.ts";
-import { kitRig } from "./shell-rig.ts";
+import { homeRig, kitRig } from "./shell-rig.ts";
 import { outsideSafe, quadOverflows } from "./tv-safe-bounds.ts";
 
 const frame = TV_FRAME;
@@ -128,12 +127,12 @@ function rig() {
 
 test("TV Home tiles and Soon keep their quads inside title safe", () => {
   const { kit, shell, start } = rig();
-  const soon = new SoonScreen(shell, kit);
-  const home = new HomeScreen(shell, kit, soon);
+  const home = homeRig(shell, kit);
   home.labelAll(true);
   home.surface.showFocus(true);
   start(home);
   home.hide();
+  const soon = new SoonScreen(shell, kit);
   soon.about("settings-about", "About");
   start(soon);
 });
@@ -226,7 +225,7 @@ test("TV Lessons and lesson result keep their quads inside title safe", () => {
   let unlocked = false;
   const lessons = new LessonsScreen(shell, kit, {
     notebook: { isUnlocked: () => unlocked, count: 12, revision: 3 },
-    smellMemory: () => null, metSmells: () => [], lessonReady: () => "ready", startLesson: noop,
+    smellMemory: () => null, metSmells: () => [], lessonReady: () => "ready", startLesson: noop, showToday: noop,
   });
   start(lessons);
   unlocked = true;

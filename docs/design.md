@@ -133,10 +133,11 @@ view, which can still be turned; leaving restores where it was.
   slope, the edge, full).
 - Click sets it down. **Up** turns it an eighth. Click on a piece you've
   built picks it up, so it can be put down elsewhere. **Down** toggles
-  removing. **Play/Pause** undoes. Back leaves.
+  removing. **Play/Pause** undoes. Hold it to centre on the fly. Back leaves.
 - Pointing: tap a group or swipe along the palette to browse. Drag a
   piece out of the palette to set it down, or drag a built piece to move
-  it. Turn, the bin, and Undo are beside the palette.
+  it. Turn, the bin, and Undo are beside the palette. The centre-on-fly
+  button is in the upper left.
 - **Blueprints**: ready-made arrangements (a path, a garden, a maze),
   placed as one ghost.
 - A small counter (14/40). Pieces land with a little squash and settle;

@@ -154,6 +154,10 @@ export class NotebookScreen implements Screen {
   #layout;
   #dirty = true;
 
+  get modalPane() { return this.#detail.pane; }
+
+  get pane() { return this.#sheet; }
+
   constructor(kit: Kit, host: NotebookHost) {
     this.#host = host;
     this.#layout = notebookLayout(host.shape);

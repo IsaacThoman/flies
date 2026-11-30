@@ -71,6 +71,8 @@ export class Dialog {
   get accessSurface() { return this.#surface; }
   get accessBody() { return this.#text; }
 
+  get pane() { return this.isOpen ? this.#panel : null; }
+
   /** Holds input routing until the exit finishes. */
   get isOpen() {
     return this.root.visible;

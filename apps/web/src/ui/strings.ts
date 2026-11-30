@@ -17,6 +17,20 @@ export const STRINGS = {
     watch: "Watch",
     settings: "Settings",
   },
+  homeDaily: {
+    today: "Today’s sightings",
+    todayShort: "Today",
+    empty: "No new sightings today",
+    try: "Try",
+    tryEntry: (name: string) => `Try ${name}`,
+    seen: "Seen today",
+    fresh: "New",
+    play: "Play",
+    backToFly: "Back to your fly",
+    lessonsLocked: "Locked",
+    lessonsProgress: (seen: number, required: number) => `${seen} of ${required} sightings`,
+    count: (seen: number) => `${seen} sightings`,
+  },
   photo: {
     mode: "Photo mode",
     shutter: "Take a photo",
@@ -144,6 +158,7 @@ export const STRINGS = {
     exit: "Back",
     undo: "Undo",
     redo: "Redo",
+    recentre: "Centre on fly",
     bin: "Remove",
     away: "Build at home",
     hints: {

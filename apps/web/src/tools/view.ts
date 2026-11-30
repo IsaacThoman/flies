@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
 import type { Food, FoodKind, Pantry, ScentDropKind, Vec3, World } from "@fly/world";
+import type { BuildClearance } from "../scene/build-clearance.ts";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
@@ -466,7 +467,7 @@ export class HandsView {
     return [this.#ball, this.#ballShadow, this.#feather, ...this.#foods.values()];
   }
 
-  constructor(parent: THREE.Object3D, world?: World) {
+  constructor(parent: THREE.Object3D, world?: World, clearance?: BuildClearance) {
     this.#world = world;
     parent.add(this.group);
     const shared = sharedTextures();
@@ -486,6 +487,9 @@ export class HandsView {
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
     const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, envMapIntensity: 0.28 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
+    clearance?.apply(glossy);
+    clearance?.apply(crystals);
+    clearance?.apply(clear);
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.
       const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;

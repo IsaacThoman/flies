@@ -1,3 +1,4 @@
+import { LESSONS_UNLOCK } from "../lessons/catalog.ts";
 import { COLOR, Glass, Group, MOTION, PrintDrop, RADIUS, Sparkle, StampEmblem, Surface, slideIn, slideOut, write } from "@fly/ui";
 import type { IconId, Kit, Sprite } from "@fly/ui";
 import type { Frame } from "../display.ts";
@@ -36,6 +37,7 @@ const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
   jam: "food-jam", berry: "food-berry", banana: "food-banana", "scent-drops": "food-scent-drops",
 };
 function unlock(id: string) {
+  if (id === LESSONS_UNLOCK) return { name: STRINGS.home.lessons, icon: "home-lessons" as const };
   if (isPlaceId(id)) return { name: placeInfo(id).name, icon: `place-${id}` as const };
   const foods = STRINGS.food as Readonly<Record<string, string>>;
   const pieces = WORDS.kit as Readonly<Record<string, string>>;

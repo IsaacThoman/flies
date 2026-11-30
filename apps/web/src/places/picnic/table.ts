@@ -1,3 +1,4 @@
+import type { BuildClearance } from "../../scene/build-clearance.ts";
 import { Snow, snowDust } from "../../scene/snow.ts";
 // The picnic's table and everything on it, built from the world's description
 // (packages/world/src/picnic.ts) so that what the fly stands on is exactly
@@ -412,7 +413,7 @@ function growingLeaf(length: number, dark: string, edge: string) {
   return leaf;
 }
 
-export function buildTable(): SceneSet {
+export function buildTable(clearance?: BuildClearance): SceneSet {
   const group = new THREE.Group();
   const rnd = random(11);
   const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0, envMapIntensity: 0.6 });
@@ -876,6 +877,7 @@ diffuseColor.a = clamp(0.18 + edge * 0.85 + lens * 0.25 + dot(outgoingLight, vec
     return new THREE.Vector4(f.x, f.z, f.r, (s.top as { y:number }).y);
   });
   for (const material of all) if (material !== glass && material !== liquid && material !== dewMaterial) snowDust(material, snowCover, shelters);
+  for (const material of [juicy, glossy, matte, cloth]) clearance?.apply(material);
   let wetNow = -1;
   return {
     group,
