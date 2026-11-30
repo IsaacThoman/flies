@@ -182,7 +182,7 @@ test("hover lifts and shows a tile's label; leaving puts both back", () => {
 });
 
 test("hits follow a widget through its transform: a grown tile takes the tap at its grown edge", () => {
-  const { s, layer, tiles, settle } = surface();
+  const { s, layer, settle } = surface();
   s.showFocus(true);
   s.focusOn("tile0");
   settle();

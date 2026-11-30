@@ -1,0 +1,155 @@
+import type { SafeArea } from "@fly/contracts";
+import { Glass, Group, Scrim, Sprite, Target } from "../../cards/quad.ts";
+import type { Card, Quad } from "../../cards/quad.ts";
+import type { IconId } from "../../icons/index.ts";
+import { DIM, GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { lines, paragraph } from "../type.ts";
+import { Surface } from "../widget.ts";
+import type { Kit, KitButton, KitOutcome, KitPoint } from "../widget.ts";
+import { IconBubble } from "./bubble.ts";
+
+export type DialogOptions = { text: string; icon?: IconId; action?: IconId };
+
+const NO_INSETS: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
+const CANCEL: KitPoint = { type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
+const LEAVE: KitPoint = { ...CANCEL, type: "leave" };
+const PICTURE = 64;
+const LEADING = 1.3;
+const TRAVEL = 2 * SPACE.xxl;
+
+export class Dialog {
+  readonly root: Group;
+  readonly action: IconBubble;
+  readonly #surface: Surface;
+  readonly #scrim = new Scrim(...DIM.color, 0);
+  readonly #shield = new Target();
+  readonly #panel = new Group();
+  readonly #glass = new Glass();
+  readonly #icon: Sprite;
+  readonly #card: Card;
+  #text = "";
+  #width = 0;
+  #height = 0;
+  #safe = NO_INSETS;
+  #closing = 0;
+  onClose: (() => void) | null = null;
+
+  constructor(kit: Kit, owner: string, parent: Quad | null = null) {
+    this.#surface = new Surface(kit, owner, "none", parent);
+    this.root = this.#surface.root;
+    this.root.visible = false;
+    const layer = kit.layer;
+    layer.add(this.#scrim, this.#surface.content);
+    this.#scrim.motion().opacity.tune(MOTION.fade);
+    this.#shield.owner = owner;
+    layer.add(this.#shield, this.#surface.content);
+    layer.add(this.#panel, this.#surface.content);
+    this.#panel.motion();
+    layer.add(this.#glass, this.#panel);
+    this.#glass.radius = RADIUS.sheet;
+    this.#icon = layer.sprite(kit.icon("chevron-down"), this.#panel);
+    this.#icon.visible = false;
+    this.#card = layer.card(`${owner}:dialog:text`, 1, 1, (g, w, h) => {
+      paragraph(g, this.#text, w / 2, h / 2, w, { size: TYPE.body, align: "center", leading: LEADING, lines: 3 });
+    }, this.#panel);
+    this.#card.hittable = false;
+    this.action = new IconBubble(this.#surface, "dialog-action", { icon: "chevron-down", jelly: true, tint: GLASS.jelly }, this.#panel);
+    this.action.onActivate = () => this.close();
+    this.layout(layer.width, layer.height, NO_INSETS);
+  }
+
+  /** Holds input routing until the exit finishes. */
+  get isOpen() {
+    return this.root.visible;
+  }
+
+  open({ text, icon, action = "chevron-down" }: DialogOptions) {
+    if (this.#text !== text) {
+      this.#text = text;
+      this.#card.invalidate();
+    }
+    this.#icon.visible = icon !== undefined;
+    if (icon) this.#icon.image = this.#surface.kit.icon(icon);
+    this.action.icon = action;
+    this.#layoutPanel();
+    const m = this.#panel.motion();
+    if (!this.isOpen) {
+      m.dy.snap(TRAVEL);
+      m.opacity.snap(0);
+    }
+    this.#closing = 0;
+    this.root.visible = true;
+    m.dy.tune(MOTION.rise, MOTION.spring.damping).to(0);
+    m.opacity.tune(MOTION.fade).to(1);
+    this.#scrim.motion().opacity.to(DIM.opacity);
+    this.#surface.focusOn(this.action);
+    this.#surface.showFocus(true);
+  }
+
+  close() {
+    if (!this.isOpen || this.#closing > 0) return;
+    this.#closing = MOTION.rise;
+    this.#surface.point(CANCEL);
+    this.#surface.point(LEAVE);
+    this.#surface.showFocus(false);
+    const m = this.#panel.motion();
+    m.dy.tune(MOTION.rise).to(TRAVEL);
+    m.opacity.to(0);
+    this.#scrim.motion().opacity.to(0);
+  }
+
+  layout(width: number, height: number, safe: SafeArea) {
+    this.#width = width;
+    this.#height = height;
+    this.#safe = safe;
+    this.#scrim.place(0, 0, width, height);
+    this.#shield.place(0, 0, width, height);
+    // An empty target shades the hit map as well as the world.
+    this.#shield.hits.begin(this.#surface.owner);
+    this.#layoutPanel();
+  }
+
+  press(button: KitButton, repeat = false): KitOutcome {
+    if (!this.isOpen) return "none";
+    if (this.#closing > 0) return "blocked";
+    const outcome = this.#surface.press(button, repeat);
+    if (outcome === "back") this.close();
+    return outcome;
+  }
+
+  point(p: KitPoint) {
+    return this.isOpen && this.#closing === 0 && this.#surface.point(p);
+  }
+
+  update(dt: number) {
+    if (!this.isOpen) return;
+    this.#surface.update(dt);
+    if (this.#closing === 0) return;
+    this.#closing = Math.max(0, this.#closing - dt);
+    if (this.#closing > 0) return;
+    this.root.visible = false;
+    this.onClose?.();
+  }
+
+  #layoutPanel() {
+    const { top, right, bottom, left } = this.#safe;
+    const safeWidth = Math.max(0, this.#width - left - right);
+    const w = Math.min(520, Math.round(safeWidth * 0.86));
+    const padding = Math.min(SPACE.xl, Math.floor(w / 6));
+    const textWidth = Math.max(1, w - 2 * padding);
+    const rows = lines(this.#surface.kit.g, this.#text, textWidth, TYPE.body, 3).length;
+    const textHeight = Math.max(1, Math.ceil(rows * LEADING * TYPE.body));
+    const textY = padding + (this.#icon.visible ? PICTURE + SPACE.md : 0);
+    const actionY = textY + textHeight + SPACE.lg;
+    const h = actionY + SIZE.pill + padding;
+    const safeHeight = this.#height - top - bottom;
+    const portrait = this.#height > this.#width;
+    const y = portrait ? this.#height - bottom - SPACE.xl - h : top + (safeHeight - h) / 2;
+    this.#panel.place(Math.round(left + (safeWidth - w) / 2), Math.round(Math.max(top, y)), w, h);
+    this.#glass.place(0, 0, w, h);
+    this.#icon.place((w - PICTURE) / 2, padding, PICTURE, PICTURE);
+    this.#surface.kit.layer.resizeCard(this.#card, textWidth, textHeight);
+    this.#card.place(padding, textY, textWidth, textHeight);
+    this.action.place((w - SIZE.pill) / 2, actionY, SIZE.pill, SIZE.pill);
+  }
+}

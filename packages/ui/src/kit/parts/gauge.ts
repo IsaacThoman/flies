@@ -1,0 +1,82 @@
+import { Spring } from "../../cards/motion.ts";
+import { Glass, Scrim, Sprite, Target } from "../../cards/quad.ts";
+import type { Quad } from "../../cards/quad.ts";
+import type { IconId } from "../../icons/index.ts";
+import { COLOR, MOTION, SIZE, SPACE } from "../tokens.ts";
+import { KIT_HIT, Widget } from "../widget.ts";
+import type { Surface } from "../widget.ts";
+
+export type GaugeOptions = { icon: IconId; color: string; value: number; focusable?: boolean };
+
+const unit = (value: number) => Math.min(1, Math.max(0, value));
+
+export class Gauge extends Widget {
+  readonly #track = new Glass();
+  readonly #fill: Scrim;
+  readonly #bubble = new Glass();
+  readonly #icon: Sprite;
+  readonly #target: Target | null;
+  readonly #amount: Spring;
+  #fillWidth = 0;
+
+  constructor(surface: Surface, id: string, { icon, color, value, focusable = false }: GaugeOptions, parent: Quad | null = null) {
+    super(surface, id, parent, focusable);
+    this.#amount = new Spring(unit(value), MOTION.settle.response, MOTION.settle.damping);
+    const hex = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color.slice(1) : COLOR.aqua.slice(1);
+    const rgba = hex.length < 5 ? hex.replace(/./g, (digit) => digit + digit) : hex;
+    const rgb = Number.parseInt(rgba.slice(0, 6), 16);
+    const opacity = rgba.length === 8 ? Number.parseInt(rgba.slice(6), 16) / 255 : 1;
+    this.#fill = new Scrim((rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, opacity);
+    this.#track.shadow = 0.55;
+    this.#bubble.shadow = 0.35;
+    this.layer.add(this.#track, this.root);
+    this.layer.add(this.#fill, this.root);
+    this.layer.add(this.#bubble, this.root);
+    this.#icon = this.layer.sprite(this.kit.icon(icon), this.root);
+    this.#target = focusable ? this.layer.add(new Target(), this.root) : null;
+    if (this.#target) {
+      this.#target.owner = surface.owner;
+      this.#target.is(KIT_HIT, 0, 0, id);
+    }
+  }
+
+  override get focusable() {
+    return this.#target !== null && super.focusable;
+  }
+
+  get value() {
+    return this.#amount.target;
+  }
+  set value(value: number) {
+    this.#amount.to(unit(value));
+  }
+
+  override update(dt: number) {
+    if (this.#amount.settled) return;
+    this.#amount.step(dt);
+    this.#sizeFill();
+  }
+
+  protected layout(w: number, h: number) {
+    const d = Math.min(w, h, SIZE.pill);
+    const trackHeight = Math.min(h, SPACE.xl);
+    const trackY = (h - trackHeight) / 2;
+    this.ringRadius = Math.min(h, w) / 2;
+    this.#track.place(d / 2, trackY, w - d / 2, trackHeight);
+    this.#track.radius = trackHeight / 2;
+    this.#fill.place(d + SPACE.xs, trackY + SPACE.xs, 0, Math.max(0, trackHeight - 2 * SPACE.xs));
+    this.#fill.radius = this.#fill.h / 2;
+    this.#fillWidth = Math.max(0, w - d - 2 * SPACE.xs);
+    this.#sizeFill();
+    this.#bubble.place(0, (h - d) / 2, d, d);
+    this.#bubble.radius = d / 2;
+    const picture = Math.round(d * SIZE.bubbleIcon / SIZE.bubble);
+    this.#icon.place((d - picture) / 2, (h - picture) / 2, picture, picture);
+    this.#target?.place(0, 0, w, h);
+  }
+
+  #sizeFill() {
+    this.#fill.w = this.#fillWidth * unit(this.#amount.value);
+    this.#fill.visible = this.#fill.w > 0;
+  }
+}

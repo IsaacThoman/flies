@@ -10,3 +10,8 @@ export * from "./parts/pill.ts";
 export * from "./parts/button.ts";
 export * from "./parts/bubble.ts";
 export * from "./parts/tile.ts";
+export * from "./parts/dialog.ts";
+export * from "./parts/toast.ts";
+export * from "./parts/stamp.ts";
+export * from "./parts/gauge.ts";
+export * from "./parts/chip.ts";

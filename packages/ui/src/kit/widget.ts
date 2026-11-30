@@ -82,6 +82,8 @@ export class Surface {
   #down: Widget | null = null;
   #downHit: Hit = { kind: "", index: 0, value: 0, x: 0, y: 0, w: 0, h: 0 };
   readonly #box: Box = { x: 0, y: 0, w: 0, h: 0 };
+  readonly #p0 = { x: 0, y: 0 };
+  readonly #p1 = { x: 0, y: 0 };
   #jump = true;
 
   constructor(kit: Kit, owner: string, wrap: Wrap = "none", parent: Quad | null = null) {
@@ -207,9 +209,14 @@ export class Surface {
     for (const w of this.widgets.values()) w.update(dt);
     const f = this.focus.current;
     if (!this.#showing || !f || !f.focusable) return;
+    // The ring is drawn in the surface's space, which may itself be moved or scaled (a dialog rising).
     const b = f.bounds(this.#box);
-    const k = f.ringInset;
-    this.ring.focus(b.x + k, b.y + k, b.w - 2 * k, b.h - 2 * k, f.ringRadius * (b.w / Math.max(1, f.root.w)), this.#jump);
+    const layer = this.kit.layer;
+    const a = layer.toLocal(this.root, b.x, b.y, this.#p0);
+    const c = layer.toLocal(this.root, b.x + b.w, b.y + b.h, this.#p1);
+    const w = c.x - a.x;
+    const k = f.ringInset * (w / Math.max(1, f.root.w));
+    this.ring.focus(a.x + k, a.y + k, w - 2 * k, c.y - a.y - 2 * k, f.ringRadius * (w / Math.max(1, f.root.w)), this.#jump);
     this.#jump = false;
   }
 
