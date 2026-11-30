@@ -4,7 +4,6 @@ name: CI
 # for, so breakage shows on dev instead. A branch about to merge can be run by hand
 # (gh workflow run CI --ref <branch>), on the hosted runners rather than a busy machine.
 on:
-  workflow_dispatch:
   push:
     branches: [dev, main]
   workflow_dispatch:
@@ -72,12 +71,10 @@ jobs:
         run: echo "matrix=$(node scripts/e2e.ts --matrix)" >> "$GITHUB_OUTPUT"
 
   e2e-suite:
-    # The game in headless Chromium with the real brain, including the built site. Jobs run
-    # side by side. There's no GPU here, so Chromium draws in software, a few frames a
-    # second. The suites hold the picture at its full level, keep the screensaver away and set the
-    # pages' clocks to morning (holdSteady in scripts/play.ts), rather than let the game's adaptive
-    # quality (apps/web/src/quality.ts) draw the fly in pixels too big for the X-ray or the real
-    # hour put it to sleep, and they wait on game time or frames, not the clock.
+    # Headless Chromium runs the real brain, including on the built site. Jobs run side by side.
+    # SwiftShader can draw only a few frames a second, so the suites observe game time and frames.
+    # Fixtures use holdSteady to pin drawing quality for eye and X-ray checks, keep the screensaver
+    # away, and set the game clock to morning so the real hour cannot put the fly to sleep.
     name: e2e (${{ matrix.name }})
     needs: e2e-matrix
     strategy:
