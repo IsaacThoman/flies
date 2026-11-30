@@ -136,7 +136,7 @@ export class NotebookDetail {
     this.#frame = frame;
     const safe = safeRect(frame);
     const layer = this.surface.kit.layer;
-    const wide = safe.w >= 510;
+    const wide = safe.w >= 420 && safe.w > safe.h;
     const book = notebookLayout(frame);
     const print = !this.#detail || !!this.#detail.facts;
     const stamp = this.#detail?.stamp !== undefined;
@@ -208,7 +208,8 @@ export class NotebookDetail {
       g.fill();
     }
     const stamp = detail.stamp !== undefined;
-    const wide = !stamp && this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
+    const safe = safeRect(this.#frame);
+    const wide = !stamp && safe.w >= 420 && safe.w > safe.h;
     const x = wide ? w * 0.73 : w / 2;
     const y = stamp ? 109 : wide ? (detail.facts ? h * 0.17 : h * 0.28) : detail.slots ? h * 0.44 : h * 0.46;
     const width = wide ? w * 0.46 : w - 36;

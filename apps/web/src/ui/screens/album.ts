@@ -2,10 +2,10 @@ import {
   Button, Dialog, Glass, Grid, Group, IconBubble, ListRow, MOTION, RADIUS,
   SHORT_FADE, SIZE, Scrim, StarRow, Surface, Tabs, Toast, TYPE, paragraph, popIn, slideIn, slideOut, uiPreferences, write,
 } from "@fly/ui";
-import type { Card, HitMap, IconId, Kit, KitPoint, Quad } from "@fly/ui";
+import type { Card, HitMap, IconId, Kit, KitPoint, Quad, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
-import { handOn } from "../../journal/hand-on.ts";
+import { handOn, postcard } from "../../journal/hand-on.ts";
 import type { Entry, Journal } from "../../journal/store.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
@@ -51,6 +51,7 @@ export class AlbumScreen implements Screen {
   readonly #well: Scrim;
   readonly #tabs: Tabs;
   readonly #empty: Group;
+  readonly #emptyBadge: Sprite;
   readonly #emptyText: Card;
   readonly #camera: Button;
   readonly #gridCaption: Card;
@@ -138,8 +139,7 @@ export class AlbumScreen implements Screen {
       this.#refresh(true);
     };
     this.#empty = layer.add(new Group(), this.#gallery);
-    const badge = layer.sprite(kit.icon("home-album"), this.#empty);
-    badge.place(0, 0, 66, 66);
+    this.#emptyBadge = layer.sprite(kit.icon("home-album"), this.#empty);
     this.#emptyText = this.#card("empty", this.#empty, (g, w, h) =>
       write(g, this.#emptyLabel, w / 2, h / 2, { size: TYPE.body, ink: "soft", align: "center", width: w }));
 
@@ -287,9 +287,18 @@ export class AlbumScreen implements Screen {
     this.#back.place(16, 12, SIZE.target, SIZE.target);
     this.#place(this.#title, 64, 10, Math.max(80, w - 175), 40);
     this.#place(this.#caption, w - 98, 10, 78, 40);
-    this.#empty.place((w - 66) / 2, h * 0.52 - 36, 66, 66);
-    this.#place(this.#emptyText, (66 - w) / 2 + 20, 72, w - 40, 28);
-    this.#camera.place(-53, 105, 172, 44);
+    if (!portrait && h < 320) {
+      this.#empty.place(16, 138, w - 32, h - 152);
+      this.#emptyBadge.visible = false;
+      this.#place(this.#emptyText, 0, 0, w - 32, 26);
+      this.#camera.place((w - 32 - 172) / 2, 30, 172, 44);
+    } else {
+      this.#empty.place(16, Math.max(136, h * 0.52 - 36), w - 32, 150);
+      this.#emptyBadge.visible = true;
+      this.#emptyBadge.place((w - 32 - 66) / 2, 0, 66, 66);
+      this.#place(this.#emptyText, 0, 72, w - 32, 28);
+      this.#camera.place((w - 32 - 172) / 2, 105, 172, 44);
+    }
     this.#place(this.#gridCaption, 16, h - 53, w - 32, 46);
     const tw = Math.min(w - 16, 328);
     this.#tabs.place((w - tw) / 2, portrait ? 72 : 67, tw, 55);
@@ -313,6 +322,7 @@ export class AlbumScreen implements Screen {
       return;
     }
     this.#surface.point(LEAVE);
+    this.#hoverEntry = undefined;
     const focused = this.#surface.focus.current;
     if (this.#viewId && !this.#picker.visible && (button === "left" || button === "right")
       && (!this.#surface.showingFocus || focused === this.#picture || focused === this.#back)) {
@@ -332,7 +342,8 @@ export class AlbumScreen implements Screen {
     }
     if (p.type === "hover") {
       this.#surface.showFocus(false);
-      this.#hoverEntry = p.hit?.id ? (this.#surface.widgets.get(p.hit.id) as AlbumPrint | undefined)?.entry : undefined;
+      const widget = p.hit?.id && this.#surface.widgets.get(p.hit.id);
+      this.#hoverEntry = widget instanceof AlbumPrint ? widget.entry : undefined;
     } else if (!p.hit) this.#hoverEntry = undefined;
     if (p.type === "down") {
       this.#swiped = false;
@@ -387,6 +398,7 @@ export class AlbumScreen implements Screen {
       this.#gridCaption.visible = !!caption;
       this.#gridCaption.invalidate();
     }
+    if (this.#save.root.visible && this.#host.canSharePictures) this.#save.enabled = this.#picture.ready && !!this.#printUrl;
     this.#surface.update(dt);
     this.#dialog.update(dt);
     this.#toast.update(dt);
@@ -519,6 +531,7 @@ export class AlbumScreen implements Screen {
     this.#gallery.visible = true;
     this.#caption.visible = !!this.#counter;
     this.#empty.visible = !this.#entries.length;
+    if (this.#grid) this.#grid.root.visible = !this.#empty.visible;
     this.#camera.root.visible = !!this.#journal && ALBUM_TABS[this.#tabs.selected].id === "photos";
   }
 
@@ -766,7 +779,10 @@ export class AlbumScreen implements Screen {
     const entry = this.#entry;
     const url = this.#printUrl;
     if (!entry || !url) return;
-    void handOn(url, entry.at, this.#host.canSharePictures).catch(() => "failed" as const).then((result) => {
+    const share = this.#host.canSharePictures;
+    const image = this.#picture.image;
+    const print = share && image ? postcard(image, this.#heading, [this.#placeName, this.#date].filter(Boolean).join(" · ")) : null;
+    void handOn(print ?? url, entry.at, share).catch(() => "failed" as const).then((result) => {
       if (this.active && this.#entry === entry) this.#toast.show({ icon: result === "failed" ? "save" : "check", text: WORDS[result] });
     });
   }

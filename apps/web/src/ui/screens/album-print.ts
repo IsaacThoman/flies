@@ -1,5 +1,5 @@
 import { KIT_HIT, Scrim, Target, Widget, drawIcon, roundedRect } from "@fly/ui";
-import type { Card, Quad, Surface } from "@fly/ui";
+import type { Card, IconId, Quad, Surface } from "@fly/ui";
 import type { Entry } from "../../journal/store.ts";
 import { printDate, printIcon, printTitle } from "./album-model.ts";
 import { STRINGS } from "../strings.ts";
@@ -14,6 +14,7 @@ export class AlbumPrint extends Widget {
   #image: HTMLImageElement | null = null;
   #request = 0;
   #revealStars = true;
+  #previewGlyph: IconId = "home-album";
 
   constructor(surface: Surface, id: string, parent: Quad, style: "thumbnail" | "detail" | "preview" = "thumbnail") {
     super(surface, id, parent);
@@ -31,6 +32,8 @@ export class AlbumPrint extends Widget {
   get entry() { return this.#entry; }
 
   get ready() { return !!this.#image; }
+
+  get image() { return this.#image; }
 
   protected override describeContents() {
     const entry = this.#entry;
@@ -75,6 +78,12 @@ export class AlbumPrint extends Widget {
       };
       image.src = url;
     }).catch(() => {});
+  }
+
+  set previewGlyph(icon: IconId) {
+    if (icon === this.#previewGlyph) return;
+    this.#previewGlyph = icon;
+    this.#card?.invalidate();
   }
 
   revealStars(show: boolean) {
@@ -134,7 +143,7 @@ export class AlbumPrint extends Widget {
     if (this.#detail) return;
     const y = h - caption / 2;
     const stars = this.#revealStars ? entry.assessment?.score.stars ?? 0 : 0;
-    iconAt(g, this.#style === "preview" ? "home-album" : printIcon(entry), 19, rim + 2, y - 10);
+    iconAt(g, this.#style === "preview" ? this.#previewGlyph : printIcon(entry), 19, rim + 2, y - 10);
     const start = w - rim - 3 - 14 * stars;
     for (let i = 0; i < stars; i++) iconAt(g, "star", 16, start + 14 * i, y - 8);
   }

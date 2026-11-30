@@ -1,4 +1,3 @@
-import { observationSlots } from "../../notebook/notebook.ts";
 import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, SIZE, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
 import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
@@ -6,6 +5,7 @@ import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
 import { CATALOG } from "../../notebook/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
+import { observationSlots } from "../../notebook/notebook.ts";
 import type { Notebook, PictureRef } from "../../notebook/notebook.ts";
 import { placeInfo } from "../../places/catalog.ts";
 import { STRINGS } from "../strings.ts";

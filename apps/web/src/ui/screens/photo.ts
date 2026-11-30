@@ -15,7 +15,7 @@ import type { framingHint } from "./photo-model.ts";
 import { photoOffer } from "./photo-model.ts";
 
 const WORDS = STRINGS.photo;
-const REVIEW_HOLD = 1.3;
+const REVIEW_HOLD = 1.25;
 const STARS_AT = 0.36;
 const SIGHTING_AT = 0.65;
 const HINT_COLORS = {
@@ -159,8 +159,8 @@ export class PhotoMode {
       if (!score) return;
       write(g, WORDS.pictureScore, w / 2, 13, { size: TYPE.min, align: "center", width: w });
       g.save();
-      g.translate(0, 25);
-      drawPrintCriteria(g, w, h - 25, score);
+      g.translate(0, 24);
+      drawPrintCriteria(g, w, h - 28, score);
       g.restore();
     }, judgeGlass);
     this.#criteria.hittable = false;
@@ -168,7 +168,7 @@ export class PhotoMode {
     this.#offerButton.onActivate = () => { void this.#attach(); };
     this.#offerBook = layer.sprite(kit.icon("home-notebook"), this.#offerButton.root);
     this.#offerGlyph = layer.sprite(kit.icon("home-notebook"), this.#offerButton.root);
-    this.#offerCue = layer.sprite(kit.icon("chevron-right"), this.#offerButton.root);
+    this.#offerCue = layer.sprite(kit.icon("chevron-right"), surface.content);
     this.#offerLabel = new LabelPill(kit, "photo", "offer", surface.content);
     this.#reward = new Sparkle(kit, surface.content, 7);
     this.#result.visible = this.#offerButton.root.visible = false;
@@ -214,6 +214,7 @@ export class PhotoMode {
       this.#print.revealStars(false);
       this.#print.show(entry, (photo) => journal.picture(photo));
       this.#refreshOffer();
+      this.#judging.opacity = this.#judging.motion().opacity.snap(0).value;
       const motion = slideIn(this.#result, 0, -18, 0.4).motion();
       this.#result.scale = motion.scale.snap(1).value;
       motion.rotation.tune(0.36, 0.78).snap(uiPreferences.reduceMotion ? 0 : 0.045).to(0);
@@ -264,17 +265,17 @@ export class PhotoMode {
     this.#offerButton.place(trayRight - 74, controlsY + (shutter - 44) / 2, 74, 44);
     this.#offerBook.place(9, 9, 26, 26);
     this.#offerGlyph.place(36, 9, 26, 26);
-    this.#offerCue.place(-20, 13, 17, 17);
+    this.#offerCue.place(mid + shutter / 2 + 7, controlsY + (shutter - 17) / 2, 17, 17);
     this.#offerLabel.placeAt(trayRight - Math.max(37, this.#offerLabel.width / 2), controlsY - 35);
 
     const print = this.#print.entry;
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
     const printW = Math.min(portrait ? 212 : 242, right - left - 16);
-    const judgeH = 66;
-    const imageH = Math.max(1, Math.min((printW - 12) / ratio, portrait ? 178 : 114, controlsY - top - 36 - judgeH - 37));
+    const judgeH = 70;
+    const imageH = Math.max(1, Math.min((printW - 12) / ratio, portrait ? 178 : 114, controlsY - top - 36 - judgeH - 57));
     const printH = imageH + 33;
     const resultH = judgeH + 5 + printH;
-    this.#result.place(trayRight - printW, controlsY - resultH - 9, printW, resultH);
+    this.#result.place(trayRight - printW, controlsY - resultH - 30, printW, resultH);
     this.#judging.place(0, 0, printW, judgeH);
     this.#criteria.parent!.place(0, 0, printW, judgeH);
     this.surface.kit.layer.resizeCard(this.#criteria, printW - 10, judgeH);
@@ -369,6 +370,7 @@ export class PhotoMode {
       if (this.#reviewTime >= STARS_AT && !this.#revealed) {
         this.#revealed = true;
         this.#print.revealStars(true);
+        this.#judging.motion().opacity.tune(0.21).to(1);
         if (score) {
           this.#spotlight = [WORDS.pictureScore, STRINGS.album.score(score.stars),
             ...printCriteria(score).map((value, i) => `${STRINGS.album.criteria[i]} ${Math.round(value * 100)} percent`)].join(". ");
@@ -384,7 +386,7 @@ export class PhotoMode {
         else motion.scale.tune(0.38, 0.91).to(this.#thumbnailScale);
       }
     }
-    const cue = this.surface.showingFocus && this.surface.focus.current === this.#shutter && this.#offerButton.focusable;
+    const cue = this.surface.showingFocus && this.surface.focus.current === this.#shutter && this.hasPrint;
     this.#offerCue.visible = cue;
     const offer = this.#offerButton;
     this.#offerLabel.show(offer.root.visible && (offer.hovered || offer.focused || this.#reviewing && this.#reviewTime >= SIGHTING_AT));
@@ -456,9 +458,9 @@ export class PhotoMode {
     const link = print && notebook ? print.assessment?.matches.find((id) => notebook.state.grants[id]?.[4]?.[0] === print.id) : undefined;
     this.#offer = print && notebook && !link ? photoOffer(print, notebook.state) : null;
     const offer = this.#offer;
-    const entry = offer?.entry ?? (link ? ENTRY_BY_ID[link] : undefined);
+    const entry = offer?.entry ?? ENTRY_BY_ID[link ?? print?.assessment?.matches[0] ?? ""];
     this.#judging.visible = !!print?.assessment;
-    this.#judging.opacity = this.#judging.motion().opacity.snap(this.#reviewing ? 1 : 0).value;
+    this.#print.previewGlyph = entry ? entryIcon(entry) : "home-album";
     this.#criteria.invalidate();
     this.#offerButton.root.visible = !!entry;
     this.#offerBook.image = this.surface.kit.icon(link ? "check" : "home-notebook");

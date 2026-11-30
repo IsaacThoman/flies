@@ -517,6 +517,8 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
+  readonly #momentEye = new THREE.Vector3();
+  readonly #momentRay = new THREE.Vector3();
   #momentCamera: THREE.PerspectiveCamera | null = null;
   #momentCameraman: Cameraman | null = null;
   #momentWorld: Life["world"] | null = null;
@@ -3847,7 +3849,11 @@ export class Game implements Shell {
     const long = pixelsLong(camera, p, FLY_LENGTH, rows);
     if (long < 12 || long > rows * 0.8) return false;
     this.#foodOcclusion ??= this.handsView.photoOcclusion();
-    return photoSight(camera, life.world, this.#foodOcclusion)(p);
+    const eye = this.#momentEye.setFromMatrixPosition(camera.matrixWorld);
+    const ray = this.#momentRay.subVectors(p, eye);
+    const distance = ray.length();
+    ray.multiplyScalar(1 / distance);
+    return !life.world.raycast(eye, ray, this.#hit, distance) && !this.#foodOcclusion(eye, ray, distance);
   }
 
   #frameBuildMoment(life: Life) {
