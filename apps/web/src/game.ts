@@ -122,6 +122,7 @@ import { FlyBook, flyBookBounds } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import type { RewardStage } from "./ui/notebook-rewards.ts";
+import type { RewardLane } from "./ui/shell/reward-lane.ts";
 import type { Picture } from "./journal/capture.ts";
 import { entryIcon, notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
@@ -306,6 +307,19 @@ export class Game implements Shell {
   readonly #notebookRewards = new NotebookRewards(this.uiKit, saveStore.legacy);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   readonly #rewardStage: RewardStage;
+  readonly #reserveCompany = (lane: Pick<RewardLane, "block">) => {
+    const camera = this.director.camera;
+    const { width, height } = this.shape.design;
+    const { count, neighbours } = this.life.crowd;
+    for (let i = 0; i < count; i++) {
+      const p = neighbours[i];
+      const middle = this.#photoAt.set(p.x, p.y + FLY_LENGTH / 4, p.z);
+      const r = pixelsLong(camera, middle, FLY_LENGTH, height) * 0.7;
+      const ndc = middle.project(camera);
+      if (Math.abs(ndc.z) >= 1 || !Number.isFinite(r)) continue;
+      lane.block((ndc.x + 1) * width / 2 - r, (1 - ndc.y) * height / 2 - r, 2 * r, 2 * r);
+    }
+  };
   /** A sighting's snapshot, for its print. */
   readonly #pictured = (entryId: string, picture: Picture | null) => this.#notebookRewards.picture(entryId, picture);
   #notebookScreen: NotebookScreen | null = null;
@@ -543,6 +557,7 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
+  #photoLift = 0;
   readonly #photoRotation = new THREE.Quaternion();
   readonly #momentEye = new THREE.Vector3();
   readonly #momentRay = new THREE.Vector3();
@@ -879,7 +894,7 @@ export class Game implements Shell {
     this.#waking = new WakingPill(this.uiKit);
     this.#hint = new WorldHint(this.uiKit);
     this.#hudLayout = hudLayout(display.frame);
-    this.#rewardStage = { show: false, now: 0, frame: this.shape, fly: this.#rewardFly, hud: this.#hudLayout, pictures: this.#pictures, controls: this.hud, pointing: false, holdingFood: false };
+    this.#rewardStage = { show: false, now: 0, frame: this.shape, fly: this.#rewardFly, hud: this.#hudLayout, pictures: this.#pictures, controls: this.hud, pointing: false, holdingFood: false, reserveCompany: this.#reserveCompany };
     this.#loadingLayout = loadingLayout(display.frame);
     // Nothing points on the Apple TV: nothing to record.
     this.overlay.hits.enabled = !!inputs.pointers;
@@ -2805,6 +2820,7 @@ export class Game implements Shell {
       this.#photoMode.layout(this.shape);
       this.#photoMode.enter(this.devices.pointing);
       this.#photoHintAt = -Infinity;
+      this.#photoLift = 0;
       this.#aim.active = false;
     } else if (this.#photoMode?.surface.root.visible) {
       this.photos.cancelSnap();
@@ -2990,7 +3006,7 @@ export class Game implements Shell {
       this.#establishView = null;
     }
     director.update(life.body, dt, inside);
-    if (this.nav.current === "photo") this.#clearPhotoView();
+    if (this.nav.current === "photo") this.#clearPhotoView(dt);
     this.#xray(dt, inside);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
@@ -4139,14 +4155,18 @@ export class Game implements Shell {
     return Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
   }
 
-  #clearPhotoView() {
+  #clearPhotoView(dt: number) {
     const { director, life } = this;
     if (director.pinned || this.#moving) return;
     const camera = director.camera;
     const model = this.fly.model;
     const airborne = !life.body.onFeet;
     const current = this.#photoPreview.score(camera, model, life.world, airborne, 0, this.#foodOcclusion)!;
-    if (!current.inFrame || current.visibility >= 0.99) return;
+    const clear = current.visibility >= 0.99;
+    if (!current.inFrame || clear && this.#photoLift < 0.01) {
+      this.#photoLift = 0;
+      return;
+    }
     const at = life.body.position;
     const focus = this.#momentEye.set(at.x, at.y + FLY_LENGTH * 0.3, at.z);
     const original = this.#momentRay.copy(camera.position);
@@ -4157,14 +4177,23 @@ export class Game implements Shell {
     const reach = Math.hypot(run, rise);
     const pitch = Math.atan2(rise, run);
     const rotation = this.#photoRotation.copy(camera.quaternion);
-    for (let tilt = Math.max(0.65, pitch + 0.18); tilt < 1.51; tilt += 0.18) {
+    // Keep the correction while the original view is blocked, then return
+    // gradually to the player's angle once the path clears.
+    const first = clear ? pitch + this.#photoLift * Math.exp(-dt / 0.25)
+      : Math.min(1.5, Math.max(0.65, pitch + Math.max(this.#photoLift, 0.18)));
+    for (let tilt = first; tilt < 1.51; tilt += 0.18) {
       const k = reach * Math.cos(tilt) / run;
       camera.position.set(focus.x + k * dx, focus.y + reach * Math.sin(tilt), focus.z + k * dz);
       camera.lookAt(focus);
       camera.updateMatrixWorld();
       const candidate = this.#photoPreview.score(camera, model, life.world, airborne, 0, this.#foodOcclusion)!;
-      if (candidate.inFrame && candidate.visibility >= 0.99) return;
+      if (candidate.inFrame && candidate.visibility >= 0.99) {
+        this.#photoLift = tilt - pitch;
+        return;
+      }
+      if (clear) break;
     }
+    this.#photoLift = 0;
     camera.position.copy(original);
     camera.quaternion.copy(rotation);
     camera.updateMatrixWorld();

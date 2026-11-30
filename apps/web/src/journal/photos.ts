@@ -25,6 +25,7 @@ export const ARRIVAL_DELAY = 3;
 export const ARRIVAL_WAIT = 60;
 type Pending = {
   moment: Moment;
+  subject: Moment;
   at: number;
   place: string;
   due: number;
@@ -93,10 +94,10 @@ export class Photos {
   }
 
   /** A sighting is already kept by its observer. Only the picture waits for a frame. */
-  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
+  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void, subject = moment) {
     const arrival = moment.kind === "place";
     this.#pending.push({
-      moment, at, place, target, onPicture, onMissed,
+      moment, subject, at, place, target, onPicture, onMissed,
       due: time + (arrival ? ARRIVAL_DELAY : 0),
       until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
       held: null, holds: 0, best: -Infinity, ready: false,
@@ -138,7 +139,7 @@ export class Photos {
       }
       if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
       const ranked = !p.target && phase === "rank";
-      const score = frame(p.target, ranked, p.moment, time === p.due);
+      const score = frame(p.target, ranked, p.subject, time === p.due);
       if (!score) continue;
       const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
       if (!rank) continue;

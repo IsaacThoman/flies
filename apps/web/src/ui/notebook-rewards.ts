@@ -77,6 +77,7 @@ export type RewardStage = {
   /** A Home button is on screen (a pointer): the stack sits beside it. */
   pointing: boolean;
   holdingFood: boolean;
+  reserveCompany?: (lane: Pick<RewardLane, "block">) => void;
 };
 
 export class NotebookRewards {
@@ -332,7 +333,18 @@ export class NotebookRewards {
     if (count) {
       const w = count * (DESTINATION_SIZE + DESTINATION_GAP) - DESTINATION_GAP;
       const home = stage.hud.home;
-      this.#dock!.place(home.x + home.w - w, this.#clearance(stage) + 4, w, DESTINATION_SIZE);
+      const right = home.x + home.w;
+      const x = right - w;
+      let y = this.#clearance(stage) + 4;
+      const stack = this.#stack!.root;
+      if (stack.visible && x < stack.x + NEWS_W && right > stack.x) y = Math.max(y, stack.y + NEWS_H + 12);
+      for (const picture of stage.pictures) {
+        const { alpha, corner, slot } = picture.placement;
+        if (alpha <= 0) continue;
+        const r = picture.at(corner, slot);
+        if (x < r.x + r.width && right > r.x && y < r.y + r.height && y + DESTINATION_SIZE > r.y) y = r.y + r.height + 8;
+      }
+      this.#dock!.place(x, y, w, DESTINATION_SIZE);
     }
   }
 
@@ -435,6 +447,7 @@ export class NotebookRewards {
     const h = (item.kind === "unlock" ? ENVELOPE_H : PRINT_H) + 2 * PAD;
     // The safe area is the television's title-safe area there.
     lane.begin(safe.left + 8, this.#clearance(stage) + 5, design.width - safe.right - 8, design.height - safe.bottom - 8, fly.x, fly.y, fly.radius);
+    if (item.kind === "print" && item.sighting.startsWith("company:")) stage.reserveCompany?.(lane);
     if (frame.coarse && controls) controls.reserveRewardSpace(lane);
     else {
       const hand = hud.handZone;

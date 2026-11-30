@@ -19,8 +19,8 @@ const STARS_AT = 0.36;
 const SIGHTING_AT = 0.65;
 function reviewLine(score: FramingScore) {
   const words = WORDS.review;
-  if (score.visibility < 0.99) return words.hidden;
   if (!score.inFrame) return words.cropped;
+  if (score.visibility < 0.99) return words.hidden;
   if (score.size < 0.4) return words.distant;
   if (score.sharpness < 0.4) return words.moving;
   if (score.facing < 0.35) return words.facing;
@@ -79,6 +79,7 @@ export class PhotoMode {
   readonly #fill: Scrim;
   readonly #knob: Scrim;
   readonly #flash: Scrim;
+  readonly #reviewShade: Scrim;
   readonly #back: IconBubble;
   readonly #shutter: IconBubble;
   readonly #result: Group;
@@ -149,6 +150,9 @@ export class PhotoMode {
     this.#zoomIn = new PhotoZoom(surface, "photo-near", WORDS.near, "plus", this.#finder, () => actions.zoom(-1));
     this.#track.radius = this.#fill.radius = 2;
     this.#knob.radius = 4;
+    this.#reviewShade = layer.add(new Scrim(0.04, 0.11, 0.18, 0.42), surface.content);
+    this.#reviewShade.opacity = 0;
+    this.#reviewShade.motion().opacity.tune(0.25);
     this.#flash = layer.add(new Scrim(0.93, 1, 1, 0), surface.content);
     this.#flash.motion().opacity.tune(0.22, 1);
     this.#back = new IconBubble(surface, "photo-back", { icon: "back" });
@@ -253,6 +257,7 @@ export class PhotoMode {
     this.#finder.place(0, 0, width, height);
     this.#vignette.place(0, 0, width, height);
     this.#flash.place(0, 0, width, height);
+    this.#reviewShade.place(0, 0, width, height);
     const arm = Math.min(27, safe.w * 0.07);
     const c = this.#corners;
     c[0].place(left, top, arm, 2);
@@ -301,10 +306,11 @@ export class PhotoMode {
     const resultH = printH + judgeH + 5;
     this.#result.originX = this.#resultOnLeft ? 0 : 1;
     this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - printW, controlsY - resultH - resultFoot, printW, resultH);
-    this.#judging.place(0, 0, printW, judgeH);
-    this.#criteria.parent!.place(0, 0, printW, judgeH);
-    this.surface.kit.layer.resizeCard(this.#criteria, printW, judgeH);
-    this.#criteria.place(0, 0, printW, judgeH);
+    const judgeW = Math.min(printW, 170);
+    this.#judging.place((printW - judgeW) / 2, 0, judgeW, judgeH);
+    this.#criteria.parent!.place(0, 0, judgeW, judgeH);
+    this.surface.kit.layer.resizeCard(this.#criteria, judgeW, judgeH);
+    this.#criteria.place(0, 0, judgeW, judgeH);
     this.#print.place(0, judgeH + 5, printW, printH);
     this.#thumbnailScale = Math.min(1, (portrait ? 61 : 96) / printW);
     this.#poseReview();
@@ -369,7 +375,7 @@ export class PhotoMode {
     const ry = (1 - y) * h / 2 - d / 2;
     const safe = this.#frame?.safe;
     // Keep the cue centred on the fly. Moving it in from a cut edge would point away from the fly.
-    ring.visible = safe !== undefined && this.#hint !== "hidden"
+    ring.visible = !this.#reviewLarge && safe !== undefined && this.#hint !== "hidden"
       && rx >= safe.left && ry >= safe.top && rx + d <= w - safe.right && ry + d <= h - safe.bottom;
     if (ring.visible) {
       ring.place(rx, ry, d, d);
@@ -419,10 +425,16 @@ export class PhotoMode {
     this.#offerLabel.show(offer.root.visible && (offer.hovered || offer.focused || this.#reviewing && this.#reviewTime >= SIGHTING_AT));
   }
 
-  #poseReview() {
+  get #reviewLarge() {
     const focused = this.surface.showingFocus && this.surface.focus.current === this.#print;
-    const large = this.hasPrint && (this.#reviewing || focused || this.#print.hovered);
+    return this.hasPrint && (this.#reviewing || focused || this.#print.hovered);
+  }
+
+  #poseReview() {
+    const large = this.#reviewLarge;
     this.#track.visible = this.#fill.visible = this.#knob.visible = !large;
+    for (const mark of this.#corners) mark.visible = !large;
+    this.#reviewShade.motion().opacity.to(large ? 1 : 0);
     if (!this.hasPrint) return;
     this.#judging.motion().opacity.tune(0.21).to(large && this.#revealed ? 1 : 0);
     const scale = this.#result.motion().scale;
@@ -434,7 +446,7 @@ export class PhotoMode {
   publish(data: DOMStringMap) {
     data.photoPrint = this.#print.entry?.id ?? "";
     data.photoReady = String(this.#print.ready);
-    data.photoReview = (this.#reviewing || this.#print.focused || this.#print.hovered) && this.hasPrint ? this.#revealed ? "score" : "print" : "";
+    data.photoReview = this.#reviewLarge ? this.#revealed ? "score" : "print" : "";
     data.photoOffer = this.#offer?.entry.id ?? "";
     data.photoNew = String(!!this.#offer?.fresh);
     const focus = this.surface.focus.current;

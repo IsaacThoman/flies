@@ -139,7 +139,7 @@ export class Witness {
       photos.record(
         { kind: moment?.kind === "place" ? "place" : "notebook", key: `notebook:${entry.id}`, label: entry.name },
         at, time, place, this.#followed ? null : this.#life,
-        onPicture, onMissed,
+        onPicture, onMissed, moment,
       );
     }
   }
