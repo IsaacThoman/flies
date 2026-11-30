@@ -3256,7 +3256,7 @@ export class Game implements Shell {
     if (a?.step !== "offer") return;
     if (this.hands.current.id === "feed") {
       this.#useTool();
-      // Round to its face, a little to the side it is already seen from: the fly and the sugar in front of it, for the meal.
+      // Round to its side, the side it is already seen from: its head and the sugar at its mouth, for the meal.
       const body = this.life.body;
       const side = Math.sin(this.director.yaw - body.yaw) >= 0 ? MEAL_SIDE : -MEAL_SIDE;
       if (this.hands.events.dropped) this.director.lookFrom(body.yaw + side);
