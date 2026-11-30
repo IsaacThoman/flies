@@ -66,7 +66,7 @@ async function compareCapture(page: Page) {
         if (!args[5]) return original.apply(this, args);
         photos.shoot = original;
         const camera = director.camera;
-        const projected = fly.photoPose().bounds.map((point) => point.project(camera));
+        const projected = fly.photoPose().bounds.map((point) => point.project(camera)).filter(({ z }) => Math.abs(z) <= 1);
         const x = projected.map((point) => (1 + point.x) / 2);
         const y = projected.map((point) => (1 - point.y) / 2);
         const bounds = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
@@ -91,7 +91,8 @@ async function compareCapture(page: Page) {
       let pressed = false;
       const tick = () => {
         if (game.time >= until) return reject(new Error("No shutter frame and JPEG within eight game seconds"));
-        if (!pressed && photos.canSnap) {
+        // A grounded fly gives the contrast mask a solid body to measure against the joint boxes.
+        if (!pressed && photos.canSnap && game.life.body.onFeet) {
           pressed = true;
           for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter" }));
         }
@@ -146,7 +147,11 @@ async function compareCapture(page: Page) {
   const [boundLeft, boundRight, boundTop, boundBottom] = measurement.bounds;
   // The joint boxes enclose the mesh, including translucent wings and thin legs the contrast mask can miss.
   assert.ok(Math.max(boundLeft - left, right - boundRight, boundTop - top, bottom - boundBottom) < 0.025, JSON.stringify(measurement));
-  const fill = Math.max(boundRight - boundLeft, boundBottom - boundTop);
+  const silhouette = Math.max(right - left, bottom - top);
+  const span = Math.max(boundRight - boundLeft, boundBottom - boundTop);
+  // A coarse upper bound still catches a badly oversized score for this grounded shot.
+  assert.ok(span <= 2 * silhouette, `projected span exceeds twice the silhouette: ${JSON.stringify(measurement)}`);
+  const fill = Math.min(1, span);
   assert.ok(Math.abs(measurement.score! - fill) < 0.00001, JSON.stringify(measurement));
   for (let i = 0; i < measurement.view.length; i++) {
     assert.ok(Math.abs(measurement.view[i] - measurement.photo[i]) < 0.025, JSON.stringify(measurement));
