@@ -32,12 +32,18 @@
 
 import { pressureLeftAlone } from "@fly/body";
 import type { DayPace, Sun } from "@fly/body";
+import { fromBase64, isBase64, toBase64 } from "./base64.ts";
 import type { Life } from "./life.ts";
 import { isPlaceId } from "./places/catalog.ts";
 import type { PlaceId } from "./places/catalog.ts";
 import { clockHours } from "./scene/light.ts";
 import { read, storage, writeText } from "./settings.ts";
 import type { Storage } from "./settings.ts";
+import { smellMemoryMap } from "./smell-memory-map.ts";
+import { readMemory } from "./smell-memory.ts";
+import type { SmellMemoryReading } from "./smell-memory.ts";
+
+export { fromBase64, toBase64 } from "./base64.ts";
 
 export const FLY_VERSION = 1;
 /** The most one fly's record may take, characters of JSON: a record any larger isn't saved, and the one before it stays. */
@@ -88,32 +94,8 @@ function readBody(saved: unknown): BodyState | null {
   return { hunger: saved.hunger, fullness: saved.fullness, thirst: unit(saved.thirst) ? saved.thirst : null, sleep: kept ? { pressure: sleep.pressure as number, pace: sleep.pace as DayPace } : null };
 }
 
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/** Bytes as base64, without the browser's btoa (which the Apple TV's JavaScript lacks). */
-export function toBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
-    out += BASE64[n >> 18] + BASE64[(n >> 12) & 63] + (i + 1 < bytes.length ? BASE64[(n >> 6) & 63] : "=") + (i + 2 < bytes.length ? BASE64[n & 63] : "=");
-  }
-  return out;
-}
-
-/** The bytes of base64, or null if it isn't base64. */
-export function fromBase64(text: string): Uint8Array | null {
-  if (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return null;
-  const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
-  const out = new Uint8Array((text.length / 4) * 3 - padding);
-  for (let i = 0, o = 0; i < text.length; i += 4) {
-    const n = (BASE64.indexOf(text[i]) << 18) | (BASE64.indexOf(text[i + 1]) << 12) | (Math.max(0, BASE64.indexOf(text[i + 2])) << 6) | Math.max(0, BASE64.indexOf(text[i + 3]));
-    for (const shift of [16, 8, 0]) if (o < out.length) out[o++] = (n >> shift) & 255;
-  }
-  return out;
-}
-
 function readLearned(saved: unknown): Learned | null {
-  return object(saved) && saved.v === LEARNED_VERSION && typeof saved.data === "string" && fromBase64(saved.data) ? { v: LEARNED_VERSION, data: saved.data } : null;
+  return object(saved) && saved.v === LEARNED_VERSION && typeof saved.data === "string" && isBase64(saved.data) ? { v: LEARNED_VERSION, data: saved.data } : null;
 }
 
 function readWhere(saved: unknown): Where | null {
@@ -133,13 +115,20 @@ export function mirroredFly(id: string): boolean {
 
 /** The fly in this place in line, as saved; or, if there is none or it can't be read, a new one, saved at once so that it is the same fly from now on. */
 export function loadFly(slot: number, now: number, make: () => string, store: Storage | null = storage()): FlyRecord {
+  const existing = readFly(slot, now, store);
+  if (existing) return existing;
+  const fly: FlyRecord = { id: make(), born: now, at: now, body: null, where: null, learned: null, others: {} };
+  saveFly(slot, fly, store);
+  return fly;
+}
+
+/** A slot that has lived here before, without creating a record for an empty slot. */
+export function readFly(slot: number, now: number, store: Storage | null = storage()): FlyRecord | null {
   const saved = read(store, KEY + slot);
   const v = saved?.v;
   const id = saved?.id;
   if (!saved || typeof v !== "number" || !Number.isInteger(v) || v < 1 || typeof id !== "string" || !/^[0-9a-f]{8,64}$/.test(id)) {
-    const fly: FlyRecord = { id: make(), born: now, at: now, body: null, where: null, learned: null, others: {} };
-    saveFly(slot, fly, store);
-    return fly;
+    return null;
   }
   const others: Record<string, unknown> = {};
   for (const key of Object.keys(saved)) if (!KNOWN.includes(key)) others[key] = saved[key];
@@ -195,7 +184,7 @@ export function liveAway(life: Life, seconds: number, from: number, sun: Sun) {
  * again, alone (a table sets its flies down itself) and the spot is still on
  * the table. Its sleep pressure is kept only at the pace it was built at: a
  * fly given another pace starts as sleepy as that pace leaves it, as when the
- * pace changes while it lives (Rhythm.setTime).
+ * pace changes while it lives (Rhythm.setTime). Returns the bytes passed to its brain.
  */
 export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
   const body = fly.body;
@@ -214,6 +203,7 @@ export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here:
   if (memory) void life.brain.importMemory?.(memory);
   const where = fly.where;
   if (alone && where && where.place === here && life.world.onTable(where.x, where.z)) life.setDown(where.x, where.z, where.yaw, where.y);
+  return memory;
 }
 
 /** Seconds between saves while the game runs: an app closed without warning loses no more than this. */
@@ -221,7 +211,9 @@ export const KEEP_EVERY = 30;
 
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
+  onMemory?: (life: Life, place: PlaceId, at: number, bytes: Uint8Array) => void;
   readonly #flies = new Map<number, FlyRecord>();
+  readonly #smells = new WeakMap<FlyRecord, readonly SmellMemoryReading[] | null>();
   readonly #make: () => string;
   readonly #store: Storage | null;
   #sinceSave = 0;
@@ -236,13 +228,20 @@ export class Remembered {
   arrive(slot: number, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
     const fly = loadFly(slot, now, this.#make, this.#store);
     life.mirror(mirroredFly(fly.id));
-    restore(fly, life, now, sun, here, alone);
+    const memory = restore(fly, life, now, sun, here, alone);
+    if (memory) this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
     this.#flies.set(slot, fly);
   }
 
   /** The fly in `slot`, while it lives. */
   get(slot: number) {
     return this.#flies.get(slot);
+  }
+
+  /** The last memory is scored on arrival and when a save's export answers. */
+  smellMemory(slot: number) {
+    const fly = this.#flies.get(slot);
+    return fly ? this.#smells.get(fly) ?? null : null;
   }
 
   /**
@@ -260,8 +259,12 @@ export class Remembered {
       // Not if another fly, or this one come again, has the slot by now: its record is newer.
       const current = this.#flies.get(slot);
       if (!memory || (current && current !== fly)) return;
-      fly.learned = { v: LEARNED_VERSION, data: toBase64(memory) };
+      const data = toBase64(memory);
+      const changed = fly.learned?.data !== data;
+      fly.learned = { v: LEARNED_VERSION, data };
+      this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
       saveFly(slot, fly, this.#store);
+      if (changed) this.onMemory?.(life, here, now, memory);
     });
   }
 

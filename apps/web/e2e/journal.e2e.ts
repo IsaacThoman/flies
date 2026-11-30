@@ -1,8 +1,8 @@
 // The fly's journal with the real brain: its first visit and first meal of
 // sugar (dropped at its mouth; whether it eats is its brain's choice, so the
-// drops are bounded), each kept with a picture taken as it happened, and a
-// photo taken with the Photo tool; the journal shows their pictures, and
-// after a reload they are all still there.
+// drops are bounded), each kept in the notebook and with a picture taken as
+// it happened, and a photo taken with the Photo tool. The journal shows their
+// pictures, and after a reload they are all still there.
 //
 //   node apps/web/e2e/journal.e2e.ts [--url http://localhost:5173/] [--shots dir]
 //
@@ -51,6 +51,24 @@ async function toRow(page: Page, id: string) {
   await waitFor(page, `focus=${id}`);
 }
 
+/** The fly can add other firsts between these pictures. Look for the wanted one in the viewer. */
+async function openPicture(page: Page, key: string) {
+  const entries = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.journal?.entries.length ?? 0);
+  for (;;) {
+    const state = await readState(page);
+    if (state.journalOpen === key) break;
+    const next = Number(state.journalFocus) + 1;
+    assert.ok(next < entries, `no ${key} in the picture viewer`);
+    await page.keyboard.press("ArrowRight");
+    await waitFor(page, `journalFocus=${next}`);
+  }
+  await waitFor(page, `journalOpen=${key},journalShown=1`);
+}
+
+const savedPictures = (page: Page) => page.evaluate(() =>
+  (globalThis as unknown as { __fly: Game }).__fly.journal!.entries.map((entry) => [entry.id, entry.size] as const),
+);
+
 const launch = new URL(url);
 launch.searchParams.set("alone", "");
 const { browser, page, errors } = await openGame({ url: launch.href, steady: true });
@@ -69,6 +87,7 @@ try {
 
   step("a first meal: sugar dropped at its mouth until its brain chooses to eat, kept with a picture of it eating");
   await waitFor(page, "tool=feed,variant=sugar");
+  const countBeforeMeal = Number((await readState(page)).notebookCount);
   let ate = false;
   for (let drop = 1; drop <= 8 && !ate; drop++) {
     await page.evaluate(() => {
@@ -84,6 +103,18 @@ try {
     console.log(`  drop ${drop}: sweet ${s.sweet}, feed ${s.feed}, meals ${s.meals}${ate ? ", kept in the journal" : ""}`);
   }
   assert.ok(ate, `eight drops of sugar and no first meal kept: ${await journal(page)}`);
+  await waitFor(page, `notebookCount>${countBeforeMeal}`);
+  const meal = await page.evaluate(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const grant = game.notebook.state.grants["meal:sugar"];
+    const picture = game.journal?.entries.find((entry) => entry.key === "meal:sugar");
+    return { grant, picture: picture?.id, fly: game.remembered.get(0)?.id };
+  });
+  assert.ok(meal.grant, "the notebook granted the meal");
+  assert.equal(meal.grant[1], meal.fly);
+  assert.equal(meal.grant[2], "picnic");
+  assert.ok(meal.picture);
+  assert.deepEqual(meal.grant[3], [meal.fly, meal.picture]);
   await shot(page, "first-meal-play");
 
   step("the Photo tool: Select takes the world as the camera shows it, without the HUD");
@@ -103,23 +134,26 @@ try {
   await waitFor(page, "screen=journal,journalShown>2");
   await shot(page, "journal");
   await page.keyboard.press("Enter");
-  await waitFor(page, "journalOpen=photo,journalShown=1");
+  await waitFor(page, "journalOpen~.,journalFocus=0");
+  await openPicture(page, "photo");
   await shot(page, "journal-photo");
-  await page.keyboard.press("ArrowRight");
-  await waitFor(page, "journalOpen=meal:sugar,journalShown=1");
+  await openPicture(page, "meal:sugar");
   await shot(page, "journal-meal");
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=journal,journalOpen=");
 
   step("after a reload, everything is still there, pictures and all");
   // Each picture was one frame's copy: none taken again, none taken while a first waited for the fly to be in view.
-  const state = await readState(page);
+  const state = await waitFor(page, "photos=idle pending 0 own 0");
   assert.equal(state.photosShots, state.pictures, "a frame copied for each picture, and no more");
-  const before = await journal(page);
+  const before = await savedPictures(page);
   await page.reload();
   await gameUp(page);
   await waitFor(page, "photos~^idle");
-  assert.equal(await journal(page), before, "the same entries");
+  const reopened = new Map(await savedPictures(page));
+  for (const [id, size] of before) assert.equal(reopened.get(id), size, `journal entry ${id} survived reload`);
+  const restoredMeal = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]);
+  assert.deepEqual(restoredMeal, meal.grant);
   await waitFor(page, "screen=title", 240_000);
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.open("journal"));
   await waitFor(page, "screen=journal,journalShown>2");

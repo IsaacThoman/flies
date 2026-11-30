@@ -59,7 +59,7 @@ test("making the Apple TV's picture of a first into a JPEG costs little, all of 
 });
 
 test("watching for the fly's firsts costs next to nothing a frame", async (t) => {
-  const life: { -readonly [K in keyof Lived]: Lived[K] } = { activity: "walking", meals: 0, takeOffs: 0, body: { mode: "walking", surface: { solid: -1 } }, world: { solids: [] }, senses: { tasting: { food: null } } };
+  const life: { -readonly [K in keyof Lived]: Lived[K] } = { activity: "walking", sweetBite: null, walkedOnto: -1, body: { events: { jumped: false } }, world: { solids: [] } };
   const found: Moment[] = [];
   const moments = new Moments(["flight", "groom", "climb", "escape", "sleep"]);
   // Tens of milliseconds of frames a sample.

@@ -259,7 +259,10 @@ outgoingLight += wave * 0.14;
         drip.visible = y > SAUCER.water; drip.position.set(SAUCER.x + 7, Math.max(SAUCER.water, y), SAUCER.z - 4);
         if (y <= SAUCER.water) {
           ripple(SAUCER.x + 7, SAUCER.z - 4, 0.65);
-          if (Math.hypot(around.fly.x - drip.position.x, around.fly.z - drip.position.z) < 2.5 && Math.abs(around.fly.y - SAUCER.water) < 2) around.felt.contacts.add(drip.position.x, around.fly.y + FLY_HEIGHT, drip.position.z, LEAK_DROP, 0.5);
+          if (Math.hypot(around.fly.x - drip.position.x, around.fly.z - drip.position.z) < 2.5 && Math.abs(around.fly.y - SAUCER.water) < 2) {
+            around.felt.contacts.add(drip.position.x, around.fly.y + FLY_HEIGHT, drip.position.z, LEAK_DROP, 0.5);
+            around.felt.rain = true;
+          }
           age = -1;
         }
       }

@@ -1,0 +1,198 @@
+// Per-fly observations made after Life steps. Events come from the actual
+// world and body, and dwell and movement are kept across frames in scalars.
+
+import { TABLE_RADIUS } from "@fly/world";
+import type { Piece, PieceKind } from "@fly/world";
+import type { Life } from "../life.ts";
+import type { PlaceId } from "../places/catalog.ts";
+import { CATALOG, ENTRY_BY_ID } from "./catalog.ts";
+import type { NotebookEntry } from "./catalog.ts";
+
+export type NotebookContext = {
+  place: PlaceId;
+  dayKey: string;
+  kit: readonly Piece[];
+  rain: boolean;
+  leaf: boolean;
+  bubble: boolean;
+  gust: boolean;
+  shadow: boolean;
+  snow: boolean;
+  featherFace: boolean;
+  swoop: boolean;
+  onFinger: boolean;
+  carried: boolean;
+  peers: readonly Life[];
+};
+
+type Emit = (entry: NotebookEntry) => void;
+
+const BY_PIECE = new Map<PieceKind, NotebookEntry>();
+const BY_SPOT = new Map<PlaceId, NotebookEntry>();
+for (const entry of CATALOG) {
+  const detector = entry.detector;
+  if (detector.kind === "piece") for (const kind of detector.pieces) BY_PIECE.set(kind, entry);
+  if (detector.kind === "support") BY_SPOT.set(detector.place, entry);
+}
+
+const EDGE_BAND = 12;
+const EDGE_START = (TABLE_RADIUS - EDGE_BAND) ** 2;
+const EDGE_END = TABLE_RADIUS ** 2;
+const CROSSING = TABLE_RADIUS * 1.5;
+const HIGH_RISE = 25;
+const NEAR = 8;
+const NEAR_DWELL = 0.5;
+const REST_DWELL = 2;
+const WALK_METRE = 1000;
+
+export class NotebookObserver {
+  readonly #found = new Set<string>();
+  #placement = -1;
+  #day = "";
+  #walked = 0;
+  #rest = 0;
+  #near = 0;
+  #asleep = false;
+  #edge = false;
+  #x = 0;
+  #y = 0;
+  #z = 0;
+  #onFeet = false;
+  #launchX = 0;
+  #launchY = 0;
+  #launchZ = 0;
+  #launched = false;
+  #powered = false;
+
+  watch(life: Life, context: NotebookContext, dt: number, emit: Emit) {
+    if (!(dt > 0)) return;
+    const { body } = life;
+    const { x, y, z } = body.position;
+    const onFeet = body.onFeet;
+    const placed = this.#placement !== life.placement;
+    const asleep = !!life.rhythm?.asleep;
+    const r2 = x * x + z * z;
+    const onEdge = onFeet && context.place === "picnic" && body.surface.solid === -1 && r2 >= EDGE_START && r2 < EDGE_END;
+    if (placed) {
+      this.#placement = life.placement;
+      this.#rest = this.#near = 0;
+      this.#asleep = this.#launched = this.#powered = false;
+      this.#edge = onEdge;
+      this.#onFeet = false;
+    }
+    if (this.#day !== context.dayKey) {
+      this.#day = context.dayKey;
+      this.#walked = 0;
+    }
+    if (onFeet && life.walkedStep > 0 && life.activity === "walking") {
+      this.#emit(ENTRY_BY_ID.walk, emit);
+      this.#walked += life.walkedStep;
+      if (this.#walked >= WALK_METRE) this.#emit(ENTRY_BY_ID["walk:metre"], emit);
+      if (onEdge && !this.#edge && !placed) this.#emit(ENTRY_BY_ID.edge, emit);
+    }
+    if (onFeet && life.walkedStep > 0 && life.activity === "backing" && body.groundSpeed < -0.2) this.#emit(ENTRY_BY_ID.backing, emit);
+    const onto = life.walkedOnto;
+    if (onFeet && onto >= 0 && context.onFinger && onto === body.surface.solid) this.#emit(ENTRY_BY_ID["finger:board"], emit);
+    if (onFeet && context.carried) this.#emit(ENTRY_BY_ID["finger:ride"], emit);
+    if (onFeet && (onto >= 0 || body.events.landed)) this.#support(life, context, onto >= 0 ? onto : body.surface.solid, emit);
+
+    if (body.events.jumped) {
+      this.#emit(life.intent.takeOffAhead > 0 ? ENTRY_BY_ID["takeoff:forward"] : ENTRY_BY_ID["takeoff:backward"], emit);
+      if (context.swoop) this.#emit(ENTRY_BY_ID.swoop, emit);
+    } else if (body.events.tookOff && this.#onFeet && !onFeet) {
+      this.#emit(ENTRY_BY_ID.ledge, emit);
+    }
+    if (body.events.tookOff && this.#onFeet) {
+      this.#launched = true;
+      this.#powered = false;
+      this.#launchX = this.#x;
+      this.#launchY = this.#y;
+      this.#launchZ = this.#z;
+    }
+    if (this.#launched) {
+      if (body.events.landed && onFeet && y - this.#launchY >= HIGH_RISE) this.#emit(ENTRY_BY_ID["land:high"], emit);
+      if (!onFeet && life.activity === "flying") this.#powered = true;
+      if (this.#powered && context.place === "picnic" && (x - this.#launchX) ** 2 + (z - this.#launchZ) ** 2 >= CROSSING ** 2) this.#emit(ENTRY_BY_ID["flight:crossing"], emit);
+      if (onFeet) this.#launched = false;
+    }
+    this.#x = x;
+    this.#y = y;
+    this.#z = z;
+    this.#edge = onEdge;
+    this.#onFeet = onFeet;
+
+    if (life.activity === "resting" && onFeet && !context.carried && life.walkedStep === 0 && Math.abs(body.turnRate) < 0.2) {
+      this.#rest += dt;
+      if (this.#rest >= REST_DWELL) this.#emit(ENTRY_BY_ID.rest, emit);
+    } else this.#rest = 0;
+    if (!asleep && this.#asleep && life.activity !== "waiting") this.#emit(ENTRY_BY_ID.wake, emit);
+    if (context.rain && asleep && this.#asleep && context.place === "picnic") this.#emit(ENTRY_BY_ID["sleep:rain"], emit);
+    this.#asleep = asleep;
+
+    this.#weather(context, emit);
+    if (context.featherFace) this.#emit(ENTRY_BY_ID["feather:face"], emit);
+    if (life.crowd.count || context.peers.length) this.#company(life, context.peers, dt, emit);
+    else this.#near = 0;
+  }
+
+  #support(life: Life, context: NotebookContext, solid: number, emit: Emit) {
+    if (solid < 0) return;
+    const world = life.world;
+    // The place's fixed solids are always first. A fixed crumb can share
+    // its name with a piece, but can never be indexed as one.
+    const base = world.place.solids.length - context.kit.length;
+    if (solid >= base) {
+      const piece = context.kit[solid - base];
+      if (piece) this.#emit(BY_PIECE.get(piece.kind), emit);
+      return;
+    }
+    const spot = BY_SPOT.get(context.place);
+    const detector = spot?.detector;
+    if (detector?.kind === "support" && world.solids[solid]?.name === detector.solid) this.#emit(spot, emit);
+  }
+
+  #weather(context: NotebookContext, emit: Emit) {
+    const picnic = context.place === "picnic";
+    if (context.rain && (picnic || context.place === "greenhouse")) this.#emit(ENTRY_BY_ID.rain, emit);
+    if (!picnic) return;
+    if (context.gust) this.#emit(ENTRY_BY_ID.gust, emit);
+    if (context.shadow) this.#emit(ENTRY_BY_ID.shadow, emit);
+    if (context.leaf) this.#emit(ENTRY_BY_ID["leaf:brush"], emit);
+    if (context.bubble) this.#emit(ENTRY_BY_ID.bubble, emit);
+    if (context.snow) this.#emit(ENTRY_BY_ID.snow, emit);
+  }
+
+  #company(life: Life, peers: readonly Life[], dt: number, emit: Emit) {
+    const { body, crowd } = life;
+    const p = body.position;
+    if (crowd.touch > 0) this.#emit(ENTRY_BY_ID["company:bump"], emit);
+    if (!this.#found.has("company:near")) {
+      let near = false;
+      for (let i = 0; i < crowd.count; i++) {
+        const n = crowd.neighbours[i];
+        if (Math.abs(n.y - p.y) < 2 && (n.x - p.x) ** 2 + (n.z - p.z) ** 2 <= NEAR ** 2) {
+          near = true;
+          break;
+        }
+      }
+      this.#near = near ? this.#near + dt : 0;
+      if (this.#near >= NEAR_DWELL) this.#emit(ENTRY_BY_ID["company:near"], emit);
+    }
+    const bite = life.sweetBite;
+    if (!bite || this.#found.has("company:meal")) return;
+    for (let i = 0; i < peers.length; i++) {
+      const peer = peers[i];
+      if (peer === life || peer.sweetBite !== bite) continue;
+      const n = peer.body.position;
+      if (Math.abs(n.y - p.y) >= 2 || (n.x - p.x) ** 2 + (n.z - p.z) ** 2 > NEAR ** 2) continue;
+      this.#emit(ENTRY_BY_ID["company:meal"], emit);
+      break;
+    }
+  }
+
+  #emit(entry: NotebookEntry | undefined, emit: Emit) {
+    if (!entry || this.#found.has(entry.id)) return;
+    this.#found.add(entry.id);
+    emit(entry);
+  }
+}

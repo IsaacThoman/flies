@@ -267,6 +267,8 @@ test("what its brain learned is kept with the fly: given back as it arrives, tak
   let learned = Uint8Array.of(1, 2, 3);
   const learner = () => ({ ...brain(), importMemory: async (m: Uint8Array) => (taken.push(m), true), exportMemory: async () => learned });
   const remembered = new Remembered(make, store);
+  const sighted: Uint8Array[] = [];
+  remembered.onMemory = (_life, _place, _at, bytes) => { sighted.push(bytes); };
   const first = new Life(createPicnic(), learner());
   remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
   assert.equal(taken.length, 0, "a new fly has nothing to give back");
@@ -274,6 +276,9 @@ test("what its brain learned is kept with the fly: given back as it arrives, tak
   await new Promise((resolve) => setTimeout(resolve, 0));
   const saved = JSON.parse(store.saved["flies.fly.0"]);
   assert.deepEqual(saved.learned, { v: LEARNED_VERSION, data: toBase64(learned) }, "saved again once the brain answered");
+  remembered.save(0, first, "picnic", NOON);
+  await Promise.resolve();
+  assert.deepEqual(sighted, [learned], "repeating the saved export is not a second observation");
 
   learned = Uint8Array.of(9);
   const again = new Remembered(make, store);
