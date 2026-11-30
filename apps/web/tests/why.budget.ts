@@ -17,6 +17,7 @@ import { explain } from "../src/why/pick.ts";
 import { CAPACITY, Clip, Recorder } from "../src/why/recorder.ts";
 import type { Recorded } from "../src/why/recorder.ts";
 import { ReplayView, glowSeries } from "../src/why/replay.ts";
+import { measureUi } from "./ui-budget.ts";
 
 const DT = 1 / 60;
 const FRAMES = 120_000;
@@ -171,26 +172,17 @@ test("720p replay moves the timeline and signals without repainting the readings
   assert.equal(clock.draws, summaryClockDraws, "the summary never repaints the hidden clock");
   assert.equal(still.draws, summaryDraws, "the summary never repaints its static card");
   view.toggleDetails();
-  const frames = 12_000;
-  for (let i = 0; i < 2_000; i++) step();
+  const frames = 14_400;
+  step();
   const draws = still.draws;
-  const ms = await measureBudget(t, () => {
-    const times: number[] = [], references: number[] = [];
-    for (let s = 0; s < SAMPLES; s++) {
-      const meter = new CpuMeter();
-      for (let lap = 0; lap < 4; lap++) {
-        for (let i = 0; i < frames / 4; i++) step();
-        meter.lap();
-      }
-      times.push(meter.ms / frames);
-      references.push(...meter.references);
-    }
-    return { value: median(times), references, samples: [times] };
+  for (let i = 1; i < frames * 2; i++) step();
+  const clockDraws = clock.draws;
+  const ms = await measureUi(t, step, frames, "Why replay").finally(() => {
+    assert.equal(still.draws, draws, "playback never repaints the large static card");
+    assert.ok(clock.draws > clockDraws, "seconds update as the replay plays");
+    assert.ok(rates.pw * rates.ph + clock.pw * clock.ph < 32_000, "only the figures can upload during playback");
   });
-  assert.equal(still.draws, draws, "playback never repaints the large static card");
-  assert.ok(clock.draws > 1, "seconds update as the replay plays");
-  assert.ok(rates.pw * rates.ph + clock.pw * clock.ph < 32_000, "only the figures can upload during playback");
   if (ms === undefined) return;
-  console.log(`  replay: ${(ms * 1000).toFixed(2)} M5 Pro CPU µs a frame`);
-  assert.ok(ms < 0.015, `${(ms * 1000).toFixed(2)} M5 Pro CPU µs a frame; budget 15`);
+  // Leave headroom above the initial hosted high of 10.19 µs.
+  assert.ok(ms < 0.013, `${(ms * 1000).toFixed(2)} M5 Pro CPU µs a frame; budget 13`);
 });
