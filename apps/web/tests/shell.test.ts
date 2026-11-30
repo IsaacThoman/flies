@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Card, Glass, HitMap, ICON_IDS, MOTION, Sprite, Target } from "@fly/ui";
-import { TV_FRAME } from "../src/display.ts";
+import { Card, Glass, HitMap, ICON_IDS, MOTION, Sprite, Target, SIZE } from "@fly/ui";
+import { TV_FRAME, frameFor } from "../src/display.ts";
 import { Notebook, UNLOCKS } from "../src/notebook/notebook.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
+import { BuildPalette } from "../src/ui/shell/build.ts";
 import { HomeScreen } from "../src/ui/shell/home.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
@@ -25,7 +26,7 @@ test("Ring slots expose the kinds they hold and each kind has artwork", () => {
   assert.deepEqual(SLOTS.map((_, i) => ids(i)), [
     ["sugar", "honey", "water", "coffee", "laced", "clear"],
     ["feather"], ["fingertip"], ["gentle", "strong"], ["ball"],
-    ["picture", "eyes", "inside", "why"], ["tile-blue", "tile-yellow", "crumb", "turn", "remove", "clear"],
+    ["follow", "eyes", "inside", "why"], [],
     ["clock", "morning", "noon", "golden", "dusk", "night"],
   ]);
   const scents = TOOLS.find(({ id }) => id === "feed")!.variants.filter((v) => "unlock" in v && v.unlock === "scent-drops");
@@ -39,12 +40,12 @@ test("Ring slots expose the kinds they hold and each kind has artwork", () => {
     assert.ok(ICON_IDS.includes(slot.icon));
     for (const kind of kinds(i)) {
       assert.ok(ICON_IDS.includes(kind.icon) && kind.icon !== "sparkle", kind.label);
-      assert.equal(slotOf(TOOLS[kind.tool].id, TOOLS[kind.tool].variants[kind.variant].id), i);
+      assert.equal(slotOf(TOOLS[kind.tool].id), i);
     }
   }
   for (const food of ["jam", "banana", "berry"]) assert.ok(ids(0).includes(food));
-  assert.equal(slotOf("place", "picnic"), -1);
-  assert.equal(slotOf("view", "follow"), -1);
+  assert.equal(slotOf("place"), -1);
+  assert.equal(kinds(slotOf("view"))[0].photo, true);
 });
 
 test("Ring arrows and compass aim take slots by Select or tap, and Back and the outside close it", () => {
@@ -141,7 +142,7 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
 });
 
 test("Home tiles grow before opening their screen, shrink on return, and Watch acts immediately", () => {
-  const targets = { fly: "fly-book", notebook: "notebook", album: "journal", places: "places", lessons: "soon", visit: "online", watch: "watch", settings: "settings" } as const;
+  const targets = { fly: "fly-book", notebook: "notebook", album: "album", places: "places", lessons: "lessons", visit: "online", watch: "watch", settings: "settings" } as const;
   for (const [id, target] of [...Object.entries(targets), ["visit", "soon"]] as [HomeTileId, string][]) {
     const { kit, layer, step, tap } = kitRig();
     const calls: string[] = [];
@@ -153,13 +154,13 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     home.show();
     const tick = (count?: number) => step((dt) => home.update(dt), count);
     tick();
-    assert.deepEqual(home.accessItems().map(({ id }) => id), Object.keys(targets));
-    home.access("missing");
+    assert.deepEqual(home.surface.describe().map(({ id }) => id), Object.keys(targets));
+    home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);
     if (id === "settings") {
       const { x, y, w, h } = home.tile(id).root;
       assert.equal(tap("home", x + w / 2, y + h / 2, (p) => home.point(p))?.id, id);
-    } else home.access(id);
+    } else home.surface.access({ id: id, action: "activate" });
     if (id === "watch") {
       assert.deepEqual(calls, ["watch"]);
       continue;
@@ -200,5 +201,30 @@ test("every Home tile is reachable by a pointer on TV, phone and tablet frames",
       assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, "home")?.hit.id, tile.id, name);
       if (frame.coarse) assert.ok(w * frame.unit >= 44, `${name}: ${tile.id}`);
     }
+  }
+});
+
+
+test("Build leaves thumb-sized targets inside the phone's safe area", () => {
+  for (const [width, height] of [[320, 568], [568, 320], [390, 844], [844, 390]]) {
+    const portrait = height > width;
+    const frame = frameFor(width, height, portrait
+      ? { top: 20, left: 0, bottom: 12, right: 0 }
+      : { top: 0, left: 24, bottom: 8, right: 24 }, true);
+    const { kit } = kitRig(frame);
+    const palette = new BuildPalette(kit);
+    palette.layout(frame, true);
+    const safe = safeRect(frame);
+    const tray = palette.palette.root.parent!;
+    assert.ok(palette.palette.root.w * 0.88 >= SIZE.target, "neighbouring pieces are targets too");
+    for (const action of [palette.exit, palette.undo, palette.redo, palette.bin]) {
+      const { x, y, w, h } = action.root;
+      assert.ok(w >= SIZE.target && h >= SIZE.target);
+      assert.ok(x >= safe.x && x + w <= safe.x + safe.w && y >= safe.y && y + h <= safe.y + safe.h);
+    }
+    if (portrait) {
+      assert.ok(tray.w >= safe.w - 16, "the palette spans the safe width");
+      assert.ok(palette.undo.root.y > tray.y + tray.h, "edit controls have their own row");
+    } else assert.ok(palette.undo.root.x >= tray.x + tray.w, "edit controls sit beside the palette");
   }
 });

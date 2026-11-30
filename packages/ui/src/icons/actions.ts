@@ -81,6 +81,13 @@ export const actions = {
   back: (g: Ctx) => arrow(g, Math.PI),
   home: house,
   undo: (g: Ctx) => curvedArrow(g, false),
+  redo: (g: Ctx) => {
+    g.save();
+    g.translate(100, 0);
+    g.scale(-1, 1);
+    curvedArrow(g, false);
+    g.restore();
+  },
   rotate: (g: Ctx) => curvedArrow(g, true),
   bin: (g: Ctx) => {
     poly(g, INK, [23, 38, 77, 38, 70, 86, 30, 86]);

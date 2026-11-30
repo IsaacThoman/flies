@@ -7,6 +7,13 @@ files for a static host serving the types below, including from a subfolder.
 Solo play needs no application server; tables with others need the room
 server ([online.md](online.md)).
 
+## Accessibility
+
+Add `?accessibility=1` to enable the semantic controls. Tab enters the controls, arrow keys move
+within tab groups and lists, and Escape goes back. The mirror follows the same controls and
+actions as the canvas. The game also reads the browser's Reduce Motion and font-size
+preferences.
+
 ## Building it
 
 ```sh

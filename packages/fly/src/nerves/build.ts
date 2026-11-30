@@ -29,7 +29,7 @@ export function restFrames(): Float32Array {
 }
 
 /**
- * Where each command group's somata are drawn on the fly standing at rest, in
+ * Where each readout group's somata are drawn on the fly standing at rest, in
  * its own units, seen from above as the panel sees them: x toward its left,
  * z forward. The drawing puts them here; a picture can mark them.
  */

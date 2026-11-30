@@ -14,7 +14,6 @@ import { Notebook } from "../src/notebook/notebook.ts";
 import { BLUEPRINT_IDS, BLUEPRINTS } from "../src/tools/blueprints.ts";
 import { Builder } from "../src/tools/build.ts";
 import type { BuildAction } from "../src/tools/build.ts";
-import { TOOLS } from "../src/tools/hands.ts";
 import { picnic } from "../src/places/picnic/index.ts";
 
 /** An open stretch of the picnic table, toward the lake. */
@@ -33,11 +32,6 @@ function setup(saved: Record<string, unknown> = {}) {
   };
   return { world, builder, kept, at, build };
 }
-
-test("the Build tool's kinds are the kit's pieces, then turning, taking away and clearing", () => {
-  const tool = TOOLS.find((t) => t.id === "build")!;
-  assert.deepEqual(tool.variants.map((v) => v.id), [...PIECE_KINDS, "turn", "remove", "clear"]);
-});
 
 test("a piece goes down where the hand is, on the grid, into the world the fly meets", () => {
   const { world, builder, build } = setup();
@@ -62,24 +56,19 @@ test("following the fly, a piece that has no room just in front of it goes on ou
   assert.equal(build("tile-red", -40, -185, false, fly), false);
 });
 
-test("Turn turns the piece under the hand an eighth at a time, and later pieces go down that way; Remove and Clear take them away", () => {
+test("the piece under the hand can turn an eighth at a time and be taken away", () => {
   const { builder, build, world } = setup();
   build("wall", OPEN.x, OPEN.z);
-  assert.ok(build("turn", OPEN.x + 5, OPEN.z));
+  assert.equal(builder.target({ ...OPEN, x: OPEN.x + 5 }), 0);
+  assert.equal(builder.rotatePiece(0, [], []), PlacementReason.Ok);
   assert.equal(builder.pieces[0].turns, 1);
-  assert.ok(build("turn", OPEN.x, OPEN.z + 0.3));
+  assert.equal(builder.rotatePiece(0, [], []), PlacementReason.Ok);
   assert.equal(builder.pieces[0].turns, 2);
-  // Along z now: the hand where its end was is on nothing.
-  assert.equal(build("turn", OPEN.x + 9, OPEN.z), false);
-  build("wall", OPEN.x + 30, OPEN.z);
-  assert.equal(builder.pieces[1].turns, 2);
+  assert.equal(builder.target({ ...OPEN, x: OPEN.x + 9 }), -1);
   assert.equal(build("remove", OPEN.x + 50, OPEN.z), false, "nothing there");
   assert.ok(build("remove", OPEN.x, OPEN.z));
-  assert.deepEqual(builder.pieces.map((p) => p.x), [OPEN.x + 30]);
-  assert.ok(build("clear", 0, 0));
   assert.deepEqual(builder.pieces, []);
   assert.equal(world.solids.length, PICNIC.solids.length);
-  assert.equal(build("clear", 0, 0), false, "nothing to clear");
 });
 
 test("no more than the most a place keeps", () => {
@@ -155,7 +144,7 @@ test("each piece is drawn on the world's shape of it: nothing drawn stands above
   }
 });
 
-test("undo and redo replay place, rotate, move, remove and clear in order, including saved builds", () => {
+test("undo and redo replay place, rotate, move and remove in order, including saved builds", () => {
   const { builder, world, kept, build, at } = setup();
   const states: Piece[][] = [[]];
   const record = () => states.push(builder.pieces.map((p) => ({ ...p })));
@@ -173,7 +162,7 @@ test("undo and redo replay place, rotate, move, remove and clear in order, inclu
   record();
   assert.ok(build("remove", x + 25, z));
   record();
-  assert.ok(build("clear", 0, 0));
+  assert.ok(build("remove", x, z + 40));
   record();
 
   const verify = (state: readonly Piece[]) => {
@@ -267,9 +256,9 @@ test("a live obstruction refuses history replay atomically and leaves it availab
   assert.equal(builder.pieces.length, 0);
   assert.ok(builder.canRedo);
   assert.ok(builder.redo([], []));
-  assert.ok(build("clear", 0, 0));
+  assert.ok(build("remove", x, z + 15));
   assert.equal(builder.undo([food], []), false);
-  assert.equal(builder.pieces.length, 0);
+  assert.equal(builder.pieces.length, 2);
   assert.ok(builder.canUndo);
   assert.ok(builder.undo([], []));
   assert.equal(builder.pieces.length, 3);
@@ -324,9 +313,9 @@ test("fit reasons distinguish geometry, the fly, food, capacity and being away",
   assert.equal(builder.aim.reason, PlacementReason.Food);
   assert.ok(builder.use("tile-blue", [], []), "the obstruction moved away");
   assert.equal(at("tile-blue", x, z).reason, PlacementReason.Overlap);
-  assert.ok(build("clear", 0, 0));
+  assert.ok(build("remove", x, z));
   assert.ok(at("tile-yellow", x, z).ok);
-  at("clear", x, z);
+  at("remove", x, z);
   assert.equal(at("tile-yellow", x, z).pieces.length, 1, "returning to a previous aim still has a ghost");
   const freeX = -160;
   for (let i = 0; i < 64 && builder.count < MAX_PIECES - 2; i++) build("tile-blue", -100 + i % 8 * 15, -250 + Math.floor(i / 8) * 15);
@@ -460,6 +449,7 @@ test("a blueprint ghost is one mesh and its vertices match the placed arrangemen
   const mesh = drawn[0] as THREE.Mesh;
   mesh.updateMatrixWorld();
   const positions = mesh.geometry.getAttribute("position");
+  const edge = mesh.geometry.getAttribute("ghostEdge");
   let index = 0;
   const vertex = new THREE.Vector3();
   const expected = new THREE.Vector3();
@@ -467,6 +457,7 @@ test("a blueprint ghost is one mesh and its vertices match the placed arrangemen
   for (const piece of aim.pieces) {
     const source = kitGeometries().get(piece.kind)!.getAttribute("position");
     for (let i = 0; i < source.count; i++) {
+      assert.equal(edge.getX(index), 0);
       vertex.fromBufferAttribute(positions, index++).applyMatrix4(mesh.matrixWorld);
       expected.fromBufferAttribute(source, i).applyAxisAngle(up, pieceAngle(piece));
       expected.x += piece.x;
@@ -474,6 +465,12 @@ test("a blueprint ghost is one mesh and its vertices match the placed arrangemen
       expected.z += piece.z;
       assert.ok(vertex.distanceTo(expected) < 1e-5);
     }
+    const firstEdge = index;
+    while (index < edge.count && edge.getX(index) === 1) {
+      vertex.fromBufferAttribute(positions, index++).applyMatrix4(mesh.matrixWorld);
+      assert.ok(Math.abs(vertex.y - piece.y - 0.075) < 1e-5, "the rim follows this part's resting height");
+    }
+    assert.ok(index > firstEdge, "every part has a visible footprint");
   }
   assert.equal(index, positions.count);
 });

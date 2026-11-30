@@ -23,7 +23,7 @@
 //
 // Needs the connectome (npm run brain:fetch) and a Playwright Chromium.
 
-import { framing, homeTile, pickSlot } from "./shell.ts";
+import { clickKit, framing, homeTile, pickSlot } from "./shell.ts";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -442,12 +442,14 @@ try {
   await waitFor(maker.page, "brain=running,screen=play", 120_000);
   await homeTile(maker.page, "visit", "online");
   // At home, New room comes first.
-  await waitFor(maker.page, "screen=online,onlineView=rooms,focus=new");
+  await waitFor(maker.page, "screen=online,onlineView=rooms");
   await keyTo(maker.page, "new", "ArrowDown");
   await maker.page.keyboard.press("Enter");
-  await waitFor(maker.page, "onlineView=new,focus=create");
-  await keyTo(maker.page, "name", "ArrowUp");
+  await waitFor(maker.page, "onlineView=new,focus=name");
   await typeInto(maker.page, "name", "Locked Lab", true);
+  await keyTo(maker.page, "locked", "ArrowDown");
+  await maker.page.keyboard.press("Enter");
+  await waitFor(maker.page, "visitLock=true");
   await keyTo(maker.page, "password", "ArrowDown");
   await typeInto(maker.page, "password", "fly paper");
   await keyTo(maker.page, "create", "ArrowDown");
@@ -463,13 +465,12 @@ try {
   const listed = await waitFor(guest.page, `screen=online,rooms~${lockedCode}:Locked Lab:picnic:1:1`, 10_000);
   const unlisted = new URL(link).searchParams.get("table")!;
   assert.ok(listed.rooms.split(";").every((r) => !r.startsWith(unlisted)), "the first two tabs' unlisted table isn't listed");
-  await keyTo(guest.page, `room:${lockedCode}`, "ArrowDown");
-  await guest.page.keyboard.press("Enter");
-  // With the keys in hand, the door's password is typed at once.
-  await waitFor(guest.page, "onlineView=door,typing=password");
-  await guest.page.keyboard.type("fly trap");
-  await guest.page.keyboard.press("Enter");
+  await clickKit(guest.page, `room:${lockedCode}`);
+  await waitFor(guest.page, "onlineView=door");
+  await typeInto(guest.page, "password", "fly trap");
   await waitFor(guest.page, "onlineView=door,note=wrong,table=", 10_000);
+  await guest.page.keyboard.press("Enter");
+  await waitFor(guest.page, "onlineView=door,note=,focus=password");
   await typeInto(guest.page, "password", "fly paper");
   const inside = await waitFor(guest.page, "online=joined,onlineView=room,roomName=Locked Lab", 20_000);
   assert.equal(inside.player, "2");
@@ -495,9 +496,8 @@ try {
   for (const tab of [one, two]) {
     await homeTile(tab.page, "visit", "online");
     await waitFor(tab.page, `screen=online,onlineView=rooms,rooms~^${EVERYONE}:Everyone:`, 10_000);
-    assert.deepEqual((await fly(tab.page, "g.screens.online.menu.items.map((i) => i.id)") as string[]).slice(0, 2), ["new", "code"], "no Go home at home");
-    await keyTo(tab.page, `room:${EVERYONE}`, "ArrowDown");
-    await tab.page.keyboard.press("Enter");
+    assert.equal(await fly(tab.page, "g.screens.online.accessSurface.describe().some((i) => i.id === 'home')"), false, "no Go home at home");
+    await clickKit(tab.page, `room:${EVERYONE}`);
   }
   const sat = await Promise.all([one, two].map((tab) => waitFor(tab.page, "brain=running,online=joined,everyone=yes,roomName=Everyone,visit=0", 60_000)));
   for (const tab of [one, two]) {
@@ -511,9 +511,8 @@ try {
   // Online says where it is, and lets it browse the rooms without leaving: Everyone's first, then each place's own.
   await homeTile(one.page, "visit", "online");
   await waitFor(one.page, "screen=online,onlineView=room");
-  assert.deepEqual(await fly(one.page, "g.screens.online.menu.items.map((i) => i.id)"), ["share", "rooms", "home"]);
-  await keyTo(one.page, "rooms", "ArrowDown");
-  await one.page.keyboard.press("Enter");
+  assert.equal(await fly(one.page, "g.screens.online.accessSurface.describe().some((i) => i.id === 'rooms')"), true);
+  await clickKit(one.page, "rooms");
   // Somewhere Everyone's room isn't now, by the clock.
   const [to, toName] = (await readState(one.page)).place === "lab" ? ["kitchen", "Kitchen counter"] : ["lab", "Lab bench"];
   const lab = seriesCode(seriesFor(to));
@@ -526,11 +525,9 @@ try {
   step("Visit changes to another place's room and leaves home unchanged; the other tab can follow it");
   await homeTile(one.page, "visit", "online");
   await waitFor(one.page, "onlineView=room");
-  await keyTo(one.page, "rooms", "ArrowDown");
-  await one.page.keyboard.press("Enter");
+  await clickKit(one.page, "rooms");
   await waitFor(one.page, "onlineView=rooms");
-  await keyTo(one.page, `room:${lab}`, "ArrowDown");
-  await one.page.keyboard.press("Enter");
+  await clickKit(one.page, `room:${lab}`);
   const inLab = await waitFor(one.page, `online=joined,everyone=yes,roomName=${toName},place=${to},moving=`, 240_000);
   assert.equal(await fly(one.page, "g.online.code"), lab);
   assert.equal(await fly(one.page, "g.settings.visit"), seriesFor(to), "it visits there now");
@@ -543,12 +540,11 @@ try {
 
   step("going home from Online: alone again, carried home, and not sat with anyone again, this launch or the next, until it visits");
   await waitFor(one.page, "screen=online,onlineView=room");
-  await keyTo(one.page, "home", "ArrowDown");
-  await one.page.keyboard.press("Enter");
+  await clickKit(one.page, "home");
   await waitUntil(one.page, "tab 0 alone", (s) => s.table === "" && !("online" in s), 5000);
   await waitUntil(two.page, "tab 0's fly gone from tab 1", (s) => !othersOf(s).some((o) => o.id === Number(inLab.player)), 5000);
   assert.equal(await fly(one.page, "g.settings.visit"), -1, "kept for the next launch");
-  await waitFor(one.page, "onlineView=rooms,focus=new");
+  await waitFor(one.page, "onlineView=rooms");
   await waitFor(one.page, "place=picnic,moving=", 240_000);
   await waitForGameTime(one.page, 3);
   assert.equal((await readState(one.page)).table, "", "still alone");

@@ -18,7 +18,11 @@ export class Gauge extends Widget {
   readonly #icon: Sprite | null;
   readonly #target: Target | null;
   readonly #amount: Spring;
+  #marker: Scrim | null = null;
+  #markedValue: number | null = null;
   #fillWidth = 0;
+
+  protected override describeContents() { return { kind: "meter" as const, min: 0, max: 100, value: Math.round(this.value * 100) }; }
 
   constructor(surface: Surface, id: string, { icon, color, value, focusable = false }: GaugeOptions, parent: Quad | null = null) {
     super(surface, id, parent, focusable);
@@ -54,6 +58,14 @@ export class Gauge extends Widget {
     this.#amount.to(unit(value));
   }
 
+  /** A reference point on the same scale as the moving fill. */
+  set marker(value: number | null) {
+    if (value === this.#markedValue) return;
+    this.#markedValue = value;
+    this.#marker ??= this.layer.add(new Scrim(0.09, 0.23, 0.36, 0.8), this.root);
+    this.#placeMarker();
+  }
+
   override update(dt: number) {
     if (this.#amount.settled) return;
     this.#amount.step(dt);
@@ -71,10 +83,21 @@ export class Gauge extends Widget {
     this.#fill.place(d + inset, trackY + inset, 0, Math.max(0, trackHeight - 2 * inset));
     this.#fillWidth = Math.max(0, w - d - 2 * inset);
     this.#sizeFill();
+    this.#placeMarker();
     if (this.#bubble) this.#bubble.place(0, (h - d) / 2, d, d).radius = d / 2;
     const picture = Math.round(d * 1.5 * SIZE.bubbleIcon / SIZE.bubble);
     this.#icon?.place((d - picture) / 2, (h - picture) / 2, picture, picture);
     this.#target?.place(0, 0, w, h);
+  }
+
+  #placeMarker() {
+    if (!this.#marker) return;
+    const value = this.#markedValue;
+    this.#marker.visible = value !== null && this.#fillWidth > 0;
+    if (value === null || !this.#marker.visible) return;
+    const x = this.#fill.x + this.#fillWidth * unit(value);
+    this.#marker.place(x - 0.75, this.#fill.y - 1, 1.5, this.#fill.h + 2);
+    this.#marker.radius = 0.75;
   }
 
   #sizeFill() {

@@ -4,6 +4,8 @@
 // make it overshoot or blow up, and retargeting one mid-flight keeps its
 // velocity: a card sent back where it came from turns round smoothly.
 
+import { SHORT_FADE, uiPreferences } from "../preferences.ts";
+
 const SETTLE = 1e-3;
 
 /**
@@ -17,10 +19,12 @@ export class Spring {
   velocity = 0;
   #omega = 0;
   #zeta = 1;
+  readonly #opacity: boolean;
 
-  constructor(value = 0, response = 0.35, damping = 1) {
+  constructor(value = 0, response = 0.35, damping = 1, opacity = false) {
     this.value = value;
     this.target = value;
+    this.#opacity = opacity;
     this.tune(response, damping);
   }
 
@@ -52,6 +56,17 @@ export class Spring {
   /** Moves on `dt` seconds. True while it is still moving. */
   step(dt: number): boolean {
     if (this.settled) return false;
+    if (uiPreferences.reduceMotion) {
+      const gap = this.target - this.value;
+      const change = dt / SHORT_FADE;
+      if (!this.#opacity || Math.abs(gap) <= change) {
+        this.snap(this.target);
+        return false;
+      }
+      this.value += Math.sign(gap) * change;
+      this.velocity = 0;
+      return true;
+    }
     const w = this.#omega;
     const x0 = this.value - this.target;
     const v0 = this.velocity;

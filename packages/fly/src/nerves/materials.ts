@@ -6,7 +6,7 @@
 // What lights a part is activity and nothing else. Its glow g (0 to 1, which
 // the game sets from a real firing rate) takes it from its tissue's colour
 // toward its role's (blue for sensory neurons, amber for the neurons between,
-// red for motor and neurosecretory ones) by (g / 0.35)², all the way at 0.35,
+// red for motor and neurosecretory ones, coral for dopamine) by (g / 0.35)², all the way at 0.35,
 // and it covers more of what is behind it as it does; and it gives off light
 // in that colour in proportion to g². The square keeps the low hum of
 // background activity close to the tissue's colour and lets a burst stand out
@@ -28,7 +28,7 @@ import type { FlyUniforms } from "../materials.ts";
 import { GLOW_SLOTS } from "./parts.ts";
 
 /** Each role's colour at full glow, linear. */
-export const ROLE_COLORS = { sensory: [0.1, 0.5, 1.0], central: [1.0, 0.6, 0.1], motor: [1.0, 0.12, 0.26] } as const;
+export const ROLE_COLORS = { sensory: [0.1, 0.5, 1.0], central: [1.0, 0.6, 0.1], motor: [1.0, 0.12, 0.26], dopamine: [1.0, 0.31, 0.16] } as const;
 /** The tissue's own colour, under the scene's light. */
 const TISSUE = "#456179";
 /**
@@ -73,7 +73,9 @@ vNerve = vec4(aInfo.x < -0.5 ? 0.0 : nerveGlow(aInfo.x), aInfo.y, aInfo.z, aInfo
  */
 const NERVE_DRAW = /* glsl */ `
 vec3 nerveHue(float role) {
-  return role < 0.5 ? ${vec3(ROLE_COLORS.sensory)} : role < 1.5 ? ${vec3(ROLE_COLORS.central)} : ${vec3(ROLE_COLORS.motor)};
+  if (role < 0.5) return ${vec3(ROLE_COLORS.sensory)};
+  if (role < 1.5) return ${vec3(ROLE_COLORS.central)};
+  return role < 2.5 ? ${vec3(ROLE_COLORS.motor)} : ${vec3(ROLE_COLORS.dopamine)};
 }
 vec4 nerveCover(vec3 tissue, vec4 nerve, float facing) {
   float lit = min(1.0, nerve.x * nerve.x / 0.1225);

@@ -3,13 +3,13 @@
   "sources": {
     "wasm.sh": "69f049b54d1491c364e3fadece32aac307c6660440dba92bf496f15df43d7002",
     "include/fly_brain.h": "98cb67503363728b65205b97f8dddd9562555e19335efd1d0284575ac134fc54",
-    "src/brain.cpp": "3941f1cc79bbc20e8a80d3fde2fa35909daad639d5ccea19dd2858f08479c50d",
+    "src/brain.cpp": "d87f09d1f6c87571733ebd8f99eb83cfc8a3d14356416de197baebebff5709b1",
     "src/connectome.cpp": "3b031b5f720cab29dd8ef10cf2e3e7c10c48935f09e497b6745ff83ffc49dd91",
     "src/eye_columns.cpp": "1b9f42e5ee735d25298c21b74177626eec263b8dde73db12d80e4538253fce70",
     "src/eyes.cpp": "c0bdef0c06c810eaba378c3a08ec09a999b6501210ccfbe9ecd250addc59588a",
     "src/fdlibm.cpp": "4420beeefa36941b85190d5dfa9fb59fa32dda57bef99e34162da6472c02aac6",
     "src/fly_brain.cpp": "e8a0459f53936e4786dd628c3599aca91ae25563e9cdf2e9e0f6431ddf8361fa",
-    "src/io.cpp": "6a8592f2b6a379dcf6b3e8f40487e9ffc564df0ee86d187545985988663b78ff",
+    "src/io.cpp": "9adaa1c959b72d08533ee5a1d3a17997e0049073bbb1a31c3ea32bbf5ec21a53",
     "src/json.cpp": "752d0e1d4753e314531d0d8dedacdfdb7773cf4eff72ea54b0eaa0d0b384aa5b",
     "src/learning.cpp": "d1e1b388d826c1bcdedc80b5b3fb1d8e510c1ddf741d20c70b24acf8b6e3f0cf",
     "src/modulation.cpp": "5cde2934d97aff7d9bc81c94536777659eb23a721843d8032f8969b057a7efc5",
@@ -21,13 +21,13 @@
     "src/state.cpp": "fcf598f0b461c84780243d3ee0466c0269fb9e660f51379b2668348fcffca2b8",
     "src/thermo.cpp": "a3c9492cc67b6fea96caa0028d0e80b871892c0551f7f58863dc4bdb81ee43f0",
     "src/vision.cpp": "e48118ae053271ebf2cafbc9e61c4c78f43caced303ca674cd70aee74f900d36",
-    "src/brain.hpp": "8cc1cb784602aa796eff431d3c8104d98823cbdbd6d38bf23d043cdc3a6d48f2",
+    "src/brain.hpp": "3b4bf536c412fe19c50a71c42d249cb13547cb9fc4ee179b6a056d5e334828c9",
     "src/connectome.hpp": "42e87e7ab8b8945d8e60424e8d01274aa674b401259f59512fe8a60d75b42321",
     "src/exact.hpp": "165c919429ef4b2bc7408b12b50a88b3004cda3f02a9e06d9ab20051a92391a1",
     "src/eyes.hpp": "c3a431a668700992f01f6570cca080f50996a9b95c6139781b6590911e8764ec",
     "src/fdlibm.hpp": "76ccd02de179a53355b44cb25de8d908980e21048cb28ac5ead603519147126c",
     "src/fly_brain_internal.hpp": "70567db81da1a283377674b68ad4c277b0b991579e3dfc8045f9f312aabdc0f8",
-    "src/io.hpp": "cb11f38710c1a6fc81ef5002412fd390d1d46799017f8d3abe6f9524b27b4d4a",
+    "src/io.hpp": "f65972c8ca5aa5fa70d75d43d4ed8987e51470a87ffa3aa620b31f02bb3ee337",
     "src/json.hpp": "c6502967fc9e32ab4bf1a2003f89c9d41e86847bbde9b2761d8e5e1e2df6948a",
     "src/learning.hpp": "39d8450e2a2e0bd2b568318489496f891133b85ec41ed2dd93d7425e49bbcdde",
     "src/leg_sensors.hpp": "265cb00d299e28af1b9662115a04cbf69e178394233990a9faef45d7dd10340d",
@@ -42,7 +42,7 @@
     "tools/harness.cpp": "7fa7b18819dc264901d1acd356c458b1bab9725c9db4cb50393ed1bc568d93a0"
   },
   "modules": {
-    "fly-brain.wasm": "1413f5b80c6d2ec7f1d757f793d4e7cb0168b429f2e35307adf6a04c637c416f",
-    "fly-brain-harness.wasm": "7682a38aa440e7df37349952ba00cad7cf6ee5bea73e0cc712982acc21239d46"
+    "fly-brain.wasm": "6f70712d69768abbebb1a689be40028b44fc2fd143dad2271da2c6307a7a266f",
+    "fly-brain-harness.wasm": "2feb6a0b5404493c0ebd6082b0e3c67431e03a4a59126bc76470948e580b1087"
   }
 }

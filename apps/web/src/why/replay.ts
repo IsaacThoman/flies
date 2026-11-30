@@ -1,146 +1,148 @@
-// "Why?": the last few seconds of the fly's nervous system played back slowly,
-// with the neurons its last action's command is read from marked, and the
-// senses and the regions where senses come in that rose before it picked out:
-// while something is marked, the rest of the drawing glows at DIM of what was
-// recorded, so that what is marked stands out. The drawing is the corner panel's
-// (nerves/panel.ts), larger, glowing from the recording instead of the live
-// brain; beside it, the In and out bars (stats/panel.ts) as they were, and
-// under them a timeline of the marked neurons' and senses' recordings with the
-// moment the body acted on it, which the player can scrub. Only what was
-// recorded is shown: no words but names and units.
-//
-// Two draws while it shows, none otherwise: the nervous system's geometry,
-// whose first two triangles carry the glass, and over it a quad with the
-// card's words, bars, timeline and the rings round the marked somata (a canvas
-// drawn again at most REDRAWS times a second while it plays, over a copy of
-// the parts that don't move). The live fly goes on behind it: this is a copy
-// of what was kept when it was asked for.
-
 import * as THREE from "three";
 import { REGIONS } from "@fly/brain";
 import { COMMAND_ORDER } from "@fly/contracts";
 import { NERVE_PARTS, SOMA_GROUPS, createNervesPanelMaterial, somaPlaces } from "@fly/fly";
 import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
-import { glassPanel, roundedRect, text } from "@fly/ui";
-import { TV_FRAME, pixelsPerUnit } from "../display.ts";
+import { COLOR, Group, RADIUS, Scrim, SlideTrack, TYPE, frostedPane, measure, roundedRect, uiPreferences, write } from "@fly/ui";
+import type { Card, SemanticCommand, Sprite, UiLayer, WidgetSemantics } from "@fly/ui";
+import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 import { NerveGlow, glowTarget } from "../nerves/glow.ts";
 import { NERVES_VIEW } from "../nerves/panel.ts";
 import { partRegions } from "../nerves/regions.ts";
-import { BAR, COMMANDS, HZ, HZ_UNIT, IN_COLOR, IN_HEADING, NAME, OUT_COLOR, OUT_HEADING, RATE, ROW, SENSES, SIGNAL_LABEL, STATS_FS, STATS_VS, SUB, bar } from "../stats/panel.ts";
+import { COMMANDS, SENSES } from "../stats/panel.ts";
 import { hudLayout, safeRect } from "../ui/layout.ts";
-import type { HudLayout } from "../ui/layout.ts";
+import type { HudLayout, Rect } from "../ui/layout.ts";
 import { AFTER, explain } from "./pick.ts";
 import type { Why } from "./pick.ts";
 import { AT, CAPACITY, Clip, SAMPLE_HZ } from "./recorder.ts";
-import type { Recorder } from "./recorder.ts";
+import type { Action, Recorder } from "./recorder.ts";
 
-/** It plays at a quarter of the fly's time, holds the end this long (s), and after a scrub waits this long (s) before playing on. */
 export const SLOW = 0.25;
 const END_HOLD = 1.2;
 const SCRUB_HOLD = 1.5;
-/** The most times a second the card is drawn again. */
-const REDRAWS = 15;
-/** Seconds to come in; it goes at once. */
 const FADE_IN = 0.2;
-/** Design units per body length in its picture, at full size: a quarter bigger than the corner panel's. */
-const SCALE = 437.5;
-const IN_WIDTH = NAME.in + BAR.width;
-const OUT_WIDTH = NAME.out + BAR.width + HZ;
-const APART = 14;
-const COLUMNS = IN_WIDTH + APART + OUT_WIDTH;
-const IN_ROWS = SUB + SENSES.length * ROW;
-const LINE_HEIGHT = 53;
 /** What the unmarked parts glow at, as a share of their recorded glow, while something is marked. */
 export const DIM = 0.35;
-/** The biggest it is drawn, as a share of its full size. */
-const LARGEST = 1.6;
 
-type Rect = { x: number; y: number; w: number; h: number };
-/** Each command's neurons, by their place in SOMA_GROUPS, in COMMANDS order. */
+const PAD = 12;
+const GAP = 8;
+const HEAD = 20;
+export const REPLAY_ROW = 17;
+const NAME = 76;
+const BAR = 36;
+const SENSE_WIDTH = NAME + BAR + 4;
+const RATE_WIDTH = 56;
+const COMMAND_WIDTH = NAME + BAR + RATE_WIDTH + 6;
+const GRAPH_H = 35;
+const TRACK_H = 18;
+const LINE_H = HEAD + GRAPH_H + TRACK_H;
+const TRACK_PAD = TRACK_H / 2;
+const LARGEST = 1.35;
+
+const INPUT_COLOR = "#206c89";
+const OUTPUT_COLOR = "#9a5021";
+const INPUT_RGB = [0.125, 0.424, 0.537] as const;
+const OUTPUT_RGB = [0.604, 0.314, 0.129] as const;
+const LABEL = { size: TYPE.min } as const;
+const RATE = { size: TYPE.min, align: "right" } as const;
+const ORDER = COMMANDS.map((c) => COMMAND_ORDER.indexOf(c.key));
+const ACTION_LABEL: Record<Action, string> = {
+  takeoff: "Take-off", feed: "Feeding", back: "Backing up", groom: "Grooming", sing: "Singing",
+  turnLeft: "Turning left", turnRight: "Turning right", walk: "Walking",
+};
 const RATE_GROUPS = COMMANDS.map((c) => c.rates.map((rate) => SOMA_GROUPS.findIndex((g) => g.rate === rate)));
 
-/**
- * Where everything is on the card, in its design units at full size, and its
- * picture's design units per body length: the picture beside the bars with the
- * timeline under them ("wide"); over them, on a narrow screen ("tall"); or, on
- * a short one, smaller, as tall as the senses, with the timeline under the
- * commands ("low").
- */
-export type CardShape = { width: number; height: number; picture: Rect; scale: number; inX: number; outX: number; top: number; line: Rect };
+type Column = { x: number; y: number; from: number; count: number };
+export type CardShape = { width: number; height: number; picture: Rect; scale: number; inputs: Column[]; out: Rect; line: Rect };
 export type CardKind = "wide" | "tall" | "low";
 export const CARD_KINDS: readonly CardKind[] = ["wide", "tall", "low"];
 
-const pictureOf = (scale: number): Rect => ({ x: 10, y: 12, w: 2 * NERVES_VIEW.halfWidth * scale, h: (NERVES_VIEW.top - NERVES_VIEW.bottom) * scale });
+function pictureOf(h: number): Rect {
+  return { x: PAD, y: PAD, w: h * (2 * NERVES_VIEW.halfWidth) / (NERVES_VIEW.top - NERVES_VIEW.bottom), h };
+}
 
+function columns(x: number, y: number, count: number, step: number): Column[] {
+  const rows = Math.ceil(SENSES.length / count);
+  return Array.from({ length: count }, (_, i) => ({ x: x + i * step, y, from: i * rows, count: Math.min(rows, SENSES.length - i * rows) }));
+}
+
+/** Wide gives the anatomy the full height. Tall puts it next to the commands and gives the senses their own two columns. Low splits the senses in three. */
 export function cardShape(kind: CardKind): CardShape {
-  if (kind === "wide") {
-    const picture = pictureOf(SCALE);
-    const x = picture.x + picture.w + APART;
-    const lineY = 12 + IN_ROWS + 12;
-    return { width: x + COLUMNS + 10, height: picture.y + picture.h + 10, picture, scale: SCALE, inX: x, outX: x + IN_WIDTH + APART, top: 12, line: { x, y: lineY, w: COLUMNS, h: picture.y + picture.h - lineY } };
+  const outH = HEAD + COMMANDS.length * REPLAY_ROW;
+  const inH = HEAD + Math.ceil(SENSES.length / (kind === "low" ? 3 : 2)) * REPLAY_ROW;
+  let picture: Rect, inputs: Column[], out: Rect, line: Rect, width: number;
+  if (kind === "tall") {
+    picture = pictureOf(outH);
+    out = { x: picture.x + picture.w + GAP, y: PAD, w: COMMAND_WIDTH, h: outH };
+    width = out.x + out.w + PAD;
+    const inY = PAD + outH + GAP;
+    // Spread the two wells across the space under the anatomy and commands.
+    inputs = columns(PAD, inY, 2, (width - 2 * PAD) / 2);
+    line = { x: PAD, y: inY + inH + GAP, w: width - 2 * PAD, h: LINE_H };
+  } else if (kind === "low") {
+    picture = pictureOf(Math.max(outH, inH + GAP + LINE_H));
+    const x = picture.x + picture.w + GAP;
+    const inputW = 3 * SENSE_WIDTH + 2 * GAP;
+    inputs = columns(x, PAD, 3, SENSE_WIDTH + GAP);
+    out = { x: x + inputW + GAP, y: PAD, w: COMMAND_WIDTH, h: outH };
+    width = out.x + out.w + PAD;
+    line = { x, y: PAD + inH + GAP, w: inputW, h: LINE_H };
+  } else {
+    picture = pictureOf(inH + GAP + LINE_H);
+    const x = picture.x + picture.w + GAP;
+    inputs = columns(x, PAD, 2, SENSE_WIDTH + GAP);
+    out = { x: x + 2 * (SENSE_WIDTH + GAP), y: PAD, w: COMMAND_WIDTH, h: outH };
+    width = out.x + out.w + PAD;
+    line = { x, y: PAD + inH + GAP, w: width - PAD - x, h: LINE_H };
   }
-  if (kind === "low") {
-    const scale = IN_ROWS / (NERVES_VIEW.top - NERVES_VIEW.bottom);
-    const picture = pictureOf(scale);
-    const inX = picture.x + picture.w + APART, outX = inX + IN_WIDTH + APART;
-    const lineY = 12 + SUB + COMMANDS.length * ROW + 8;
-    return { width: outX + OUT_WIDTH + 10, height: 12 + IN_ROWS + 10, picture, scale, inX, outX, top: 12, line: { x: outX, y: lineY, w: OUT_WIDTH, h: 12 + IN_ROWS - lineY } };
-  }
-  const picture = pictureOf(SCALE);
-  const width = 20 + COLUMNS;
-  picture.x = (width - picture.w) / 2;
-  const top = picture.y + picture.h + 10;
-  const lineY = top + IN_ROWS + 12;
-  return { width, height: lineY + LINE_HEIGHT + 10, picture, scale: SCALE, inX: 10, outX: 10 + IN_WIDTH + APART, top, line: { x: 10, y: lineY, w: COLUMNS, h: LINE_HEIGHT } };
+  const height = Math.max(line.y + line.h, picture.y + picture.h, out.y + out.h) + PAD;
+  return { width, height, picture, scale: picture.h / (NERVES_VIEW.top - NERVES_VIEW.bottom), inputs, out, line };
 }
 
-export type CardLayout = { shape: CardShape; scale: number; rect: { x: number; y: number; width: number; height: number }; panel: { width: number; height: number }; origin: { x: number; y: number }; ppu: { x: number; y: number } };
+const SHAPES = CARD_KINDS.map(cardShape);
 
-/**
- * Where the card goes: in the room the picture through the fly's eyes has
- * (between the caption and the tool's label), as large as fits, with its
- * picture beside the bars or, where that comes out larger, over them.
- */
-export function cardLayout(frame: Frame, hud: HudLayout = hudLayout(frame)): CardLayout {
+/** Small touch screens give the replay the top edge, and put Home by the carousel. */
+export function replayUsesTop(frame: Frame) {
+  return frame.coarse && frame.design.height * frame.unit < 630;
+}
+
+export function cardLayout(frame: Frame, hud: HudLayout = hudLayout(frame)) {
   const a = safeRect(frame);
-  const top = Math.max(a.y + a.h * 0.11, hud.topClear);
-  const bottom = Math.min(a.y + a.h * 0.73, hud.handZone.y - 12);
-  const room = { w: a.w * 0.84, h: Math.max(1, bottom - top) };
-  let best = { shape: cardShape("wide"), scale: 0 };
-  for (const kind of CARD_KINDS) {
-    const shape = cardShape(kind);
-    const scale = Math.min(LARGEST, room.w / shape.width, room.h / shape.height);
-    if (scale > best.scale) best = { shape, scale };
+  const topEdge = replayUsesTop(frame);
+  const side = SHAPES[1];
+  const sideRight = a.x + a.w - 16;
+  const sideScale = frame === TV_FRAME || topEdge ? 0 : Math.min(
+    LARGEST,
+    (sideRight - hud.hand.x - hud.hand.w - GAP) / side.width,
+    (a.y + a.h - 16 - hud.topRight) / side.height,
+  );
+  const dock = sideScale >= 0.65 && sideScale * frame.unit * TYPE.min >= TYPE.min;
+  const top = topEdge ? a.y + GAP : Math.max(a.y + a.h * 0.11, hud.topClear);
+  const bottom = topEdge ? hud.handZone.y - GAP : Math.min(a.y + a.h * 0.76, hud.handZone.y - GAP);
+  const room = { w: a.w * (frame.coarse ? 0.91 : 0.84), h: Math.max(1, bottom - top) };
+  let shape = dock ? side : SHAPES[0], scale = dock ? sideScale : 0;
+  if (!dock) {
+    for (const candidate of SHAPES) {
+      const fit = Math.min(LARGEST, room.w / candidate.width, room.h / candidate.height);
+      if (fit > scale) {
+        shape = candidate;
+        scale = fit;
+      }
+    }
   }
-  const { shape } = best;
-  const scale = Math.max(0.05, best.scale);
+  scale = Math.max(0, scale);
   const width = shape.width * scale, height = shape.height * scale;
-  const rect = { x: a.x + (a.w - width) / 2, y: top + (room.h - height) / 2, width, height };
-  const ppu = pixelsPerUnit(frame);
-  return { shape, scale, rect, panel: { width: Math.round(width * ppu.x), height: Math.round(height * ppu.y) }, origin: { x: Math.round(rect.x * ppu.x), y: Math.round(rect.y * ppu.y) }, ppu };
+  const x = dock ? sideRight - width : a.x + (a.w - width) / 2;
+  const y = dock ? hud.topRight : top + (room.h - height) / 2;
+  const rect = { x, y, width, height };
+  // The chart and track are one touch target. Use its heading too when the
+  // graph needs a little more height to give a finger 44 CSS pixels.
+  const pointTop = shape.line.y + Math.max(0, Math.min(HEAD, shape.line.h - (frame.coarse && scale > 0 ? 44 / (scale * frame.unit) : 0)));
+  return { shape, scale, rect, pointTop };
 }
 
-/** Each command group's somata, design units on the card's picture at full size. */
-function markersOn({ picture, scale }: CardShape) {
-  return somaPlaces().map((group) => group.points.map(([x, z]) => ({ x: picture.x + picture.w / 2 - x * scale, y: picture.y + NERVES_VIEW.top * scale - z * scale })));
-}
-
-/** A canvas's texture, texel for pixel: the card is placed on whole pixels. */
-function canvasTexture(canvas: HTMLCanvasElement) {
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.NearestFilter;
-  texture.magFilter = THREE.NearestFilter;
-  texture.generateMipmaps = false;
-  return texture;
-}
-
-/**
- * Each part's glow through the clip into `out` (`parts` a sample), as the
- * live display would have shown it: the same envelope (nerves/glow.ts), run
- * over the recorded rates from the clip's start, which is taken as it stood
- * rather than lit up from dark. Once, when Why? is asked for.
- */
+/** Each part's recorded rate goes through the same glow envelope as the live panel. */
 export function glowSeries(clip: Clip, out: Float32Array, parts: number) {
   const scratch = new Float32Array(parts);
   const glow = new NerveGlow(scratch);
@@ -154,175 +156,209 @@ export function glowSeries(clip: Clip, out: Float32Array, parts: number) {
   }
 }
 
-/** Seconds as the timeline says them, from when the body acted: −0.40 s. */
 export const fromOnset = (seconds: number) => `${seconds < -0.005 ? "−" : seconds > 0.005 ? "+" : ""}${Math.abs(seconds).toFixed(2)} s`;
 
+/** The chart reserves the rest of the second after an onset that has only just happened. */
+function timelineSpan(why: Why) {
+  const end = why.onset >= 0 ? Math.max(why.to - 1, why.onset + AFTER * SAMPLE_HZ) : why.to - 1;
+  return Math.max(1, end - why.from);
+}
+
+function timeX(line: Rect, why: Why, sample: number) {
+  return line.x + TRACK_PAD + (line.w - 2 * TRACK_PAD) * (sample - why.from) / timelineSpan(why);
+}
+
+/** A pointer on the chart or thumb seeks only among samples actually recorded. */
+export function replaySeek(layout: ReturnType<typeof cardLayout>, why: Why, x: number, y: number) {
+  const { line } = layout.shape, scale = layout.scale;
+  if (scale <= 0) return null;
+  const localX = (x - layout.rect.x) / scale, localY = (y - layout.rect.y) / scale;
+  if (localX < line.x || localX > line.x + line.w || localY < layout.pointTop || localY > line.y + line.h) return null;
+  const fraction = (localX - line.x - TRACK_PAD) / (line.w - 2 * TRACK_PAD);
+  return Math.min(Math.max(why.from, why.to - 1), Math.max(why.from, why.from + fraction * timelineSpan(why)));
+}
+
+/** Changes in the playhead move quads. Only the small text cards can need a new atlas upload. */
 export class ReplayView {
-  /** Drawn with the overlay (the game adds both to the overlay's scene), before the menus and hints: its nervous system on its glass, and the card over it. */
   readonly mesh: THREE.Mesh;
-  readonly card: THREE.Mesh;
+  readonly card: Group;
+  readonly #ui: UiLayer;
   readonly #uniforms: NervesPanelUniforms;
-  readonly #cardMaterial: THREE.ShaderMaterial;
-  readonly #glass: HTMLCanvasElement;
-  #glassTexture: THREE.CanvasTexture;
-  /** The glow it draws with, its own: the live fly's goes on in the X-ray and the corner. */
+  readonly #glass = document.createElement("canvas");
+  #glassTexture: THREE.CanvasTexture | null = null;
   readonly #glow: { value: Float32Array };
   readonly #clip = new Clip();
-  /** Each part's glow at each sample of the clip, worked out once when it is asked for, and how much of it each part shows (DIM, or all of it where marked). */
   readonly #series: Float32Array;
   readonly #shown: Float32Array;
   readonly #partRegion = partRegions();
   readonly #somaPart = SOMA_GROUPS.map((g) => NERVE_PARTS.findIndex((p) => p.id === g.id));
-  readonly #canvas: HTMLCanvasElement;
-  readonly #still: HTMLCanvasElement;
-  #texture: THREE.CanvasTexture;
-  #layout: CardLayout = cardLayout(TV_FRAME);
-  #markers = markersOn(cardShape("wide"));
-  #why: Why = explain(this.#clip);
-  /** Where it is in the clip (samples, fractional), how long it holds there (s), and how much of it shows. */
+  #layout = cardLayout(TV_FRAME);
+  #backdropDirty = true;
+  #why = explain(this.#clip);
   #at = 0;
   #hold = 0;
-  #since = 1;
-  #drawnAt = -1;
-  alpha = 0;
+  #playback: boolean | undefined;
+  #sample = -1;
+  #clock = "";
+  readonly #rates = Array.from(COMMANDS, () => "");
+  readonly #senses: Scrim[] = [];
+  readonly #commands: Scrim[] = [];
+  readonly #somata = somaPlaces();
+  readonly #rings: Sprite[][] = [];
+  #still: Card | null = null;
+  #ratesCard: Card | null = null;
+  #clockCard: Card | null = null;
+  #slider: SlideTrack | null = null;
+  #playhead: Scrim | null = null;
 
-  constructor(nerves: FlyNervesModel) {
+  constructor(nerves: FlyNervesModel, ui: UiLayer) {
+    this.#ui = ui;
+    this.card = ui.add(new Group());
+    this.card.visible = false;
+    this.card.opacity = 0;
     this.#glow = { value: new Float32Array(nerves.glow.length) };
     this.#series = new Float32Array(CAPACITY * nerves.glow.length);
     this.#shown = new Float32Array(nerves.glow.length).fill(1);
-    this.#canvas = document.createElement("canvas");
-    this.#still = document.createElement("canvas");
-    this.#glass = document.createElement("canvas");
-    this.#texture = canvasTexture(this.#canvas);
-    this.#glassTexture = canvasTexture(this.#glass);
     this.#uniforms = {
-      uFrame: { value: new THREE.Vector2(TV_FRAME.width, TV_FRAME.height) },
+      // Design coordinates match both the retained cards and the anatomy's soma markers.
+      uFrame: { value: new THREE.Vector2() },
       uPanel: { value: new THREE.Vector4() },
       uView: { value: new THREE.Vector4() },
       uPicture: { value: new THREE.Vector4() },
-      uBackdrop: { value: this.#glassTexture },
+      uBackdrop: { value: null },
       uAlpha: { value: 0 },
     };
     this.mesh = new THREE.Mesh(nerves.geometry, createNervesPanelMaterial(this.#glow, nerves.rest, this.#uniforms));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
-    // Over the corner pictures, under the overlay's quad: all in the transparent list, drawn in this order.
     this.mesh.renderOrder = -1;
-    this.#cardMaterial = new THREE.ShaderMaterial({
-      vertexShader: STATS_VS,
-      fragmentShader: STATS_FS,
-      uniforms: {
-        panel: { value: this.#texture },
-        alpha: { value: 0 },
-        origin: { value: new THREE.Vector2() },
-        panelSize: { value: new THREE.Vector2() },
-        frame: { value: new THREE.Vector2(TV_FRAME.width, TV_FRAME.height) },
-      },
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const quad = new THREE.BufferGeometry();
-    quad.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
-    quad.setIndex([0, 2, 1, 2, 3, 1]);
-    this.card = new THREE.Mesh(quad, this.#cardMaterial);
-    this.card.frustumCulled = false;
-    this.card.visible = false;
-    this.card.renderOrder = -0.5;
     this.layout(TV_FRAME, hudLayout(TV_FRAME));
   }
 
-  /** What it is showing: what the body did, the sample it began at and the samples shown, its neurons and the senses before it. */
   get why(): Readonly<Why> {
     return this.#why;
   }
 
-  /** Where it is, seconds from when the body acted (from the clip's start, when it began before the recording). */
+  /** Seconds since the body acted, or since the start of a clip without an onset. */
   get at(): number {
     const why = this.#why;
     return (this.#at - (why.onset >= 0 ? why.onset : why.from)) / SAMPLE_HZ;
   }
 
-  /** Takes what the recorder has kept, picks what to show, and plays it from the start. */
-  open(recorder: Recorder) {
-    const clip = this.#clip;
-    recorder.copyTo(clip);
-    const why = (this.#why = explain(clip));
-    glowSeries(clip, this.#series, this.#glow.value.length);
-    const shown = this.#shown;
-    shown.fill(why.action === null ? 1 : DIM);
-    for (let p = 0; p < this.#partRegion.length; p++) if (why.regions.includes(this.#partRegion[p])) shown[p] = 1;
-    for (const g of why.groups) shown[this.#somaPart[g]] = 1;
-    this.#at = this.#why.from;
-    this.#hold = 0;
-    this.#drawStill();
-    this.#drawnAt = -1;
-    this.#since = 1;
+  get #playing() { return this.#playback ?? !uiPreferences.reduceMotion; }
+
+  accessItems(): WidgetSemantics[] {
+    if (!this.card.visible) return [];
+    const why = this.#why;
+    const items: WidgetSemantics[] = [{
+      id: "why-summary", kind: "text", name: "Why? Recorded replay",
+      description: why.action ? [
+        ACTION_LABEL[why.action],
+        why.senses.length ? `Highlighted senses: ${why.senses.map((i) => SENSES[i][1]).join(", ")}` : "",
+        why.groups.length ? `Highlighted neurons: ${why.groups.map((i) => SOMA_GROUPS[i].rate).join(", ")}` : "",
+        why.regions.length ? `Highlighted input regions: ${why.regions.map((i) => REGIONS[i].id.replace(/-/g, " ")).join(", ")}` : "",
+      ].filter(Boolean).join(". ") : "No action in this recording",
+    }];
+    if (why.to <= why.from + 1) return items;
+    const offset = why.onset >= 0 ? why.onset : why.from;
+    items.push(
+      { id: "why-playback", kind: "action", name: this.#playing ? "Pause replay" : "Play replay" },
+      { id: "why-timeline", kind: "slider", name: "Replay timeline",
+        min: why.from - offset, max: why.to - 1 - offset, step: 1, value: Math.round(this.#at) - offset,
+        valueText: `${fromOnset(this.at)} ${why.onset >= 0 ? "from the action" : "from the start"}` },
+    );
+    const sample = Math.round(this.#at);
+    const bar = (field: number) => `${Math.round(Math.max(-1, Math.min(1, this.#clip.at(sample, field))) * 100)} percent`;
+    items.push({ id: "why-senses", kind: "text", name: "Recorded senses",
+      description: SENSES.map(([, label], i) => `${label} ${bar(AT.senses + i)}`).join(", ") });
+    items.push({ id: "why-commands", kind: "text", name: "Recorded commands and neuron rates",
+      description: COMMANDS.map(({ label, rates }, i) => `${label} ${bar(AT.commands + ORDER[i])}. ${rates.map((rate, j) =>
+        `${rate} ${Math.round(this.#clip.at(sample, AT.rates + RATE_GROUPS[i][j]))} hertz`).join(", ")}`).join(". ") });
+    return items;
   }
 
-  /** The screen changed shape: its size follows, and its card is drawn again. */
-  layout(frame: Frame, hud: HudLayout) {
-    const layout = cardLayout(frame, hud);
-    this.#layout = layout;
-    const { width, height } = layout.panel;
-    if (this.#canvas.width !== width || this.#canvas.height !== height) {
-      this.#canvas.width = this.#still.width = this.#glass.width = width;
-      this.#canvas.height = this.#still.height = this.#glass.height = height;
-      // A texture's storage is its first size: new ones for the new size.
-      this.#texture.dispose();
-      this.#glassTexture.dispose();
-      this.#texture = canvasTexture(this.#canvas);
-      this.#glassTexture = canvasTexture(this.#glass);
-      this.#uniforms.uBackdrop.value = this.#glassTexture;
-      this.#cardMaterial.uniforms.panel.value = this.#texture;
+  access(command: SemanticCommand) {
+    if (!this.card.visible || this.#why.to <= this.#why.from + 1) return;
+    if (command.id === "why-playback" && command.action === "activate") this.#playback = !this.#playing;
+    else if (command.id === "why-timeline" && command.action === "value" && Number.isFinite(Number(command.value))) {
+      const why = this.#why;
+      this.#seekSample((why.onset >= 0 ? why.onset : why.from) + Number(command.value));
+      this.#playback = false;
     }
-    const k = layout.scale, { x: px, y: py } = layout.ppu, p = layout.shape.picture, S = layout.shape.scale;
-    this.#markers = markersOn(layout.shape);
-    this.#uniforms.uFrame.value.set(frame.width, frame.height);
-    this.#uniforms.uPanel.value.set(layout.origin.x, layout.origin.y, width, height);
-    this.#uniforms.uView.value.set((p.x + p.w / 2) * k * px, (p.y + NERVES_VIEW.top * S) * k * py, S * k * px, S * k * py);
-    this.#uniforms.uPicture.value.set(p.x * k * px, p.y * k * py, (p.x + p.w) * k * px, (p.y + p.h) * k * py);
-    const u = this.#cardMaterial.uniforms;
-    (u.origin.value as THREE.Vector2).set(layout.origin.x, layout.origin.y);
-    (u.panelSize.value as THREE.Vector2).set(width, height);
-    (u.frame.value as THREE.Vector2).set(frame.width, frame.height);
-    this.#drawGlass();
-    this.#drawStill();
-    this.#drawnAt = -1;
   }
 
-  /** Where it is on the screen, design units. */
-  get rect() {
-    return this.#layout.rect;
+  open(recorder: Recorder) {
+    recorder.copyTo(this.#clip);
+    const why = (this.#why = explain(this.#clip));
+    glowSeries(this.#clip, this.#series, this.#glow.value.length);
+    this.#shown.fill(why.action === null ? 1 : DIM);
+    for (let p = 0; p < this.#partRegion.length; p++) if (why.regions.includes(this.#partRegion[p])) this.#shown[p] = 1;
+    for (const g of why.groups) this.#shown[this.#somaPart[g]] = 1;
+    this.#at = why.from;
+    this.#hold = 0;
+    this.#playback = undefined;
+    if (!this.#still) this.#makeCard();
+    for (let gi = 0; gi < this.#rings.length; gi++) for (const ring of this.#rings[gi]) ring.visible = why.groups.includes(gi);
+    this.#still?.invalidate();
+    this.#sample = -1;
   }
 
-  /** Moves the playhead by a share of the clip (a drag, a swipe, a key or a stick held), and holds it there a moment. */
+  layout(frame: Frame, hud: HudLayout) {
+    const layout = (this.#layout = cardLayout(frame, hud));
+    const { rect, shape, scale: k } = layout, p = shape.picture, S = shape.scale;
+    this.#uniforms.uFrame.value.set(frame.design.width, frame.design.height);
+    this.#uniforms.uPanel.value.set(rect.x, rect.y, rect.width, rect.height);
+    this.#uniforms.uView.value.set((p.x + p.w / 2) * k, (p.y + NERVES_VIEW.top * S) * k, S * k, S * k);
+    this.#uniforms.uPicture.value.set(p.x * k, p.y * k, (p.x + p.w) * k, (p.y + p.h) * k);
+    this.#backdropDirty = true;
+    this.#layoutCards();
+  }
+
+  /** Relative scrubbing preserves the camera gesture for remote, keys and drags. */
   scrub(share: number) {
     const why = this.#why;
-    const last = Math.max(why.from, why.to - 1);
-    this.#at = Math.min(last, Math.max(why.from, this.#at + share * (last - why.from)));
+    const span = Math.max(0, why.to - 1 - why.from);
+    this.#seekSample(this.#at + share * span);
+  }
+
+  seek(x: number, y: number) {
+    const sample = replaySeek(this.#layout, this.#why, x, y);
+    if (sample === null) return false;
+    this.#seekSample(sample);
+    return true;
+  }
+
+  #seekSample(sample: number) {
+    const { from, to } = this.#why;
+    this.#at = Math.max(from, Math.min(to - 1, sample));
     this.#hold = SCRUB_HOLD;
   }
 
-  /** Once a frame: `shown` while View is on Why? in play. It comes in quickly and goes at once. */
   update(dt: number, shown: boolean) {
-    this.alpha = shown ? Math.min(1, this.alpha + dt / FADE_IN) : 0;
-    this.mesh.visible = this.card.visible = this.alpha > 0;
-    if (!this.mesh.visible) return;
-    this.#uniforms.uAlpha.value = this.alpha;
-    this.#cardMaterial.uniforms.alpha.value = this.alpha;
+    const alpha = shown ? Math.min(1, this.card.opacity + dt / FADE_IN) : 0;
+    this.card.visible = this.mesh.visible = shown && this.#still !== null;
+    if (!this.card.visible) {
+      this.card.opacity = 0;
+      return;
+    }
+    this.card.opacity = this.#uniforms.uAlpha.value = alpha;
+    if (this.#backdropDirty) this.#drawGlass();
     const why = this.#why;
     const last = Math.max(why.from, why.to - 1);
     if (this.#hold > 0) this.#hold -= dt;
-    else if (this.#at >= last) this.#at = why.from;
-    else {
+    else if (this.#playing && this.#at >= last) this.#at = why.from;
+    else if (this.#playing) {
       this.#at = Math.min(last, this.#at + dt * SAMPLE_HZ * SLOW);
       if (this.#at >= last) this.#hold = END_HOLD;
     }
     this.#glowAt(this.#at);
-    this.#since += dt;
-    if (this.#since >= 1 / REDRAWS && this.#at !== this.#drawnAt) this.#draw();
+    this.#slider?.move((this.#at - why.from) / timelineSpan(why));
+    if (this.#playhead) this.#playhead.x = timeX(this.#layout.shape.line, why, this.#at) - 0.6;
+    const sample = Math.round(this.#at);
+    if (sample !== this.#sample) {
+      this.#sample = sample;
+      this.#readSample(sample);
+    }
   }
 
   #glowAt(at: number) {
@@ -337,59 +373,111 @@ export class ReplayView {
     for (let p = 0; p < parts; p++) out[p] = (series[a + p] + (series[b + p] - series[a + p]) * f) * shown[p];
   }
 
-  /** Begins a drawing in the card's design units at full size. */
-  #begin(canvas: HTMLCanvasElement) {
-    const g = canvas.getContext("2d");
-    if (!g) throw new Error("No 2D canvas for Why?");
-    const { panel, ppu, scale: k } = this.#layout;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, panel.width, panel.height);
-    g.setTransform(ppu.x * k, 0, 0, ppu.y * k, 0, 0);
-    return g;
+  #makeCard() {
+    const ui = this.#ui, parent = this.card;
+    this.#still = ui.card("why:readings", 1, 1, (g) => {
+      g.scale(this.#layout.scale, this.#layout.scale);
+      this.#drawStill(g);
+    }, parent);
+    for (let s = 0; s < SENSES.length; s++) this.#senses.push(ui.add(new Scrim(...INPUT_RGB, 1), parent));
+    for (let c = 0; c < COMMANDS.length; c++) this.#commands.push(ui.add(new Scrim(...OUTPUT_RGB, 1), parent));
+    this.#ratesCard = ui.card("why:rates", 1, 1, (g) => {
+      g.scale(this.#layout.scale, this.#layout.scale);
+      for (let c = 0; c < this.#rates.length; c++) write(g, this.#rates[c], RATE_WIDTH, (c + 0.5) * REPLAY_ROW, RATE);
+    }, parent);
+    this.#clockCard = ui.card("why:time", 1, 1, (g) => {
+      g.scale(this.#layout.scale, this.#layout.scale);
+      write(g, this.#clock, 104, HEAD / 2, RATE);
+    }, parent);
+    this.#playhead = ui.add(new Scrim(...INPUT_RGB, 0.58), parent);
+    this.#slider = new SlideTrack(ui, parent, true);
+    const ring = ui.icon("why:soma-ring", 24, 24, (g) => {
+      g.beginPath();
+      g.arc(12, 12, 8, 0, 2 * Math.PI);
+      g.strokeStyle = "#482c29";
+      g.lineWidth = 4;
+      g.stroke();
+      g.strokeStyle = "#ffdd82";
+      g.lineWidth = 2.3;
+      g.stroke();
+    });
+    for (const group of this.#somata) this.#rings.push(group.points.map(() => ui.sprite(ring, parent)));
+    this.#layoutCards();
   }
 
-  /** The x of sample `i` on the timeline: asked just after it acted, the second after is there, still to come, so the moment it acted is always as far along. */
-  #timeX(i: number) {
-    const { line } = this.#layout.shape, why = this.#why;
-    const end = why.onset >= 0 ? Math.max(why.to - 1, why.onset + AFTER * SAMPLE_HZ) : why.to - 1;
-    const span = Math.max(1, end - why.from);
-    return line.x + 4 + ((line.w - 8) * (i - why.from)) / span;
+  #layoutCards() {
+    const { shape, scale: k, rect } = this.#layout;
+    const { out, line } = shape;
+    const { w: ow, x: ox, y: oy, h: oh } = out;
+    this.card.place(rect.x, rect.y, shape.width, shape.height);
+    this.card.scale = k;
+    if (!this.#still || !this.#ratesCard || !this.#clockCard || !this.#slider) return;
+    const ui = this.#ui;
+    ui.resizeCard(this.#still, shape.width * k, shape.height * k);
+    this.#still.place(0, 0, shape.width, shape.height);
+    this.#still.invalidate();
+    ui.resizeCard(this.#ratesCard, RATE_WIDTH * k, (oh - HEAD) * k);
+    this.#ratesCard.place(ox + ow - RATE_WIDTH, oy + HEAD, RATE_WIDTH, oh - HEAD);
+    ui.resizeCard(this.#clockCard, 104 * k, HEAD * k);
+    this.#clockCard.place(line.x + line.w - 104, line.y, 104, HEAD);
+    this.#playhead?.place(line.x, line.y + HEAD + 1, 1.2, line.h - HEAD - TRACK_PAD - 1);
+    this.#slider.place(line.x, line.y + line.h - TRACK_PAD, line.w, 5, TRACK_H);
+    this.#sample = -1;
   }
 
-  /** Under the nervous system: the glass and the picture's well. */
   #drawGlass() {
-    const g = this.#begin(this.#glass);
-    const { shape } = this.#layout;
-    glassPanel(g, 1, 1, shape.width - 2, shape.height - 2, 14, { tint: "night", shadow: false });
+    const { shape, rect } = this.#layout;
+    const w = Math.max(1, Math.ceil(rect.width * this.#ui.pixelWidth / this.#ui.width));
+    const h = Math.max(1, Math.ceil(rect.height * this.#ui.pixelHeight / this.#ui.height));
+    const canvas = this.#glass;
+    if (!this.#glassTexture || w !== canvas.width || h !== canvas.height) {
+      canvas.width = w;
+      canvas.height = h;
+      this.#glassTexture?.dispose();
+      const texture = (this.#glassTexture = new THREE.CanvasTexture(canvas));
+      texture.minFilter = texture.magFilter = THREE.LinearFilter;
+      texture.generateMipmaps = false;
+      this.#uniforms.uBackdrop.value = texture;
+    }
+    const g = canvas.getContext("2d")!;
+    g.setTransform(w / shape.width, 0, 0, h / shape.height, 0, 0);
+    g.clearRect(0, 0, shape.width, shape.height);
+    frostedPane(g, 1, 1, shape.width - 2, shape.height - 2, RADIUS.control);
     const p = shape.picture;
-    roundedRect(g, p.x - 2, p.y - 2, p.w + 4, p.h + 4, 6);
-    g.fillStyle = "#bac9db";
+    roundedRect(g, p.x, p.y, p.w, p.h, RADIUS.chip);
+    g.fillStyle = "#cbd9e4";
     g.fill();
     this.#glassTexture.needsUpdate = true;
+    this.#backdropDirty = false;
   }
 
-  /** What doesn't move as it plays: the names, the timeline and its traces. */
-  #drawStill() {
-    const g = this.#begin(this.#still);
-    const { shape } = this.#layout, why = this.#why, clip = this.#clip;
-    const marked = why.action !== null;
-    text(g, "In", shape.inX, shape.top + 9, IN_HEADING);
-    text(g, "Out", shape.outX, shape.top + 9, OUT_HEADING);
-    text(g, "Hz", shape.outX + OUT_WIDTH, shape.top + 9, HZ_UNIT);
-    for (let s = 0; s < SENSES.length; s++) this.#row(g, shape.inX, s, IN_WIDTH, SENSES[s][1], IN_COLOR, why.senses.includes(s), marked);
-    for (let c = 0; c < COMMANDS.length; c++) this.#row(g, shape.outX, c, OUT_WIDTH, COMMANDS[c].label, OUT_COLOR, why.commands.includes(COMMAND_ORDER.indexOf(COMMANDS[c].key)), marked);
+  #drawStill(g: CanvasRenderingContext2D) {
+    const { shape } = this.#layout, why = this.#why;
+    const first = shape.inputs[0], { out, line } = shape;
+    write(g, "In", first.x, first.y + HEAD / 2, { size: TYPE.caption, color: INPUT_COLOR });
+    write(g, "Out", out.x, out.y + HEAD / 2, { size: TYPE.caption, color: OUTPUT_COLOR });
+    write(g, "Hz", out.x + out.w, out.y + HEAD / 2, { ...RATE, ink: "soft" });
+    for (const col of shape.inputs) {
+      for (let j = 0; j < col.count; j++) {
+        const s = col.from + j;
+        this.#row(g, col.x, col.y + HEAD + j * REPLAY_ROW, SENSE_WIDTH, SENSES[s][1], why.senses.includes(s), false);
+      }
+    }
+    for (let c = 0; c < COMMANDS.length; c++) {
+      this.#row(g, out.x, out.y + HEAD + c * REPLAY_ROW, out.w, COMMANDS[c].label, why.commands.includes(ORDER[c]), true);
+    }
 
-    // The timeline: the marked neurons' rates on their display scale, and the senses that rose, over the clip.
-    const { line } = shape;
-    const wellY = line.y + 12, wellH = line.h - 12;
-    roundedRect(g, line.x, wellY, line.w, wellH, 6);
-    g.fillStyle = "rgba(0, 16, 50, 0.5)";
+    const graphH = line.h - HEAD - TRACK_H;
+    const gy = line.y + HEAD, ty = gy + graphH + TRACK_H / 2;
+    roundedRect(g, line.x, gy, line.w, graphH + TRACK_H, RADIUS.chip);
+    g.fillStyle = COLOR.paperShade;
     g.fill();
+
     const trace = (field: number, scale: number, color: string, width: number, dash: number[]) => {
       g.beginPath();
       for (let i = why.from; i < why.to; i++) {
-        const v = Math.min(1, Math.max(0, clip.at(i, field) / scale));
-        const x = this.#timeX(i), y = wellY + wellH - 3 - (wellH - 6) * v;
+        const v = Math.min(1, Math.max(0, this.#clip.at(i, field) / scale));
+        const x = timeX(line, why, i), y = gy + graphH - 3 - (graphH - 7) * v;
         if (i === why.from) g.moveTo(x, y);
         else g.lineTo(x, y);
       }
@@ -400,105 +488,105 @@ export class ReplayView {
       g.stroke();
       g.setLineDash([]);
     };
-    for (const r of why.regions) trace(AT.regions + r, REGIONS[r].fullHz, IN_COLOR, 1, [1, 2]);
-    for (const s of why.senses) trace(AT.senses + s, 1, IN_COLOR, 1.2, []);
-    // The neurons' names, the one thing here the In and out bars don't say, each by a stroke of its trace.
+    for (const r of why.regions) trace(AT.regions + r, REGIONS[r].fullHz, INPUT_COLOR, 1.2, [1, 2]);
+    for (const s of why.senses) trace(AT.senses + s, 1, INPUT_COLOR, 1.6, []);
     let legend = line.x;
     why.groups.forEach((gi, n) => {
       const dash = n === 0 ? [] : [3, 2];
-      trace(AT.rates + gi, SOMA_GROUPS[gi].fullHz, OUT_COLOR, 1.6, dash);
+      const name = SOMA_GROUPS[gi].rate;
+      trace(AT.rates + gi, SOMA_GROUPS[gi].fullHz, OUTPUT_COLOR, 2, dash);
       g.beginPath();
-      g.moveTo(legend, line.y + 5);
-      g.lineTo(legend + 12, line.y + 5);
-      g.strokeStyle = OUT_COLOR;
-      g.lineWidth = 1.6;
+      g.moveTo(legend, line.y + HEAD / 2);
+      g.lineTo(legend + 12, line.y + HEAD / 2);
+      g.strokeStyle = OUTPUT_COLOR;
+      g.lineWidth = 2;
       g.setLineDash(dash);
       g.stroke();
       g.setLineDash([]);
-      text(g, SOMA_GROUPS[gi].rate, legend + 16, line.y + 8, OUT_HEADING);
-      legend += 16 + g.measureText(SOMA_GROUPS[gi].rate).width + 10;
+      write(g, name, legend + 16, line.y + HEAD / 2, { size: TYPE.min, color: OUTPUT_COLOR });
+      legend += 16 + measure(g, name, TYPE.min) + GAP;
     });
     if (why.onset >= 0) {
-      const x = this.#timeX(why.onset);
+      const x = timeX(line, why, why.onset);
       g.setLineDash([2, 2]);
       g.beginPath();
-      g.moveTo(x, wellY + 2);
-      g.lineTo(x, wellY + wellH - 2);
-      g.strokeStyle = "rgba(255, 255, 255, 0.85)";
-      g.lineWidth = 1;
+      g.moveTo(x, gy + 2);
+      g.lineTo(x, ty + 4);
+      g.strokeStyle = COLOR.inkSoft;
+      g.lineWidth = 1.4;
       g.stroke();
       g.setLineDash([]);
     }
   }
 
-  /** A row's name, and round a marked one a lit well; the rest dimmed when something is marked. */
-  #row(g: CanvasRenderingContext2D, x: number, i: number, width: number, label: string, color: string, lit: boolean, marked: boolean) {
-    const y = this.#layout.shape.top + SUB + i * ROW;
-    if (lit) {
-      roundedRect(g, x - 3, y, width + 6, ROW, 4);
-      g.fillStyle = color === IN_COLOR ? "rgba(159, 255, 216, 0.22)" : "rgba(255, 213, 154, 0.25)";
+  #row(g: CanvasRenderingContext2D, x: number, y: number, width: number, label: string, marked: boolean, out: boolean) {
+    if (marked) {
+      roundedRect(g, x - 3, y, width + 6, REPLAY_ROW, 4);
+      g.fillStyle = out ? "#f8e4d0" : "#d6eef4";
       g.fill();
-      g.strokeStyle = color;
-      g.lineWidth = 1;
-      g.stroke();
     }
-    g.globalAlpha = marked && !lit ? 0.5 : 1;
-    text(g, label, x, y + 8, SIGNAL_LABEL);
-    g.globalAlpha = 1;
+    write(g, label, x, y + REPLAY_ROW / 2, marked ? LABEL : { size: TYPE.min, ink: "soft" });
+    roundedRect(g, x + NAME, y + (REPLAY_ROW - 5) / 2, BAR, 5, 2.5);
+    g.fillStyle = marked ? "#bbcbd0" : COLOR.hairline;
+    g.fill();
+    if (out && label === "Steer") {
+      g.fillStyle = COLOR.muted;
+      g.fillRect(x + NAME + BAR / 2 - 0.5, y + (REPLAY_ROW - 9) / 2, 1, 9);
+    }
   }
 
-  /** The card as it is at the playhead: the still parts, the bars, the rates, the marked somata and the playhead. */
-  #draw() {
-    this.#since = 0;
-    this.#drawnAt = this.#at;
-    const g = this.#begin(this.#canvas);
-    const { panel, ppu, scale: k, shape } = this.#layout;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.#still, 0, 0, panel.width, panel.height);
-    g.setTransform(ppu.x * k, 0, 0, ppu.y * k, 0, 0);
-    const clip = this.#clip, why = this.#why;
-    const marked = why.action !== null;
-    if (clip.length > 0) {
-      const i = Math.min(clip.length - 1, Math.round(this.#at));
-      for (let s = 0; s < SENSES.length; s++) {
-        g.globalAlpha = marked && !why.senses.includes(s) ? 0.5 : 1;
-        bar(g, shape.inX + NAME.in, shape.top + SUB + s * ROW + 3, clip.at(i, AT.senses + s), IN_COLOR, false);
+  #readSample(sample: number) {
+    const { shape } = this.#layout, clip = this.#clip, why = this.#why;
+    const at = clip.length > 0 ? sample : -1;
+    for (const col of shape.inputs) {
+      for (let j = 0; j < col.count; j++) {
+        const i = col.from + j;
+        const v = at < 0 ? 0 : clip.at(at, AT.senses + i);
+        this.#bar(this.#senses[i], col.x, col.y + HEAD + j * REPLAY_ROW, v, false, why.senses.includes(i));
       }
-      for (let c = 0; c < COMMANDS.length; c++) {
-        const command = COMMANDS[c], order = COMMAND_ORDER.indexOf(command.key);
-        g.globalAlpha = marked && !why.commands.includes(order) ? 0.5 : 1;
-        const y = shape.top + SUB + c * ROW;
-        bar(g, shape.outX + NAME.out, y + 3, clip.at(i, AT.commands + order), OUT_COLOR, command.key === "turn");
-        const [a, b] = RATE_GROUPS[c];
-        const hz = Math.round(clip.at(i, AT.rates + a));
-        text(g, b === undefined ? String(hz) : `${hz}·${Math.round(clip.at(i, AT.rates + b))}`, shape.outX + OUT_WIDTH, y + 8, RATE);
-      }
-      g.globalAlpha = 1;
-      // Rings round the marked neurons' somata, as bright as the group fired.
-      for (const gi of why.groups) {
-        const lit = glowTarget(clip.at(i, AT.rates + gi), SOMA_GROUPS[gi].fullHz);
-        g.strokeStyle = OUT_COLOR;
-        g.lineWidth = 1.4;
-        g.globalAlpha = 0.35 + 0.65 * lit;
-        for (const m of this.#markers[gi]) {
-          g.beginPath();
-          g.arc(m.x, m.y, 4 + 2 * lit, 0, Math.PI * 2);
-          g.stroke();
-        }
-      }
-      g.globalAlpha = 1;
     }
-    // The playhead, and where it is from when the body acted, slowed.
-    const { line } = shape;
-    const x = this.#timeX(this.#at);
-    g.beginPath();
-    g.moveTo(x, line.y + 12);
-    g.lineTo(x, line.y + line.h);
-    g.strokeStyle = "#ffffff";
-    g.lineWidth = 1.5;
-    g.stroke();
-    // In the timeline's well, at its top right: the legend has the line over it.
-    text(g, `${fromOnset(this.at)}  ¼×`, line.x + line.w - 4, line.y + 21, RATE);
-    this.#texture.needsUpdate = true;
+    let changed = false;
+    const { x, y } = shape.out;
+    for (let c = 0; c < COMMANDS.length; c++) {
+      const order = ORDER[c];
+      const v = at < 0 ? 0 : clip.at(at, AT.commands + order);
+      this.#bar(this.#commands[c], x, y + HEAD + c * REPLAY_ROW, v, COMMANDS[c].key === "turn", why.commands.includes(order));
+      const rateGroups = RATE_GROUPS[c];
+      const a = rateGroups[0], b = rateGroups[1];
+      const hz = at < 0 ? 0 : Math.round(clip.at(at, AT.rates + a));
+      const rate = b === undefined ? String(hz) : `${hz}·${at < 0 ? 0 : Math.round(clip.at(at, AT.rates + b))}`;
+      if (this.#rates[c] !== rate) {
+        this.#rates[c] = rate;
+        changed = true;
+      }
+    }
+    if (changed) this.#ratesCard?.invalidate();
+
+    const { picture: p, scale } = shape;
+    for (const gi of why.groups) {
+      const glow = at < 0 ? 0 : glowTarget(clip.at(at, AT.rates + gi), SOMA_GROUPS[gi].fullHz);
+      const size = 16 + 6 * glow;
+      const points = this.#somata[gi].points, rings = this.#rings[gi];
+      for (let i = 0; i < points.length; i++) {
+        const [sx, sz] = points[i];
+        rings[i].place(p.x + p.w / 2 - sx * scale - size / 2, p.y + (NERVES_VIEW.top - sz) * scale - size / 2, size, size);
+        rings[i].opacity = 0.57 + 0.43 * glow;
+      }
+    }
+    const seconds = (sample - (why.onset >= 0 ? why.onset : why.from)) / SAMPLE_HZ;
+    const clock = `${fromOnset(seconds)}  ¼×`;
+    if (clock !== this.#clock) {
+      this.#clock = clock;
+      this.#clockCard?.invalidate();
+    }
+  }
+
+  #bar(bar: Scrim, x: number, y: number, v: number, signed: boolean, marked: boolean) {
+    const len = Math.min(1, Math.abs(v)) * (signed ? BAR / 2 : BAR);
+    const from = x + NAME + (signed ? BAR / 2 - (v < 0 ? len : 0) : 0);
+    bar.visible = len > 0.1;
+    bar.place(from, y + (REPLAY_ROW - 5) / 2, len, 5);
+    bar.radius = 2.5;
+    bar.opacity = marked || this.#why.action === null ? 1 : 0.62;
   }
 }

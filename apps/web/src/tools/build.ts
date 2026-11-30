@@ -9,14 +9,14 @@
 // every fly has to meet the same world, so there the place is as it is made,
 // and the pieces come back when the fly is alone again (docs/online.md).
 
-import { BUILD_GRID, MAX_PIECES, PIECE_KINDS, PlacementReason, World, fits, isPieceKind, keepPieces, keptPieces, pieceAt, pieceAngle, placementObstruction, restingHeight, snap, withPieces } from "@fly/world";
+import { BUILD_GRID, MAX_PIECES, PIECE_KINDS, PlacementReason, World, fits, keepPieces, keptPieces, pieceAt, pieceAngle, placementObstruction, restingHeight, snap, withPieces } from "@fly/world";
 import type { Piece, PieceKind, Place, Vec3 } from "@fly/world";
 import { loadBuilds, saveBuilds } from "../settings.ts";
 import { BLUEPRINT_IDS, BLUEPRINTS, isBlueprintId } from "./blueprints.ts";
 import type { BlueprintId } from "./blueprints.ts";
 
 export type BuildItem = PieceKind | BlueprintId;
-export type BuildAction = BuildItem | "move" | "pick-up" | "turn" | "remove" | "clear";
+export type BuildAction = BuildItem | "move" | "pick-up" | "remove";
 
 const TARGET_REACH = 1.5;
 const NUDGES = 10;
@@ -62,6 +62,8 @@ export class Builder {
   isUnlocked: (id: BuildItem) => boolean = () => true;
   /** Called after the collision world changes, including temporary pickup and cancel. */
   onChange: (restored?: Readonly<Piece>) => void = () => {};
+  /** Committed pieces only, so a temporary pickup doesn't play the removal animation. */
+  onEdit: (removed: readonly Piece[], added: readonly Piece[]) => void = () => {};
   /** The way new pieces are set down, in eighths of a turn. */
   turns = 0;
   readonly #ghosts: Piece[] = [];
@@ -151,9 +153,13 @@ export class Builder {
     return this.keepOut(piece) ? PlacementReason.Overlap : PlacementReason.Ok;
   }
 
+  target(at: Readonly<Vec3>) {
+    return pieceAt(this.#pieces, at.x, at.y, at.z, TARGET_REACH);
+  }
+
   /**
    * Preview an action at the hand's world point. Following the fly can nudge
-   * a new ghost forward for the legacy tool. Point again after rotating or editing.
+   * a new ghost forward to the first clear grid cell. Point again after rotating or editing.
    */
   point(action: BuildAction, at: Readonly<Vec3>, following: boolean, fly: Readonly<Vec3>, flies: Flies, foods: Foods): Aim {
     this.#pointed = action;
@@ -165,10 +171,8 @@ export class Builder {
       aim.reason = PlacementReason.AwayFromHome;
     } else if (action === "move" ? this.#held === null : this.#held !== null) {
       aim.reason = PlacementReason.Overlap;
-    } else if (action === "clear") {
-      aim.reason = this.#pieces.length ? PlacementReason.Ok : PlacementReason.Overlap;
-    } else if (action === "pick-up" || action === "turn" || action === "remove") {
-      aim.target = pieceAt(this.#pieces, at.x, at.y, at.z, TARGET_REACH);
+    } else if (action === "pick-up" || action === "remove") {
+      aim.target = this.target(at);
       aim.reason = aim.target < 0 ? PlacementReason.Overlap : PlacementReason.Ok;
       if (aim.target >= 0) {
         aim.showing = "target";
@@ -267,28 +271,11 @@ export class Builder {
   use(action: BuildAction, flies: Flies, foods: Foods): boolean {
     const aim = this.aim;
     if (!this.active || this.#pointed !== action) return false;
-    if (action === "clear") {
-      if (!aim.ok) return false;
-      this.#edit(0, this.#pieces.slice(), []);
-    } else if (action === "pick-up") {
+    if (action === "pick-up") {
       return this.pickUp(aim.target);
     } else if (action === "remove") {
       if (!aim.ok) return false;
       this.#edit(aim.target, [this.#pieces[aim.target]], []);
-    } else if (action === "turn") {
-      if (!aim.ok) return false;
-      // The legacy Turn tool skips blocked angles.
-      const piece = this.#pieces[aim.target];
-      const turned = { ...piece };
-      for (let k = 1; k < 8; k++) {
-        turned.turns = (piece.turns + k) % 8;
-        if (this.fits(turned, flies, foods, aim.target) === PlacementReason.Ok) {
-          this.turns = turned.turns;
-          this.#edit(aim.target, [piece], [turned]);
-          return true;
-        }
-      }
-      return false;
     } else {
       if (aim.showing !== "piece") return false;
       aim.reason = this.#ghostReason(action, flies, foods);
@@ -396,10 +383,11 @@ export class Builder {
   }
 
   #replace(index: number, cut: number, pieces: Piece[]) {
-    this.#pieces.splice(index, cut, ...pieces);
+    const removed = this.#pieces.splice(index, cut, ...pieces);
     this.#apply();
     this.#saved[this.#id] = keepPieces(this.#pieces);
     this.#save(this.#saved);
+    this.onEdit(removed, pieces);
   }
 
   #apply(restored?: Piece) {
@@ -408,9 +396,4 @@ export class Builder {
     this.version++;
     this.onChange(restored);
   }
-}
-
-/** The Build tool's kind, as what it does. */
-export function buildAction(variant: string): BuildAction | null {
-  return isPieceKind(variant) || isBlueprintId(variant) || variant === "turn" || variant === "remove" || variant === "clear" ? variant : null;
 }

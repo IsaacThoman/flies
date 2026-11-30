@@ -17,7 +17,7 @@ import { NERVE_PARTS, partIndex } from "./parts.ts";
 
 export type V3 = readonly [number, number, number];
 
-const ROLE: Record<NerveRole, number> = { sensory: 0, central: 1, motor: 2 };
+const ROLE: Record<NerveRole, number> = { sensory: 0, central: 1, motor: 2, dopamine: 3 };
 
 /**
  * How much a part's tissue hides what is behind it (its opacity), and how

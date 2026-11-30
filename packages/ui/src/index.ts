@@ -11,6 +11,7 @@ export * from "./hits.ts";
 export * from "./draw.ts";
 export * from "./glyphs.ts";
 export * from "./qr.ts";
+export * from "./preferences.ts";
 export * from "./cards/motion.ts";
 export * from "./cards/packer.ts";
 export * from "./cards/atlas.ts";

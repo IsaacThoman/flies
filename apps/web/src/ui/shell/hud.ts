@@ -6,11 +6,15 @@
 // away. All cards and springs: nothing here is drawn again unless the kind in
 // hand changes its name.
 
-import { Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sparkle, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
+import { Button, Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sparkle, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
 import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
+import { placeInfo } from "../../places/catalog.ts";
+import type { PlaceId } from "../../places/catalog.ts";
+import { flyCount } from "../screens/visit-art.ts";
 import type { HudLayout } from "../layout.ts";
+import type { RewardLane } from "./reward-lane.ts";
 
 /** What the badge shows: the followed fly (its enamel, its name, what it does, its notable needs) and the others this device lives. */
 export type BadgeState = {
@@ -37,6 +41,7 @@ const ACTIVITY_ICONS: Readonly<Record<Activity, IconId>> = {
   waiting: "act-waiting",
 };
 
+const SIZE_VISIT = 40;
 const DOT = 22;
 const ICON = 32;
 const NEED = 26;
@@ -69,11 +74,11 @@ class Badge extends Widget {
   readonly #mates: Scrim[] = [];
   readonly #mateHits: Target[] = [];
   #width = 0;
-  #nameWidth = 0;
   #text = "";
   #colour = "";
   #activityShown: Activity | "" = "";
   #needCount = 0;
+  #shownNeeds: readonly IconId[] = [];
   #mateCount = 0;
   /** Pressed: 0 on the followed fly's part of it, 1 to 3 on another fly's dot. */
   onFollow: ((index: number) => void) | null = null;
@@ -107,6 +112,7 @@ class Badge extends Widget {
       this.#mateHits.push(hit);
     }
     this.glass.motion();
+    this.onActivate = () => this.onFollow?.(0);
   }
 
   sync(state: BadgeState) {
@@ -117,7 +123,6 @@ class Badge extends Widget {
     }
     if (state.name !== this.#text) {
       this.#text = state.name;
-      this.#nameWidth = state.name ? Math.min(NAME_MOST, Math.ceil(measure(this.kit.g, state.name, TYPE.label))) : 0;
       this.#name.invalidate();
       relayout = true;
     }
@@ -125,6 +130,7 @@ class Badge extends Widget {
       this.#activityShown = state.activity;
       this.#activity.image = this.kit.icon(ACTIVITY_ICONS[state.activity]);
     }
+    this.#shownNeeds = state.needs;
     const needs = Math.min(NEEDS, state.needs.length);
     for (let i = 0; i < NEEDS; i++) {
       const s = this.#needs[i];
@@ -166,6 +172,11 @@ class Badge extends Widget {
     return true;
   }
 
+  protected override describeContents() {
+    const needs = this.#shownNeeds.map((icon) => icon.slice("need-".length));
+    return { name: this.#text ? `Open ${this.#text}’s fly book` : "Open fly book", description: [this.#activityShown, ...needs].filter(Boolean).join(", ") };
+  }
+
   /** Its width now, for what sits beside it. */
   get width() {
     return this.#width;
@@ -182,12 +193,13 @@ class Badge extends Widget {
     this.#dot.place(x, cy - DOT / 2, DOT, DOT);
     this.#dot.radius = DOT / 2;
     x += DOT + SPACE.sm;
-    if (this.#nameWidth > 0) {
-      this.resize(this.#name, this.#nameWidth, h);
-      this.#name.place(x, 0, this.#nameWidth, h);
-      x += this.#nameWidth + SPACE.sm;
+    const nameWidth = this.#text ? Math.min(NAME_MOST, Math.ceil(measure(this.kit.g, this.#text, TYPE.label))) : 0;
+    if (nameWidth > 0) {
+      this.resize(this.#name, nameWidth, h);
+      this.#name.place(x, 0, nameWidth, h);
+      x += nameWidth + SPACE.sm;
     }
-    this.#name.visible = this.#nameWidth > 0;
+    this.#name.visible = nameWidth > 0;
     this.#activity.place(x, cy - ICON / 2, ICON, ICON);
     x += ICON;
     for (let i = 0; i < this.#needCount; i++) {
@@ -216,6 +228,7 @@ export class PlayHud {
   readonly inHand: Carousel;
   readonly weather: IconBubble;
   readonly home: IconBubble;
+  readonly visit: Button;
   readonly toast: Toast;
   /** Once, after the first entry: a halo round the Home button. */
   readonly #halo = new Scrim(0.5, 0.92, 1, 0);
@@ -227,15 +240,22 @@ export class PlayHud {
   #hintShown = false;
   #behind = false;
   #homeShown = false;
+  #visitPlace: PlaceId | null = null;
+  #visitors = 0;
   #cx = 0;
   #nameY = 0;
+  #shortReplay = false;
+  #layout: HudLayout | null = null;
 
   constructor(kit: Kit) {
     const s = (this.surface = new Surface(kit, "play"));
     this.badge = new Badge(s, null);
     this.inHand = new Carousel(s, "in-hand", { items: [], index: 0 });
+    this.inHand.semantic = { name: "In hand" };
     this.weather = new IconBubble(s, "weather", { icon: "weather-now" });
     this.home = new IconBubble(s, "home", { icon: "home" });
+    this.visit = new Button(s, "visit-table", { labelSize: TYPE.min, icon: "home-visit" });
+    this.visit.root.visible = false;
     this.home.root.visible = false;
     this.home.root.motion().opacity.tune(MOTION.fade);
     this.#name = new LabelPill(kit, "play", "in-hand:name", s.content);
@@ -251,6 +271,7 @@ export class PlayHud {
 
   /** Where everything goes (ui/layout.ts, which the pictures in the corners keep clear of too). */
   layout(L: HudLayout, width: number, height: number, safe: SafeArea) {
+    this.#layout = L;
     this.#nameY = L.nameY;
     this.#cx = L.cx;
     this.badge.place(L.badge.x, L.badge.y, Math.max(120, this.badge.width), L.badge.h);
@@ -258,7 +279,13 @@ export class PlayHud {
     this.weather.place(L.weather.x, L.weather.y, L.weather.w, L.weather.h);
     this.#name.placeAt(L.cx, L.nameY);
     this.#hint.place(L.hint.x, L.hint.y, L.hint.w, L.hint.h);
-    this.home.place(L.home.x, L.home.y, L.home.w, L.home.h);
+    this.#placeHome(L);
+    const beside = L.home.x + L.home.w - L.weather.x - L.weather.w - SPACE.md;
+    const side = beside >= 202;
+    const chipW = Math.min(side ? beside : 242, width - safe.left - safe.right - 2 * SPACE.lg);
+    const x = side ? L.home.x + L.home.w - chipW : L.cx - chipW / 2;
+    const y = side ? L.hand.y + L.hand.h - SIZE_VISIT : L.hand.y - SIZE_VISIT - SPACE.sm;
+    this.visit.place(x, y, chipW, SIZE_VISIT);
     this.#halo.place(L.home.x - 6, L.home.y - 6, L.home.w + 12, L.home.h + 12);
     this.#halo.radius = L.home.w / 2 + 6;
     this.toast.layout(width, height, safe);
@@ -280,7 +307,23 @@ export class PlayHud {
   /** The Sky's weather beside its times of day, or nothing for any other slot. */
   showWeather(icon: IconId | null) {
     this.weather.root.visible = icon !== null;
-    if (icon) this.weather.icon = icon;
+    if (icon) {
+      this.weather.icon = icon;
+      this.weather.semantic ??= { name: "Change weather" };
+      this.weather.semantic.description = icon.slice("weather-".length).replace(/-/g, " ");
+    }
+  }
+
+  showVisit(place: PlaceId | null, flies: number) {
+    this.visit.root.visible = place !== null && !this.#behind && !this.#shortReplay;
+    if (place === this.#visitPlace && flies === this.#visitors) return;
+    this.#visitPlace = place;
+    this.#visitors = flies;
+    if (place) {
+      this.visit.label = `${placeInfo(place).name} · ${flyCount(flies)}`;
+      const { x, y, w, h } = this.visit.root;
+      this.visit.place(x, y, w, h);
+    }
   }
 
   /** The hand is a pointer: Home has a button. The remote has Back. */
@@ -292,10 +335,23 @@ export class PlayHud {
     if (!on) this.home.hovered = false;
   }
 
+  shortReplay(on: boolean) {
+    if (on === this.#shortReplay) return;
+    this.#shortReplay = on;
+    this.badge.root.visible = !on;
+    if (this.#layout) this.#placeHome(this.#layout);
+  }
+
+  #placeHome({ home, hand }: HudLayout) {
+    const y = this.#shortReplay ? hand.y + (hand.h - home.h) / 2 : home.y;
+    this.home.place(home.x, y, home.w, home.h);
+  }
+
   /** The Ring is open over it: what's in hand steps back, out of its way. */
   behindRing(on: boolean) {
     if (on === this.#behind) return;
     this.#behind = on;
+    this.visit.root.visible = !on && this.#visitPlace !== null && !this.#shortReplay;
     for (const q of [this.inHand.root, this.weather.root]) q.motion().opacity.tune(MOTION.fade).to(on ? 0 : 1);
     this.#name.show(false);
     this.#nameFor = 0;
@@ -340,6 +396,29 @@ export class PlayHud {
     if (!this.#homeShown && this.home.root.opacity < 0.01) this.home.root.visible = false;
     this.toast.update(dt);
     this.surface.update(dt);
+  }
+
+  reserveRewardSpace(lane: RewardLane) {
+    const hand = this.inHand.root;
+    for (const w of this.surface.widgets.values()) {
+      const q = w.root;
+      if (q.parent === hand) this.#reserveRewardControl(lane, q, hand.x, hand.y);
+    }
+    this.#reserveRewardControl(lane, this.weather.root);
+    this.#reserveRewardControl(lane, this.#hint);
+    this.#reserveRewardControl(lane, this.#name.root);
+    this.#reserveRewardControl(lane, this.visit.root);
+  }
+
+  #reserveRewardControl(lane: RewardLane, q: Quad, x = 0, y = 0) {
+    const m = q.springs;
+    if (!q.visible || (q.opacity <= 0.01 && (m?.opacity.target ?? 0) <= 0.01)) return;
+    const dx = m?.dx.target ?? q.dx;
+    const dy = m?.dy.target ?? q.dy;
+    const dw = q.w * (Math.max(1, q.scale, m?.scale.target ?? 1) - 1);
+    const dh = q.h * (Math.max(1, q.scale, m?.scale.target ?? 1) - 1);
+    lane.block(x + q.x + Math.min(dx, q.dx) - dw / 2, y + q.y + Math.min(dy, q.dy) - dh / 2,
+      q.w + dw + Math.abs(dx - q.dx), q.h + dh + Math.abs(dy - q.dy));
   }
 
   /** Under the HUD, the whole of it fades with the controls (for the screensaver) and the Ring dims it. */

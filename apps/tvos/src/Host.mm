@@ -728,6 +728,13 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   }];
 }
 
+- (void)setReduceMotion:(BOOL)reduceMotion textScale:(CGFloat)textScale {
+  [self perform:^(JSGlobalContextRef ctx) {
+    JSValueRef args[] = { JSValueMakeBoolean(ctx, reduceMotion), JSValueMakeNumber(ctx, textScale) };
+    [self callHost:"uiPreferences" args:args count:2];
+  }];
+}
+
 @end
 
 // ---------------------------------------------------------------------------------------------

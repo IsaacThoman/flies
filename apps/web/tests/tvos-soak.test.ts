@@ -27,7 +27,8 @@ test("the device soak visits every place, weather and daylight and divides wallp
   assert.deepEqual(waits[1], { screen: "play", brain: "running" });
   assert.ok(waits.some((s) => s.tab === "display" && s.focus === "page:display"));
   assert.ok(waits.some((s) => s.tab === "screensaver" && s.focus === "page:screensaver"));
-  assert.ok(waits.some((s) => s.slot === "camera" && s.tool === "photo" && s.ringOpen === "false"));
+  assert.ok(waits.some((s) => s.slot === "camera" && s.tool === "view" && s.ringOpen === "false"));
+  assert.ok(waits.some((s) => s.screen === "photo"));
   assert.ok(waits.some((s) => s.view === "eyes"));
   assert.ok(waits.some((s) => s.view === "follow"));
   assert.deepEqual(waits.filter((s) => "place" in s), POSTCARD_ORDER.map(({ id }) => ({ screen: "play", place: id, moving: "" })));

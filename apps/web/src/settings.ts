@@ -271,11 +271,13 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
 /**
  * What the game has taught, each by the player doing it, after which it isn't
  * taught again on any launch: the arrival (the first launch) and the fly's
- * name; the button that opens the Ring; and the firsts shown in the world as
- * they are met (game.ts #teach): a piece built, a picture taken, a companion
- * followed, coming back from the screensaver.
+ * name; the button that opens the Ring; the firsts shown in the world as
+ * they are met (game.ts #teach): a companion followed, coming back from the
+ * screensaver; and Build mode's own, one step at a time (ui/shell/build.ts).
  */
-export const LESSONS = ["arrival", "name", "ring", "build", "photo", "company", "watch"] as const;
+export const BUILD_LESSONS = ["build-choose", "build-place", "build-turn", "build-pick-up", "build-remove", "build-undo", "build-exit"] as const;
+export type BuildLesson = (typeof BUILD_LESSONS)[number];
+export const LESSONS = ["arrival", "name", "ring", "company", "watch", ...BUILD_LESSONS] as const;
 export type Lesson = (typeof LESSONS)[number];
 export type Learned = { [L in Lesson]?: true };
 

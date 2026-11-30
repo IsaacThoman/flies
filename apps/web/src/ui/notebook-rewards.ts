@@ -1,5 +1,6 @@
-import { COLOR, Glass, Group, MOTION, PrintDrop, RADIUS, Sparkle, StampEmblem, Surface, TYPE, slideIn, slideOut, write } from "@fly/ui";
+import { COLOR, Glass, Group, MOTION, PrintDrop, RADIUS, Sparkle, StampEmblem, Surface, slideIn, slideOut, write } from "@fly/ui";
 import type { IconId, Kit, Sprite } from "@fly/ui";
+import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
 import type { Notebook, NotebookReward } from "../notebook/notebook.ts";
@@ -7,21 +8,31 @@ import type { PlaceId } from "../places/catalog.ts";
 import { isPlaceId, placeInfo } from "../places/catalog.ts";
 import { read, write as keep } from "../settings.ts";
 import type { Storage } from "../settings.ts";
+import type { CornerPicture } from "./corners.ts";
+import type { HudLayout } from "./layout.ts";
+import { RewardLane } from "./shell/reward-lane.ts";
+import type { PlayHud } from "./shell/hud.ts";
 import { entryIcon, notebookStamps } from "./screens/notebook-model.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.notebook;
 const PLACE_REVEALS = "flies.place-reveals";
-const INSET = 24;
+const PAD = 12;
 const WIDTH = 152;
-const HEIGHT = 128;
+const HEIGHT = 136;
+const LANE_WIDTH = WIDTH + 2 * PAD;
+const LANE_HEIGHT = HEIGHT + 2 * PAD;
+const SHORT_SCALE = 0.875;
+// The caption remains over 14 CSS pixels on a touch display at the compact size.
+const COMPACT_SCALE = 0.6;
+const CAPTION = 19;
 const HOLD = MOTION.land.response + MOTION.linger;
 const DURATION = HOLD + MOTION.rise;
 
 const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
   "dish-blue": "piece-dish-blue", "dish-yellow": "piece-dish-yellow", "tile-red": "piece-tile-red",
   leaf: "piece-leaf", twig: "piece-twig", ramp: "piece-ramp", wall: "piece-wall",
-  "blueprint-path": "blueprint-path", "blueprint-feeding-station": "piece-dish-blue",
+  "blueprint-path": "blueprint-path", "blueprint-feeding-station": "blueprint-feeding-station",
   "blueprint-garden": "blueprint-garden", "blueprint-maze": "blueprint-maze",
   jam: "food-jam", berry: "food-berry", banana: "food-banana", "scent-drops": "food-scent-drops",
 };
@@ -33,31 +44,6 @@ function unlock(id: string) {
 }
 
 type RewardView = { x: number; y: number; radius: number };
-const EDGES = [true, false] as const;
-type Corner = { left: boolean; x: number; y: number };
-
-/** The descending print travels along the selected screen edge. */
-export function rewardCorner(frame: Frame, fly: RewardView) {
-  let best: Corner | null = null;
-  let score = -Infinity;
-  for (const left of EDGES) {
-    const x = left ? frame.safe.left + INSET : frame.design.width - frame.safe.right - INSET - WIDTH;
-    const y = frame.safe.top + (left ? 54 : 116);
-    if (!clearsFly(x, y, fly)) continue;
-    const value = Math.abs(fly.x - x - WIDTH / 2);
-    if (value > score) {
-      score = value;
-      best = { left, x, y };
-    }
-  }
-  return best;
-}
-
-function clearsFly(x: number, y: number, fly: RewardView) {
-  const margin = fly.radius + 24;
-  return fly.x < x - margin || fly.x > x + WIDTH + margin || fly.y > y + HEIGHT + margin;
-}
-
 export class NotebookRewards {
   readonly #kit: Kit;
   readonly #store: Storage | null;
@@ -72,20 +58,24 @@ export class NotebookRewards {
   #icon?: Sprite;
   #envelope?: Group;
   #letterWindow?: Group;
-  #shape: Frame | null = null;
+  readonly #lane = new RewardLane();
   #caption = "";
   #line = "";
   #card?: ReturnType<Kit["layer"]["card"]>;
   #slip?: Group;
   #sparkle?: Sparkle;
   #active: NotebookReward | null = null;
-  #corner: Corner | null = null;
   #elapsed = 0;
+  #announcement = "";
+  #announcementId = 0;
+  #scale = 1;
 
   constructor(kit: Kit, store: Storage | null = null) {
     this.#kit = kit;
     this.#store = store;
   }
+
+  get announcement() { return this.showing ? { id: this.#announcementId, text: this.#announcement } : undefined; }
 
   get pending() { return this.#queue.length > 0 || this.#active !== null; }
 
@@ -111,6 +101,7 @@ export class NotebookRewards {
         for (const id of kept.places) if (isPlaceId(id) && notebook.isUnlocked(id)) this.#placeReveals.add(id);
       }
       this.#active = null;
+      this.#lane.reset();
       if (this.#root) this.#root.visible = false;
     }
     this.#notebook = notebook;
@@ -133,62 +124,77 @@ export class NotebookRewards {
     keep(this.#store, PLACE_REVEALS, { seed: this.#notebook?.state.seed, places: [...this.#placeReveals] });
   }
 
-  update(dt: number, playing: boolean, frame: Frame, fly: RewardView) {
+  update(dt: number, playing: boolean, frame: Frame, fly: RewardView, hud: HudLayout, pictures: readonly CornerPicture[], controls?: PlayHud) {
     if (!this.pending) return;
-    if (!playing) {
+    if (!playing || !this.#place(frame, fly, hud, pictures, controls)) {
       if (this.#root) this.#root.visible = false;
       return;
     }
     if (!this.#active) {
-      this.#corner = rewardCorner(frame, fly);
-      if (!this.#corner) return;
       this.#active = this.#queue.shift()!;
-      this.#start(this.#active, frame, this.#corner);
-      this.#shape = frame;
-    } else if (this.#shape !== frame) {
-      const corner = rewardCorner(frame, fly);
-      if (!corner) {
-        this.#root!.visible = false;
-        return;
-      }
-      this.#place(frame, corner);
-      this.#shape = frame;
+      this.#start(this.#active);
     }
-    const { x, y } = this.#corner!;
-    const visible = clearsFly(x, y, fly);
-    this.#root!.visible = visible;
-    if (!visible) return;
+    const { x, y } = this.#lane;
+    this.#root!.place(x, y, LANE_WIDTH, LANE_HEIGHT).scale = this.#scale;
+    this.#root!.visible = true;
     const was = this.#elapsed;
     this.#elapsed += dt;
     this.#print?.update(dt);
     this.#stamp?.update(dt);
-    if (this.#active.kind !== "sighting" && was < HOLD && this.#elapsed >= HOLD) slideOut(this.#ornament!, 0, -32);
+    if (this.#active.kind !== "sighting" && was < HOLD && this.#elapsed >= HOLD) slideOut(this.#ornament!, 0, -6);
     if (this.#elapsed >= DURATION) {
       this.#active = null;
       this.#root!.visible = false;
+      this.#lane.reset();
     }
   }
 
-  #place(frame: Frame, corner: Corner) {
-    this.#corner = corner;
-    if (this.#print) {
-      this.#print.corner = corner.left ? "top-left" : "top-right";
-      this.#print.layout(frame.design.width, frame.design.height, { ...frame.safe, top: corner.y - INSET });
+  #place(frame: Frame, fly: RewardView, hud: HudLayout, pictures: readonly CornerPicture[], controls?: PlayHud) {
+    const { design, safe } = frame;
+    const side = frame === TV_FRAME ? 42 : 8;
+    const foot = frame === TV_FRAME ? 24 : 8;
+    const lane = this.#lane;
+    lane.begin(safe.left + side, hud.topClear, design.width - safe.right - side, design.height - safe.bottom - foot, fly.x, fly.y, fly.radius);
+    if (frame.coarse && controls) controls.reserveRewardSpace(lane);
+    else {
+      const hand = hud.handZone;
+      lane.block(hand.x, hand.y, hand.w, hud.nameY + 30 - hand.y);
     }
-    this.#ornament?.place(corner.x, corner.y, WIDTH, HEIGHT);
+    for (let i = 0; i < pictures.length; i++) {
+      const picture = pictures[i];
+      const { alpha, corner, slot } = picture.placement;
+      if (alpha <= 0) continue;
+      const r = picture.at(corner, slot);
+      lane.block(r.x, r.y, r.width, r.height);
+    }
+    const right = fly.x < hud.cx;
+    let scale = this.#active ? this.#scale : 1;
+    if (scale === 1 && !lane.place(LANE_WIDTH, LANE_HEIGHT, right, false)) scale = SHORT_SCALE;
+    if (scale === SHORT_SCALE && !lane.place(LANE_WIDTH * scale, LANE_HEIGHT * scale, right, false)) {
+      if (!frame.coarse) return false;
+      scale = COMPACT_SCALE;
+    }
+    if (scale === COMPACT_SCALE && !lane.place(LANE_WIDTH * scale, LANE_HEIGHT * scale, right, false)) return false;
+    this.#scale = scale;
+    return true;
   }
 
-  #start(reward: NotebookReward, frame: Frame, corner: Corner) {
+  #start(reward: NotebookReward) {
     const { layer } = this.#kit;
-    this.#root ??= layer.add(new Group());
-    this.#root.visible = true;
+    if (!this.#root) {
+      this.#root = layer.add(new Group());
+      this.#root.originX = this.#root.originY = 0;
+      this.#root.clipChildren = true;
+    }
     this.#elapsed = 0;
+    this.#announcementId++;
     if (this.#print) this.#print.root.visible = false;
     if (this.#ornament) this.#ornament.visible = false;
     if (reward.kind === "sighting") {
       const entry = ENTRY_BY_ID[reward.id]!;
-      this.#print ??= new PrintDrop(this.#kit, "notebook-reward", {}, this.#root);
-      this.#place(frame, corner);
+      this.#announcement = `Notebook sighting: ${entry.name}`;
+      this.#print ??= new PrintDrop(this.#kit, "notebook-reward", { corner: "top-left", captionSize: CAPTION }, this.#root);
+      this.#print.place(PAD, PAD, LANE_HEIGHT);
       this.#print.drop({ icon: entryIcon(entry), caption: entry.name });
       return;
     }
@@ -197,9 +203,9 @@ export class NotebookRewards {
       .find(({ id }) => id === reward.id || (id === "day" && reward.id.startsWith("day:"))) : undefined;
     const item = stamp ?? unlock(reward.id);
     this.#caption = item.name;
+    this.#announcement = reward.kind === "stamp" ? `Stamp earned: ${item.name}` : `Unlocked: ${item.name}`;
     this.#line = reward.kind === "stamp" ? WORDS.earned : WORDS.unlocked;
     this.#card!.invalidate();
-    this.#place(frame, corner);
     this.#ornament!.visible = true;
     this.#ornament!.motion().opacity.snap(1);
     this.#ornament!.motion().dy.snap(0);
@@ -214,7 +220,7 @@ export class NotebookRewards {
       const surface = new Surface(this.#kit, "notebook-reward-stamp", "none", this.#ornament);
       this.#stamp = new StampEmblem(surface, "stamp", { icon: stamp.icon, earned: true, focusable: false })
         .place((WIDTH - 66) / 2, 2, 66, 66);
-      this.#stamp.land();
+      this.#stamp.land(0.14);
       this.#slip!.motion().dy.snap(0);
       this.#slip!.motion().opacity.snap(1);
       this.#sparkle!.clear();
@@ -229,14 +235,14 @@ export class NotebookRewards {
   #makeOrnament() {
     if (this.#ornament) return;
     const { layer } = this.#kit;
-    this.#ornament = layer.add(new Group(), this.#root);
+    this.#ornament = layer.add(new Group(), this.#root).place(PAD, PAD, WIDTH, HEIGHT);
     this.#letterWindow = layer.add(new Group(), this.#ornament).place(0, 0, WIDTH, 106);
     this.#slip = layer.add(new Group(), this.#letterWindow);
     const glass = layer.add(new Glass(), this.#slip).place(0, 0, WIDTH, 106);
     glass.radius = RADIUS.control;
     this.#card = layer.card("notebook:reward-label", WIDTH, 42, (g, w) => {
-      write(g, this.#line, w / 2, 10, { size: TYPE.min, width: w - 12, align: "center", color: COLOR.inkSoft });
-      write(g, this.#caption, w / 2, 30, { size: TYPE.label, width: w - 12, align: "center" });
+      write(g, this.#line, w / 2, 10, { size: CAPTION, width: w - 12, align: "center", color: COLOR.inkSoft });
+      write(g, this.#caption, w / 2, 30, { size: CAPTION, width: w - 12, align: "center" });
     }, this.#slip).place(0, 65, WIDTH, 42);
     this.#card.hittable = false;
     this.#icon = layer.sprite(this.#kit.icon("sparkle"), this.#slip);

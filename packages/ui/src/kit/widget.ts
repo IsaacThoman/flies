@@ -7,6 +7,7 @@
 // id, so a pointer finds the same widget the remote focuses.
 
 import type { Hit, HitMap } from "../hits.ts";
+import { uiPreferences } from "../preferences.ts";
 import type { AtlasImage, MakeCanvas, Paint } from "../cards/atlas.ts";
 import type { UiLayer } from "../cards/layer.ts";
 import { FocusRing, Group } from "../cards/quad.ts";
@@ -16,6 +17,8 @@ import { drawIcon } from "../icons/index.ts";
 import type { IconId } from "../icons/index.ts";
 import { FocusMap } from "./focus.ts";
 import type { Box, Direction, Focusable, Wrap } from "./focus.ts";
+import { controlName } from "./semantics.ts";
+import type { SemanticCommand, WidgetSemantics } from "./semantics.ts";
 import { LIFT, MOTION } from "./tokens.ts";
 
 /** What a kit widget's targets are called in a hit map. */
@@ -76,6 +79,10 @@ export class Surface {
   readonly ring = new FocusRing();
   readonly focus: FocusMap<Widget>;
   readonly widgets = new Map<string, Widget>();
+  semanticEnabled = true;
+  semanticModal = false;
+  #semanticFocus: Widget | null = null;
+  #styledFocus: Widget | null = null;
   /** The ring and the focus lift show: after an arrow, not while pointing. */
   #showing = false;
   #hover: Widget | null = null;
@@ -115,8 +122,13 @@ export class Surface {
     this.#refocus();
   }
 
+  get semanticFocusId() {
+    return (this.#semanticFocus ?? this.focus.current)?.id;
+  }
+
   /** Focuses a widget (or the one with that id), showing it if focus shows. */
   focusOn(widget: Widget | string | null) {
+    this.#semanticFocus = null;
     this.focus.focus(widget);
     this.#refocus();
   }
@@ -132,16 +144,55 @@ export class Surface {
   drop(widget: Widget) {
     this.widgets.delete(widget.id);
     this.focus.remove(widget);
+    if (this.#semanticFocus === widget) this.#semanticFocus = null;
     if (this.#hover === widget) this.#hover = null;
     if (this.#down === widget) this.#down = null;
     this.kit.layer.remove(widget.root);
     this.#refocus();
   }
 
+  /** Project only visible widgets, including disabled actions and read-only values. */
+  describe(): WidgetSemantics[] {
+    const items: WidgetSemantics[] = [];
+    const groups = new Map<string, WidgetSemantics[]>();
+    for (const widget of this.widgets.values()) {
+      const item = widget.describe();
+      if (!item) continue;
+      if (!this.semanticEnabled && item.kind !== "text" && item.kind !== "meter") item.disabled = true;
+      items.push(item);
+      if (!item.group) continue;
+      const group = groups.get(item.group);
+      if (group) group.push(item);
+      else groups.set(item.group, [item]);
+    }
+    for (const group of groups.values()) {
+      group.forEach((item, index) => { item.position ??= index + 1; item.size ??= group.length; });
+    }
+    return items;
+  }
+
+  access(command: SemanticCommand): boolean {
+    if (!this.semanticEnabled) return false;
+    const widget = this.widgets.get(command.id);
+    const item = widget?.describe();
+    if (!widget || !item || item.disabled || item.kind === "text" || item.kind === "meter") return false;
+    if (this.focus.items.includes(widget)) this.focusOn(widget);
+    else this.#semanticFocus = widget;
+    this.showFocus(true);
+    this.#refocus();
+    if (command.action === "activate") widget.select();
+    if (command.action === "value") widget.accessValue(Number(command.value));
+    return true;
+  }
+
   /** A button: arrows move focus (or a widget takes them), Select uses what has focus. */
   press(button: KitButton, repeat = false): KitOutcome {
     if (button === "back") return repeat ? "none" : "back";
     if (button === "playPause") return "none";
+    if (this.#semanticFocus) {
+      this.#semanticFocus = null;
+      this.#refocus();
+    }
     if (button === "select") {
       if (repeat) return "none";
       if (!this.#showing) this.showFocus(true);
@@ -177,6 +228,7 @@ export class Surface {
         this.#hovered(p.type === "leave" ? null : w);
         return w !== null;
       case "down":
+        this.#semanticFocus = null;
         this.showFocus(false);
         this.#hovered(w);
         this.#down = w;
@@ -207,7 +259,7 @@ export class Surface {
   /** Once a frame, before the layer's update: the ring follows what has focus as it moves and grows. */
   update(dt: number) {
     for (const w of this.widgets.values()) w.update(dt);
-    const f = this.focus.current;
+    const f = this.#semanticFocus ?? this.focus.current;
     if (!this.#showing || !f || !f.focusable) return;
     // The ring is drawn in the surface's space, which may itself be moved or scaled (a dialog rising).
     const b = f.bounds(this.#box);
@@ -235,8 +287,12 @@ export class Surface {
   }
 
   #refocus() {
-    const current = this.#showing ? this.focus.current : null;
-    for (const w of this.focus.items) w.focused = w === current;
+    const current = this.#showing ? this.#semanticFocus ?? this.focus.current : null;
+    const previous = this.#styledFocus;
+    if (previous === current) return;
+    this.#styledFocus = current;
+    if (previous) previous.focused = false;
+    if (current) current.focused = true;
   }
 }
 
@@ -251,6 +307,8 @@ export abstract class Widget implements Focusable {
   /** Laid out where `place` says; scales about its middle. */
   readonly root = new Group();
   group = "";
+  semantic?: Partial<WidgetSemantics>;
+  semanticVisible?: () => boolean;
   /** The focus ring's corner radius, at the widget's laid-out size, and how far inside its edge the ring sits. */
   ringRadius = 14;
   ringInset = 0;
@@ -282,6 +340,24 @@ export abstract class Widget implements Focusable {
   get focusable() {
     return this.#enabled && this.root.visible && this.#shown();
   }
+
+  describe(): WidgetSemantics | null {
+    if (!this.#shown() || this.semanticVisible?.() === false) return null;
+    const details = { ...this.describeContents(), ...this.semantic };
+    if (!details.kind && !this.onActivate) return null;
+    return {
+      ...details,
+      id: this.id,
+      name: details.name || controlName(this.id),
+      kind: details.kind ?? "action",
+      group: details.group ?? (this.group || undefined),
+      disabled: !this.enabled || details.disabled || undefined,
+    };
+  }
+
+  protected describeContents(): Partial<WidgetSemantics> { return {}; }
+
+  accessValue(_value: number) {}
 
   get enabled() {
     return this.#enabled;
@@ -401,7 +477,7 @@ export abstract class Widget implements Focusable {
   }
 
   protected lift() {
-    const target = this.#held ? 0.96 : this.#focused ? LIFT.focus : this.#hovered ? LIFT.hover : 1;
+    const target = uiPreferences.reduceMotion ? 1 : this.#held ? 0.96 : this.#focused ? LIFT.focus : this.#hovered ? LIFT.hover : 1;
     this.root.motion().scale.to(target);
   }
 

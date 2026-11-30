@@ -68,6 +68,11 @@ class NameField extends Widget {
     this.#card.invalidate();
   }
 
+  // Assistive tech reads the name as it is drawn; its pencil and its check are the card's actions.
+  protected override describeContents() {
+    return { kind: "text" as const, name: this.value };
+  }
+
   protected layout(w: number, h: number) {
     this.layer.resizeCard(this.#card, w, h);
     this.#card.place(0, 0, w, h);
@@ -119,6 +124,7 @@ export class NameCard {
     this.#field = new NameField(s, this.#panel);
     this.#field.onActivate = () => this.#beginTyping();
     this.#type = new Button(s, "name-type", { icon: "pencil" }, this.#panel);
+    this.#type.semantic = { name: STRINGS.flyBook.typeName };
     this.#type.onActivate = () => this.#beginTyping();
     this.#type.root.visible = typing !== null;
     this.#keep = new Button(s, "name-keep", { icon: "check", primary: true }, this.#panel);
@@ -134,32 +140,13 @@ export class NameCard {
     return this.#typingNow;
   }
 
-  /** The name shown, to keep. */
-  get name() {
-    return this.#name;
-  }
-
-  /** Another name shown (the accessible controls' field), as typing it would. */
-  rename(value: string) {
-    const name = value.trim().slice(0, NAME_MOST);
-    if (!name || this.#typingNow || this.#closing > 0) return;
-    this.#name = name;
-    this.#field.show(name, -1);
-  }
-
-  /** The check: the name shown is kept. */
-  keep() {
-    if (this.isOpen) this.#keepIt();
-  }
-
   /** What has the remote's focus, for scripts. */
   get focusId() {
     return this.surface.focus.current?.id ?? "";
   }
 
   open(name: string, mirrored: boolean) {
-    this.#name = name;
-    this.#field.show(name, -1);
+    this.#shown(name);
     this.#portrait.image = this.#portraits[mirrored ? 1 : 0];
     this.#closing = 0;
     const layer = this.#kit.layer;
@@ -237,6 +224,13 @@ export class NameCard {
     if (this.#closing === 0) this.surface.root.visible = false;
   }
 
+  /** The name the card shows and its check keeps. */
+  #shown(name: string) {
+    this.#name = name;
+    this.#field.show(name, -1);
+    this.#keep.semantic = { name: STRINGS.flyBook.keepName(name) };
+  }
+
   #beginTyping() {
     const typing = this.#typing;
     if (!typing || this.#typingNow || this.#closing > 0) return;
@@ -258,8 +252,7 @@ export class NameCard {
     const typed = typing.value.trim();
     if (typing.active) typing.end();
     this.#typingNow = false;
-    if (done && typed) this.#name = typed;
-    this.#field.show(this.#name, -1);
+    this.#shown(done && typed ? typed : this.#name);
     // Typed and done, the card shows it and the check keeps it: the same one press as the suggestion.
     this.surface.focusOn(this.#keep);
     this.surface.showFocus(true);

@@ -76,8 +76,9 @@ test("Settings groups follow remote focus and return to the selected tab", () =>
   step(screen, 60);
   tap(screen, screen.surface.widgets.get("page:about")!);
   assert.equal(screen.tab, "about");
-  assert.deepEqual(screen.accessItems().map((item) => item.id), ["page", "about"]);
-  screen.access("about");
+  assert.deepEqual(screen.surface.describe().filter((item) => item.group === "about").map((item) => item.id), ["about"]);
+  assert.equal(screen.surface.describe().find((item) => item.kind === "tab" && item.selected)?.id, "page:about");
+  screen.access({ id: "about", action: "activate" });
   assert.deepEqual(calls, ["about"]);
 });
 
@@ -85,18 +86,20 @@ test("Settings writes choices once and reloads every group on re-entry", () => {
   const { kit, shell, settings, calls, open } = setup();
   const screen = new SettingsScreen(shell, kit);
   open(screen);
-  screen.focusItem("wallpaperAfter");
+  screen.access({ id: "wallpaperAfter", action: "focus" });
   screen.press("right", false);
   assert.equal(settings.wallpaperAfter, 60);
 
-  screen.access("wallpaperAfter", 4);
+  screen.access({ id: "wallpaperAfter", action: "value", value: 4 });
   assert.equal(settings.wallpaperAfter, 300);
-  screen.access("wallpaperAfter", 99);
+  screen.access({ id: "wallpaperAfter", action: "value", value: 99 });
   assert.deepEqual(calls, ["apply", "apply"]);
-  screen.access("page", 2);
-  screen.access("hints", 0);
+  screen.access({ id: "page:controls", action: "activate" });
+  screen.access({ id: "hints", action: "activate" });
   assert.equal(settings.hints, false);
-  assert.deepEqual(screen.accessItems().find(({ id }) => id === "hints")?.options, ["Off", "On"]);
+  const hints = screen.surface.describe().find(({ id }) => id === "hints");
+  assert.equal(hints?.kind, "switch");
+  assert.equal(hints.checked, false);
   assert.deepEqual(calls, ["apply", "apply", "apply"]);
 
   screen.hide();
@@ -105,9 +108,9 @@ test("Settings writes choices once and reloads every group on re-entry", () => {
   screen.enter();
   screen.show();
   assert.equal(screen.tab, "controls");
-  assert.equal(screen.accessItems().find(({ id }) => id === "hints")?.value, 1);
-  screen.access("page", 0);
-  assert.equal(screen.accessItems().find(({ id }) => id === "wallpaperAfter")?.value, 0);
+  assert.equal(screen.surface.describe().find(({ id }) => id === "hints")?.checked, true);
+  screen.access({ id: "page:screensaver", action: "activate" });
+  assert.equal(screen.surface.describe().find(({ id }) => id === "wallpaperAfter")?.value, 0);
   assert.deepEqual(calls, ["apply", "apply", "apply"]);
 });
 
@@ -122,8 +125,8 @@ test("Settings scrolls the focused row into the clip across frame shapes", () =>
     const { kit, shell, open, step, layer } = setup(frame);
     const screen = new SettingsScreen(shell, kit);
     open(screen);
-    screen.access("page", 1);
-    screen.focusItem("page");
+    screen.access({ id: "page:display", action: "activate" });
+    screen.access({ id: `page:${screen.tab}`, action: "focus" });
     step(screen);
     const row = screen.surface.widgets.get("stats")!;
     const clip = row.root.parent!.parent!;
@@ -148,7 +151,7 @@ test("Settings omits unavailable weather and companion fly controls", () => {
   const { kit, shell, open } = setup(TV_FRAME, 1, false);
   const screen = new SettingsScreen(shell, kit);
   open(screen);
-  const ids = screen.accessItems().map((item) => item.id);
+  const ids = screen.surface.describe().map((item) => item.id);
   assert.ok(!ids.includes("realWeather"));
   assert.ok(!ids.includes("flies"));
 });

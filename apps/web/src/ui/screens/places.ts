@@ -1,4 +1,4 @@
-import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, Scrim, Sparkle, Surface, Target, TYPE, Widget, measure, press, slideIn, slideOut, write } from "@fly/ui";
+import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, Scrim, Sparkle, Surface, Target, TYPE, Widget, measure, press, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
 import type { Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -13,6 +13,11 @@ const WORDS = STRINGS.places;
 const LEAVE: KitPoint = { type: "leave", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
 const HEADER = 53;
 const PREVIEW_SHADE = 0.37;
+
+function postcardDetails(state: PlaceCardState) {
+  if (state.locked) return `${WORDS.locked}. ${WORDS.sightings(state.locked)}`;
+  return [state.home ? WORDS.home : "", state.here ? WORDS.here : ""].filter(Boolean).join(". ");
+}
 
 export function openPlaces(shell: { open(screen: ScreenId): void }) {
   shell.open("places");
@@ -179,6 +184,10 @@ class Postcard extends Widget {
     this.#badge.visible = this.#badgeIcon.visible = (state.home || state.here) && !state.locked;
   }
 
+  protected override describeContents() {
+    return { name: this.#state.name, description: postcardDetails(this.#state), disabled: !!this.#state.locked };
+  }
+
   nudgeSeal() {
     press(this.#scenery, 2.4);
   }
@@ -296,11 +305,13 @@ export class PlacesScreen implements Screen {
     }, this.#sheet);
     this.#heading.hittable = false;
     this.#back = new IconBubble(this.surface, "places:back", { icon: "back" }, this.#sheet);
+    this.#back.semantic = { name: "Back" };
     this.#back.onActivate = () => host.back();
     this.#goHome = new Button(this.surface, "places:go-home", { label: WORDS.goHome, icon: "place-house", labelSize: TYPE.min }, this.#sheet);
     this.#goHome.onActivate = () => host.travelTo(host.settings.place);
 
     this.#preview = new Surface(kit, this.id, "none", this.surface.root);
+    this.#preview.semanticModal = true;
     this.#preview.root.visible = false;
     this.#shade = kit.layer.add(new Scrim(0.04, 0.10, 0.16, PREVIEW_SHADE), this.#preview.content);
     const shield = kit.layer.add(new Target(), this.#shade).is(KIT_HIT, 0, 0, "places:shade");
@@ -314,6 +325,7 @@ export class PlacesScreen implements Screen {
     this.#panelTarget.owner = this.id;
     this.#large = new Postcard(this.#preview, "places:preview", this.#detail, this.#cards[0], false);
     this.#close = new IconBubble(this.#preview, "places:close", { icon: "back" }, this.#detail);
+    this.#close.semantic = { name: "Close postcard" };
     this.#close.onActivate = () => this.closeDetail();
     this.#travel = new Button(this.#preview, "places:travel", { label: WORDS.travel, primary: true }, this.#detail);
     this.#travel.onActivate = () => this.#host.travelTo(this.#cards[this.#selected].id);
@@ -322,6 +334,13 @@ export class PlacesScreen implements Screen {
       this.#host.makeHome(this.#cards[this.#selected].id);
       this.closeDetail();
     };
+  }
+
+  get accessSurface() { return this.#selected >= 0 ? this.#preview : this.surface; }
+
+  get accessBody() {
+    const state = this.#cards[this.#selected];
+    return state ? [state.name, postcardDetails(state)].filter(Boolean).join(". ") : undefined;
   }
 
   enter() {
@@ -427,7 +446,7 @@ export class PlacesScreen implements Screen {
     const x = cell.wx + (cell.wa * cell.w + cell.wc * cell.h) / 2;
     const y = cell.wy + (cell.wb * cell.w + cell.wd * cell.h) / 2;
     const detail = this.#detail;
-    detail.motion().scale.to(Math.min(cell.w / detail.w, cell.h / detail.h));
+    if (!uiPreferences.reduceMotion) detail.motion().scale.to(Math.min(cell.w / detail.w, cell.h / detail.h));
     slideOut(detail, x - detail.x - detail.w / 2, y - detail.y - detail.h / 2, MOTION.grow);
     this.#shade.motion().opacity.to(0);
     this.#sheet.motion().opacity.to(1);

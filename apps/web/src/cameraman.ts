@@ -27,6 +27,7 @@
 // ease into each other the same way as the menu fades in and out.
 
 import * as THREE from "three";
+import { uiPreferences } from "@fly/ui";
 import { FLY_LENGTH } from "@fly/body";
 import type { FlyBody } from "@fly/body";
 import { createSurface, solidBottom, topPeak } from "@fly/world";
@@ -210,6 +211,7 @@ export class Cameraman {
       this.#near.low = this.#room.low;
       return this.#near;
     }
+    if (uiPreferences.reduceMotion) return this.#scene.whole;
     if (this.title) {
       this.#title.across = this.#room.across;
       this.#title.low = this.#room.low;
@@ -256,6 +258,25 @@ export class Cameraman {
 
   /** Moves the camera on by `dt` seconds, framing the fly. */
   update(body: FlyBody, dt: number) {
+    if (uiPreferences.reduceMotion) {
+      // The scene can keep living with a stationary camera. Whole-place shots
+      // already fit the space, including a fly that leaves the table.
+      const { focus, whole } = this.#scene;
+      const x = focus?.x ?? 0;
+      const y = focus?.y ?? 60;
+      const z = focus?.z ?? 0;
+      const cam = this.#camera;
+      cam.position.set(x + Math.sin(whole.side) * whole.distance, y + whole.height, z + Math.cos(whole.side) * whole.distance);
+      cam.lookAt(x, y, z);
+      const fov = fieldOfView(whole.fov, cam.aspect, 1);
+      if (cam.fov !== fov) {
+        cam.fov = fov;
+        cam.updateProjectionMatrix();
+      }
+      cam.updateMatrixWorld();
+      this.#started = false;
+      return;
+    }
     this.#time += dt;
     const cam = this.#camera;
     if (!this.title && (this.style === "calm" || this.style === "lively")) {

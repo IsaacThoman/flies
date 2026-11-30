@@ -36,6 +36,7 @@ export class NotebookDetail {
   constructor(kit: Kit, frame: Frame, close: () => void) {
     this.#frame = frame;
     this.surface = new Surface(kit, "notebook");
+    this.surface.semanticModal = true;
     this.surface.root.visible = false;
     this.#scrim = kit.layer.add(new Scrim(0.04, 0.12, 0.19, 0.38), this.surface.content);
     this.#sheet = kit.layer.add(new Group(), this.surface.content);
@@ -52,6 +53,7 @@ export class NotebookDetail {
     this.#picture = kit.layer.sprite(kit.icon("entry-unseen"), this.#print);
     this.#stars = Array.from({ length: 3 }, () => kit.layer.sprite(kit.icon("star"), this.#sheet));
     this.#close = new Button(this.surface, "detail:close", { icon: "close" }, this.#sheet);
+    this.#close.semantic = { name: "Back" };
     this.#close.glass.shadow = 0.5;
     this.#close.onActivate = close;
     this.#album = new Button(this.surface, "detail:album", {
@@ -62,6 +64,18 @@ export class NotebookDetail {
   }
 
   get open() { return this.#detail !== null; }
+
+  get accessBody() {
+    const detail = this.#detail;
+    if (!detail) return "";
+    return [
+      detail.silhouette ? STRINGS.notebook.unseenSighting : detail.title,
+      detail.stamp === undefined ? "" : detail.stamp ? STRINGS.notebook.earned : STRINGS.notebook.unearned,
+      detail.note,
+      ...(detail.facts ?? []),
+      detail.stars === undefined ? "" : STRINGS.album.score(detail.stars),
+    ].filter(Boolean).join(". ");
+  }
 
   show(detail: Detail, showFocus: boolean) {
     this.#detail = detail;
@@ -77,6 +91,7 @@ export class NotebookDetail {
     if (this.#stamp) this.surface.drop(this.#stamp);
     this.#stamp = detail.stamp === undefined ? null : new StampEmblem(this.surface, "detail:stamp",
       { icon: detail.icon, earned: detail.stamp, focusable: false }, this.#print);
+    if (this.#stamp) this.#stamp.semanticVisible = () => false;
     this.#paper.invalidate();
     this.surface.root.visible = true;
     this.surface.kit.layer.raise(this.surface.root);

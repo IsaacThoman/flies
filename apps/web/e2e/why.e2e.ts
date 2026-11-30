@@ -14,7 +14,10 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mouseDrag, openGame, readState, startServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { pickKind, pickSlot } from "./shell.ts";
+import type { Frame } from "../src/display.ts";
+import { hudLayout } from "../src/ui/layout.ts";
+import { cardLayout } from "../src/why/replay.ts";
+import { pickCameraKind, pickSlot } from "./shell.ts";
 
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
@@ -65,8 +68,7 @@ try {
     assert.fail("the fly never took off");
   };
   const ask = async () => {
-    await pickSlot(page, "camera");
-    await pickKind(page, "why");
+    await pickCameraKind(page, "why");
     return waitFor(page, "view=why,why~.");
   };
 
@@ -133,6 +135,17 @@ try {
   await swipe(page, [0.6, 0], [-0.6, 0]);
   // A busy frame can publish the playhead after the remote events have arrived.
   await waitWithin(page, `whyAt<${before - 0.05}`, 1);
+
+  const frame: Frame = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape);
+  const { shape, rect, scale } = cardLayout(frame, hudLayout(frame, true));
+  const { line } = shape;
+  const tapX = (rect.x + (line.x + line.w - 2) * scale) * frame.unit;
+  const tapY = (rect.y + (line.y + line.h - 7) * scale) * frame.unit;
+  await page.mouse.move(tapX, tapY);
+  await waitFor(page, "device=mouse");
+  await page.mouse.click(tapX, tapY);
+  await waitWithin(page, "whyAt>0", 1);
+
   const lived = await fly();
   await waitForGameTime(page, 0.5);
   assert.ok((await fly()) > lived + 0.4, "the fly lives on while it is watched");

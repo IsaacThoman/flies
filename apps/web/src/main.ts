@@ -2,7 +2,7 @@
 // loop. In a browser also the page's lifecycle (page.ts) and the frame rate
 // this device can afford (quality.ts); if it can't draw at all, it says so.
 
-import { accessibilityEnabled, browserAccessibility } from "./accessibility/browser.ts";
+import { accessibilityEnabled, browserAccessibility, VOICE_OVER_EVENT } from "./accessibility/browser.ts";
 import { AT_ROOT_PROPERTY } from "@fly/contracts";
 import type { NativeThermal } from "@fly/contracts";
 import { HitMap } from "@fly/ui";
@@ -10,6 +10,7 @@ import { Display } from "./display.ts";
 import { createBrains } from "./brain/create.ts";
 import { Game } from "./game.ts";
 import type { Inputs } from "./game.ts";
+import type { LessonKind } from "./lessons/catalog.ts";
 import { Devices, Gamepads, Keyboard, Pointers, Remote, initialDevice } from "./input.ts";
 import { saveStore } from "./save-store.ts";
 import { Page } from "./page.ts";
@@ -34,7 +35,7 @@ const native = !!(globalThis as { __native?: unknown }).__native;
 const display = new Display(native);
 const devices = new Devices(initialDevice(native, display.frame.coarse));
 // With the accessible controls on, Tab moves focus into them rather than opening the Ring.
-const remote = new Remote(window, undefined, devices, native ? "remote" : "keys", accessibilityEnabled(location.search) ? ["Tab"] : []);
+const remote = new Remote(window, undefined, devices, native ? "remote" : "keys");
 const inputs: Inputs = { devices };
 if (!native) {
   const pointers = new Pointers(() => canvas.getBoundingClientRect(), undefined, devices);
@@ -68,6 +69,15 @@ function start() {
         game.stage.setTime(sky);
       }
     }
+    // For measuring a lesson on a device nothing can script (the Apple TV, docs/apple-tv.md): `?lesson=banana:sweet` starts one as soon as the brain wakes, unlocked or not.
+    const lesson = /^([a-z ]+):(sweet|fright)$/.exec(query.get("lesson") ?? "");
+    if (lesson) {
+      const wake = setInterval(() => {
+        if (game!.brain.status !== "running") return;
+        clearInterval(wake);
+        game!.lessons.start(lesson[1], lesson[2] as LessonKind);
+      }, 250);
+    }
     let page: Page | null = null;
     // A host that says how hot the device is: the game holds to what it can sustain.
     const thermal = (globalThis as { __native?: { thermalState?: NativeThermal } }).__native?.thermalState;
@@ -77,7 +87,19 @@ function start() {
       game.quality = new Quality(saveStore.legacy, (globalThis as { __quality?: number }).__quality ?? null);
       game.applySettings(false);
       page = new Page(game, canvas);
-      if (accessibilityEnabled(location.search)) browserAccessibility(game);
+      let disconnectAccess: (() => void) | undefined;
+      const connectAccess = () => {
+        const enabled = accessibilityEnabled(location.search);
+        remote.leaveKey("Tab", enabled);
+        if (enabled) {
+          disconnectAccess ??= browserAccessibility(game);
+        } else if (disconnectAccess) {
+          disconnectAccess();
+          disconnectAccess = undefined;
+        }
+      };
+      connectAccess();
+      window.addEventListener(VOICE_OVER_EVENT, connectAccess);
       Page.keepForOffline();
     } else {
       // The host stops frames in the background and says so: a room hears at once that the fly is

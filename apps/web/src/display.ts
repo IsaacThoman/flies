@@ -9,8 +9,9 @@
 // GPU fills as many. A 16:9 window is 740×416, a 4:3 one exactly 640×480, a
 // phone held upright 376×816.
 
-import { SAFE_AREA_PROPERTY, UI_COMPOSITE_PROPERTY } from "@fly/contracts";
-import type { SafeArea, UiComposite } from "@fly/contracts";
+import { SAFE_AREA_PROPERTY, UI_COMPOSITE_PROPERTY, UI_PREFERENCES_EVENT, UI_PREFERENCES_PROPERTY } from "@fly/contracts";
+import type { PlatformUiPreferences, SafeArea, UiComposite } from "@fly/contracts";
+import { uiPreferences } from "@fly/ui";
 
 /** The Apple TV's frame, and the shape of the screen it is shown on. */
 export const TV_WIDTH = 640;
@@ -95,7 +96,7 @@ export function frameFor(width: number, height: number, insets: Insets = NO_INSE
 }
 
 /** Frame pixels per design unit, across and down. */
-export const pixelsPerUnit = (frame: Frame) => ({ x: frame.width / frame.design.width, y: frame.height / frame.design.height });
+export const pixelsPerUnit = (frame: Frame, pixels: Pixels = frame) => ({ x: pixels.width / frame.design.width, y: pixels.height / frame.design.height });
 
 /** How chunky the world's pixels are: its render size is the frame's over this (the menus stay crisp at the frame's). */
 export const PIXEL_SIZES = { classic: 1, chunky: 2, chunkier: 3 } as const;
@@ -190,16 +191,34 @@ export class Display {
   #probe: HTMLElement | null = null;
   #read: (() => Frame) | null = null;
   #ratio = 1;
+  #reflow = false;
 
   constructor(tv: boolean) {
     this.frame = TV_FRAME;
     const composite = tv ? uiComposite() : undefined;
     this.pixels = composite ? { width: composite.width, height: composite.height } : { width: TV_FRAME.width, height: TV_FRAME.height };
-    if (tv || typeof document === "undefined" || typeof window === "undefined") return;
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const motion = !tv && typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const preferences = () => {
+      const host = (globalThis as Record<string, unknown>)[UI_PREFERENCES_PROPERTY] as PlatformUiPreferences | undefined;
+      uiPreferences.reduceMotion = host?.reduceMotion ?? motion?.matches ?? false;
+      const requested = host?.textScale ?? (tv ? 1 : parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
+      // The canvas can wrap and truncate labels but has fixed-height rows and a finite safe area.
+      const scale = Math.min(1.2, Math.max(1, Number.isFinite(requested) ? requested : 1));
+      if (scale === uiPreferences.textScale) return;
+      uiPreferences.textScale = scale;
+      this.#reflow = true;
+    };
+    window.addEventListener(UI_PREFERENCES_EVENT, preferences);
+    motion?.addEventListener("change", preferences);
+    preferences();
+    this.#reflow = false;
+    if (tv) return;
     const probe = document.createElement("div");
-    // Lays nothing out and is never seen: it only turns the CSS environment's insets into numbers.
-    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    // The rem catches browser text preferences and the padding reads the CSS environment's insets.
+    probe.style.cssText = "position:fixed;left:0;top:0;width:1rem;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
     document.body.appendChild(probe);
+    if (typeof ResizeObserver === "function") new ResizeObserver(preferences).observe(probe);
     this.#probe = probe;
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.#read = () => frameFor(window.innerWidth, window.innerHeight, this.#insets(), coarse);
@@ -232,19 +251,24 @@ export class Display {
     return uiPixelsFor(this.frame, window.innerWidth, window.innerHeight, this.#ratio);
   }
 
-  /** Once a frame: true when the frame has changed shape, or the screen its density (a window moved to another monitor, a zoom), since the last call. */
+  /** Once a frame: true when the screen's shape, density or type scale has changed. */
   update(): boolean {
-    if (!this.#read) return false;
+    const reflow = this.#reflow;
+    this.#reflow = false;
+    if (!this.#read) {
+      if (reflow) this.version++;
+      return reflow;
+    }
     // No event says the ratio changed everywhere it can: it is one number to look at.
     const ratio = window.devicePixelRatio || 1;
-    if (!this.#dirty && ratio === this.#ratio) return false;
+    if (!reflow && !this.#dirty && ratio === this.#ratio) return false;
     this.#dirty = false;
     this.#ratio = ratio;
     const next = this.#read();
     const same = sameFrame(next, this.frame);
     if (!same) this.frame = next;
     const pixels = this.#pixels();
-    if (same && pixels.width === this.pixels.width && pixels.height === this.pixels.height) return false;
+    if (!reflow && same && pixels.width === this.pixels.width && pixels.height === this.pixels.height) return false;
     this.pixels = pixels;
     this.version++;
     return true;

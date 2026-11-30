@@ -20,10 +20,11 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { canvasPoint, contextFor, gameUp, openGame, readState, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
-import { framing, homeTile, pickKind, pickSlot, pickWeather } from "./shell.ts";
+import { framing, homeTile, pickCameraKind, pickKind, pickSlot, pickWeather } from "./shell.ts";
 import { travelToPlace } from "./places.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
+import { SLOTS } from "../src/ui/shell/slots.ts";
 import { settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
 import { watchSwoop } from "./swoop.ts";
 
@@ -269,10 +270,12 @@ try {
   await waitFor(page, "ringOpen=false");
   await press("ArrowUp");
   await waitFor(page, "ringOpen=true,focus=ball");
+  // Directional focus uses the drawn positions. Wait for the bubbles to spread into the Ring.
+  await Promise.all(SLOTS.map(({ id }) => targetOf(page, `kit:slot-${id}`)));
   await press("ArrowUp");
-  await waitFor(page, "ringOpen=true,focus~^(?!ball$).");
+  await waitFor(page, "ringOpen=true,focus=food");
   await press("Enter");
-  await waitFor(page, "ringOpen=false,slot~^(?!ball$).");
+  await waitFor(page, "screen=play,ringOpen=false,slot=food");
   await pickSlot(page, "ball");
   await press("Escape");
   await waitFor(page, "screen=home,stack=home");
@@ -311,11 +314,10 @@ try {
   await waitFor(page, "screen=home,eyesInset=hidden");
   await press("Escape");
   await waitFor(page, "screen=play,eyesInset=top-right");
-  await pickSlot(page, "camera");
-  await pickKind(page, "eyes");
+  await pickCameraKind(page, "eyes");
   await waitFor(page, "view=eyes,eyesInset=hidden");
   await press("ArrowDown");
-  await waitFor(page, "tool=photo,view=follow,eyesInset=top-right");
+  await waitFor(page, "screen=play,tool=view,view=follow,eyesInset=top-right");
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: Game }).__fly.settings.eyesInset = "wallpaper";
   });
@@ -364,8 +366,7 @@ try {
   await waitFor(page, "view=wide,xray<0.05");
   await framing(page, "follow");
   await waitFor(page, "view=follow,xray>0.9");
-  await pickSlot(page, "camera");
-  await pickKind(page, "eyes");
+  await pickCameraKind(page, "eyes");
   await waitFor(page, "view=eyes,nerves=hidden");
   // View → Inside it shows it however the setting is.
   await page.evaluate(() => {
@@ -374,7 +375,7 @@ try {
   await pickKind(page, "inside");
   await waitFor(page, "view=inside,nerves=top-right,xray>0.9");
   await press("ArrowDown");
-  await waitFor(page, "tool=photo,view=follow");
+  await waitFor(page, "screen=play,tool=view,view=follow");
   await pickSlot(page, "food");
   await waitFor(page, "view=follow,xray<0.05");
   await framing(page, "wide");

@@ -7,7 +7,7 @@ import { measure, write } from "../type.ts";
 import { Widget } from "../widget.ts";
 import type { Kit, Surface } from "../widget.ts";
 
-export type CounterChipOptions = { icon?: IconId; text: string };
+export type CounterChipOptions = { icon?: IconId; iconSize?: number; text: string };
 
 const CHIP_ICON = 22;
 
@@ -15,15 +15,19 @@ export class CounterChip extends Widget {
   readonly #glass = new Glass();
   readonly #card: Card;
   readonly #icon: Sprite | null;
+  readonly #iconSize: number;
   #text: string;
 
-  static widthFor(kit: Kit, { icon, text }: CounterChipOptions) {
-    return 2 * SPACE.md + (icon ? CHIP_ICON + SPACE.sm : 0) + Math.ceil(measure(kit.g, text, TYPE.label));
+  static widthFor(kit: Kit, { icon, iconSize = CHIP_ICON, text }: CounterChipOptions) {
+    return 2 * SPACE.md + (icon ? iconSize + SPACE.sm : 0) + Math.ceil(measure(kit.g, text, TYPE.label));
   }
 
-  constructor(surface: Surface, id: string, { icon, text }: CounterChipOptions, parent: Quad | null = null) {
+  protected override describeContents() { return { name: this.text, value: this.semantic?.name ? this.text : undefined, kind: "text" as const }; }
+
+  constructor(surface: Surface, id: string, { icon, iconSize = CHIP_ICON, text }: CounterChipOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
     this.#text = text;
+    this.#iconSize = iconSize;
     this.#glass.shadow = 0.5;
     this.layer.add(this.#glass, this.root);
     this.#icon = icon ? this.layer.sprite(this.kit.icon(icon), this.root) : null;
@@ -35,6 +39,10 @@ export class CounterChip extends Widget {
 
   override get focusable() {
     return false;
+  }
+
+  set icon(id: IconId) {
+    if (this.#icon) this.#icon.image = this.kit.icon(id);
   }
 
   get text() {
@@ -50,7 +58,7 @@ export class CounterChip extends Widget {
   protected layout(w: number, h: number) {
     this.#glass.place(0, 0, w, h);
     this.#glass.radius = h / 2;
-    const d = Math.min(CHIP_ICON, h);
+    const d = Math.min(this.#iconSize, h);
     const x = SPACE.md + (this.#icon ? d + SPACE.sm : 0);
     const textWidth = Math.max(1, w - x - SPACE.md);
     this.#icon?.place(SPACE.md, (h - d) / 2, d, d);

@@ -1,7 +1,6 @@
 import { Group, IconBubble, ListRow, MOTION, Panel, SIZE, SPACE, Stepper, Tabs, Toggle, indexOf } from "@fly/ui";
-import type { Kit, Option, TabItem, Widget } from "@fly/ui";
+import type { Kit, Option, SemanticCommand, TabItem, Widget } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
-import type { AccessibleItem } from "../../accessibility/model.ts";
 import type { Frame } from "../../display.ts";
 import { PLACES } from "../../places/catalog.ts";
 import { WALLPAPER_DELAYS } from "../../settings.ts";
@@ -28,8 +27,6 @@ const ROW_TOP = SPACE.md;
 type Row = {
   /** A kit row: one line, or its label over its control where the panel is narrow (a phone held upright). */
   widget: Widget & { heightFor(width: number): number };
-  read: () => AccessibleItem;
-  set: (index?: number) => void;
   reload?: () => void;
 };
 type BooleanSetting = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -110,8 +107,8 @@ export class SettingsScreen extends KitScreen {
       ],
       controls: [this.#toggle("hints"), this.#toggle("rumble")],
       about: [
-        { widget: about, read: () => ({ id: about.id, name: about.label, kind: "action" }), set: () => about.select() },
-        ...(sync ? [{ widget: sync, read: () => ({ id: sync.id, name: sync.label, kind: "action" as const }), set: () => sync.select() }] : []),
+        { widget: about },
+        ...(sync ? [{ widget: sync }] : []),
       ],
     };
     this.#showGroup();
@@ -218,32 +215,8 @@ export class SettingsScreen extends KitScreen {
     d.tab = this.tab;
   }
 
-  accessItems(): AccessibleItem[] {
-    return [
-      { id: "page", name: labels.page, kind: "choice", value: this.#tabs.selected, options: TABS.map((tab) => tab.label) },
-      ...this.#pages[this.tab].map((row) => row.read()),
-    ];
-  }
-
-  access(id: string, value?: number) {
-    if (value !== undefined && !Number.isInteger(value)) return;
-    if (id === "page") {
-      const index = value ?? (this.#tabs.selected + 1) % TABS.length;
-      if (!TABS[index]) return;
-      const wasOnTabs = this.surface.focus.current?.group === "page";
-      this.#tabs.selected = index;
-      if (wasOnTabs) this.surface.focusOn(this.#tabs.widgets[index]);
-      this.shell.menuChanged?.();
-      return;
-    }
-    this.#pages[this.tab].find(({ widget }) => widget.id === id)?.set(value);
-  }
-
-  focusItem(id: string) {
-    const target = id === "page" ? this.#tabs.widgets[this.#tabs.selected] : this.#pages[this.tab].find(({ widget }) => widget.id === id)?.widget;
-    if (!target) return;
-    this.surface.focusOn(target);
-    this.surface.showFocus(true);
+  access(command: SemanticCommand) {
+    this.surface.access(command);
     this.#keepInView();
   }
 
@@ -259,23 +232,13 @@ export class SettingsScreen extends KitScreen {
     const widget = new Stepper(this.surface, id, { label: labels[id], choices, index: indexOf(options, this.shell.settings[id]) }, this.#column);
     const save = (index: number) => this.#set(id, options[index].value);
     widget.onChange = save;
-    // The kit's stepper exposes its index through steps. Keep intermediate indices out of the settings.
     const show = (index: number) => {
       widget.onChange = null;
-      const delta = index - widget.index;
-      for (let i = 0; i < Math.abs(delta); i++) widget.arrow(delta > 0 ? "right" : "left", false);
+      widget.accessValue(index);
       widget.onChange = save;
     };
     return {
       widget,
-      read: () => ({ id, name: widget.label, kind: "choice", value: widget.index, options: [...choices] }),
-      set: (index) => {
-        if (index === undefined) widget.select();
-        else if (options[index]) {
-          show(index);
-          save(index);
-        }
-      },
       reload: () => show(indexOf(options, this.shell.settings[id])),
     };
   }
@@ -285,11 +248,6 @@ export class SettingsScreen extends KitScreen {
     widget.onChange = (value) => this.#set(id, value);
     return {
       widget,
-      read: () => ({ id, name: widget.label, kind: "choice", value: Number(widget.value), options: [values.off, values.on] }),
-      set: (index) => {
-        if (index === undefined) widget.select();
-        else if (index === 0 || index === 1) widget.value = index === 1;
-      },
       reload: () => { widget.value = this.shell.settings[id]; },
     };
   }

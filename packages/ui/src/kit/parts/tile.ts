@@ -23,6 +23,8 @@ export class Tile extends Widget {
   #labelled: boolean;
   #icon: IconId;
 
+  protected override describeContents() { return { name: this.label.text }; }
+
   constructor(surface: Surface, id: string, options: TileOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#icon = options.icon;

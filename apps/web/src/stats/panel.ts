@@ -18,16 +18,16 @@
 import { TOUCH_SENSES } from "@fly/brain";
 import type { BrainSenses, BrainState } from "@fly/brain";
 import * as THREE from "three";
-import { font, glassPanel, roundedRect, text } from "@fly/ui";
+import { COLOR, TYPE, frostedPane, measure, roundedRect, write } from "@fly/ui";
 import { HISTORY_SAMPLES } from "../brain/meter.ts";
 import { TV_FRAME, pixelsPerUnit } from "../display.ts";
-import type { Frame } from "../display.ts";
+import type { Frame, Pixels } from "../display.ts";
 import { INSET_PANEL, cornerScale, insetLayout } from "../eyes/inset.ts";
 import { nervesLayout } from "../nerves/panel.ts";
 import type { Day, ShowWhen, StatsKind } from "../settings.ts";
-import { CORNERS, CornerPlacement, across } from "../ui/corners.ts";
+import { CORNERS, CornerPlacement, cornerBounds, across } from "../ui/corners.ts";
 import type { Corner, CornerDeck, CornerRect, CornerWanted } from "../ui/corners.ts";
-import { hudLayout, safeRect } from "../ui/layout.ts";
+import { hudLayout } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
 
 /** The panel, design units at full size: a grid of figures over units, with a trace over the brain's. */
@@ -43,8 +43,8 @@ const GAP = 8;
 /** The most times a second it is drawn again. */
 export const REDRAWS = 4;
 
-const VALUE = { size: 18, color: "#ffffff" };
-const UNIT = { size: 14, color: "#e4f3ff" };
+const VALUE = { size: TYPE.body };
+const UNIT = { size: TYPE.min, ink: "soft" } as const;
 
 /** What goes in, each as the body sends it, and the light as the mean over every facet; "grounded" is 1 or 0; hunger and thirst, internal state, 1 when left out; touch, the most any part of it is touched; the legs, the faster side's; smell, the strongest odorant at either antenna. */
 export const SENSES = [
@@ -82,23 +82,23 @@ const RATES = COMMANDS.reduce((n, c) => n + c.rates.length, 0);
 export const SIGNALS = SENSES.length + COMMANDS.length + RATES;
 
 /** In and out: a heading per column, then sense/command names, bars and actual readout rates. */
-export const SUB = 13;
-// 11, so that the eight commands still show big enough to read on a small phone on its side.
-export const ROW = 11;
-export const NAME = { in: 50, out: 42 };
-export const BAR = { width: 44, height: 5 };
-export const HZ = 36;
+const SUB = 19;
+const ROW = 16;
+const NAME = { in: 72, out: 59 };
+const BAR = { width: 24, height: 5 };
+const SIGNAL_STEPS = 44;
+const HZ = 50;
 const IN_WIDTH = NAME.in + BAR.width;
 const OUT_WIDTH = NAME.out + BAR.width + HZ;
-export const IN_COLOR = "#9fffd8";
-export const OUT_COLOR = "#ffd59a";
-export const IN_HEADING = { size: 10, color: IN_COLOR };
-export const OUT_HEADING = { size: 10, color: OUT_COLOR };
-export const RATE = { size: 9, color: "#ffffff", align: "right" as const };
-export const SIGNAL_LABEL = { size: 10, color: "#e4f3ff" };
-export const HZ_UNIT = { ...SIGNAL_LABEL, align: "right" as const };
+const IN_COLOR = "#247b70";
+const OUT_COLOR = "#a95e17";
+const IN_HEADING = { size: TYPE.min, color: IN_COLOR };
+const OUT_HEADING = { size: TYPE.min, color: OUT_COLOR };
+const RATE = { size: TYPE.min, align: "right" as const };
+const SIGNAL_LABEL = { size: TYPE.min };
+const HZ_UNIT = { ...UNIT, align: "right" as const };
 /** Between its columns. */
-const APART = 14;
+const APART = 6;
 
 /** A column of in or out: whether it is the commands, its first row, how many, and where it is from the panel's corner. */
 type SignalColumn = { out: boolean; from: number; rows: number; x: number; y: number };
@@ -112,7 +112,7 @@ function signalColumns(cols: number) {
   const half = Math.ceil(SENSES.length / 2);
   const split = (out: boolean) => (out ? [[0, COMMANDS.length]] : cols === 3 ? [[0, half], [half, SENSES.length - half]] : [[0, SENSES.length]]);
   const columns: SignalColumn[] = [];
-  let x = 10, y = 27, bottom = 0;
+  let x = 10, y = 10, bottom = 0;
   for (const out of [false, true]) {
     for (const [from, rows] of split(out)) {
       columns.push({ out, from, rows, x, y });
@@ -154,7 +154,7 @@ export function statsShape(kind: StatsKind, cols: number, side: boolean): StatsS
 }
 
 const shapesOf = (kind: StatsKind) =>
-  kind === "signals" ? [statsShape(kind, 2, true), statsShape(kind, 1, false), statsShape(kind, 3, true)] : [statsShape(kind, 3, false), statsShape(kind, 2, false), ...(kind === "both" ? [statsShape(kind, 3, true)] : [])];
+  kind === "signals" ? [statsShape(kind, 3, true), statsShape(kind, 2, true), statsShape(kind, 1, false)] : [statsShape(kind, 3, false), statsShape(kind, 2, false), ...(kind === "both" ? [statsShape(kind, 3, true)] : [])];
 
 export type StatsLayout = {
   scale: number;
@@ -174,8 +174,8 @@ export type StatsLayout = {
  * column, where that gives it more room. At a top corner it keeps clear of
  * the fly badge and the Home button, and at the bottom of what's in hand.
  */
-export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1, kind: StatsKind = "both"): StatsLayout {
-  const a = safeRect(frame);
+export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1, kind: StatsKind = "both", pixels: Pixels = frame): StatsLayout {
+  const a = cornerBounds(frame);
   const eyes = insetLayout(frame, hud, size);
   const nerves = nervesLayout(frame, hud, size);
   const { margin } = INSET_PANEL;
@@ -183,8 +183,7 @@ export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), siz
   const others = nerves.across ? eyesWidth + GAP + nervesWidth : Math.max(eyesWidth, nervesWidth);
   // Where the column of pictures may reach at the top (under the badge on the left, the Home button on the right) and at the bottom (what's in hand, unless the column is clear of it).
   const floorFor = (width: number) => (hud.handZone.x > a.x + margin + width ? a.y + a.h - margin : hud.handZone.y - 8);
-  const reach = (_left: boolean, width: number) => floorFor(width);
-  const topOf = (left: boolean, _width: number) => Math.max(a.y + margin, left ? hud.topLeft : hud.topRight);
+  const topOf = (left: boolean) => Math.max(a.y + margin, left ? hud.topLeft : hud.topRight);
   // Under the others at the top, as they are when both show, and over them at the bottom.
   const columnTop = (left: boolean) => {
     const c: Corner = left ? "top-left" : "top-right";
@@ -200,9 +199,9 @@ export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), siz
     const full = cornerScale(a, W, size);
     // Across: as wide as the room beside the others, and as tall as the room down the side.
     let wide = Math.min(full, (a.w - 3 * margin - others) / W);
-    for (const left of [true, false]) wide = Math.min(wide, (reach(left, W * wide) - topOf(left, W * wide)) / H);
+    for (const left of [true, false]) wide = Math.min(wide, (floorFor(W * wide) - topOf(left)) / H);
     let under = full;
-    for (const left of [true, false]) under = Math.min(under, (reach(left, W * under) - columnTop(left)) / H, (columnFoot(left) - topOf(left, W * under)) / H);
+    for (const left of [true, false]) under = Math.min(under, (floorFor(W * under) - columnTop(left)) / H, (columnFoot(left) - topOf(left)) / H);
     const scale = Math.max(wide, under);
     // A taller grid is worthwhile only when its type gets visibly larger.
     const taller = shape.cols === 2 && !shape.side && best.shape.cols === 3 && !best.shape.side;
@@ -211,7 +210,7 @@ export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), siz
   const { shape, inColumn } = best;
   const scale = Math.max(0.05, best.scale);
   const width = shape.width * scale, height = shape.height * scale;
-  const ppu = pixelsPerUnit(frame);
+  const ppu = pixelsPerUnit(frame, pixels);
   const rects = {} as StatsLayout["rects"];
   const origins = {} as StatsLayout["origins"];
   for (const c of CORNERS) {
@@ -221,12 +220,12 @@ export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), siz
     if (!inColumn) {
       // Across from the others: wherever they are, it is in the same place.
       const l = across(c).endsWith("left");
-      slots.push({ x: l ? a.x + margin : a.x + a.w - margin - width, y: up ? topOf(l, width) : floorFor(width) - height, width, height });
+      slots.push({ x: l ? a.x + margin : a.x + a.w - margin - width, y: up ? topOf(l) : floorFor(width) - height, width, height });
     } else {
       // Slot: what it sees shows (1), its nervous system (2), at this corner.
       for (let slot = 0; slot < 4; slot++) {
         const above = [slot & 1 ? eyes.rects[c] : null, slot & 2 ? nerves.rects[c][slot & 1] : null];
-        let y = up ? topOf(left, width) : floorFor(width) - height;
+        let y = up ? topOf(left) : floorFor(width) - height;
         for (const r of above) if (r) y = up ? Math.max(y, r.y + r.height + GAP) : Math.min(y, r.y - GAP - height);
         slots.push({ x, y, width, height });
       }
@@ -312,7 +311,7 @@ export function smellOf(sensed: BrainSenses) {
 }
 
 /** A bar's length in whole design units of its width: the steps it is drawn in, so only a change that shows counts. */
-const step = (v: number) => Math.round(Math.max(-1, Math.min(1, Number.isFinite(v) ? v : 0)) * BAR.width) / BAR.width;
+const step = (v: number) => Math.round(Math.max(-1, Math.min(1, Number.isFinite(v) ? v : 0)) * SIGNAL_STEPS) / SIGNAL_STEPS;
 
 /** What it shows of what goes in and out, in `out` (SIGNALS long), each to the step it is drawn in: the senses, the commands, then each command's rates in whole Hz. */
 export function readSignals(s: StatsState, out: Float32Array) {
@@ -331,11 +330,11 @@ export function readSignals(s: StatsState, out: Float32Array) {
   return out;
 }
 
-/** A bar in a dark well, `v` of it lit; a signed one from its middle. */
-export function bar(g: CanvasRenderingContext2D, x: number, y: number, v: number, color: string, signed: boolean) {
+/** A bar showing `v`; a signed one starts from the middle. */
+function bar(g: CanvasRenderingContext2D, x: number, y: number, v: number, color: string, signed: boolean) {
   const { width: w, height: h } = BAR;
   roundedRect(g, x, y, w, h, h / 2);
-  g.fillStyle = "rgba(0, 16, 50, 0.5)";
+  g.fillStyle = COLOR.hairline;
   g.fill();
   if (Math.abs(v) < 0.01) return;
   const len = signed ? (Math.abs(v) * w) / 2 : v * w;
@@ -348,22 +347,22 @@ export function bar(g: CanvasRenderingContext2D, x: number, y: number, v: number
 /** A column of in or out: a heading at the top of each (and the commands' unit over each of theirs), then a row each, a name and a bar, and for a command its neurons' rates. Steering is signed, from the middle. */
 function signalColumn(g: CanvasRenderingContext2D, c: SignalColumn, v: Float32Array) {
   const { out, x, y } = c;
-  if (c.from === 0) text(g, out ? "Out" : "In", x, y + 9, out ? OUT_HEADING : IN_HEADING);
-  if (out) text(g, "Hz", x + OUT_WIDTH, y + 9, HZ_UNIT);
+  if (c.from === 0) write(g, out ? "Out" : "In", x, y + 7, out ? OUT_HEADING : IN_HEADING);
+  if (out) write(g, "Hz", x + OUT_WIDTH, y + 7, HZ_UNIT);
   // Each command's rates follow the commands, in order: to this column's first.
   let r = SENSES.length + COMMANDS.length;
   for (let i = 0; out && i < c.from; i++) r += COMMANDS[i].rates.length;
   for (let i = c.from; i < c.from + c.rows; i++) {
     const ry = y + SUB + (i - c.from) * ROW;
     if (!out) {
-      text(g, SENSES[i][1], x, ry + 8, SIGNAL_LABEL);
-      bar(g, x + NAME.in, ry + 3, v[i], IN_COLOR, false);
+      write(g, SENSES[i][1], x, ry + 8, SIGNAL_LABEL);
+      bar(g, x + NAME.in, ry + 6, v[i], IN_COLOR, false);
       continue;
     }
     const command = COMMANDS[i];
-    text(g, command.label, x, ry + 8, SIGNAL_LABEL);
-    bar(g, x + NAME.out, ry + 3, v[SENSES.length + i], OUT_COLOR, command.key === "turn");
-    text(g, command.rates.length === 2 ? `${v[r]}·${v[r + 1]}` : String(v[r]), x + OUT_WIDTH, ry + 8, RATE);
+    write(g, command.label, x, ry + 8, SIGNAL_LABEL);
+    bar(g, x + NAME.out, ry + 6, v[SENSES.length + i], OUT_COLOR, command.key === "turn");
+    write(g, command.rates.length === 2 ? `${v[r]}·${v[r + 1]}` : String(v[r]), x + OUT_WIDTH, ry + 8, RATE);
     r += command.rates.length;
   }
 }
@@ -374,18 +373,18 @@ function cell(g: CanvasRenderingContext2D, x: number, y: number, cols: number, i
   const cy = y + Math.floor(i / cols) * CELL.height;
   const space = value.lastIndexOf(" ");
   const figure = space < 0 ? value : value.slice(0, space);
-  text(g, figure, cx, cy + 17, VALUE);
+  write(g, figure, cx, cy + 13, VALUE);
   if (space >= 0) {
-    g.font = font(VALUE.size);
-    text(g, value.slice(space + 1), cx + g.measureText(figure).width + 2, cy + 17, UNIT);
+    const unitX = cx + measure(g, figure, VALUE.size) + 2;
+    write(g, value.slice(space + 1), unitX, cy + 13, UNIT);
   }
-  text(g, what, cx, cy + 34, UNIT);
+  write(g, what, cx, cy + 30, UNIT);
 }
 
 /** The panel in its own design units at full size: the glass, then what it shows, as the game has it now. */
 export function drawStatsPanel(g: CanvasRenderingContext2D, shape: StatsShape, s: StatsState, signalsNow?: Float32Array) {
   const { kind, cols, side, width, height } = shape;
-  glassPanel(g, 1, 1, width - 2, height - 2, RADIUS, { tint: "night", shadow: false });
+  frostedPane(g, 1, 1, width - 2, height - 2, RADIUS);
 
   if (kind === "signals") {
     const v = signalsNow ?? readSignals(s, new Float32Array(SIGNALS));
@@ -395,20 +394,28 @@ export function drawStatsPanel(g: CanvasRenderingContext2D, shape: StatsShape, s
   const inner = cols * CELL.width;
   let y = TOP;
   if (kind !== "day") {
-    // The trace of spikes a second, in a dark well.
+    // The trace uses the same cool ink as the input bars.
     const w = inner, h = TRACE;
     roundedRect(g, 10, y, w, h, 6);
-    g.fillStyle = "rgba(0, 16, 50, 0.5)";
+    g.fillStyle = COLOR.hairline;
     g.fill();
     let peak = 1;
     for (let i = 0; i < HISTORY_SAMPLES; i++) peak = Math.max(peak, s.history[i]);
     peak *= 1.15;
     g.beginPath();
-    g.moveTo(14, y + h - 3);
-    for (let i = 0; i < HISTORY_SAMPLES; i++) g.lineTo(14 + ((w - 8) * i) / (HISTORY_SAMPLES - 1), y + h - 3 - (h - 6) * (s.history[(s.head + i) % HISTORY_SAMPLES] / peak));
-    g.lineTo(10 + w - 4, y + h - 3);
+    for (let i = 0; i < HISTORY_SAMPLES; i++) {
+      const x = 14 + ((w - 8) * i) / (HISTORY_SAMPLES - 1);
+      const ty = y + h - 3 - (h - 6) * (s.history[(s.head + i) % HISTORY_SAMPLES] / peak);
+      if (i === 0) g.moveTo(x, ty);
+      else g.lineTo(x, ty);
+    }
+    g.strokeStyle = IN_COLOR;
+    g.lineWidth = 1;
+    g.stroke();
+    g.lineTo(w + 6, y + h - 3);
+    g.lineTo(14, y + h - 3);
     g.closePath();
-    g.fillStyle = "rgba(120, 255, 200, 0.6)";
+    g.fillStyle = "rgba(36, 123, 112, 0.16)";
     g.fill();
     const cy = y + h + 4;
     cell(g, 10, cy, cols, 0, figures(s.spikes), "spikes/s");
@@ -427,7 +434,7 @@ export function drawStatsPanel(g: CanvasRenderingContext2D, shape: StatsShape, s
   }
 }
 
-export const STATS_VS = /* glsl */ `
+const STATS_VS = /* glsl */ `
 uniform vec2 origin;
 uniform vec2 panelSize;
 uniform vec2 frame;
@@ -438,7 +445,7 @@ void main() {
   vUv = vec2(position.x, 1.0 - position.y);
 }`;
 
-export const STATS_FS = /* glsl */ `
+const STATS_FS = /* glsl */ `
 uniform sampler2D panel;
 uniform float alpha;
 varying vec2 vUv;
@@ -500,8 +507,8 @@ export class StatsPanel {
   }
 
   /** The screen changed shape, or the pictures' size, or what it shows: its size and places follow, and it is drawn again. */
-  layout(frame: Frame, hud: HudLayout, size: number, kind: StatsKind) {
-    const layout = statsLayout(frame, hud, size, kind);
+  layout(frame: Frame, hud: HudLayout, size: number, kind: StatsKind, pixels: Pixels = frame) {
+    const layout = statsLayout(frame, hud, size, kind, pixels);
     this.#layout = layout;
     this.#kind = kind;
     const { width, height } = layout.panel;
@@ -514,7 +521,7 @@ export class StatsPanel {
       this.#material.uniforms.panel.value = this.#texture;
     }
     (this.#material.uniforms.panelSize.value as THREE.Vector2).set(width, height);
-    (this.#material.uniforms.frame.value as THREE.Vector2).set(frame.width, frame.height);
+    (this.#material.uniforms.frame.value as THREE.Vector2).set(pixels.width, pixels.height);
     this.#drawn.kind = "";
     this.#since = 1;
   }
@@ -522,6 +529,23 @@ export class StatsPanel {
   /** Where it is: the corner it is in, or "hidden". */
   get state(): Corner | "hidden" {
     return this.mesh.visible ? (this.#layout.across ? across(this.placement.corner) : this.placement.corner) : "hidden";
+  }
+
+  accessDescription(s: StatsState) {
+    const kind = this.#kind;
+    if (kind === "signals") {
+      const values = this.#signalsDrawn;
+      let at = SENSES.length + COMMANDS.length;
+      const senses = SENSES.map(([, name], index) => `${name} ${Math.round(values[index] * 100)} percent`);
+      const commands = COMMANDS.map(({ label, rates }, index) =>
+        `${label} ${Math.round(values[SENSES.length + index] * 100)} percent. ${rates.map((rate) => `${rate} ${values[at++]} hertz`).join(", ")}`);
+      return [`Inputs: ${senses.join(", ")}`, `Commands: ${commands.join(". ")}`].join(". ");
+    }
+    const day = s.day;
+    return [
+      kind !== "day" ? `${figures(s.spikes)} spikes per second. ${figures(s.active)} active neurons. ${s.speed.toFixed(2)} times real time` : "",
+      kind !== "brain" ? `Walked ${distance(day.walked)}. ${day.meals} meals. ${day.takeOffs} take-offs. Flying ${duration(day.flown)}. Grooming ${duration(day.groomed)}` : "",
+    ].filter(Boolean).join(". ");
   }
 
   /** Where it is with the deck at a corner, at its place there (statsSlot). */

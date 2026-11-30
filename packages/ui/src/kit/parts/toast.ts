@@ -5,6 +5,7 @@ import { Card, Glass, Group, Sprite } from "../../cards/quad.ts";
 import type { Quad } from "../../cards/quad.ts";
 import { slideIn, slideOut } from "../../cards/transitions.ts";
 import type { IconId } from "../../icons/index.ts";
+import { SHORT_FADE, uiPreferences } from "../../preferences.ts";
 import { COLOR, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { measure, write } from "../type.ts";
 import type { Kit } from "../widget.ts";
@@ -147,6 +148,7 @@ export class Sparkle {
   }
 
   burst(x: number, y: number, radius = 0) {
+    if (uiPreferences.reduceMotion) return;
     this.root.place(x, y, 0, 0);
     this.root.visible = true;
     this.root.motion().opacity.snap(1).to(0);
@@ -166,7 +168,7 @@ export class Sparkle {
 }
 
 export type PrintCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left";
-export type PrintDropOptions = { corner?: PrintCorner };
+export type PrintDropOptions = { corner?: PrintCorner; captionSize?: number };
 export type PrintContents = { icon?: IconId; picture?: AtlasImage | Card; color?: string; caption?: string };
 
 const PRINT_WIDTH = 152;
@@ -190,7 +192,7 @@ export class PrintDrop {
   corner: PrintCorner;
   onLanded: (() => void) | null = null;
 
-  constructor(kit: Kit, owner: string, { corner = "bottom-right" }: PrintDropOptions = {}, parent: Quad | null = null) {
+  constructor(kit: Kit, owner: string, { corner = "bottom-right", captionSize = TYPE.caption }: PrintDropOptions = {}, parent: Quad | null = null) {
     this.#kit = kit;
     this.corner = corner;
     this.#height = kit.layer.height;
@@ -210,7 +212,7 @@ export class PrintDrop {
       g.fillStyle = this.#color;
       g.fillRect(SPACE.sm, SPACE.sm, w - 2 * SPACE.sm, PHOTO_HEIGHT);
       g.globalAlpha = 1;
-      if (this.#caption) write(g, this.#caption, w / 2, (SPACE.sm + PHOTO_HEIGHT + h) / 2, { size: TYPE.caption, align: "center", width: w - 2 * SPACE.md });
+      if (this.#caption) write(g, this.#caption, w / 2, (SPACE.sm + PHOTO_HEIGHT + h) / 2, { size: captionSize, align: "center", width: w - 2 * SPACE.md });
     }, this.root);
     this.#card.hittable = false;
     this.#picture = kit.layer.sprite(kit.icon("sparkle"), this.root);
@@ -233,20 +235,25 @@ export class PrintDrop {
     this.#sparkle.clear();
     this.#kit.layer.raise(this.root);
     this.root.visible = true;
-    this.root.opacity = 1;
+    this.root.opacity = uiPreferences.reduceMotion ? 0 : 1;
     this.root.scale = 1;
     this.#fall(0);
   }
 
   /** Applies the selected corner inside the current safe area. */
   layout(width: number, height: number, safe: SafeArea) {
-    this.#height = height;
     const left = this.corner.endsWith("left");
     const top = this.corner.startsWith("top");
-    this.#exitDirection = top ? -1 : 1;
-    this.#tilt = left ? -0.065 : 0.065;
     const x = left ? safe.left + SPACE.xl : width - safe.right - SPACE.xl - PRINT_WIDTH;
     const y = top ? safe.top + SPACE.xl : height - safe.bottom - SPACE.xl - PRINT_HEIGHT;
+    this.place(x, y, height);
+  }
+
+  /** Positions the landing inside a parent that reserves room for the drop. */
+  place(x: number, y: number, travelHeight: number) {
+    this.#height = travelHeight;
+    this.#exitDirection = this.corner.startsWith("top") ? -1 : 1;
+    this.#tilt = this.corner.endsWith("left") ? -0.065 : 0.065;
     this.root.place(x, y, PRINT_WIDTH, PRINT_HEIGHT);
     if (this.root.visible && this.#elapsed < DROP_TIME) this.#fall(this.#elapsed / DROP_TIME);
   }
@@ -261,15 +268,17 @@ export class PrintDrop {
     }
     const landed = previous < DROP_TIME;
     if (landed) {
-      this.#squash.snap(0.88).to(1);
-      this.#sparkle.burst(PRINT_WIDTH / 2, PRINT_HEIGHT / 2, PRINT_WIDTH / 4);
+      if (!uiPreferences.reduceMotion) {
+        this.#squash.snap(0.88).to(1);
+        this.#sparkle.burst(PRINT_WIDTH / 2, PRINT_HEIGHT / 2, PRINT_WIDTH / 4);
+      }
     }
     if (!this.#squash.settled) this.#squash.step(this.#elapsed - Math.max(previous, DROP_TIME));
     this.root.scale = this.#squash.value;
     this.root.rotation = this.#tilt;
-    const exit = Math.max(0, Math.min(1, (this.#elapsed - DROP_TIME - MOTION.linger) / MOTION.rise));
+    const exit = Math.max(0, Math.min(1, (this.#elapsed - DROP_TIME - MOTION.linger) / (uiPreferences.reduceMotion ? SHORT_FADE : MOTION.rise)));
     const slide = easeInOut(exit);
-    this.root.dy = this.#exitDirection * (PRINT_HEIGHT + this.#height * 0.1) * slide;
+    this.root.dy = uiPreferences.reduceMotion ? 0 : this.#exitDirection * (PRINT_HEIGHT + this.#height * 0.1) * slide;
     this.root.opacity = 1 - slide;
     if (exit === 1) {
       this.root.visible = false;
@@ -279,8 +288,15 @@ export class PrintDrop {
   }
 
   #fall(t: number) {
-    this.root.dy = -(this.root.y + PRINT_HEIGHT + SPACE.xl) * (1 - t * t);
-    this.root.rotation = this.#tilt * (3 * t - 2);
+    if (uiPreferences.reduceMotion) {
+      this.root.dy = 0;
+      this.root.rotation = this.#tilt;
+      this.root.opacity = Math.min(1, t * DROP_TIME / SHORT_FADE);
+    } else {
+      this.root.dy = -(this.root.y + PRINT_HEIGHT + SPACE.xl) * (1 - t * t);
+      this.root.rotation = this.#tilt * (3 * t - 2);
+      this.root.opacity = 1;
+    }
   }
 
   #placePicture(inset: number) {

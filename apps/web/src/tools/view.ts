@@ -4,10 +4,10 @@
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
-import { roundedRect } from "@fly/ui";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
 import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
+import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
 import type { Hands, ToolId } from "./hands.ts";
 
@@ -64,7 +64,6 @@ function iconTexture(tool: ToolId) {
   return canvasTexture(canvas);
 }
 
-/** A tool's picture, centred on (x, y), `r` across in each direction. Shared with the shelf. */
 /** What a tool's picture can be of: a tool, or one of the Sky's dials (its time of day, its weather). */
 export type ToolIcon = ToolId | "light" | "weather";
 
@@ -162,33 +161,6 @@ export function drawToolIcon(g: CanvasRenderingContext2D, tool: ToolIcon, x: num
         g.quadraticCurveTo(0, i * r * 0.38 - r * 0.25, r * 0.55, i * r * 0.38);
         g.stroke();
       }
-      break;
-    }
-    case "build": {
-      // A blue tile, a yellow dish on it and a little wooden wall behind.
-      g.lineWidth = r * 0.08;
-      g.fillStyle = "#e2c18e";
-      g.strokeStyle = "#8a6640";
-      g.beginPath();
-      g.rect(-r * 0.75, -r * 0.7, r * 0.5, r * 1.1);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#3d8ef0";
-      g.strokeStyle = "#1d4f8a";
-      g.beginPath();
-      g.moveTo(-r * 0.2, r * 0.25);
-      g.lineTo(r * 0.45, -r * 0.05);
-      g.lineTo(r * 0.9, r * 0.25);
-      g.lineTo(r * 0.25, r * 0.6);
-      g.closePath();
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#f5c01a";
-      g.strokeStyle = "#a36a00";
-      g.beginPath();
-      g.ellipse(r * 0.35, r * 0.1, r * 0.32, r * 0.17, 0, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
       break;
     }
     case "light": {
@@ -301,23 +273,6 @@ export function drawToolIcon(g: CanvasRenderingContext2D, tool: ToolIcon, x: num
       g.fill();
       break;
     }
-    case "photo": {
-      // A still camera: its body, the shutter button, and a big glass lens.
-      g.fillStyle = "#3a4a6a";
-      roundedRect(g, -r * 0.8, -r * 0.42, r * 1.6, r * 1.02, r * 0.18);
-      g.fill();
-      g.fillRect(-r * 0.3, -r * 0.6, r * 0.6, r * 0.24);
-      g.fillStyle = "#ffb11c";
-      g.fillRect(r * 0.42, -r * 0.6, r * 0.24, r * 0.14);
-      g.fillStyle = "#9fe0ff";
-      g.strokeStyle = "#e8f6ff";
-      g.lineWidth = r * 0.1;
-      g.beginPath();
-      g.arc(0, r * 0.08, r * 0.34, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      break;
-    }
   }
   g.restore();
 }
@@ -390,7 +345,7 @@ function puffTexture() {
 let textures: { ring: THREE.Texture; icons: Map<ToolId, THREE.Texture>; feather: THREE.Texture; shadow: THREE.Texture; puff: THREE.Texture } | null = null;
 
 function sharedTextures() {
-  return (textures ??= { ring: ringTexture(), icons: new Map(TOOLS.map((t) => [t.id, iconTexture(t.id)])), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
+  return (textures ??= { ring: ringTexture(), icons: new Map(TOOLS.filter((t) => t.id !== "build").map((t) => [t.id, iconTexture(t.id)])), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
 }
 
 function foodGeometry(kind: FoodMesh) {
@@ -552,6 +507,27 @@ export class HandsView {
     this.group.removeFromParent();
   }
 
+  /** The largest dropped foods can hide the fly but aren't world solids. Use
+   * the cubes' rendered positions, spin and size as they shrink. */
+  photoOcclusion(): PhotoOcclusion {
+    const cubes = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
+    for (const cube of cubes) cube.geometry.computeBoundingBox();
+    const ray = new THREE.Ray();
+    const instance = new THREE.Matrix4();
+    const hit = new THREE.Vector3();
+    return (eye, direction, distance) => {
+      for (const cube of cubes) {
+        for (let i = 0; i < cube.count; i++) {
+          cube.getMatrixAt(i, instance);
+          ray.set(eye, direction).applyMatrix4(instance.invert());
+          if (!ray.intersectBox(cube.geometry.boundingBox!, hit)) continue;
+          if (hit.applyMatrix4(instance.invert()).distanceToSquared(eye) < distance * distance) return true;
+        }
+      }
+      return false;
+    };
+  }
+
   /** For this frame only, the pointer and the tool over it aren't drawn (a photo is being taken of it); the next update shows them again. */
   hidePointer() {
     this.#ring.visible = this.#ripple.visible = this.#icon.visible = false;
@@ -594,7 +570,8 @@ export class HandsView {
       this.#n.set(hands.normal.x, hands.normal.y, hands.normal.z);
       ring.quaternion.setFromUnitVectors(UP, this.#n);
       // Sized to look the same however far the camera is.
-      const distance = camera.position.distanceTo(this.#p.set(p.x, p.y, p.z)) * 0.13;
+      const building = hands.current.id === "build";
+      const distance = camera.position.distanceTo(this.#p.set(p.x, p.y, p.z)) * (building ? 0.07 : 0.13);
       const press = this.#pressAge < 1 ? Math.exp(-this.#pressAge * 7) * Math.cos(this.#pressAge * 24) * PRESS_IN : 0;
       const size = distance * (1 + Math.sin(time * 4) * 0.06) * (1 - press - this.#hold);
       ring.scale.set(size, 1, size);
@@ -604,19 +581,21 @@ export class HandsView {
       (ring.material as THREE.MeshBasicMaterial).opacity = this.opacity;
       const icon = this.#icon;
       const id = hands.current.id;
-      const map = this.#icons.get(id)!;
-      if (icon.material.map !== map) icon.material.map = map;
-      icon.material.opacity = this.opacity;
-      // Floating up beside the ring, on the side away from the fly, so it never covers it.
-      const s = size * 0.45;
-      icon.scale.set(s, s, 1);
-      const away = (p.x - fly.x) * r.x + (p.z - fly.z) * r.z;
-      this.#iconSide += ((away < -0.2 ? -1 : away > 0.2 ? 1 : this.#iconSide >= 0 ? 1 : -1) - this.#iconSide) * Math.min(1, dt * 4);
-      const bob = Math.sin(time * 2.4) * size * 0.05;
-      const out = size * 1.35 * this.#iconSide;
-      icon.position.set(p.x + r.x * out, p.y + size * 0.3 + bob, p.z + r.z * out);
-      // The feather and the fingertip are in the world themselves.
-      icon.visible = this.icon && id !== "feather" && id !== "finger";
+      // The Build ghost, feather and fingertip already show what is in hand.
+      icon.visible = this.icon && !building && id !== "feather" && id !== "finger";
+      if (icon.visible) {
+        const map = this.#icons.get(id)!;
+        if (icon.material.map !== map) icon.material.map = map;
+        icon.material.opacity = this.opacity;
+        // Floating up beside the ring, on the side away from the fly, so it never covers it.
+        const s = size * 0.45;
+        icon.scale.set(s, s, 1);
+        const away = (p.x - fly.x) * r.x + (p.z - fly.z) * r.z;
+        this.#iconSide += ((away < -0.2 ? -1 : away > 0.2 ? 1 : this.#iconSide >= 0 ? 1 : -1) - this.#iconSide) * Math.min(1, dt * 4);
+        const bob = Math.sin(time * 2.4) * size * 0.05;
+        const out = size * 1.35 * this.#iconSide;
+        icon.position.set(p.x + r.x * out, p.y + size * 0.3 + bob, p.z + r.z * out);
+      }
     } else this.#icon.visible = false;
 
     // Food landing leaves the ring's impression, spreading and fading where it fell.
