@@ -10,12 +10,15 @@ import { Fingers, canvasPoint, contextFor, gameUp, openGame, readState, startSer
 import type { Game } from "../src/game.ts";
 import { homeTile } from "./shell.ts";
 import { CATALOG } from "../src/notebook/catalog.ts";
+import { UNLOCKS } from "../src/notebook/notebook.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
 const served = values.url ? null : await startServer();
 const url = new URL(values.url ?? served!.url);
 url.searchParams.set("alone", "");
-const ordinary = CATALOG.filter(({ rarity, chapter }) => rarity !== "rare" && chapter === "Meals").map(({ id }) => id);
+const tied = new Set(UNLOCKS.flatMap((rule) => rule.after ?? []));
+/** Meals that open nothing by themselves. */
+const ordinary = CATALOG.filter(({ id, rarity, chapter }) => rarity !== "rare" && chapter === "Meals" && !tied.has(id)).map(({ id }) => id);
 const errors: string[] = [];
 
 async function openPlacesWithKeys(page: Page) {
@@ -70,7 +73,7 @@ try {
   console.log("Opening Places and checking the locked kitchen");
   if (values.shots) await tvLayout(page);
   await openPlacesWithKeys(page);
-  await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:7");
+  await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:6");
   await shot(page, "tv-locked");
   const { uiDraws } = await readState(page);
   await page.keyboard.press("ArrowRight");
@@ -83,19 +86,19 @@ try {
     assert.equal((await readState(page)).uiDraws, uiDraws, "focus springs reuse the postcard atlas");
   }
 
-  // Supply prior sightings and the threshold witness at the notebook boundary.
+  // Supply prior sightings, then the moment that opens the kitchen (jam it ate), at the notebook boundary.
   // Observer tests cover how the actual world earns those witnesses.
   const counts = await page.evaluate((ids) => {
     const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
     const at = Date.now();
-    const grants = Object.fromEntries(ids.slice(0, 6).map((id) => [id, [at, "placesfly", "picnic"]] as const));
+    const grants = Object.fromEntries(ids.map((id) => [id, [at, "placesfly", "picnic"]] as const));
     notebook.apply({ ...notebook.state, migrated: true, grants, unlocks: [], stamps: [] });
     const before = { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") };
-    notebook.grant(ids[6], at + 1, "placesfly", "picnic");
+    notebook.grant("meal:jam", at + 1, "placesfly", "picnic");
     return [before, { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") }];
-  }, ordinary.slice(0, 7));
-  assert.deepEqual(counts, [{ count: 6, unlocked: false }, { count: 7, unlocked: true }]);
-  await waitFor(page, "placesLocked~^windowsill:14");
+  }, ordinary.slice(0, 4));
+  assert.deepEqual(counts, [{ count: 4, unlocked: false }, { count: 5, unlocked: true }]);
+  await waitFor(page, "placesLocked~^windowsill:13");
   if (values.shots) {
     await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.ui.quads.some(
       (q) => (q as Card).image?.name === "places:places:kitchen:pocket",

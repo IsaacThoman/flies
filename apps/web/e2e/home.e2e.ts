@@ -68,7 +68,7 @@ try {
   })()`);
   await openHome();
   await clickKit(page, "lessons");
-  await waitFor(page, "screen=lessons,lessonsLocked=29,lessonsFocus=today");
+  await waitFor(page, "screen=lessons,lessonsLocked=8,lessonsFocus=today");
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=home,focus=try-0");
   await page.keyboard.press("Enter");

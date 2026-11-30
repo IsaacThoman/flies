@@ -30,7 +30,7 @@ export class MenuAccess {
     switch (g.screen) {
       case "play": {
         if (g.buildPalette.away.isOpen) return { surface: g.buildPalette.away.accessSurface, accessBody: g.buildPalette.away.accessBody };
-        return g.ring.isOpen ? g.ring : g.building ? g.buildPalette : g.hud;
+        return g.sugarOffer ? { surface: g.sugarOffer } : g.ring.isOpen ? g.ring : g.building ? g.buildPalette : g.hud;
       }
       case "fly-book": return { surface: g.flyBook?.accessSurface ?? null, accessBody: g.flyBook?.accessBody };
       case "notebook": return { surface: g.notebookScreen?.accessSurface ?? null, accessBody: g.notebookScreen?.accessBody };
@@ -60,6 +60,7 @@ export class MenuAccess {
     const surface = source?.surface;
     const owner = surface?.owner;
     const ring = owner === "ring";
+    const offer = owner === "sugar-offer";
     const build = owner === "build-mode";
     const roomStatus = online.view === "rooms" || online.view === "directory" ?
       g.lobbyStatus === "lost" ? "Room server offline" : g.lobbyStatus === "stale" ? "Reconnecting to rooms" :
@@ -98,13 +99,14 @@ export class MenuAccess {
         if (visit) visit.name = `Visit, ${table.name ?? "Table"}, ${g.online.others.list.length + g.online.mine.length} of ${MAX_FLIES} flies`;
       }
     }
+    if (offer) items.push({ id: "open-ring", name: "Open tool ring", kind: "action", expanded: false });
     if (build) {
       items.push({ id: "place", kind: "action", ...g.accessBuildAim });
       for (const [widget, name] of [[g.buildPalette.turn, "Turn"], [g.buildPalette.bin, "Remove"], [g.buildPalette.undo, "Undo"], [g.buildPalette.redo, "Redo"], [g.buildPalette.recentre, STRINGS.build.recentre]] as const) {
         if (!items.some((item) => item.id === widget.id)) items.push({ id: widget.id, name, kind: "action", disabled: !widget.enabled });
       }
     }
-    const back = id === "home" ? "Play" : id === "play" ? ring ? "Close tool ring" : build ? "Exit Build" : "Home" : "Back";
+    const back = id === "home" ? "Play" : id === "play" ? ring ? "Close tool ring" : offer ? "Dismiss sugar offer" : build ? "Exit Build" : "Home" : "Back";
     const backWidget = items.find((item) => item.id === "back");
     if (backWidget) backWidget.name = back;
     else if ((id !== "fly-book" || surface) && owner !== "name" && (id !== "sync" || g.syncView().canGoBack)) {
@@ -158,7 +160,7 @@ export class MenuAccess {
       if (activate) g.accessUseLessonMark();
     } else if (surface?.owner === "play" && command.id === "lesson-close") {
       if (activate) g.lessons.stop();
-    } else if (surface?.owner === "play" && command.id === "open-ring") {
+    } else if ((surface?.owner === "play" || surface?.owner === "sugar-offer") && command.id === "open-ring") {
       if (activate) g.accessOpenRing();
     } else if (surface?.owner === "build-mode" && command.id === "palette" && command.action === "value") {
       surface.access({ id: command.id, action: "focus" });

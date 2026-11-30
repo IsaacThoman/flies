@@ -52,9 +52,8 @@ test("Ring arrows and compass aim take slots by Select or tap, and Back and the 
   ring.layout(854, 480);
   const open = () => ring.open(427, 240, 0, SLOTS.map(({ icon }) => icon), TV_FRAME.safe, true);
   const tick = (count?: number) => step((dt) => ring.update(dt), count);
-  const calls: (number | string)[] = [];
+  const calls: number[] = [];
   ring.onTake = (index) => calls.push(index);
-  ring.onClose = () => calls.push("closed");
 
   assert.equal(ring.isOpen, false);
   open();
@@ -67,7 +66,7 @@ test("Ring arrows and compass aim take slots by Select or tap, and Back and the 
   ring.aim(0.7, 0);
   assert.equal(ring.pointed, 2);
   ring.press("select", false);
-  assert.deepEqual(calls, [2, "closed"]);
+  assert.deepEqual(calls, [2]);
   assert.equal(ring.isOpen, false);
   tick(120);
   assert.equal(layer.hitAt(427, 240, 0, "ring"), null);
@@ -78,12 +77,13 @@ test("Ring arrows and compass aim take slots by Select or tap, and Back and the 
   open();
   tick();
   assert.equal(tap("ring", 20, 20, (p) => ring.point(p))?.kind, "outside");
+  assert.equal(ring.isOpen, false);
   open();
   ring.press("back", true);
   assert.ok(ring.isOpen);
   ring.press("back", false);
   assert.equal(ring.isOpen, false);
-  assert.deepEqual(calls, [2, "closed", 4, "closed", "closed", "closed"]);
+  assert.deepEqual(calls, [2, 4]);
 });
 
 test("the Ring's arrows step round it, even pressed as it opens, and a swipe picks the slot it points at", () => {
@@ -211,7 +211,7 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     const locked = home.tile("lessons").describe();
     assert.equal(locked?.name, "Lessons");
     assert.equal(locked?.description, "Locked");
-    assert.equal(locked?.value, "0 of 29 sightings");
+    assert.equal(locked?.value, "0 of 8 sightings");
     home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);
     if (id === "settings") {

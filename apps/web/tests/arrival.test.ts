@@ -39,7 +39,7 @@ test("named before the brain is awake, it waits, calm, and a press goes into Pla
   a.explore();
   assert.ok(!a.filming, "into Play");
   run(a, 30, false);
-  assert.equal(a.step, "wake", "the Ring isn't offered to a fly that can't yet eat");
+  assert.equal(a.step, "wake", "sugar isn't offered to a fly that can't yet eat");
   run(a, 0.1, true);
   assert.equal(a.step, "offer");
 });
@@ -50,7 +50,7 @@ test("the meal is the fly's: a drop, the reminder only after a long while withou
   a.named(true);
   assert.equal(a.step, "offer");
   run(a, OFFER_AFTER, true);
-  a.offered();
+  a.accepted();
   assert.equal(a.step, "meal");
   assert.ok(a.remind, "nothing dropped yet: the button shows at the hand");
   a.dropped();

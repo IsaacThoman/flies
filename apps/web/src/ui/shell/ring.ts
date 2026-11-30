@@ -35,7 +35,6 @@ export class Ring {
   readonly bubbles: IconBubble[] = [];
   /** Called with the slot taken. */
   onTake: ((slot: number) => void) | null = null;
-  onClose: (() => void) | null = null;
   onCamera: ((kind: CameraKind) => void) | null = null;
   readonly #cameraKinds: IconBubble[] = [];
   #cameraExpanded = false;
@@ -161,7 +160,6 @@ export class Ring {
       m.opacity.to(0);
       b.hovered = false;
     }
-    this.onClose?.();
   }
 
   /** The slot pointed at now. */

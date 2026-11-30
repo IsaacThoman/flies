@@ -224,7 +224,7 @@ test("TV Lessons and lesson result keep their quads inside title safe", () => {
   const { kit, shell, start, settle } = rig();
   let unlocked = false;
   const lessons = new LessonsScreen(shell, kit, {
-    notebook: { isUnlocked: () => unlocked, count: 12, revision: 3 },
+    notebook: { isUnlocked: () => unlocked, toward: 5, revision: 3 },
     smellMemory: () => null, metSmells: () => [], lessonReady: () => "ready", startLesson: noop, showToday: noop,
   });
   start(lessons);

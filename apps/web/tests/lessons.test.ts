@@ -11,7 +11,7 @@ const run = (o: Objective, seconds: number, s: Partial<LessonSample>) => {
 
 test("every scent drop is a lesson, opened with the scent drops", () => {
   assert.deepEqual(LESSON_SMELLS.map((s) => s.smell).sort(), ["banana", "fly food", "fruit", "ketchup", "soda"]);
-  assert.equal(LESSONS_SIGHTINGS, 29);
+  assert.equal(LESSONS_SIGHTINGS, 8);
 });
 
 test("sweet: dopamine counts only while the smell's cells are eligible", () => {

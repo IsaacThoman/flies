@@ -483,13 +483,11 @@ export class WorldHint {
 
   /**
    * The glyph, beside (above and to the right of) `x`, `y` on the screen,
-   * design units; or null to let it go. `bare`: without its glass, for a
-   * glyph over a bubble (the Ring's sugar), so it isn't taken for another.
+   * design units; or null to let it go.
    */
-  show(icon: IconId | null, x = this.#x, y = this.#y, bare = false) {
+  show(icon: IconId | null, x = this.#x, y = this.#y) {
     this.#x = x;
     this.#y = y;
-    this.#glass.visible = !bare;
     if (icon !== this.#shown) {
       const m = this.root.motion();
       if (icon) {

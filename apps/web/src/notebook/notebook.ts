@@ -3,26 +3,41 @@ import { isPlaceId, PLACES } from "../places/catalog.ts";
 import type { Storage } from "../settings.ts";
 import { read, write } from "../settings.ts";
 import { CATALOG, ENTRY_BY_ID } from "./catalog.ts";
+import type { NotebookEntry } from "./catalog.ts";
 
 export const NOTEBOOK_KEY = "flies.notebook";
 
 export const STARTER_UNLOCKS = ["picnic", "sugar", "honey", "water", "tile-blue", "tile-yellow", "crumb"] as const;
 
-/** One early reward after the first few observations, then small steps through the ordinary sightings. */
-export const UNLOCKS: readonly { count: number; ids: readonly string[] }[] = [
-  { count: 3, ids: ["jam"] },
-  { count: 5, ids: ["dish-blue"] },
-  { count: 7, ids: ["kitchen"] },
-  { count: 9, ids: ["leaf", "berry"] },
-  { count: 11, ids: ["banana", "tile-red"] },
-  { count: 14, ids: ["windowsill", "blueprint-path"] },
-  { count: 17, ids: ["twig"] },
-  { count: 20, ids: ["greenhouse", "dish-yellow", "blueprint-feeding-station"] },
-  { count: 23, ids: ["ramp", "blueprint-garden"] },
-  { count: 26, ids: ["lab"] },
-  { count: 29, ids: ["scent-drops", "wall"] },
-  { count: 32, ids: ["restaurant"] },
-  { count: 35, ids: ["blueprint-maze"] },
+/**
+ * The first hour's unlocks each follow a moment that leads to it: the next
+ * food after the fly eats one you gave it, the kitchen after it eats the jam,
+ * a first lesson on arriving there, the next piece after it walks on one you
+ * built. `after` is any one of those sightings. `count` (of ordinary
+ * sightings the player had a hand in, not the quiet ones every fly gives on
+ * its own) is the way there for a player who only watches, and paces the
+ * places after the kitchen: a place's own food is often where the fly is set
+ * down, and would open the next at once.
+ */
+export type UnlockRule = { readonly count: number; readonly ids: readonly string[]; readonly after?: readonly string[] };
+const PIECES = ["kit:tile", "kit:crumb", "kit:leaf", "kit:dish", "kit:twig", "kit:ramp", "kit:wall"] as const;
+export const UNLOCKS: readonly UnlockRule[] = [
+  { count: 3, ids: ["jam"], after: ["meal:honey", "meal:raspberry"] },
+  { count: 5, ids: ["dish-blue"], after: PIECES },
+  { count: 6, ids: ["kitchen"], after: ["meal:jam"] },
+  { count: 8, ids: ["scent-drops"], after: ["place:kitchen"] },
+  { count: 9, ids: ["berry"], after: ["meal:strawberry juice", "meal:orange", "meal:lemonade"] },
+  { count: 9, ids: ["leaf"], after: ["kit:dish", "spot:picnic"] },
+  { count: 11, ids: ["banana"], after: ["meal:banana"] },
+  { count: 11, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
+  { count: 13, ids: ["windowsill", "blueprint-path"] },
+  { count: 18, ids: ["greenhouse", "dish-yellow"] },
+  { count: 20, ids: ["blueprint-feeding-station"] },
+  { count: 22, ids: ["ramp", "blueprint-garden"], after: ["kit:twig", "land:high"] },
+  { count: 24, ids: ["lab"] },
+  { count: 27, ids: ["wall"], after: ["kit:ramp"] },
+  { count: 30, ids: ["restaurant"] },
+  { count: 33, ids: ["blueprint-maze"] },
 ];
 
 export type PictureRef = readonly [album: string, id: string];
@@ -194,13 +209,20 @@ for (const entry of CATALOG) {
   for (const place of entry.stampPlaces ?? entry.places ?? []) places.get(place)?.push(entry.id);
 }
 
+/** The sightings that count towards unlocks: not rare finds, nor the quiet things every fly does by itself. */
+export function towardUnlocks(doc: NotebookDocument) {
+  let ordinary = 0;
+  for (const entry of CATALOG) if (doc.grants[entry.id] && entry.rarity !== "rare" && !entry.quiet) ordinary++;
+  return ordinary;
+}
+
 function derive(doc: MutableDocument) {
   let count = 0;
   let ordinary = 0;
   for (const entry of CATALOG) {
     if (!doc.grants[entry.id]) continue;
     count++;
-    if (entry.rarity !== "rare") ordinary++;
+    if (entry.rarity !== "rare" && !entry.quiet) ordinary++;
   }
   const tags = new Set(doc.stamps);
   if (count) tags.add("first");
@@ -213,8 +235,7 @@ function derive(doc: MutableDocument) {
   doc.stamps = [...tags].sort();
   const unlocked = new Set(doc.unlocks);
   for (const rule of UNLOCKS) {
-    if (ordinary < rule.count) break;
-    for (const id of rule.ids) unlocked.add(id);
+    if (ordinary >= rule.count || rule.after?.some((id) => doc.grants[id])) for (const id of rule.ids) unlocked.add(id);
   }
   doc.unlocks = [...unlocked].sort();
   return count;
@@ -327,11 +348,11 @@ function rank(text: string) {
   return Math.imul(h, 0x85ebca6b) >>> 0;
 }
 
-/** Short lists are intentional when fewer than three plausible unseen entries remain. */
+/** Short lists are intentional when fewer than three plausible unseen entries remain. A day's three come from different chapters where it can: three meals is one thing to do, not three. */
 export function pickSightings(doc: NotebookDocument, date: string, context: SightingContext): string[] {
   const { place, period, company, building, meals } = context;
   const key = `${doc.seed}/${date}/${place}/${period}/`;
-  return CATALOG.filter((entry) =>
+  const ranked = CATALOG.filter((entry) =>
     entry.rarity !== "rare" && entry.daily !== false && !doc.grants[entry.id] &&
     (!entry.places || entry.places.includes(place)) &&
     (!entry.day || entry.day === period) &&
@@ -339,7 +360,17 @@ export function pickSightings(doc: NotebookDocument, date: string, context: Sigh
     (meals !== false || entry.chapter !== "Meals") &&
     (building !== false || entry.detector.kind !== "piece") &&
     (!entry.needs || doc.unlocks.includes(entry.needs))
-  ).map(({ id }) => ({ id, rank: rank(key + id) })).sort((a, b) => a.rank - b.rank || compare(a.id, b.id)).slice(0, 3).map(({ id }) => id);
+  ).map((entry) => ({ entry, rank: rank(key + entry.id) })).sort((a, b) => a.rank - b.rank || compare(a.entry.id, b.entry.id)).map(({ entry }) => entry);
+  const picked = new Set<NotebookEntry>();
+  const chapters = new Set<string>();
+  for (const entry of ranked) {
+    if (picked.size === 3) break;
+    if (chapters.has(entry.chapter)) continue;
+    chapters.add(entry.chapter);
+    picked.add(entry);
+  }
+  for (const entry of ranked) if (picked.size < 3) picked.add(entry);
+  return [...picked].map(({ id }) => id);
 }
 
 /** The assignment's bits are independent of a merged grant's earliest timestamp. */
@@ -355,7 +386,8 @@ export function sightedToday(doc: NotebookDocument, id: string) {
   return (progress & (1 << entries.indexOf(id))) !== 0;
 }
 
-export type NotebookReward = { kind: "sighting" | "stamp" | "unlock"; id: string };
+/** One sighting and what it earned with it, so they can be shown as one moment: its print, the stamp pressed on it, the envelope after. */
+export type NotebookReward = { readonly sighting: string; readonly stamps: readonly string[]; readonly unlocks: readonly string[] };
 
 export class Notebook {
   readonly #store: Storage | null;
@@ -412,6 +444,8 @@ export class Notebook {
   get state(): NotebookDocument { return this.#doc; }
   get revision() { return this.#revision; }
   get count() { return this.#count; }
+  /** What counts towards the next unlock by count (see UNLOCKS). */
+  get toward() { return towardUnlocks(this.#doc); }
   get latest() { return this.#latest; }
   get todayText() { return this.#todayText; }
 
@@ -450,9 +484,12 @@ export class Notebook {
     this.#noteLatest(id, at);
     this.#derive();
     if (this.#rewards.size) {
-      this.#reward("sighting", id);
-      for (const stamp of this.#doc.stamps) if (!stamps.includes(stamp)) this.#reward("stamp", stamp);
-      for (const unlock of this.#doc.unlocks) if (!unlocks.includes(unlock)) this.#reward("unlock", unlock);
+      const reward: NotebookReward = {
+        sighting: id,
+        stamps: this.#doc.stamps.filter((stamp) => !stamps.includes(stamp)),
+        unlocks: this.#doc.unlocks.filter((unlock) => !unlocks.includes(unlock)),
+      };
+      for (const listener of this.#rewards) listener(reward);
     }
     return true;
   }
@@ -619,10 +656,6 @@ export class Notebook {
     if (!keep) return;
     this.#save();
     for (const id of unlocked) for (const listener of this.#listeners) listener(id);
-  }
-
-  #reward(kind: NotebookReward["kind"], id: string) {
-    for (const listener of this.#rewards) listener({ kind, id });
   }
 
   #save() {

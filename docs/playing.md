@@ -100,7 +100,9 @@ ripe fruit, vinegar, fly food and soda), each with its memory reading as the
 fly book shows it (sugar-linked and fright-linked wiring), a check if the fly
 has met it, and two lessons: **sweet** pairs the smell with sugar,
 **fright** with the ball. They need the scent drops, which the notebook
-unlocks at 29 sightings; until then the screen says so, with the count. A
+unlocks when the fly first arrives at the kitchen, or at 8 sightings (not
+counting the quiet ones every fly gives by itself); until then the screen
+says so, with the count. A
 lesson needs the brain awake, and the fly at its own place rather than at a
 table with others.
 
@@ -567,8 +569,26 @@ Meal entries require a sweet bite attributable to one fly. Shared tables
 with confirmed food receipts account for bites across the whole device.
 
 Sightings earn stamps and unlock foods, building pieces and places. Each
-local day offers up to three unseen sightings suited to where and when you
-start watching. Rare sightings are optional for unlocks.
+unlock follows a sighting that leads to it (`UNLOCKS` in
+`apps/web/src/notebook/notebook.ts`): honey eaten opens jam, jam eaten opens
+the kitchen, arriving at the kitchen opens the scent drops and the lessons,
+and the fly walking on a piece you built opens the next piece. Otherwise,
+and for the places after the kitchen, a count of sightings opens it.
+What every fly does by itself in its first minutes (steps, a pause,
+grooming, a takeoff, flight, a changed connection) is kept quietly: no
+print, and it counts towards no unlock. Each local day offers up to three
+unseen sightings suited to where and when you start watching, from
+different chapters. Rare sightings are optional for unlocks.
+
+A new sighting seen in Play shows as a print of its snapshot, coming out of
+the fly; a stamp it earned is pressed onto it; then it flies into the stack
+of new pages at the top corner. An unlock opens from its envelope and its
+food goes into your hand if you hold food and aren't in the middle of using
+it, or else is what the Food slot gives next (a piece is chosen the next
+time Build opens; a place or the lessons glow on Home). Rewards wait for Play with the
+fly in view and nothing over it, and a print more than about 20 seconds
+past its moment isn't played: it waits in the Notebook as new, counted on
+the stack, and Home's Notebook tile glows, until the Notebook is opened.
 
 ## Album
 
@@ -593,10 +613,12 @@ from one thing onto another, its first escape (its brain's escape command
 taking it off), its first sleep, and its first visit to each place. Each is
 read from what its life did (`apps/web/src/journal/moments.ts`, from the
 same counts and activity the day's tally keeps), never from a guess at how it
-felt. A first's picture is taken as the camera films it, within ten seconds
-and only from a frame that shows the fly
-well: in front of the camera, clear of the picture's edges, big enough to
-see, nothing fading over it. Arriving somewhere, the picture waits three
+felt. A first's picture is taken as the camera films it: the best-framed
+frame of the next two and a half seconds, scored as your own photos are (the
+fly's size, facing, not hidden, steady), or failing that the first frame
+within ten seconds that shows the fly well: in front of the camera, clear of
+the picture's edges, big enough to see, nothing fading over it. Arriving
+somewhere, the picture waits three
 seconds for the place to be seen. A first with no such frame in time is kept
 with its icon instead. In Build, a separate follow camera frames the fly
 while the builder's view stays in place. Pictures are read back

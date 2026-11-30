@@ -12,7 +12,7 @@ import type { LessonReadiness } from "./lessons-model.ts";
 import type { Point, Shell } from "./types.ts";
 
 export interface LessonsHost {
-  readonly notebook: { isUnlocked(id: string): boolean; readonly count: number; readonly revision: number };
+  readonly notebook: { isUnlocked(id: string): boolean; readonly toward: number; readonly revision: number };
   smellMemory(): readonly SmellMemoryReading[] | null;
   metSmells(): readonly string[];
   /** Lessons use the followed fly's live brain at its own place. */
@@ -221,15 +221,15 @@ export class LessonsScreen extends KitScreen {
 
     const readings = this.#host.smellMemory();
     const met = this.#host.metSmells();
-    if (notebook.revision === this.#revision && notebook.count === this.#countNow && readings === this.#readings && met === this.#met) {
+    if (notebook.revision === this.#revision && notebook.toward === this.#countNow && readings === this.#readings && met === this.#met) {
       if (availabilityChanged && this.shown) this.shell.menuChanged?.();
       return;
     }
     this.#revision = notebook.revision;
-    this.#countNow = notebook.count;
+    this.#countNow = notebook.toward;
     this.#readings = readings;
     this.#met = met;
-    this.#count.text = `${notebook.count}/${LESSONS_SIGHTINGS}`;
+    this.#count.text = `${Math.min(notebook.toward, LESSONS_SIGHTINGS)}/${LESSONS_SIGHTINGS}`;
     const summary: string[] = [];
     for (const [i, { smell }] of LESSON_SMELLS.entries()) {
       const reading = readings?.find((item) => item.smell === smell) ?? null;

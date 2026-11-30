@@ -177,6 +177,11 @@ export class BuildPalette {
     this.palette.choose(index);
   }
 
+  /** Where a piece or blueprint is in the palette, or -1. */
+  indexOf(id: string) {
+    return this.#ids.indexOf(id as BuildItem);
+  }
+
   step(direction: -1 | 1, wrap = true) {
     const count = this.#ids.length;
     const next = this.palette.index + direction;
