@@ -360,7 +360,7 @@ export class VisitScreen extends KitScreen {
     this.#directoryPage = Math.min(this.#directoryPage, Math.max(0, Math.ceil(directory.length / perPage) - 1));
     this.#label(status === "version" ? "Update needed" : status === "stale" ? "Reconnecting…" :
       unavailable ? "Room server offline" : !this.#rooms ? "Finding public tables…" :
-      !directory.length ? "No player-made tables listed" : this.view === "directory" ? "" : "Public tables");
+      !directory.length ? "No player tables listed" : this.view === "directory" ? "" : "Public tables");
     if (unavailable) return;
     for (const room of directory.slice(this.#directoryPage * perPage, (this.#directoryPage + 1) * perPage)) this.#listed(room);
     this.#pager(this.#directoryPage, directory.length, (page) => {
@@ -805,18 +805,20 @@ export class VisitScreen extends KitScreen {
     } else if (this.view === "rooms") {
       const split = short && inner > 410;
       const left = wide || split ? Math.round(inner * 0.59) : inner;
-      const right = wide || split ? inner - left - 16 : inner;
-      const rightX = wide || split ? pad + left + 16 : pad;
+      const columnGap = wide ? 28 : 16;
+      const right = wide || split ? inner - left - columnGap : inner;
+      const rightX = wide || split ? pad + left + columnGap : pad;
       const cols = left >= 270 ? 3 : 2;
       const galleryRows = Math.ceil(PLACES.length / cols);
       const cellW = Math.floor((left - (cols - 1) * 8) / cols);
       const footerRows = Number(!inline) + Number(this.#controls.has("home"));
-      const artSpace = foot - top - footerRows * 40 - galleryRows * 8 - 8;
+      const heroGap = wide ? 16 : 8;
+      const artSpace = foot - top - footerRows * 40 - galleryRows * 8 - heroGap;
       const hero = Math.max(54, Math.min(96, artSpace * 0.38));
       const cellH = split ? Math.min(71, Math.floor((foot - top - galleryRows * 8) / galleryRows)) :
         Math.max(48, Math.min(86, (artSpace - hero) / galleryRows));
       put(`room:${EVERYONE}`, split ? rightX : pad, top, split ? right : left, split ? 66 : hero);
-      const printY = split ? top : top + hero + 8;
+      const printY = split ? top : top + hero + heroGap;
       PLACES.forEach((place, index) => {
         const room = this.#rooms?.find((r) => r.everyone && r.place === place.id && everyoneSeries(r.code) > 0);
         put(`room:${room?.code ?? place.id}`, pad + (index % cols) * (cellW + 8), printY + Math.floor(index / cols) * (cellH + 8), cellW, cellH);

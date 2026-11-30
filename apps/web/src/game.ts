@@ -1607,7 +1607,7 @@ export class Game implements Shell {
     this.lessons.layout(frame, this.#hudLayout, pixels);
     this.ring.layout(frame.design.width, frame.design.height);
     this.nameCard.layout(frame.design.width, frame.design.height, frame.safe);
-    this.#waking.layout(this.#hudLayout.cx, this.#hudLayout.hand.y - SPACE.sm);
+    this.#waking.layout(this.#hudLayout);
     this.buildPalette.layout(frame, this.devices.pointing);
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
@@ -1991,11 +1991,11 @@ export class Game implements Shell {
       const name = away ? this.#handoff?.record(0)?.name || "Your fly" : "";
       const title = away ? `${name} is on ${where ? `the ${where}` : "another device"}`
         : state === "unsupported" ? "Update Flies" : state === "offline" ? "Waiting for iCloud" : "Open your iCloud flies";
-      const detail = away ? "Bring your fly back to this screen."
+      const detail = away ? "Your fly lives on one screen at a time."
         : state === "unsupported" ? "This save needs a newer version." : state === "choice" ? "Local flies stay on this device." : "";
       const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : away ? "Bring back" : "Try iCloud again";
-      return { title, detail, icon: away ? "settings-display" : "save", canGoBack: false, actions: [
-        ...(state !== "unsupported" ? [action("icloud-open", label, away ? "home-fly" : "save")] : []),
+      return { title, detail, icon: away ? "home-fly" : "save", canGoBack: false, actions: [
+        ...(state !== "unsupported" ? [action("icloud-open", label, away ? "back" : "save")] : []),
         local, ...(this.canTransfer ? [transfer] : []),
       ] };
     }
@@ -2838,7 +2838,8 @@ export class Game implements Shell {
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
-        const show = playing && !held && !this.#loading && !full && !this.#building && !this.ring.isOpen;
+        // The return recap gets a quiet moment before the notebook's prints resume.
+        const show = playing && !held && !this.hud.returning.root.visible && !this.#loading && !full && !this.#building && !this.ring.isOpen;
         if (show) this.#projectRewardFly(director.camera, true);
         this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
       }

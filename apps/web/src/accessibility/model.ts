@@ -59,7 +59,7 @@ export class MenuAccess {
     const build = owner === "build-mode";
     const roomStatus = online.view === "rooms" || online.view === "directory" ?
       g.lobbyStatus === "lost" ? "Room server offline" : g.lobbyStatus === "stale" ? "Reconnecting to rooms" :
-      g.lobbyStatus === "version" ? "Update needed" : g.rooms === null ? "Finding public tables" : g.rooms.some((room) => !room.everyone) ? "" : "No player-made tables listed" : "";
+      g.lobbyStatus === "version" ? "Update needed" : g.rooms === null ? "Finding public tables" : g.rooms.some((room) => !room.everyone) ? "" : "No player tables listed" : "";
     const status = id === "online" ? online.message || (atDoor ? "Password required" : table ?
       table.joined ? `Joined ${table.name ?? "room"}. Code ${table.code}` : "Joining room" :
       g.tableEnded === "left" ? "Left the room" : roomStatus) : id === "home" && g.brain.status === "failed" ? "Its brain could not wake" : "";

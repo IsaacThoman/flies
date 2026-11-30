@@ -71,7 +71,7 @@ export class ReturnCard {
     if (recap.sleepChange !== null) {
       lines.push({ icon: recap.sleepChange < 0 ? "need-awake" : "need-sleepy", text: recap.sleepChange < 0 ? "Less sleepy" : recap.sleepChange > 0 ? "Sleepier" : "Sleep need held steady" });
       const sleep = recap.slept >= 60 ? STRINGS.away(recap.slept * 1000) : "<1 min";
-      lines.push({ icon: "act-sleeping", text: recap.slept > 0 ? `Clock sleep · ${sleep}${recap.seconds > 172800 ? " in last 2 days" : ""}` : "No sleep on its clock" });
+      lines.push({ icon: "act-sleeping", text: recap.slept > 0 ? `Sleep window · ${sleep}${recap.seconds > 172800 ? " in last 2 days" : ""}` : "Stayed outside its sleep window" });
     }
     if (recap.hungerRose === false && recap.thirstRose === false && !lines.length) lines.push({ icon: "home-fly", text: "Needs held steady" });
     this.#lines = lines;

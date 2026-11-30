@@ -565,10 +565,11 @@ export class WakingPill {
     this.#track.place(this.#barX, WAKE_H - BAR_H - SPACE.sm, this.#barW, BAR_H);
   }
 
-  /** Just above what's in hand, while Play is already interactive. */
-  layout(cx: number, bottom: number) {
-    this.root.x = Math.round(cx - WAKE_W / 2);
-    this.root.y = Math.round(bottom - WAKE_H);
+  /** Keep the pill beside the play controls where the screen leaves room for it. */
+  layout({ width, cx, home, hand }: HudLayout) {
+    const side = width >= 710;
+    this.root.x = Math.round(side ? home.x + home.w - WAKE_W : cx - WAKE_W / 2);
+    this.root.y = Math.round((side ? hand.y + hand.h : hand.y - SPACE.sm) - WAKE_H);
   }
 
   get downloadPercent() { return this.#shown ? this.#percent : -1; }
