@@ -540,7 +540,7 @@ sent, and "A picture it doesn't see" for a brain without eyes, whose eyes are
 then rendered for the picture alone. With the eyes off in Settings it doesn't
 show: rendering them for the picture would bring back the cost that setting
 saves, and it would no longer be what the brain is sent. It never shows on the
-loading screen, over another screen, or while Camera → Fly's eyes is up.
+launch's opening shot or a brain's failure panel, over another screen, or while Camera → Fly's eyes is up.
 
 ## A light on the table
 

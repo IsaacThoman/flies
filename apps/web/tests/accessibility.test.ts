@@ -8,7 +8,7 @@ import { accessibilityEnabled } from "../src/accessibility/browser.ts";
 test("focusing a navigation button never activates it", () => {
   let back = 0, retries = 0;
   const game = {
-    screen: "home", screens: { home: {} },
+    nameCard: { isOpen: false }, screen: "home", screens: { home: {} },
     accessInput() {}, menuChanged() {}, back() { back++; }, retryBrain() { retries++; },
   } as unknown as Game;
   const access = new MenuAccess(game);
@@ -20,7 +20,7 @@ test("focusing a navigation button never activates it", () => {
 });
 
 test("a failed brain is never announced as awake on Home", () => {
-  const game = { loading: false, screen: "home", brain: { status: "failed" }, screens: { home: {}, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
+  const game = { nameCard: { isOpen: false }, loading: false, screen: "home", brain: { status: "failed" }, screens: { home: {}, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
   assert.equal(new MenuAccess(game).read().status, "Its brain could not wake");
 });
 
@@ -40,7 +40,7 @@ test("web opts in explicitly and a native VoiceOver host enables the mirror auto
 
 test("everyone rooms and multi-fly devices retain meaningful semantics", () => {
   const game = {
-    loading: false, screen: "online", here: "picnic", rooms: [],
+    nameCard: { isOpen: false }, loading: false, screen: "online", here: "picnic", rooms: [],
     screens: { online: { view: "room", heading: "Garden" } },
     table: { joined: true, name: "Garden", code: "abcdefghjk", place: "picnic", flies: 5 },
     online: { room: { locked: false } },

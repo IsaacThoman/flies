@@ -15,16 +15,17 @@ import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
-import { KIT_HIT, Kit, Navigator, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
-import type { CarouselItem, GlyphSet, Hit, IconId, KitButton, KitPoint } from "@fly/ui";
+import { KIT_HIT, Kit, Navigator, SPACE, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
+import type { CarouselItem, GlyphSet, Hit, HitMap, IconId, KitButton, KitPoint } from "@fly/ui";
 import { BALL_RADIUS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
+import { Arrival, OFFER_AFTER } from "./arrival.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
 import { Company, companyFly, companionSpot, poseCompanyFly, followedFly } from "./company.ts";
 import type { Companion } from "./company.ts";
-import { Remembered, flyPayload, flySlotKey, liveAway } from "./fly-record.ts";
+import { Remembered, flyPayload, flySlotKey, liveAway, suggestedName } from "./fly-record.ts";
 import { FlyHandoff } from "./fly-handoff.ts";
 import { icloudOptedIn, saveStore, savedReplica } from "./save-store.ts";
 import { SaveProgress } from "./save-progress.ts";
@@ -106,7 +107,7 @@ import { CornerDeck, waitFor } from "./ui/corners.ts";
 import type { CornerPicture } from "./ui/corners.ts";
 import { hudLayout, loadingLayout, playRoom, touchSlop } from "./ui/layout.ts";
 import type { HudLayout, LoadingLayout } from "./ui/layout.ts";
-import { LOADING_HITS, arrival, drawLoading } from "./ui/loading.ts";
+import { LOADING_HITS, arrival, drawBrainFailure } from "./ui/loading.ts";
 import { Overlay } from "./ui/overlay.ts";
 import { drawEyesLabels } from "./ui/eyes-labels.ts";
 import { STRINGS } from "./ui/strings.ts";
@@ -135,7 +136,8 @@ import { PhotoMode } from "./ui/screens/photo.ts";
 import { FRAMING_INTERVAL, framingHint } from "./ui/screens/photo-model.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
-import { PlayHud } from "./ui/shell/hud.ts";
+import { HINT_SIZE, PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
+import { NameCard } from "./ui/shell/name-card.ts";
 import type { BadgeState } from "./ui/shell/hud.ts";
 import { BuildPalette } from "./ui/shell/build.ts";
 import { Ring } from "./ui/shell/ring.ts";
@@ -153,9 +155,13 @@ import { MENU_HITS } from "./ui/menu-view.ts";
 import { VisitScreen } from "./ui/screens/visit.ts";
 import { BrowserTextEntry, NativeTextEntry, nativeKeyboard } from "./ui/text-entry.ts";
 
-/** Seconds the loading screen stays after the brain wakes, so "Awake!" is seen; longer when it has more to say. */
-const AWAKE_HOLD = 0.2;
-const AWAKE_HOLD_NOTE = 4;
+/** A launch after the first: the picture fades up from black over this long (s), and the cameraman's shot holds this long before Play's camera eases in from it. */
+const LAUNCH_FADE = 0.7;
+const LAUNCH_HOLD = 1.2;
+/** A brain still on its way after this long (s) shows that it is: shorter waits (the apps' bundled brain) pass unremarked. */
+const WAKING_AFTER = 1.5;
+/** How young (ms) a fly may be for its first launch to be an arrival: an older one has been met before, on this device or another. */
+const ARRIVAL_YOUNGER = 24 * 3_600_000;
 /** Hidden longer than this (ms), the page wakes with the sky and the weather where the clock has them now, not easing there. */
 const AWAY_SETTLE_MS = 30_000;
 /** How sensitive the touch surface is: screen widths per full swipe. */
@@ -169,6 +175,23 @@ const SWIPE_UP = DRAG_UP / 2;
  * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
  */
 const HUNGRY = 0.85;
+/** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
+const MEAL_SIDE = 1.35;
+/** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
+const RING_REACH = 126;
+/** Beyond its bubbles, the room the Ring keeps for the name under its middle, as it keeps itself on screen (ui/shell/ring.ts). */
+const TYPE_LABEL_ROOM = 26;
+const RING_CLEAR = 16;
+/** Seconds the fly has to have been eating before the arrival's print: the player sees it eat first. */
+const EATEN_BEFORE_PRINT = 1.4;
+/** Seconds after the arrival ends before the corner pictures come back (the way Home is shown first). */
+const CORNERS_AFTER_ARRIVAL = 6;
+/** Seconds after the Ring opens (its bubbles out) before the arrival shows the button over the sugar. */
+const OFFER_HINT_AFTER = 0.55;
+/** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
+const QUIET_AFTER_ARRIVAL = 15;
+/** The Ring's food slot, which the arrival opens it on. */
+const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
 const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
 /** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
@@ -186,8 +209,6 @@ const VEIL_IN = 0.9;
 const QUIET_AFTER = 60;
 /** How often the clock, the forecast and the weather outside are looked at again, s: the light moves on that slowly. */
 const CLOCK_EVERY = 2;
-/** Seconds of sustained tickling or blowing that distinguish a hold from a press. */
-const HOLD_TAUGHT = 0.5;
 /** A pad's right stick at full tilt: radians a second round the fly, and up; and Q or E held, round, W or S, up. */
 const PAD_ROUND = 2.4;
 const PAD_UP = 1.2;
@@ -367,6 +388,12 @@ export class Game implements Shell {
   /** Play's few things on screen, and the Ring. */
   readonly hud: PlayHud;
   readonly ring: Ring;
+  /** The fly's name, asked at its arrival (or once, for a fly met before names were asked). */
+  readonly nameCard: NameCard;
+  /** The brain on its way, at the bottom, while it is. */
+  readonly #waking: WakingPill;
+  /** The button that uses what's in hand, shown where it would act (the arrival's sugar, the first Build, the first photo). */
+  readonly #hint: WorldHint;
   /** The Ring's slot in hand, the kind each slot last held (by its tool and variant), and its kinds as last offered. */
   #slot = 0;
   readonly #slotHeld: { tool: number; variant: number }[] = SLOTS.map(() => ({ tool: -1, variant: -1 }));
@@ -441,9 +468,33 @@ export class Game implements Shell {
   #mark: string | null = null;
   /** Recent peaks of the giant fibre's escape command, the hand-wired loom, and the eyes' looming detectors (Hz). */
   readonly peaks = { escape: 0, loom: 0, looming: 0 };
+  /** Before Play: the launch's opening shot (and, the first time, the arrival's name card), or a brain that failed to wake and can be tried again. */
   #loading = true;
   #ready = false;
-  #awakeAt = -1;
+  /** The first launch, while it lasts (arrival.ts); null for every other. */
+  #arrival: Arrival | null = null;
+  /** The notebook's latest entry as the arrival began: a meal after it is its first. */
+  #latestBefore: string | null = null;
+  /** The arrival opened the Ring by itself, on sugar. */
+  #offered = false;
+  /** The arrival's first meal's entry, once granted (the fly may find spilt food before it is offered any). */
+  #firstMeal = "";
+  /** Seconds the fly has eaten since the arrival offered it sugar. */
+  #eatingFor = 0;
+  /** When the Ring last opened (game time, s). */
+  #ringOpenedAt = 0;
+  /** Until then (game time, s), other prints and the Ring's own button wait: the arrival's last moment is the first meal's. */
+  #quietUntil = 0;
+  /** The place's own entry waits for the first meal's, so the first entry a new player sees is the fly eating. */
+  #placeEntryWaits = false;
+  /** The way Home has glowed after the first entry: the Notebook's tile glows once, the next time Home opens. */
+  #notebookGlow = false;
+  /** Seconds the brain has been on its way, for the waking pill. */
+  #wakingFor = 0;
+  /** The storage-full note has been shown (the brain couldn't be kept for next time). */
+  #keptNoted = false;
+  /** A fly met before this build asked names: its name is offered once, a little after Play starts (seconds to go; -1, not offered). */
+  #nameOfferIn = -1;
   #datasetAt = 0;
   #publishedSmellMemory: readonly SmellMemoryReading[] | null | undefined;
   /** What the legacy overlay last drew in play (the frame stats, the eyes' labels), to tell when it needs drawing again. */
@@ -493,8 +544,6 @@ export class Game implements Shell {
   #shelf: ShelfChoices;
   /** What the player has done that a hint would show, as saved: a hint, once its lesson is learned, goes for good. */
   #learned: Learned = loadLearned(saveStore.legacy);
-  /** Seconds the held tool has been tickling or blowing. */
-  #held = 0;
   /** The weather outside's state when last logged. */
   #outsideState = "";
   readonly #inputs: Inputs;
@@ -641,7 +690,18 @@ export class Game implements Shell {
       this.#openHandoff();
       if (event.ownershipChanged || event.statusChanged) this.#handoff?.changed();
     });
-    this.#notebookArrival(this.#here);
+    // A new fly arrives (arrival.ts); a fly met before has its place's entry at once, as on any launch.
+    if (!this.#learned.arrival && this.#freshFly()) {
+      this.#arrival = new Arrival();
+      // One thing at the hand while the arrival teaches it: the button, not the picture of what's held beside it too.
+      this.handsView.icon = false;
+      this.#latestBefore = this.notebook.latest;
+      this.#placeEntryWaits = true;
+      this.stage.veil = 1;
+    } else {
+      this.#notebookArrival(this.#here);
+      this.#offerName();
+    }
     this.remembered.onMemory = (life, place, at, bytes) => {
       if (this.notebook.state.grants["memory:changed"]) return;
       const entry = entryForMemory(bytes);
@@ -696,6 +756,12 @@ export class Game implements Shell {
       soon,
     };
     this.ring = new Ring(this.uiKit);
+    // The Apple TV's host types with its own keyboard screen, not a page's <input>.
+    const keyboard = nativeKeyboard();
+    const native = !!(globalThis as { __native?: unknown }).__native;
+    this.typing = keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
+    this.nameCard = new NameCard(this.uiKit, this.typing);
+    this.nameCard.onKeep = (name) => this.#named(name);
     const build = this.buildPalette = new BuildPalette(this.uiKit);
     build.exit.onActivate = () => this.#leaveBuild();
     build.turn.onActivate = () => this.#rotateBuild();
@@ -713,7 +779,13 @@ export class Game implements Shell {
       const screen = id === "play" || id === "photo" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
       return screen instanceof KitScreen ? screen.pane : null;
     };
-    this.ring.onTake = (slot) => this.#takeSlot(slot);
+    this.ring.onTake = (slot) => {
+      this.#takeSlot(slot);
+      this.#offerTaken();
+    };
+    this.ring.onClose = () => this.#arrival?.offered();
+    this.#waking = new WakingPill(this.uiKit);
+    this.#hint = new WorldHint(this.uiKit);
     this.#hudLayout = hudLayout(display.frame);
     this.#loadingLayout = loadingLayout(display.frame);
     // Nothing points on the Apple TV: nothing to record.
@@ -724,6 +796,7 @@ export class Game implements Shell {
     this.applySettings(false);
     this.director.startWallpaper();
     this.director.title = true;
+    this.director.launch = this.#arrival ? "wide" : "near";
     const roster = this.#roster;
     this.#tableHost = {
       scene: this.stage.scene,
@@ -746,10 +819,6 @@ export class Game implements Shell {
     };
     this.#seat = loadTableSeat(newDeviceKey, saveStore.legacy);
     [this.#openSocket, this.#app] = tableLines();
-    // The Apple TV's host types with its own keyboard screen, not a page's <input>.
-    const keyboard = nativeKeyboard();
-    const native = !!(globalThis as { __native?: unknown }).__native;
-    this.typing = keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
     // Invited to a room, or still at one of its own it was at when it last closed: it sits down there.
     // Otherwise at home, or, on a visit, once the brain is awake, in the room open to everyone it is visiting (AutoJoin), unless opened `?alone` (for checks and scripts).
     if (this.canPlayOnline) {
@@ -890,6 +959,10 @@ export class Game implements Shell {
     const hit = this.#hitAt(x, y);
     const current = this.nav.current;
     if (!sameTarget(this.#typingHit, hit)) return;
+    if (this.nameCard.isOpen) {
+      if (hit?.id) this.nameCard.typeNow(hit.id);
+      return;
+    }
     if (current === "fly-book") {
       if (hit?.id && this.#flyBook?.typeNow(hit.id)) this.#bookTyped = true;
       return;
@@ -1538,6 +1611,8 @@ export class Game implements Shell {
     this.hud.layout(this.#hudLayout, frame.design.width, frame.design.height, frame.safe);
     this.lessons.layout(frame, this.#hudLayout, pixels);
     this.ring.layout(frame.design.width, frame.design.height);
+    this.nameCard.layout(frame.design.width, frame.design.height, frame.safe);
+    this.#waking.layout(this.#hudLayout.cx, this.#hudLayout.hand.y + this.#hudLayout.hand.h);
     this.buildPalette.layout(frame, this.devices.pointing);
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
@@ -1572,13 +1647,19 @@ export class Game implements Shell {
     this.why.layout(frame, this.#hudLayout);
   }
 
-  /** Where the camera leaves the fly on the loading screen, clear of what is drawn there, and while playing, clear of the HUD. */
+  /** Where the camera leaves the fly at the launch (above the name card while it asks), beside the pages that film it, and while playing, clear of the HUD. */
   #frameRoom() {
     const room = this.director.room;
     const book = this.nav.current === "fly-book" ? flyBookRoom(this.shape) : null;
-    const fly = book ?? this.#loadingLayout.fly;
-    room.across = fly.across;
-    room.low = fly.low;
+    room.across = book?.across ?? 0;
+    room.low = book?.low ?? 0.05;
+    if (!book && (this.nameCard.isOpen || this.#arrival?.step === "dawn")) {
+      // In the middle of what the card leaves (coming down to the fly, where the card will be): above it, or left of it on a short wide screen.
+      const { width, height } = this.shape.design;
+      const left = this.nameCard.left;
+      if (left === null) room.low = (this.shape.safe.top + this.nameCard.top) / height - 1;
+      else room.across = (this.shape.safe.left + left) / width - 1;
+    }
     if (!this.#loading && this.nav.current === "notebook") {
       const layout = notebookLayout(this.shape);
       if (layout.side) room.across = 2 * (layout.x * 0.52 / this.shape.design.width) - 1;
@@ -1846,7 +1927,6 @@ export class Game implements Shell {
     if (this.#restartBrain) {
       this.#primary.life.restart(this.#restartBrain());
       this.#loading = !this.#cloudBlocked;
-      this.#awakeAt = -1;
     }
     this.life.rhythm = this.#rhythm();
     const candidate = this.#handoff?.record(0)?.where?.place;
@@ -2144,6 +2224,7 @@ export class Game implements Shell {
       rename: (slot, name) => {
         const fly = this.#roster.find((c) => c.slot === slot);
         if (fly) this.remembered.rename(slot, name, fly.life, this.#here, Date.now());
+        if (slot === 0) this.#learn("name");
         this.#bookRefresh = 0;
       },
       follow: (slot) => this.#follow(slot),
@@ -2161,6 +2242,7 @@ export class Game implements Shell {
   #follow(slot: number) {
     if (!this.#roster.some((c) => c.slot === slot && c.life.brain.status === "running")) return;
     this.settings.followedFly = slot;
+    if (slot !== 0) this.#learn("company");
     this.#progress.saveSettings(this.settings);
     this.#companyChanged();
     this.#frameRoom();
@@ -2232,6 +2314,7 @@ export class Game implements Shell {
    * system before it gets here, as tvOS expects).
    */
   back() {
+    if (this.nameCard.isOpen) { this.nameCard.press("back"); return; }
     if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
     // A lesson's card stays until the brain has answered: what it waits for is the lesson's point.
     if (this.nav.current === "lesson" && this.lessons.run?.after === undefined) return;
@@ -2245,7 +2328,8 @@ export class Game implements Shell {
 
   play() {
     if (this.#cloudBlocked || this.#transferPanel) return;
-    this.#learn("arrival");
+    // Any launch but the first has arrived: the arrival says so itself when it is over.
+    if (!this.#arrival) this.#learn("arrival");
     this.#welcome();
     this.screens.home.forget();
     this.nav.reset("home");
@@ -2277,6 +2361,11 @@ export class Game implements Shell {
     this.ring.close();
     this.nav.reset("home");
     this.#entered();
+    // The first time after the first entry: the Notebook's tile glows once.
+    if (this.#notebookGlow) {
+      this.#notebookGlow = false;
+      this.screens.home.tile("notebook").glow();
+    }
   }
 
   applySettings(save = true) {
@@ -2322,7 +2411,6 @@ export class Game implements Shell {
     if (!brain || brain.status !== "failed") return;
     if (network && brain.failure !== "offline" && brain.failure !== "download") return;
     brain.retry();
-    this.#awakeAt = -1;
     this.overlay.dirty = true;
   }
 
@@ -2549,6 +2637,7 @@ export class Game implements Shell {
 
   #stopWallpaper() {
     this.wallpaper = false;
+    this.#learn("watch");
     this.#syncCamera();
     // Gone round the places while watched: home for play.
     this.#settlePlace();
@@ -2564,33 +2653,20 @@ export class Game implements Shell {
     const { stage, director, remote } = this;
     if (this.display.update()) this.#applyFrame();
 
-    // The brain waking: the loading screen until it has, then the title. A brain
-    // that can be tried again (in a browser) keeps its failure on screen until it is.
+    // A brain that can be tried again (in a browser) keeps its failure on screen until it is.
     const brain = this.#primary.life.brain;
     const arriving = arrival(brain);
     if (living && !this.#loading && brain.status === "failed" && arriving) {
       this.#leaveBuild();
       this.#loading = true;
-      this.#awakeAt = -1;
       // A finger already down isn't "Try again".
       this.#touchWas = remote.touch.touching;
       this.#syncCamera();
       this.menuChanged();
     }
-    if (this.#loading) {
-      if (brain.status !== "loading" && this.#awakeAt < 0) { this.#awakeAt = this.time; this.menuChanged(); }
-      const hold = brain.status === "running" ? (arriving?.source.storageFull ? AWAKE_HOLD_NOTE : AWAKE_HOLD) : arriving ? Infinity : 3;
-      if (this.#awakeAt >= 0 && this.time - this.#awakeAt > hold) {
-        // Launch is straight into Play, the camera easing in from the screensaver's shot; unless something opened while it loaded (a locked room's door, from an invite).
-        this.#loading = false;
-        if (this.nav.atRoot) this.play();
-        else this.#entered();
-        // Asked once the game is up, not over the loading screen: the first time, the TV asks whether it may know where it is.
-        this.outside.begin();
-      }
-    }
 
     this.#input(dt);
+    if (living) this.#launch(dt);
     this.#transferTap = "";
     this.#move(dt);
     this.#table(dt);
@@ -2611,8 +2687,6 @@ export class Game implements Shell {
     const holding = remote.held.has("select") || (this.#controls.holding && this.#aim.onWorld);
     this.hands.update(dt, { use: false, holding: playing && holding, eye: this.#eye }, life.body, life.pantry);
     this.#moveFinger(dt, playing);
-    this.#held = this.hands.stroking || this.hands.blowing ? this.#held + dt : 0;
-    if (this.#held > HOLD_TAUGHT) this.#learn(this.hands.current.id);
     if (living) {
       this.#live(dt);
       this.#feel();
@@ -2688,6 +2762,9 @@ export class Game implements Shell {
 
     this.#overlay(dt);
     this.#interface(dt);
+    this.nameCard.update(dt);
+    this.#teach();
+    this.#hint.update(dt);
     this.#drawBook(dt);
     this.cards?.update(dt, this.time);
 
@@ -2713,7 +2790,8 @@ export class Game implements Shell {
       const showWhy = this.#showWhy();
       // Either fills the middle of the screen: the corner pictures make way.
       const full = showEyes || showWhy || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
-      const screen = this.#loading ? "loading" : this.nav.current;
+      // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
+      const screen = this.#loading || this.#arrival || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
       const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
       const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
@@ -2737,7 +2815,9 @@ export class Game implements Shell {
       stats.brain = life.brain.state;
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
       if (this.#notebookRewards.pending) {
-        const show = playing && !this.#loading && !full && !this.#building && !this.ring.isOpen;
+        // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
+        const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
+        const show = playing && !held && !this.#loading && !full && !this.#building && !this.ring.isOpen;
         if (show) this.#projectRewardFly(director.camera, true);
         this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
       }
@@ -2758,7 +2838,8 @@ export class Game implements Shell {
     this.#inputs.pointers?.endFrame();
     this.#inputs.keyboard?.endFrame();
     this.hands.clearEvents();
-    (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = this.#loading || this.nav.atRoot;
+    // The TV's Menu leaves for the system at the root, but not from the name card, which it answers.
+    (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = !this.nameCard.isOpen && (this.#loading || this.nav.atRoot);
     this.frameMs = performance.now() - started;
     this.frameMsAverage += (this.frameMs - this.frameMsAverage) * 0.05;
     if (now - this.#datasetAt > 200) {
@@ -3156,23 +3237,27 @@ export class Game implements Shell {
     this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
 
     if (this.#loading) {
-      // The same focused control retries a failure or opens the world while it waits.
+      // The name card takes the buttons and the pointer while it asks.
+      if (this.nameCard.isOpen) {
+        for (const press of remote.presses) this.nameCard.press(press.button as KitButton, press.repeat);
+        if (pointers) for (const g of pointers.gestures) this.#gesture(g);
+        remote.presses.length = 0;
+        return;
+      }
+      // Otherwise a press or a tap retries a brain that failed, cuts the arrival's opening short, or, waiting for the brain, goes into Play to look round.
+      const failed = this.brain.status === "failed";
       const touched = remote.touch.touching && !this.#touchWas;
       this.#touchWas = remote.touch.touching;
-      let select = touched && this.brain.status === "failed";
+      // A thumb coming to rest on the remote's surface is only Try again: it doesn't cut the arrival short.
+      let select = touched && failed;
       for (const press of remote.presses) if (press.button === "select" && !press.repeat) select = true;
       if (pointers) for (const g of pointers.gestures) {
-        if (g.type !== "up" || !g.tap) continue;
-        const kind = this.#hitAt(g.x, g.y)?.kind;
-        if (kind === LOADING_HITS.retry || kind === LOADING_HITS.explore) select = true;
+        if (g.type === "up" && g.tap && (!failed || this.#hitAt(g.x, g.y)?.kind === LOADING_HITS.retry)) select = true;
       }
       if (select) {
-        if (this.brain.status === "failed") this.retryBrain();
-        else {
-          this.#loading = false;
-          this.play();
-          this.outside.begin();
-        }
+        if (failed) this.retryBrain();
+        else if (this.#arrival?.step === "wake") this.#arrival.explore();
+        else this.#arrival?.hurry();
       }
       remote.presses.length = 0;
       return;
@@ -3180,7 +3265,8 @@ export class Game implements Shell {
     for (const press of remote.presses) {
       const screen = this.nav.current;
       if (screen === "play") {
-        if (this.ring.isOpen) this.ring.press(press.button as KitButton, press.repeat);
+        if (this.nameCard.isOpen) this.nameCard.press(press.button as KitButton, press.repeat);
+        else if (this.ring.isOpen) this.ring.press(press.button as KitButton, press.repeat);
         else if (this.buildPalette.away.isOpen) this.buildPalette.away.press(press.button, press.repeat);
         else if (this.#building) this.#buildPress(press.button, press.repeat);
         else this.#playPress(press.button, press.repeat);
@@ -3211,7 +3297,7 @@ export class Game implements Shell {
       this.#pageSwipe = this.#pageSwipeY = 0;
       this.#pageSwiped = false;
     }
-    const playing = this.nav.current === "play" && !this.wallpaper;
+    const playing = this.nav.current === "play" && !this.wallpaper && !this.nameCard.isOpen;
     if (keyboard && playing && !this.#building && !this.buildPalette.away.isOpen) {
       for (const action of keyboard.actions) {
         if (action.kind === "slot") this.#takeSlot(action.index);
@@ -3351,7 +3437,6 @@ export class Game implements Shell {
     // Never held yet: the kind its tool last had, as the hand kept it.
     if (i < 0) i = Math.max(0, this.#kinds.findIndex((k) => k.variant === this.hands.variants[k.tool]));
     this.#holdKind(i);
-    this.#learn("tools");
   }
 
   /** Holds the slot's `index`th kind: the In-hand strip, Left and Right, a key. */
@@ -3390,7 +3475,6 @@ export class Game implements Shell {
       return;
     }
     this.#holdKind((Math.max(0, this.#heldKind) + dir + n) % n);
-    this.#learn("tools");
   }
 
   /** The Sky's weather, round and round. */
@@ -3410,11 +3494,10 @@ export class Game implements Shell {
     this.#shelf.view = { kind: view, at: Date.now() };
     saveShelf(this.#shelf);
     this.#syncCamera();
-    this.#learn("view");
   }
 
   /** Opens the Ring round the hand (or, for a pointer, over what's in hand), on the slot in hand. */
-  #openRing(pointer: boolean) {
+  #openRing(pointer: boolean, offered = false) {
     const icons = this.#ringIcons;
     for (let i = 0; i < SLOTS.length; i++) {
       const held = this.#slotHeld[i];
@@ -3434,9 +3517,247 @@ export class Game implements Shell {
       x = (ndc.x * 0.5 + 0.5) * width;
       y = (0.5 - ndc.y * 0.5) * height;
     }
-    this.ring.open(x, y, this.#slot, icons, this.shape.safe, !pointer);
+    // The arrival's own offer opens clear of the fly, as big as it is on screen, so it stays in view: below it on a tall screen, else
+    // beside it, else wherever there is room (the Ring keeps itself on screen, and pushed back it would cover the fly).
+    if (offered) {
+      const { width, height } = this.shape.design;
+      const { top, right, bottom, left } = this.shape.safe;
+      const p = this.life.body.position;
+      const aside = RING_REACH + RING_CLEAR + pixelsLong(this.director.camera, this.#photoAt.set(p.x, p.y, p.z), FLY_LENGTH, height) / 2;
+      const reach = RING_REACH + TYPE_LABEL_ROOM;
+      // Where each would really be, kept on screen: the first that stays clear of the fly, else the one that ends up farthest from it.
+      const tall = height > width;
+      const tries: [number, number][] = tall
+        ? [[x, y + aside], [x, y - aside], [x + aside, y], [x - aside, y]]
+        : x > width / 2 ? [[x - aside, y], [x + aside, y], [x, y + aside], [x, y - aside]] : [[x + aside, y], [x - aside, y], [x, y + aside], [x, y - aside]];
+      const kept = tries.map(([cx, cy]): [number, number] => [Math.max(left + reach, Math.min(width - right - reach, cx)), Math.max(top + reach, Math.min(height - bottom - reach, cy))]);
+      const clear = (i: number) => Math.max(Math.abs(kept[i][0] - x), Math.abs(kept[i][1] - y));
+      let best = kept.findIndex((_, i) => clear(i) >= aside);
+      if (best < 0) for (let i = 0; i < kept.length; i++) if (best < 0 || clear(i) > clear(best)) best = i;
+      [x, y] = kept[best];
+    }
+    // A finger or a mouse sees no focus ring, as always: the arrival's glyph over the sugar shows it what to press.
+    this.ring.open(x, y, this.#slot, icons, this.shape.safe, !pointer && !this.devices.pointing);
+    this.#ringOpenedAt = this.time;
     this.#controls.spend();
-    this.#learn("ring");
+    // Opened for the player, it doesn't count as learning how to open it: that button is still shown in Play until they do.
+    if (!offered) this.#learn("ring");
+  }
+
+  /**
+   * The launch, frame by frame: the picture up from black on the cameraman's
+   * shot, then Play's camera easing in from it. The first time, the arrival
+   * (arrival.ts) instead: the whole place, the camera finding the fly, its
+   * name, the Ring on sugar, the first meal. The brain wakes behind either,
+   * the world and the fly in view the whole time.
+   */
+  #launch(dt: number) {
+    const brain = this.#primary.life.brain;
+    const awake = brain.status === "running";
+    this.#wake(dt, awake);
+    const a = this.#arrival;
+    if (!a) {
+      // What's held comes back beside the hand once the arrival's quiet is over.
+      if (!this.handsView.icon && this.time >= this.#quietUntil) this.handsView.icon = true;
+      if (!this.#moving && this.time < LAUNCH_FADE + 0.1) {
+        const k = Math.min(1, this.time / LAUNCH_FADE);
+        this.stage.veil = 1 - k * k * (3 - 2 * k);
+      }
+      if (this.#loading && brain.status !== "failed" && this.time >= LAUNCH_HOLD) this.#enterPlay();
+      if (this.#nameOfferIn > 0 && !this.#loading && this.nav.current === "play" && !this.wallpaper && !this.ring.isOpen) {
+        this.#nameOfferIn -= dt;
+        if (this.#nameOfferIn <= 0) this.#askName();
+      }
+      return;
+    }
+    if (a.update(dt, awake)) {
+      // A fly iCloud brought from another screen has been met before: its arrival was there.
+      if (!this.#freshFly()) {
+        this.#endArrival();
+        this.#enterPlay();
+        return;
+      }
+      this.#askName();
+    }
+    if (!this.#moving && a.step === "dawn") this.stage.veil = a.veil;
+    this.director.launch = a.wide ? "wide" : this.#loading ? "near" : null;
+    if (this.#loading && !a.filming && brain.status !== "failed") this.#enterPlay();
+    if (this.hands.events.dropped) a.dropped();
+    const latest = this.notebook.latest;
+    if (!this.#firstMeal && latest !== this.#latestBefore && latest?.startsWith("meal:")) this.#firstMeal = latest;
+    if (a.step === "offer" || a.step === "meal") {
+      if (!this.#offered && a.inStep > OFFER_AFTER && !this.#loading && this.nav.current === "play") this.#offerSugar();
+      // Its first meal, as the notebook saw it: a real bite, whenever the brain takes one (and, if it found food before it was offered any, the next).
+      this.#eatingFor = this.#primary.life.eating ? this.#eatingFor + dt : this.#eatingFor;
+      if (this.#offered && this.#firstMeal && this.#eatingFor > EATEN_BEFORE_PRINT) {
+        a.ate();
+        this.#notebookRewards.lead(this.#firstMeal);
+      }
+    } else if (a.step === "fed" && a.inStep > 0.6 && !this.#notebookRewards.awaits(this.#firstMeal)) {
+      // The entry has been shown: the way to it glows once, and the arrival is over.
+      this.hud.beckonHome(this.devices.pointing ? null : backGlyph(this.devices.current));
+      this.#notebookGlow = true;
+      this.#endArrival();
+    }
+  }
+
+  /** The waking pill while the brain is on its way (longer than a moment), and a note if it couldn't be kept for next time. */
+  #wake(dt: number, awake: boolean) {
+    const brain = this.#primary.life.brain;
+    const arriving = arrival(brain);
+    this.#wakingFor = awake || brain.status === "failed" ? 0 : this.#wakingFor + dt;
+    const step = this.#arrival?.step;
+    const show = this.#wakingFor > WAKING_AFTER && !this.wallpaper && !this.nameCard.isOpen && step !== "dawn" && (this.#loading || this.nav.current === "play");
+    this.#waking.show(show, arriving?.phase === "download" && arriving.source.total > 0 ? arriving.source.received / arriving.source.total : -1);
+    this.#waking.root.opacity = Math.min(this.#waking.root.opacity, this.uiAlpha);
+    this.#waking.update(dt);
+    if (awake && !this.#keptNoted && arriving?.source.storageFull && !this.#loading) {
+      this.#keptNoted = true;
+      this.hud.toast.show({ icon: "save", text: STRINGS.launch.notKept });
+    }
+  }
+
+  /** Into Play from the launch: straight there, or (a locked room's door, from an invite) to what opened while it loaded. */
+  #enterPlay() {
+    this.#loading = false;
+    this.director.launch = null;
+    if (this.nav.atRoot) this.play();
+    else this.#entered();
+    // The arrival's name lands on the badge as Play comes in.
+    if (this.#arrival) this.hud.greet();
+    // Asked once the game is up, not over the opening: the first time, the TV asks whether it may know where it is. The arrival asks after the first meal.
+    if (!this.#arrival) this.outside.begin();
+  }
+
+  /** A fly new enough to arrive: a few hours old at most, and never yet fed in the notebook. */
+  #freshFly() {
+    const fly = this.remembered.get(0);
+    if (!fly || Date.now() - fly.born > ARRIVAL_YOUNGER) return false;
+    for (const id in this.notebook.state.grants) if (id.startsWith("meal:")) return false;
+    return true;
+  }
+
+  /** A fly met before names were asked, still with the name it was given: asked once, a moment into Play. */
+  #offerName() {
+    if (this.#learned.name) return;
+    const fly = this.remembered.get(0);
+    // Named in its book already.
+    if (!fly || fly.name !== suggestedName(fly.id)) this.#learn("name");
+    else this.#nameOfferIn = 2.5;
+  }
+
+  #askName() {
+    const fly = this.remembered.get(0);
+    if (!fly) return;
+    this.#nameOfferIn = -1;
+    this.nameCard.open(fly.name, this.#primary.life.mirrored);
+    this.#frameRoom();
+    this.menuChanged();
+  }
+
+  /** The name card's check: the name shown is the fly's. */
+  #named(name: string) {
+    const fly = this.remembered.get(0);
+    if (fly && name !== fly.name) this.remembered.rename(0, name, this.#primary.life, this.#here, Date.now());
+    this.#learn("name");
+    this.#arrival?.named(this.#primary.life.brain.status === "running");
+    this.#frameRoom();
+    this.menuChanged();
+  }
+
+  /** The arrival's offer: sugar in hand, the hand at the fly's mouth, and the Ring open round it on the food. */
+  #offerSugar() {
+    this.#offered = true;
+    this.#takeSlot(FOOD_SLOT);
+    const sugar = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === "sugar");
+    this.#holdKind(Math.max(0, sugar));
+    this.hands.release();
+    this.#openRing(false, true);
+  }
+
+  /** Something taken from the Ring while the arrival offered it: food is dropped at once, where the hand is, by the fly. */
+  #offerTaken() {
+    const a = this.#arrival;
+    if (a?.step !== "offer") return;
+    if (this.hands.current.id === "feed") {
+      this.#useTool();
+      // Round to its side, the side it is already seen from: its head and the sugar at its mouth, for the meal.
+      const body = this.life.body;
+      const side = Math.sin(this.director.yaw - body.yaw) >= 0 ? MEAL_SIDE : -MEAL_SIDE;
+      if (this.hands.events.dropped) this.director.lookFrom(body.yaw + side);
+      a.offered();
+    } else {
+      // Something else taken: the player has gone their own way, and the arrival steps aside for it.
+      this.#endArrival();
+    }
+  }
+
+  #endArrival() {
+    this.#arrival?.finish();
+    this.#arrival = null;
+    this.#quietUntil = this.time + QUIET_AFTER_ARRIVAL;
+    this.director.launch = null;
+    this.#learn("arrival");
+    if (this.#placeEntryWaits) {
+      this.#placeEntryWaits = false;
+      this.#notebookArrival(this.#here);
+    }
+    this.outside.begin();
+    this.menuChanged();
+  }
+
+  /**
+   * The one hint at a time, a glyph where its action happens, until it has
+   * been done (docs/design.md, "Look", teaching), and never with Hints off:
+   * the arrival's sugar in the Ring, then at the hand; and, as each is first
+   * met, following a companion (at its dot, for a pointer) and coming back
+   * from the screensaver. Build mode teaches its own steps (ui/shell/build.ts),
+   * and Photo mode shows its framing; both with the same glyphs.
+   */
+  #teach() {
+    let icon: IconId | null = null;
+    let bare = false;
+    const at = this.#hintAt;
+    if (this.settings.hints && !this.#loading && this.nav.current === "play" && !this.nameCard.isOpen) {
+      const a = this.#arrival;
+      const hands = this.hands;
+      const glyph = selectGlyph(this.devices.current);
+      const { width, height } = this.shape.design;
+      if (this.wallpaper) {
+        if (!this.#learned.watch) {
+          icon = glyph;
+          // Low in the middle: WorldHint sits up and to the right of the point it is given.
+          at[0] = width / 2 - HINT_SIZE / 2 - SPACE.lg;
+          at[1] = height - this.shape.safe.bottom - SPACE.lg;
+        }
+      } else if (a?.step === "offer" && this.ring.isOpen && this.time - this.#ringOpenedAt > OFFER_HINT_AFTER) {
+        // Over the sugar, outside the Ring (food is its top slot), clear of the other slots' icons.
+        const b = this.ring.bubbles[FOOD_SLOT].root;
+        icon = glyph;
+        // Without room above it (a phone on its side) it comes down onto the sugar's top, as a badge would, still on screen.
+        at[0] = b.x + b.w / 2 - HINT_SIZE / 2 - SPACE.lg;
+        at[1] = Math.max(b.y - SPACE.xs, this.shape.safe.top + HINT_SIZE + SPACE.sm + SPACE.xs);
+        bare = true;
+      } else if (this.ring.isOpen) {
+        // Nothing over the Ring.
+      } else if (a?.remind && hands.current.id === "feed") {
+        icon = glyph;
+        this.#onScreen(hands.pointer.x, hands.pointer.y, hands.pointer.z, at);
+      } else if (!a && this.devices.pointing && this.#mates.length > 0 && !this.#learned.company && this.hud.badge.mateAt(0, at)) {
+        icon = glyph;
+      }
+    }
+    this.#hint.show(icon, at[0], at[1], bare);
+  }
+
+  readonly #hintAt: [number, number] = [0, 0];
+
+  /** Where a point in the world is on the screen, design units, into `out`. */
+  #onScreen(x: number, y: number, z: number, out: [number, number]) {
+    const ndc = this.#ndc.set(x, y, z).project(this.director.camera);
+    const { width, height } = this.shape.design;
+    out[0] = (ndc.x * 0.5 + 0.5) * width;
+    out[1] = (0.5 - ndc.y * 0.5) * height;
   }
 
   /** After time away, a small card says so with icons (how long, hungry, sleepy) and slides away by itself. Once. */
@@ -3454,10 +3775,11 @@ export class Game implements Shell {
     const hands = this.hands;
     if (hands.current.id === "finger") {
       this.finger.use();
-      this.#learn("finger");
-      return;
+        return;
     }
     this.#copyEye();
+    // The arrival's food lands at the fly's mouth, wherever it has walked since the hand last caught up.
+    if (this.#arrival && hands.current.id === "feed") hands.catchUp(this.life.body);
     hands.update(0, { use: true, holding: true, eye: this.#eye, mirrored: this.life.mirrored }, this.life.body, this.life.pantry);
     if (hands.events.blocked) this.#refuse();
   }
@@ -3515,7 +3837,7 @@ export class Game implements Shell {
 
   /** What was drawn under a point on the screen (0 to 1 across and down), if the overlay shows what is current. */
   #hitAt(x: number, y: number): Hit | null {
-    const owner = this.#loading ? "loading" : this.nav.current === "play" ? this.playHitOwner : this.nav.current;
+    const owner = this.nameCard.isOpen ? "name" : this.#loading ? "loading" : this.nav.current === "play" ? this.playHitOwner : this.nav.current;
     const { width, height } = this.shape.design;
     // Play targets already take a finger; padding them steals taps on the nearby world.
     const slop = this.nav.current === "play" || this.nav.current === "photo" ? 0 : touchSlop(this.shape);
@@ -3539,6 +3861,11 @@ export class Game implements Shell {
     if (this.wallpaper) {
       // Nothing acts on the wallpaper; only what was already held is let go.
       if (g.type === "up" || g.type === "cancel") this.#letGo();
+      return;
+    }
+    if (this.nameCard.isOpen) {
+      this.#aim.active = false;
+      this.#screenGesture(g, this.nameCard);
       return;
     }
     if (this.nav.current === "photo") {
@@ -3700,8 +4027,6 @@ export class Game implements Shell {
           return;
         }
         this.#useTool();
-        if (this.hands.events.dropped) this.#learn("feed");
-        if (this.hands.events.swooped) this.#learn("swoop");
       },
       hud: (type, x, y, hit, tap) => {
         const { width, height } = this.shape.design;
@@ -3862,8 +4187,7 @@ export class Game implements Shell {
     const hit = this.#cast(x, y);
     if (hit) {
       this.hands.movePointer(hit.point, hit.normal);
-      this.#learn("hand");
-    }
+      }
     aim.onWorld = !!hit;
     return !!hit;
   }
@@ -3934,8 +4258,6 @@ export class Game implements Shell {
         else if (hands.current.id === "view" && this.#cameraFraming()) this.open("photo");
         else if (hands.current.id !== "view") {
           this.#useTool();
-          if (hands.events.dropped) this.#learn("feed");
-          if (hands.events.swooped) this.#learn("swoop");
         }
         break;
       case "back":
@@ -3946,7 +4268,6 @@ export class Game implements Shell {
 
   #variantChanged(dial: Dial = 0) {
     const id = this.hands.current.id;
-    if (id === "sky" || id === "view") this.#learn(id);
     if (id === "sky") {
       this.#followLight();
       this.online?.chooseWorld(this.hands.timeOfDay, this.hands.weather);
@@ -3979,7 +4300,6 @@ export class Game implements Shell {
 
   /** The finger moved on the touch surface: the pointer moves the same way across the screen, staying on the world. */
   #movePointer(dx: number, dy: number) {
-    this.#learn("hand");
     const camera = this.director.camera;
     const p = this.hands.pointer;
     const ndc = this.#ndc.set(p.x, p.y, p.z).project(camera);
@@ -4009,8 +4329,13 @@ export class Game implements Shell {
       overlay.dirty = true;
     }
     if (current === "loading") {
-      overlay.dirty = true;
-      overlay.redraw(dt, current, (g, hits) => drawLoading(g, this.time, this.brain, this.#loadingLayout, hits));
+      // Nothing but the world, unless the brain failed: then why, and Try again (not under the name card).
+      const failed = this.brain.status === "failed" && !this.nameCard.isOpen;
+      if (failed !== this.#failureShown) {
+        this.#failureShown = failed;
+        overlay.dirty = true;
+      }
+      overlay.redraw(dt, current, this.#drawFailure);
       return;
     }
     // Nothing of it shows: nothing is drawn or uploaded.
@@ -4043,6 +4368,11 @@ export class Game implements Shell {
       if (stats) drawStats(g, this, this.#hudLayout.statsX, this.#hudLayout.statsY);
     });
   }
+
+  #failureShown = false;
+  readonly #drawFailure = (g: CanvasRenderingContext2D, hits: HitMap) => {
+    if (this.#failureShown) drawBrainFailure(g, this.brain, this.#loadingLayout, hits);
+  };
 
   // Kept once, rather than allocating a new redraw closure on every frame.
   #drawPlay = (g: CanvasRenderingContext2D) => {
@@ -4168,7 +4498,7 @@ export class Game implements Shell {
     hud.pointing(this.devices.pointing);
     // Until the Ring has been opened once, the button that opens it, beside what's in hand.
     const glyphs = this.glyphs;
-    hud.hint(this.#learned.ring || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");
+    hud.hint(this.#learned.ring || this.#arrival || this.time < this.#quietUntil || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");
     const online = this.online;
     hud.showVisit(online?.joined ? online.place ?? this.#here : null, online ? online.mine.length + online.others.list.length : 0);
     this.#syncBadge();
@@ -4220,7 +4550,12 @@ export class Game implements Shell {
     const { life } = this;
     const s = life.sensed;
     if (saveStore.native) d.icloud = this.cloudStatus;
-    d.screen = this.#loading ? "loading" : this.nav.current;
+    d.screen = this.#loading ? (this.#arrival && this.brain.status !== "failed" ? "arrival" : "loading") : this.nav.current;
+    d.arrival = this.#arrival?.step ?? "";
+    d.nameCard = this.nameCard.isOpen ? (this.nameCard.typing ? "typing" : "open") : "";
+    d.flyName = this.remembered.get(0)?.name ?? "";
+    d.hint = this.#hint.shown ?? "";
+    d.waking = String(this.#wakingFor > WAKING_AFTER);
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
     const screen = shown === "play" || shown === "photo" || shown === "notebook" || shown === "fly-book" || shown === "places" ? null : this.screens[shown];

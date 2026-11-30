@@ -25,6 +25,8 @@ export class MenuAccess {
 
   #source(): Source | null {
     const g = this.game;
+    // The fly's name, asked (at its arrival, or once in Play): its card is the screen while it asks.
+    if (g.nameCard.isOpen) return g.nameCard;
     switch (g.screen) {
       case "play": {
         if (g.buildPalette.away.isOpen) return { surface: g.buildPalette.away.accessSurface, accessBody: g.buildPalette.away.accessBody };
@@ -43,7 +45,7 @@ export class MenuAccess {
 
   read(): AccessibleScreen {
     const g = this.game;
-    if (g.loading) {
+    if (g.loading && !g.nameCard.isOpen) {
       const failed = g.brain.status === "failed";
       return { key: "loading", name: "Flies", status: failed ? "The brain could not wake. Try again." : "The brain is waking", focus: "retry", items: failed ? [{ id: "retry", kind: "action", name: "Try again" }] : [] };
     }
@@ -102,12 +104,12 @@ export class MenuAccess {
     const back = id === "home" ? "Play" : id === "play" ? ring ? "Close tool ring" : build ? "Exit Build" : "Home" : "Back";
     const backWidget = items.find((item) => item.id === "back");
     if (backWidget) backWidget.name = back;
-    else if (id !== "fly-book" || surface) {
+    else if ((id !== "fly-book" || surface) && owner !== "name") {
       if (!items.some((item) => item.name === "Back" || item.id === "exit" || (item.id === "home" && owner === "play"))) items.push({ id: "back", name: back, kind: "action", expanded: ring || undefined });
     }
-    const name = id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? ring ? "Tool ring" : build || owner === "build-away" ? "Build" : "Playing" : id === "photo" ? STRINGS.photo.mode : id === "about" ? g.screens.about.accessName : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "lessons" ? STRINGS.home.lessons : id === "lesson" ? g.screens.lesson.accessName : id === "sync" ? "iCloud and transfer" : g.screens.soon.accessName;
+    const name = owner === "name" ? STRINGS.flyBook.name : id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? ring ? "Tool ring" : build || owner === "build-away" ? "Build" : "Playing" : id === "photo" ? STRINGS.photo.mode : id === "about" ? g.screens.about.accessName : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "lessons" ? STRINGS.home.lessons : id === "lesson" ? g.screens.lesson.accessName : id === "sync" ? "iCloud and transfer" : g.screens.soon.accessName;
     const focus = surface?.semanticFocusId ?? (id === "sync" ? g.screens.sync.menu.focused?.id : undefined) ?? "back";
-    const key = id === "online" ? `online:${online.view}` : id === "album" ? `album:${g.screens.album.accessView}` : id === "play" ? owner ?? id : id;
+    const key = owner === "name" ? "name" : id === "online" ? `online:${online.view}` : id === "album" ? `album:${g.screens.album.accessView}` : id === "play" ? owner ?? id : id;
     return { key, surface, name, status, focus, items, body: source?.accessBody ?? context,
       framing: id === "photo" ? source?.accessBody : undefined,
       reward: id === "play" && owner === "play" ? g.notebookAnnouncement : undefined };
@@ -122,7 +124,7 @@ export class MenuAccess {
     const activate = command.action === "activate";
     if (command.id === "retry") {
       if (activate && g.loading && g.brain.status === "failed") g.retryBrain();
-    } else if (g.loading) return;
+    } else if (g.loading && !g.nameCard.isOpen) return;
     else if (command.id === "back" && activate) {
       switch (g.screen) {
         case "fly-book": g.flyBook?.press("back"); break;

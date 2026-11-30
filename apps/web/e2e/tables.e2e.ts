@@ -35,7 +35,7 @@ import { createServer } from "node:net";
 import { EVERYONE, MAX_FLIES, seriesCode, seriesFor, tableCode } from "@fly/net";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import type { RoomServer } from "../../server/src/server.ts";
-import { chromiumPath, gameUp, gpuFlags, holdSteady, readState, startServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { chromiumPath, contextFor, gameUp, gpuFlags, holdSteady, readState, startServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { fakeFly } from "../../../scripts/tables.ts";
 import type { FakeFly } from "../../../scripts/tables.ts";
 import type { Game } from "../src/game.ts";
@@ -73,8 +73,8 @@ const tabs: Tab[] = [];
 
 /** A tab in a context of its own: storage of its own, so a device key of its own. */
 /** `visit`: on a visit to that series of rooms open to everyone from its first launch; otherwise at home, as a launch is. */
-async function open(options: BrowserContextOptions = { viewport: { width: 960, height: 540 } }, visit: number | null = null): Promise<Tab> {
-  const context = await browser.newContext(options);
+async function open(options: BrowserContextOptions = {}, visit: number | null = null): Promise<Tab> {
+  const context = await browser.newContext({ ...contextFor({ url, width: 960, height: 540 }), ...options });
   // What is shared at a table, not how it looks: the cheapest picture, so that two tabs drawing on a
   // software GPU (and building the restaurant, a part a frame) keep their frames short.
   await holdSteady(context, LEVELS.length - 1, { visit });

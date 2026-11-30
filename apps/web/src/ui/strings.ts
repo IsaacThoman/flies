@@ -49,6 +49,9 @@ export const STRINGS = {
     home: "Home",
     enamel: "Enamel",
     editName: "Rename",
+    /** The name card's pencil and check, as assistive tech names them. */
+    typeName: "Type another name",
+    keepName: (name: string) => `Keep ${name}`,
     name: "Fly name",
     follow: "Follow",
     following: "Following",
@@ -83,6 +86,10 @@ export const STRINGS = {
     underMinute: "< 1 min",
     metres: (n: string) => `${n} m`,
     centimetres: (n: string) => `${n} cm`,
+  },
+  launch: {
+    /** The brain woke but couldn't be kept in this browser for next time. */
+    notKept: "Storage full",
   },
   ring: {
     food: "Food",

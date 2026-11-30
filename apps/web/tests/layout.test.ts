@@ -5,7 +5,7 @@ import { TV_FRAME } from "../src/display.ts";
 import type { Frame } from "../src/display.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import { hudLayout, loadingLayout, safeRect } from "../src/ui/layout.ts";
-import { LOADING_HITS, drawLoading } from "../src/ui/loading.ts";
+import { LOADING_HITS, drawBrainFailure } from "../src/ui/loading.ts";
 import type { Rect } from "../src/ui/layout.ts";
 import NOTICES from "../src/ui/notices.json" with { type: "json" };
 import { AboutScreen } from "../src/ui/shell/about.ts";
@@ -55,21 +55,21 @@ function shell(frame: Frame, glyphs: Shell["glyphs"] = null, online = true): She
   };
 }
 
-test("the loading screen and its failure panel: where they always were on the TV, and at every shape inside the safe area, with Try again a finger can press", () => {
+test("a brain's failure panel: where it always was on the TV, and at every shape inside the safe area, with Try again a finger can press", () => {
   const tv = loadingLayout(TV_FRAME);
   assert.deepEqual(tv.failure, { x: 167, y: 274, w: 520, h: 150 });
   assert.deepEqual(tv.retry, { x: 337, y: 378, w: 180, h: 34 });
-  const failed = { status: "failed", error: "", neurons: 0, failure: "download", phase: "download", progress: 0.4, source: { received: 4e6, total: 14.2e6, from: "network" }, retry() {} } as unknown as Parameters<typeof drawLoading>[2];
+  const failed = { status: "failed", error: "", neurons: 0, failure: "download", phase: "download", progress: 0.4, source: { received: 4e6, total: 14.2e6, from: "network" }, retry() {} } as unknown as Parameters<typeof drawBrainFailure>[1];
   for (const [name, frame] of frames()) {
     const l = loadingLayout(frame);
     const a = safeRect(frame);
-    for (const [part, r] of Object.entries({ panel: l.panel, failure: l.failure, retry: l.retry })) assert.ok(inside(r, a), `${name}: the ${part} inside the safe area`);
+    for (const [part, r] of Object.entries({ failure: l.failure, retry: l.retry })) assert.ok(inside(r, a), `${name}: the ${part} inside the safe area`);
     assert.ok(inside(l.retry, l.failure), `${name}: Try again inside its panel`);
     assert.ok(l.wordmark.y + l.wordmark.size * 0.25 <= l.failure.y && l.wordmark.y - l.wordmark.size * 0.8 >= a.y, `${name}: the name clear of the panes, inside the safe area`);
     if (frame.coarse) assert.ok(l.retry.h * frame.unit >= 42 && l.retry.w * frame.unit >= 120, `${name}: Try again ${(l.retry.w * frame.unit).toFixed(0)}×${(l.retry.h * frame.unit).toFixed(0)} px`);
     const hits = new HitMap();
     hits.begin("loading");
-    drawLoading(blankCanvas(), 0, failed, l, hits);
+    drawBrainFailure(blankCanvas(), failed, l, hits);
     const hit = hits.at(l.retry.x + l.retry.w / 2, l.retry.y + l.retry.h / 2);
     assert.equal(hit?.kind, LOADING_HITS.retry, `${name}: Try again is where it is drawn`);
   }

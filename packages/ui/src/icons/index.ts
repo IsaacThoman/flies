@@ -89,7 +89,7 @@ export const ICON_IDS = Object.freeze([
   "remote", "remote-click", "remote-swipe", "remote-back", "remote-play-pause", "remote-up",
   "remote-down", "remote-left", "remote-right", "pad-a", "pad-b", "pad-x", "pad-y", "pad-dpad",
   "pad-stick-left", "pad-stick-right", "pad-trigger", "key-enter", "key-escape", "key-tab",
-  "key-space", "key-arrows", "mouse", "touch",
+  "key-space", "key-arrows", "mouse", "remote-press", "mouse-click", "tap", "touch",
 ] as const);
 export type IconId = (typeof ICON_IDS)[number];
 

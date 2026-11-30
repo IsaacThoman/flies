@@ -20,12 +20,14 @@ const REASON_TEXT: Record<PlacementReason, string> = {
   "away-from-home": "Build at home", locked: "This piece is locked",
 };
 
+// The same glyph for the same button wherever the game teaches it (game.ts #teach, ui/shell/hud.ts selectGlyph): Select is the
+// remote's clickpad lit, A, Enter; Up and Down are the remote's, the pad's d-pad and the keyboard's arrows.
 const HINT_GLYPHS = {
   "build-choose": ["remote-right", "pad-dpad", "key-arrows"],
-  "build-place": ["remote-click", "pad-a", "key-enter"],
-  "build-turn": ["remote-up", "remote-up", "remote-up"],
-  "build-pick-up": ["remote-click", "pad-a", "key-enter"],
-  "build-remove": ["remote-down", "remote-down", "remote-down"],
+  "build-place": ["remote-press", "pad-a", "key-enter"],
+  "build-turn": ["remote-up", "pad-dpad", "key-arrows"],
+  "build-pick-up": ["remote-press", "pad-a", "key-enter"],
+  "build-remove": ["remote-down", "pad-dpad", "key-arrows"],
   "build-undo": ["remote-play-pause", "pad-y", "key-space"],
   "build-exit": ["remote-back", "pad-b", "key-escape"],
 } as const satisfies Record<BuildLesson, readonly IconId[]>;
@@ -107,7 +109,7 @@ export class BuildPalette {
     this.undo = bubble("undo", "undo", WORDS.undo);
     this.redo = bubble("redo", "redo", WORDS.redo);
     this.bin = bubble("bin", "bin", WORDS.bin);
-    this.#hint = new CounterChip(s, "hint", { icon: "remote-click", iconSize: HINT_ICON, text: "" });
+    this.#hint = new CounterChip(s, "hint", { icon: "remote-press", iconSize: HINT_ICON, text: "" });
     this.#hint.root.visible = false;
     this.away = new Dialog(kit, "build-away");
   }

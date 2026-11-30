@@ -147,6 +147,48 @@ export const controls = {
     box(g, SKY, 44, 22, 12, 17, 6);
     gloss(g, 35, 57, 3, 6, 0);
   },
+  // The buttons that use what's in hand, as a hint shows them in the world: the remote with its clickpad lit, the
+  // mouse with its button lit, and a tap spreading from where a finger touches (not a finger, which the Ring's
+  // Fingertip already is).
+  "remote-press": (g: Ctx) => {
+    box(g, INK, 29, 10, 42, 80, 12);
+    g.beginPath();
+    g.arc(50, 32, 20, 0, Math.PI * 2);
+    stroke(g, AQUA.fill, 3);
+    oval(g, AQUA, 50, 32, 14);
+    oval(g, SUGAR, 50, 32, 5);
+    oval(g, SKY, 42, 57, 3.5);
+    oval(g, SUGAR, 58, 57, 3.5);
+    line(g, SUGAR.fill, 4, [42, 69, 42, 78]);
+    line(g, SUGAR.fill, 4, [58, 69, 58, 78]);
+    gloss(g, 43, 23, 4, 2);
+  },
+  "mouse-click": (g: Ctx) => {
+    box(g, SUGAR, 23, 13, 54, 74, 27);
+    // The left button: the body's rounded top, left of the middle, down to where the buttons end.
+    g.beginPath();
+    g.moveTo(25, 46);
+    g.arc(50, 40, 25, Math.PI, Math.PI * 1.5);
+    g.lineTo(50, 46);
+    g.closePath();
+    g.fillStyle = AQUA.fill;
+    g.fill();
+    line(g, SKY.edge, 4.5, [25, 46, 75, 46]);
+    line(g, SKY.edge, 3.5, [50, 15, 50, 46]);
+    gloss(g, 35, 57, 3, 6, 0);
+  },
+  tap: (g: Ctx) => {
+    g.globalAlpha = 0.55;
+    g.beginPath();
+    g.arc(50, 50, 40, 0, Math.PI * 2);
+    stroke(g, AQUA.fill, 4);
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.arc(50, 50, 28, 0, Math.PI * 2);
+    stroke(g, AQUA.edge, 5);
+    oval(g, AQUA, 50, 50, 15);
+    gloss(g, 44, 43, 5, 2.2, -0.5);
+  },
   touch: (g: Ctx) => {
     oval(g, AQUA, 36, 70, 26, 15);
     oval(g, SUGAR, 36, 70, 15, 7);

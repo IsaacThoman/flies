@@ -59,8 +59,13 @@ export type Shot = {
   across?: number;
 };
 
-/** Behind the loading screen and the title: the fly small and to the left, clear of the wordmark and the menu on the right. */
+/** At the launch and behind the title's pages: the fly from its side, where the layout leaves room for it (`across` and `low` come from there). */
 const TITLE: Shot = { around: "fly", distance: 18, height: 2.2, side: 1.75, low: 0.1, fov: 30, settle: 3, orbit: 0.01, scout: true, across: -0.56 };
+
+/** The launch, once the camera has found the fly: near and low, settling slowly enough for the move from the whole place to read as one. */
+const NEAR: Shot = { around: "fly", distance: 8.5, height: 1.2, side: 1.25, low: 0, fov: 28, settle: 2, orbit: 0.012, scout: true, across: 0 };
+/** Seconds the camera keeps its side coming down from the whole place to the fly. */
+const DESCENT = 4;
 
 /** How the screensaver films: one framing that follows the fly, a round of shots held for a long or a shorter while, or the whole place. */
 export type WallpaperStyle = "follow" | "calm" | "lively" | "whole";
@@ -122,8 +127,10 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export class Cameraman {
   style: WallpaperStyle = "follow";
-  /** On the loading screen and the title, which have their own shot. */
+  /** At the launch and the title (the fly's book, the notebook), which have their own shot. */
   title = false;
+  /** The launch's own shots: the whole place (the first launch's opening), then the fly, near. */
+  launch: "wide" | "near" | null = null;
   /** How many times the screensaver has moved on to its next shot by itself, for things that move with it. */
   shotChanges = 0;
   readonly #camera: THREE.PerspectiveCamera;
@@ -174,10 +181,14 @@ export class Cameraman {
   #ray = { x: 0, y: 0, z: 0 };
   #raw = Infinity;
   #title: Shot = { ...TITLE };
+  #near: Shot = { ...NEAR };
   /** Seconds the fly has been in the air, 0 on its feet. */
   #aloft = 0;
   /** Just taken over: take the best place round the fly at once. */
   #rechoose = false;
+  /** Coming down from the whole place to the fly: it keeps the side it looked from for this long (s), rather than swinging round on the way. */
+  #descent = 0;
+  #wasWide = false;
 
   constructor(world: World, camera: THREE.PerspectiveCamera, scene: SceneCamera, room: { across: number; low: number }) {
     this.#world = world;
@@ -194,6 +205,12 @@ export class Cameraman {
 
   /** The shot being taken now. */
   get shot(): Shot {
+    if (this.launch === "wide") return this.#scene.whole;
+    if (this.launch === "near") {
+      this.#near.across = this.#room.across;
+      this.#near.low = this.#room.low;
+      return this.#near;
+    }
     if (uiPreferences.reduceMotion) return this.#scene.whole;
     if (this.title) {
       this.#title.across = this.#room.across;
@@ -272,7 +289,7 @@ export class Cameraman {
         this.shotChanges++;
       }
     }
-    const table = !this.title && this.style === "whole" ? 1 : 0;
+    const table = this.launch === "wide" || (!this.title && this.style === "whole") ? 1 : 0;
     const shot = this.shot;
     this.#orbit += (shot.orbit ?? 0) * dt;
     const airborne = body.mode === "airborne";
@@ -299,7 +316,21 @@ export class Cameraman {
       fov = mix(Math.max(fov, 52), fov, table);
       fovSettle = mix(0.25, fovSettle, table);
     }
-    if (table < 1) this.#chooseSide(body, shot, distance, height, dt);
+    // Leaving the whole place for the fly, it comes straight down to it from where it looks, as a crane would.
+    const wide = this.launch === "wide";
+    const s = this.#v;
+    if (this.#wasWide && !wide) {
+      this.#goal = this.#azimuth;
+      this.#descent = DESCENT;
+      // Its springs for distance and height go by ratios on the way down (below): their speeds in those terms.
+      s[7] /= Math.max(1e-3, this.#distance);
+      s[8] /= Math.max(1e-3, this.#height);
+    }
+    this.#wasWide = wide;
+    const descending = this.#descent > 0;
+    this.#descent = Math.max(0, this.#descent - dt);
+    // Coming down it keeps its side, unless the fly can't be filmed from there (it has climbed onto the fruit): then it goes round, as ever.
+    if (table < 1 && (this.#descent === 0 || this.#score(this.#goal, distance, height, shot) === -Infinity)) this.#chooseSide(body, shot, distance, height, dt);
     // The whole place: circling its middle (a room's own point), from its own angle, at its own pace.
     const whole = this.#scene.whole;
     const room = this.#scene.focus;
@@ -320,7 +351,6 @@ export class Cameraman {
     const goal = this.#goal + wrap(whole.side - this.#goal) * table;
     if (!this.#started) this.#jump(tx, ty, tz, goal, shot, distance, height);
 
-    const s = this.#v;
     const c = this.#center;
     // It keeps pace a little ahead, as the spring would otherwise trail by the fly's speed times its settling time: walking,
     // by no more than half MAX_LEAD; flying on (not a hop, over in a quarter of a second), by up to FLIGHT_LEAD, or a
@@ -334,8 +364,19 @@ export class Cameraman {
     c.y = damp(c.y, ty, s, 1, follow, dt);
     c.z = damp(c.z, tz + v.z * ahead, s, 2, follow, dt);
     this.#azimuth = wrap(damp(this.#azimuth, this.#azimuth + wrap(goal - this.#azimuth), s, 6, settle, dt));
-    this.#distance = damp(this.#distance, distance, s, 7, settle * 0.8, dt);
-    this.#height = damp(this.#height, height, s, 8, settle * 0.8, dt);
+    if (descending && this.#height > 0 && height > 0) {
+      // From hundreds of millimetres to a few, by equal ratios in equal times: a zoom that arrives, rather than one that crawls the last of the way.
+      // Height comes down more slowly than the camera comes in: it passes over what stands on the table, then lowers to the fly.
+      this.#distance = Math.exp(damp(Math.log(this.#distance), Math.log(distance), s, 7, settle * 0.7, dt));
+      this.#height = Math.exp(damp(Math.log(this.#height), Math.log(height), s, 8, settle * 1.05, dt));
+      if (this.#descent === 0) {
+        s[7] *= this.#distance;
+        s[8] *= this.#height;
+      }
+    } else {
+      this.#distance = damp(this.#distance, distance, s, 7, settle * 0.8, dt);
+      this.#height = damp(this.#height, height, s, 8, settle * 0.8, dt);
+    }
     this.#fov = damp(this.#fov, fov, s, 9, fovSettle, dt);
     this.#low = damp(this.#low, shot.low, s, 10, settle * 0.8, dt);
     this.#across = damp(this.#across, shot.across ?? 0, s, 11, settle * 0.8, dt);
