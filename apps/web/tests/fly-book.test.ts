@@ -42,3 +42,36 @@ test("the Fly Book exposes its selected page and distinguishes missing readings 
   assert.equal(reading("Fruit, Sugar")?.value, 0);
   assert.equal(reading("Fruit, Fright")?.value, "Unavailable");
 });
+
+test("at the TV limit, Add passes remote focus to the new portrait and Down reaches Follow", () => {
+  const { kit, step } = kitRig();
+  const fly = (slot: number) => ({ slot, name: ["Pip", "Dot", "Cocoa"][slot], born: 0, mirrored: false, colour: "#ffd21f", followed: slot === 0 });
+  const snapshot: FlyBookSnapshot = {
+    flies: [fly(0), fly(1)], home: "Picnic", maxFlies: 3,
+    needs: null, today: null, met: [], readings: null, links: [],
+  };
+  const book = new FlyBook(kit, null, {
+    close() {}, rename() {}, follow() {}, rest() {},
+    add() { snapshot.adding = true; },
+  });
+  const update = () => book.update(1 / 60, TV_FRAME, snapshot);
+  book.open(0, true);
+  update();
+  book.accessSurface!.access({ id: "fly-book-tab:companions", action: "activate" });
+  update();
+  book.press("up");
+  assert.equal(book.focusId, "fly-book-add");
+  book.press("select");
+  book.press("select");
+  step(update, 40);
+  assert.equal(snapshot.adding, true);
+  assert.notEqual(book.focusId, "fly-book-add");
+  snapshot.adding = false;
+  snapshot.flies = [...snapshot.flies, fly(2)];
+  update();
+  assert.equal(book.slot, 2);
+  assert.equal(book.focusId, "fly-book-fly-2");
+  assert.equal(book.accessSurface!.describe().some(({ id }) => id === "fly-book-add"), false);
+  book.press("down");
+  assert.equal(book.focusId, "fly-book-follow");
+});
