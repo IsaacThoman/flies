@@ -83,7 +83,7 @@ export class Builder {
   #held: Held | null = null;
   #pointed: BuildAction | null = null;
   /** Only static fit is cached. Flies, food and the finger may move between frames. */
-  readonly #aimFor = { action: "", x: NaN, z: NaN, y: NaN, turns: -1, version: -1, following: false };
+  readonly #aimFor = { action: "", x: NaN, z: NaN, y: NaN, turns: -1, version: -1, following: false, centerX: NaN, centerZ: NaN };
   #staticReason: PlacementReason = PlacementReason.Ok;
 
   constructor(world: World, saved: Record<string, unknown> = loadBuilds(), save: (builds: Record<string, unknown>) => void = saveBuilds) {
@@ -194,7 +194,11 @@ export class Builder {
     const x = snap(at.x);
     const z = snap(at.z);
     const was = this.#aimFor;
-    if (was.action !== action || was.x !== x || was.z !== z || Math.abs(was.y - at.y) > 0.01 || was.turns !== turns || was.version !== this.version || was.following !== following) {
+    const sameCell = was.action === action && was.x === x && was.z === z && Math.abs(was.y - at.y) <= 0.01
+      && was.version === this.version && was.following === following;
+    if (!sameCell || was.turns !== turns) {
+      // Turning at the same aim keeps the cell, including a cell nudged
+      // clear of the fly. Validate the turned footprint at that cell.
       was.action = action;
       was.x = x;
       was.z = z;
@@ -202,15 +206,25 @@ export class Builder {
       was.turns = turns;
       was.version = this.version;
       was.following = following;
-      this.#prepare(action, layout, x, z, at.y, turns);
-      const reason = following ? this.#ghostReason(action, flies, foods) : PlacementReason.Ok;
+      if (!sameCell) {
+        was.centerX = x;
+        was.centerZ = z;
+      }
+      this.#prepare(action, layout, was.centerX, was.centerZ, at.y, turns);
+      const reason = following && !sameCell ? this.#ghostReason(action, flies, foods) : PlacementReason.Ok;
       if (reason !== PlacementReason.Ok && reason !== PlacementReason.Full && reason !== PlacementReason.Locked) {
         const dx = at.x - fly.x;
         const dz = at.z - fly.z;
         const d = Math.hypot(dx, dz) || 1;
         for (let k = 1; k <= NUDGES; k++) {
-          this.#prepare(action, layout, snap(at.x + dx / d * BUILD_GRID * k), snap(at.z + dz / d * BUILD_GRID * k), at.y, turns);
-          if (this.#ghostReason(action, flies, foods) === PlacementReason.Ok) break;
+          const cx = snap(at.x + dx / d * BUILD_GRID * k);
+          const cz = snap(at.z + dz / d * BUILD_GRID * k);
+          this.#prepare(action, layout, cx, cz, at.y, turns);
+          if (this.#ghostReason(action, flies, foods) === PlacementReason.Ok) {
+            was.centerX = cx;
+            was.centerZ = cz;
+            break;
+          }
           if (k === NUDGES) this.#prepare(action, layout, x, z, at.y, turns);
         }
       }

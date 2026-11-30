@@ -74,7 +74,7 @@ const HINT = 44;
  * design units), and how much wider a radian of azimuth is drawn than one of
  * elevation.
  */
-const PICTURE = { width: 0.84, top: 0.11, foot: 0.73, sides: 0.04, heading: 57.6, under: 24, stretch: (0.76 * 427) / (0.45 * 480), wrapsUnder: 480 };
+const PICTURE = { width: 0.92, sides: 0.04, heading: 46, under: 30, stretch: (0.76 * 427) / (0.45 * 480), wrapsUnder: 480 };
 
 export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const a = safeRect(frame);
@@ -100,12 +100,16 @@ export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const topRight = Math.max(underBadge, pointing ? top + HOME + 8 : a.y + 8);
   const topClear = Math.max(topLeft, topRight);
   // The picture between the top row and what's in hand: as big as fits, keeping the dots' proportions.
-  const ptop = Math.max(a.y + a.h * PICTURE.top, topClear);
-  const room = { w: a.w * PICTURE.width, h: Math.min(a.y + a.h * PICTURE.foot, hy - 12) - ptop };
-  const sides = a.w * PICTURE.sides;
+  const beside = a.w >= a.h * 1.25;
+  const ptop = topClear + 6;
+  const room = {
+    w: a.w * (beside ? 0.56 : PICTURE.width),
+    h: (beside ? hy - 12 : Math.min(hy - 12, a.y + a.h * 0.48)) - ptop,
+  };
+  const sides = room.w * PICTURE.sides;
   // Narrow, what it is says it in two lines; short, in small type.
   const pictureText = room.h < 220 ? "small" : room.w < PICTURE.wrapsUnder ? "wrapped" : "full";
-  const heading = pictureText === "small" ? 38 : pictureText === "wrapped" ? PICTURE.heading + 13 : PICTURE.heading;
+  const heading = pictureText === "small" ? 38 : pictureText === "wrapped" ? PICTURE.heading + 10 : PICTURE.heading;
   const scale = Math.max(1, Math.min((room.w - 2 * sides) / (2 * Math.PI), ((room.h - heading - PICTURE.under) * PICTURE.stretch) / Math.PI));
   // Short, the panel is wider than its dots, for the line saying what they are.
   const pw = Math.max(2 * Math.PI * scale + 2 * sides, pictureText === "small" ? Math.min(room.w, 400) : 0);
@@ -123,7 +127,7 @@ export function hudLayout(frame: Frame, pointing = false): HudLayout {
     hint,
     handZone: { x: hint.x, y: hy, w: weather.x + weather.w - hint.x, h: HAND_H },
     nameY: hy + HAND_H + 8,
-    picture: { x: cx - pw / 2, y: ptop + (room.h - ph) / 2, w: pw, h: ph },
+    picture: { x: beside ? right - pw : cx - pw / 2, y: ptop + (room.h - ph) / 2, w: pw, h: ph },
     pictureScale: scale,
     pictureHeading: heading,
     pictureText,

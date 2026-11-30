@@ -10,7 +10,7 @@ import { HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, pressureLeftAlone, usualP
 import { Pantry, createPicnic } from "@fly/world";
 import { MirroredBrain, unmirrored } from "../src/brain/mirror.ts";
 import { COMPANION_RETRIES, Company } from "../src/company.ts";
-import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, note, parseFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
+import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, newRecap, note, parseFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
 import { newDeviceKey } from "../src/online/invite.ts";
 import { Life, flyNeeds } from "../src/life.ts";
 import { clockHours } from "../src/scene/light.ts";
@@ -253,6 +253,27 @@ test("where it stood only where it is again, alone, and still on the table", () 
   const off = life();
   restore(fly, off, NOON, SUMMER, "picnic", true);
   assert.deepEqual(at(off), [start.x, start.z], "a spot off the table (a place changed since) is not stood on");
+});
+
+test("the away recap follows the same need and clock sums as the restored body", () => {
+  const night = NOON - 12 * HOUR;
+  const before = life("natural", night);
+  before.hunger.level = 0.1;
+  before.thirst.level = 0;
+  before.rhythm!.pressure = 0.9;
+  const fly = loadFly(0, night - HOUR, make, memory());
+  note(fly, before, "picnic", night);
+  const recap = newRecap();
+  const later = night + 2 * HOUR;
+  const after = life("natural", later);
+  restore(fly, after, later, SUMMER, "picnic", true, recap);
+  assert.ok(Math.abs(recap.slept - 7200) < 1e-8);
+  assert.deepEqual({ ...recap, slept: Math.round(recap.slept) }, { seconds: 7200, hungerRose: true, thirstRose: true, sleepChange: -1, slept: 7200 });
+
+  const changedPace = newRecap();
+  restore(fly, life("lively", later), later, SUMMER, "picnic", true, changedPace);
+  assert.equal(changedPace.sleepChange, null);
+  assert.equal(changedPace.slept, 0);
 });
 
 test("a broken record is a new fly; a broken part of one is a fresh part", () => {

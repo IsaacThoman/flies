@@ -10,11 +10,10 @@ import { Button, Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION,
 import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
-import { placeInfo } from "../../places/catalog.ts";
-import type { PlaceId } from "../../places/catalog.ts";
 import { flyCount } from "../screens/visit-art.ts";
 import type { HudLayout } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
+import { ReturnCard } from "./return-card.ts";
 import type { RewardLane } from "./reward-lane.ts";
 
 /** What the badge shows: the followed fly (its enamel, its name, what it does, its notable needs) and the others this device lives. */
@@ -237,6 +236,7 @@ export class PlayHud {
   readonly home: IconBubble;
   readonly visit: Button;
   readonly toast: Toast;
+  readonly returning: ReturnCard;
   /** Once, after the first entry: a halo round the Home button. */
   readonly #halo = new Scrim(0.5, 0.92, 1, 0);
   readonly #sparkle: Sparkle;
@@ -247,7 +247,7 @@ export class PlayHud {
   #hintShown = false;
   #behind = false;
   #homeShown = false;
-  #visitPlace: PlaceId | null = null;
+  #visitName: string | null = null;
   #visitors = 0;
   #cx = 0;
   #nameY = 0;
@@ -270,6 +270,7 @@ export class PlayHud {
     this.#hint.opacity = 0;
     this.#hint.motion().opacity.tune(MOTION.fade);
     this.toast = new Toast(kit, "play", s.content);
+    this.returning = new ReturnCard(kit, s.content);
     kit.layer.add(this.#halo, s.content);
     this.#halo.feather = 10;
     this.#halo.motion().opacity.tune(0.9, 1);
@@ -296,6 +297,7 @@ export class PlayHud {
     this.#halo.place(L.home.x - 6, L.home.y - 6, L.home.w + 12, L.home.h + 12);
     this.#halo.radius = L.home.w / 2 + 6;
     this.toast.layout(width, height, safe);
+    this.returning.layout(L);
   }
 
   /** What's in hand: the kinds of its slot, and which is held. */
@@ -321,13 +323,13 @@ export class PlayHud {
     }
   }
 
-  showVisit(place: PlaceId | null, flies: number) {
-    this.visit.root.visible = place !== null && !this.#behind && !this.#shortReplay;
-    if (place === this.#visitPlace && flies === this.#visitors) return;
-    this.#visitPlace = place;
+  showVisit(name: string | null, flies: number) {
+    this.visit.root.visible = name !== null && !this.#behind && !this.#shortReplay;
+    if (name === this.#visitName && flies === this.#visitors) return;
+    this.#visitName = name;
     this.#visitors = flies;
-    if (place) {
-      this.visit.label = `${placeInfo(place).name} · ${flyCount(flies)}`;
+    if (name) {
+      this.visit.label = `${name} · ${flyCount(flies)}`;
       const { x, y, w, h } = this.visit.root;
       this.visit.place(x, y, w, h);
     }
@@ -358,7 +360,7 @@ export class PlayHud {
   behindRing(on: boolean) {
     if (on === this.#behind) return;
     this.#behind = on;
-    this.visit.root.visible = !on && this.#visitPlace !== null && !this.#shortReplay;
+    this.visit.root.visible = !on && this.#visitName !== null && !this.#shortReplay;
     for (const q of [this.inHand.root, this.weather.root]) q.motion().opacity.tune(MOTION.fade).to(on ? 0 : 1);
     this.#name.show(false);
     this.#nameFor = 0;
@@ -518,8 +520,8 @@ export class WorldHint {
   }
 }
 
-const WAKE_W = 132;
-const WAKE_H = 36;
+const WAKE_W = 204;
+const WAKE_H = 46;
 const WAKE_ICON = 26;
 const BAR_H = 6;
 
@@ -534,6 +536,9 @@ export class WakingPill {
   readonly root = new Group();
   readonly #glass = new Glass();
   readonly #icon: Sprite;
+  readonly #label: Card;
+  #labelText = "";
+  #percent = -2;
   readonly #track = new Scrim(0.04, 0.24, 0.47, 0.18);
   readonly #fill = new Scrim(0.47, 0.85, 0.36, 1);
   #shown = false;
@@ -551,6 +556,11 @@ export class WakingPill {
     this.#glass.radius = WAKE_H / 2;
     this.#glass.shadow = 0.6;
     this.#icon = kit.layer.sprite(kit.icon("act-waiting"), this.root);
+    this.#label = kit.layer.card("play:waking", WAKE_W - 48, 20, (g, w, h) => {
+      write(g, this.#labelText, 0, h / 2, { size: TYPE.min, width: w });
+    }, this.root);
+    this.#label.hittable = false;
+    this.#label.place(42, 4, WAKE_W - 48, 20);
     kit.layer.add(this.#track, this.root);
     kit.layer.add(this.#fill, this.root);
     this.#track.radius = this.#fill.radius = BAR_H / 2;
@@ -559,14 +569,17 @@ export class WakingPill {
     this.#icon.place(SPACE.sm, (WAKE_H - WAKE_ICON) / 2, WAKE_ICON, WAKE_ICON);
     this.#barX = SPACE.sm + WAKE_ICON + SPACE.sm;
     this.#barW = WAKE_W - this.#barX - SPACE.md;
-    this.#track.place(this.#barX, (WAKE_H - BAR_H) / 2, this.#barW, BAR_H);
+    this.#track.place(this.#barX, WAKE_H - BAR_H - SPACE.sm, this.#barW, BAR_H);
   }
 
-  /** Bottom centre, over where what's in hand will be. */
-  layout(cx: number, bottom: number) {
-    this.root.x = Math.round(cx - WAKE_W / 2);
-    this.root.y = Math.round(bottom - WAKE_H);
+  /** Keep the pill beside the play controls where the screen leaves room for it. */
+  layout({ width, cx, home, hand }: HudLayout) {
+    const side = width >= 710;
+    this.root.x = Math.round(side ? home.x + home.w - WAKE_W : cx - WAKE_W / 2);
+    this.root.y = Math.round((side ? hand.y + hand.h : hand.y - SPACE.sm) - WAKE_H);
   }
+
+  get downloadPercent() { return this.#shown ? this.#percent : -1; }
 
   /** Shown or not, and how much has come: 0 to 1, or -1 while it is being built and can't be measured. */
   show(on: boolean, progress: number) {
@@ -576,18 +589,26 @@ export class WakingPill {
       this.root.motion().opacity.to(on ? 1 : 0);
     }
     this.#progress = progress;
+    if (!on) return;
+    const percent = progress < 0 ? -1 : Math.floor(Math.min(1, progress) * 100);
+    if (this.#percent === percent) return;
+    this.#percent = percent;
+    this.#labelText = percent < 0 ? "Waking brain" : `Brain download ${percent}%`;
+    this.#label.invalidate();
   }
 
   update(dt: number) {
     if (!this.root.visible) return;
     this.#time += dt;
-    const y = (WAKE_H - BAR_H) / 2;
+    const y = WAKE_H - BAR_H - SPACE.sm;
     if (this.#progress >= 0) {
-      const w = Math.max(BAR_H, this.#barW * Math.min(1, this.#progress));
+      const w = this.#barW * Math.min(1, this.#progress);
+      this.#fill.visible = w > 0;
       this.#fill.tint(0.47, 0.85, 0.36);
       this.#fill.place(this.#barX, y, w, BAR_H);
     } else {
       // A bead going to and fro means work, without promising how much is left.
+      this.#fill.visible = true;
       const bead = 18;
       const at = (0.5 + 0.5 * Math.sin(this.#time * 2)) * (this.#barW - bead);
       this.#fill.tint(0.62, 0.91, 1);

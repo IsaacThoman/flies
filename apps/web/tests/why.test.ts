@@ -213,7 +213,7 @@ test("replay keeps all readings and the scrubber in the safe area on each screen
   for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) {
     const hud = hudLayout(frame, true);
     const a = safeRect(frame);
-    const { rect, scale, shape, pointTop } = cardLayout(frame, hud);
+    const { rect, scale, shape, pointTop } = cardLayout(frame, hud, true);
     const top = replayUsesTop(frame) ? a.y : hud.topClear;
     assert.ok(rect.x >= a.x && rect.x + rect.width <= a.x + a.w, `${name}: across`);
     const beside = rect.x >= hud.hand.x + hud.hand.w;

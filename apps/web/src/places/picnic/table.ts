@@ -151,7 +151,7 @@ vec2 uv = nap.xy;
 float edge = nap.z;
 float aa = fwidth(edge) + 0.02;
 float inside = 1.0 - smoothstep(-aa, aa, edge);
-vec3 cloth = gingham(uv, CHECK, vec3(0.16, 0.34, 0.62));
+vec3 cloth = gingham(uv, CHECK, vec3(0.29, 0.43, 0.66));
 // The hem: folded under (a touch darker) and stitched in blue.
 float hem = smoothstep(-2.6, -2.4, edge);
 cloth *= 1.0 - hem * 0.06;
@@ -159,7 +159,8 @@ float fold = exp(-uv.x * uv.x / 5.0) + exp(-uv.y * uv.y / 5.0);
 cloth *= 1.0 - fold * 0.035;
 float stitchLine = 1.0 - smoothstep(0.07, 0.07 + fwidth(edge) + 0.03, abs(edge + 1.7));
 float along = (abs(uv.x) > abs(uv.y) ? uv.y : uv.x) / 1.7;
-float dash = step(0.35, fract(along));
+float stepWidth = fwidth(along);
+float dash = mix(smoothstep(0.35 - stepWidth, 0.35 + stepWidth, fract(along)), 0.65, smoothstep(0.15, 0.5, stepWidth));
 cloth = mix(cloth, vec3(0.03, 0.16, 0.5), stitchLine * dash * 0.85);
 // Wet cotton goes darker and greyer, the table showing through it.
 cloth = mix(cloth, cloth * vec3(0.64, 0.68, 0.76), uWet * 0.85);

@@ -36,6 +36,7 @@ test("the Fly Book exposes its selected page and distinguishes missing readings 
   assert.match(book.accessBody ?? "", /Meal 1.*Take-off 1.*Grooming < 1 s/);
   assert.equal(surface.access({ id: "fly-book-tab:memories", action: "activate" }), true);
   update();
+  assert.match(book.accessBody ?? "", /Smell-linked wiring changes\./);
   assert.match(book.accessBody ?? "", /Smelled during a meal: Fruit/);
   assert.equal(reading("Hunger"), undefined);
   assert.equal(reading("Fruit, Sugar")?.kind, "meter");

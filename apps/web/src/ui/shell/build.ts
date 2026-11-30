@@ -1,9 +1,10 @@
-import { Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, Sprite, Surface, Target, popIn, uiPreferences } from "@fly/ui";
+import { Button, Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, Sprite, Surface, Target, TYPE, popIn, uiPreferences } from "@fly/ui";
 import type { GlyphSet, IconId, Kit } from "@fly/ui";
-import { MAX_PIECES, PlacementReason } from "@fly/world";
+import { MAX_PIECES, PIECE_KINDS, PlacementReason } from "@fly/world";
 import type { BuildLesson } from "../../settings.ts";
 import type { Frame } from "../../display.ts";
-import type { Builder, BuildItem } from "../../tools/build.ts";
+import type { Aim, Builder, BuildItem } from "../../tools/build.ts";
+import { BLUEPRINT_IDS } from "../../tools/blueprints.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.build;
@@ -34,12 +35,21 @@ const HINT_GLYPHS = {
 const HINT_ICON = 34;
 const HINT_HEIGHT = 42;
 
+const GROUPS = [
+  { id: "dishes", short: "Dishes" },
+  { id: "nature", short: "Nature" },
+  { id: "walls", short: "Walls" },
+  { id: "blueprints", short: "Plans" },
+] as const;
+
 function groupOf(id: BuildItem) {
-  if (id.startsWith("blueprint-")) return WORDS.blueprints;
-  if (id === "ramp" || id === "wall") return WORDS.walls;
-  if (id === "crumb" || id === "twig" || id === "leaf") return WORDS.nature;
-  return WORDS.dishes;
+  if (id.startsWith("blueprint-")) return 3;
+  if (id === "ramp" || id === "wall") return 2;
+  if (id === "crumb" || id === "twig" || id === "leaf") return 1;
+  return 0;
 }
+
+const GROUP_TOTALS = GROUPS.map((_, group) => [...PIECE_KINDS, ...BLUEPRINT_IDS].filter((id) => groupOf(id) === group).length);
 
 export class BuildPalette {
   readonly surface: Surface;
@@ -57,14 +67,22 @@ export class BuildPalette {
   readonly #count: CounterChip;
   readonly #countWidth: number;
   readonly #name: LabelPill;
+  readonly #tabs: readonly Button[];
+  readonly #previous: IconBubble;
+  readonly #next: IconBubble;
+  #groupCounts = GROUP_TOTALS.map(() => 0);
+  #targetKind: BuildItem | null = null;
+  #targetVerb = "";
+  onChoose: (() => void) | null = null;
   readonly #reason = new Group();
   readonly #reasonIcon: Sprite;
   readonly #hint: CounterChip;
   #hintLesson: BuildLesson | null = null;
   #hintWidth = 0;
-  #compact = false;
+  #shortTabs = false;
   #headingSpace = 0;
   readonly #occupied = { x: 0, y: 0, w: 0, h: 0 };
+  #nameX = 0;
   #worldBottom = 0;
   #frame: Frame | null = null;
   #pointing = false;
@@ -89,8 +107,6 @@ export class BuildPalette {
     kit.layer.add(reasonGlass, this.#reason).place(0, 0, 35, 35);
     this.#reasonIcon = kit.layer.sprite(kit.icon("blocked-edge"), this.#reason).place(4, 4, 27, 27);
     this.#reason.visible = false;
-    this.turn = bubble("turn", "rotate", WORDS.turn).place(0, 0, 48, 48);
-    this.turn.root.visible = false;
     kit.layer.add(this.#tray, s.content);
     this.#tray.motion().dy.tune(MOTION.rise, MOTION.spring.damping);
     kit.layer.add(this.#glass, this.#tray);
@@ -98,9 +114,29 @@ export class BuildPalette {
     this.#glass.shadow = 0.42;
     this.#shield.owner = s.owner;
     kit.layer.add(this.#shield, this.#tray).is("build-tray");
-    this.palette = new Carousel(s, "palette", { items: [], index: 0, visible: 4, strip: true }, this.#tray);
+    this.palette = new Carousel(s, "palette", { items: [], index: 0, visible: 4, strip: true, peek: true }, this.#tray);
     this.palette.semantic = { name: "Build palette" };
     this.palette.onChange = () => this.#label();
+    this.#tabs = GROUPS.map(({ id }, group) => {
+      const tab = new Button(s, `group-${id}`, { labelSize: TYPE.min, iconSize: 13 }, this.#tray);
+      tab.semantic = { kind: "tab", name: WORDS[id], group: "Piece groups" };
+      tab.onActivate = () => {
+        const index = this.#ids.findIndex((id) => groupOf(id) === group);
+        if (index < 0) return;
+        this.onChoose?.();
+        this.choose(index);
+        this.surface.focusOn(this.palette);
+      };
+      return tab;
+    });
+    this.#previous = new IconBubble(s, "palette-prev", { icon: "chevron-left" }, this.#tray);
+    this.#next = new IconBubble(s, "palette-next", { icon: "chevron-right" }, this.#tray);
+    this.#previous.semantic = { name: "Previous piece" };
+    this.#next.semantic = { name: "Next piece" };
+    this.#previous.onActivate = () => { this.onChoose?.(); this.step(-1); };
+    this.#next.onActivate = () => { this.onChoose?.(); this.step(1); };
+    this.turn = bubble("turn", "rotate", WORDS.turn);
+    this.turn.semantic = { name: WORDS.turn };
     this.#name = new LabelPill(kit, s.owner, "selection", this.#tray);
     this.#name.show(true);
     this.#count = new CounterChip(s, "count", { text: `0/${MAX_PIECES}` });
@@ -129,6 +165,7 @@ export class BuildPalette {
     const selected = this.selected;
     this.#itemsText = key;
     this.#ids = ids;
+    this.#groupCounts = GROUPS.map((_, group) => ids.filter((id) => groupOf(id) === group).length);
     this.palette.setItems(ids.map((id) => ({
       id, icon: id.startsWith("blueprint-") ? id as IconId : `piece-${id}` as IconId,
       label: PIECES[id],
@@ -140,9 +177,23 @@ export class BuildPalette {
     this.palette.choose(index);
   }
 
-  step(direction: -1 | 1) {
+  step(direction: -1 | 1, wrap = true) {
     const count = this.#ids.length;
-    if (count) this.choose((this.palette.index + direction + count) % count);
+    const next = this.palette.index + direction;
+    if (count) this.choose(wrap ? (next + count) % count : next);
+  }
+
+  stepGroup(direction: -1 | 1) {
+    const item = this.selected;
+    if (!item) return;
+    const current = groupOf(item);
+    for (let i = 1; i < GROUPS.length; i++) {
+      const group = (current + i * direction + GROUPS.length) % GROUPS.length;
+      const index = this.#ids.findIndex((id) => groupOf(id) === group);
+      if (index < 0) continue;
+      this.choose(index);
+      return;
+    }
   }
 
   show() {
@@ -159,17 +210,41 @@ export class BuildPalette {
     this.surface.showFocus(false);
     this.surface.root.motion().opacity.to(0);
     this.#tray.motion().dy.to(uiPreferences.reduceMotion ? 0 : 38);
-    this.marker(false, PlacementReason.Ok, 0, 0, false);
+    this.marker(false, PlacementReason.Ok, 0, 0);
+    this.aimLabel(null, false);
     this.hint(null, null);
+  }
+
+  aimLabel(aim: Aim | null, removing: boolean, moving = false, cueInWorld = false) {
+    const target = aim?.showing === "target";
+    const verb = target ? (cueInWorld ? "" : removing ? WORDS.bin : WORDS.pickUp)
+      : aim?.showing === "piece" && moving ? WORDS.move : "";
+    const kind = aim && (target || verb) ? aim.piece.kind : null;
+    if (verb === this.#targetVerb && kind === this.#targetKind) return;
+    this.#targetVerb = verb;
+    this.#targetKind = kind;
+    this.#label();
   }
 
   #label() {
     const id = this.selected;
     if (!id) return;
-    const group = groupOf(id);
-    this.#name.text = this.#compact ? group : `${PIECES[id]} · ${group}`;
-    const center = this.#compact ? this.#name.width / 2 : this.#tray.w / 2;
-    this.#name.placeAt(center, -this.#headingSpace);
+    const name = PIECES[this.#targetKind ?? id];
+    this.#name.text = this.#targetVerb ? `${this.#targetVerb} · ${name}` : name;
+    this.#name.placeAt(this.#nameX, -this.#headingSpace);
+    const selectedGroup = groupOf(id);
+    for (const [group, tab] of this.#tabs.entries()) {
+      const spec = GROUPS[group];
+      const count = GROUP_TOTALS[group] - this.#groupCounts[group];
+      const sealed = this.#groupCounts[group] === 0;
+      const name = this.#shortTabs || (sealed && spec.id === "walls") ? spec.short : WORDS[spec.id];
+      tab.label = sealed ? `${name} ${count}` : name;
+      tab.icon = sealed ? "lock" : undefined;
+      tab.enabled = !sealed;
+      tab.glass.jelly = group === selectedGroup && !this.#targetKind;
+      tab.semantic!.selected = group === selectedGroup;
+      tab.semantic!.description = count > 0 ? `${count} locked` : undefined;
+    }
   }
 
   layout(frame: Frame, pointing: boolean) {
@@ -184,13 +259,13 @@ export class BuildPalette {
     const d = pointing ? 48 : 43;
     const gap = 7;
     const chip = this.#countWidth;
-    const sideRoom = 2 * (Math.max(d + chip + 22, 3 * d + 2 * gap + 12));
+    const sideRoom = 2 * (Math.max(d + chip + 22, 4 * d + 3 * gap + 12));
     const alongside = pointing && !portrait && available >= sideRoom + 230;
     const compactLandscape = pointing && !portrait && !alongside;
-    this.#compact = portrait || compactLandscape;
+
     const actionWidth = 3 * d + 2 * gap;
     const band = portrait ? available : compactLandscape ? available - actionWidth - 13 :
-      Math.min(480, alongside ? available - sideRoom : available);
+      Math.min(500, alongside ? available - sideRoom : available);
     const foot = height - bottom - margin;
     const rail = pointing ? 72 : 62;
     const x = compactLandscape ? left + margin : cx - band / 2;
@@ -198,24 +273,33 @@ export class BuildPalette {
     this.#tray.place(x, y, band, rail);
     this.#glass.place(0, 0, band, rail);
     this.#shield.place(0, 0, band, rail);
-    this.palette.place(7, 4, band - 14, rail - 8);
-    this.#headingSpace = pointing ? 38 : 34;
+    const browse = band < 340 ? 32 : 38;
+    this.palette.place(browse + 5, 4, band - 2 * browse - 10, rail - 8);
+    this.#previous.place(4, (rail - browse) / 2, browse, browse);
+    this.#next.place(band - browse - 4, (rail - browse) / 2, browse, browse);
+    const tabHeight = pointing ? 36 : 30;
+    const tabWidth = (band - 3 * 4) / 4;
+    this.#shortTabs = tabWidth < 102;
+    this.#tabs.forEach((tab, i) => tab.place(i * (tabWidth + 4), -tabHeight - 4, tabWidth, tabHeight));
+    this.#headingSpace = tabHeight + SIZE.labelPill + 10;
+    this.#nameX = portrait ? (band + chip + gap) / 2 : band / 2;
     this.#name.maxWidth = portrait ? band - chip - gap : band;
     this.#label();
     const controlsY = portrait ? foot - d : y + (rail - d) / 2;
     const rightEdge = width - right - margin;
     const exitX = compactLandscape ? rightEdge - d : alongside ? x - d - chip - 22 : x;
-    const binX = compactLandscape ? rightEdge - d : alongside ? x + band + 12 + 2 * (d + gap) : x + band - d;
+    const binX = compactLandscape ? rightEdge - d : alongside ? x + band + 12 + 3 * (d + gap) : x + band - d;
     this.exit.place(exitX, compactLandscape ? y - d - 4 : controlsY, d, d);
     this.recentre.place(left + margin, frame.safe.top + margin, d, d);
     const remoteDocked = available >= band + 2 * (chip + d + 20);
     const remoteCountX = remoteDocked ? x + band + 12 : cx - chip / 2;
     const countX = exitX + d + gap;
-    const chipX = compactLandscape ? exitX - gap - chip : portrait ? x + band - chip : pointing ? countX : remoteCountX;
-    const chipY = this.#compact ? y - this.#headingSpace : pointing ? controlsY + (d - 31) / 2 : remoteDocked ? y + 16 : y - 69;
+    const chipX = compactLandscape ? rightEdge - chip : portrait ? x : pointing ? countX : remoteCountX;
+    const chipY = compactLandscape ? y - d - 41 : portrait ? y - this.#headingSpace : pointing ? controlsY + (d - 31) / 2 : remoteDocked ? y + 16 : y - this.#headingSpace - 37;
     this.#count.place(chipX, chipY, chip, 31);
     this.undo.place(binX - 2 * (d + gap), controlsY, d, d);
     this.redo.place(binX - d - gap, controlsY, d, d);
+    this.turn.place(compactLandscape ? binX - 2 * (d + gap) : binX - 3 * (d + gap), compactLandscape ? y - d - 4 : controlsY, d, d);
     if (pointing) this.bin.place(binX, controlsY, d, d);
     else this.bin.place(chipX + chip + 8, chipY + (31 - d) / 2, d, d);
     this.#worldBottom = y - this.#headingSpace;
@@ -226,7 +310,7 @@ export class BuildPalette {
   }
 
   /** The overlay follows a projected ghost using two quads; its atlas art stays put. */
-  marker(visible: boolean, reason: PlacementReason, x: number, y: number, turn: boolean) {
+  marker(visible: boolean, reason: PlacementReason, x: number, y: number) {
     const frame = this.#frame;
     const showReason = visible && reason !== PlacementReason.Ok;
     if (showReason && (!this.#reason.visible || this.#lastReason !== reason)) {
@@ -236,7 +320,6 @@ export class BuildPalette {
     }
     this.#reason.visible = showReason;
     this.palette.semantic!.description = visible ? REASON_TEXT[reason] : undefined;
-    this.turn.root.visible = visible && turn && this.#pointing;
     if (!visible || !frame) return;
     const { width } = frame.design;
     const safe = frame.safe;
@@ -245,7 +328,6 @@ export class BuildPalette {
     if (this.#reason.visible) {
       this.#reason.place(Math.max(safe.left + 4, Math.min(width - safe.right - 39, x + side * 40 - 16)), top - 8, 35, 35);
     }
-    if (this.turn.root.visible) this.turn.root.place(Math.max(safe.left + 4, Math.min(width - safe.right - 52, x - side * 33 - 24)), top, 48, 48);
   }
 
   hint(lesson: BuildLesson | null, glyphs: GlyphSet | null, x = 0, y = 0, atGhost = false) {
@@ -286,7 +368,10 @@ export class BuildPalette {
     this.bin.enabled = count > 0;
     this.bin.glass.jelly = removing || overBin;
     this.bin.root.visible = pointing || removing;
-    this.exit.root.visible = this.undo.root.visible = this.redo.root.visible = this.recentre.root.visible = pointing;
+    this.turn.enabled = !removing;
+    this.exit.root.visible = this.undo.root.visible = this.redo.root.visible = pointing;
+    this.turn.root.visible = this.recentre.root.visible = pointing;
+    this.#previous.root.visible = this.#next.root.visible = this.#ids.length > 1;
     this.surface.showFocus(!pointing && this.#shown);
     this.surface.update(dt);
     if (!this.#shown && this.surface.root.opacity < 0.002) this.surface.root.visible = false;
