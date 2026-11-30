@@ -415,8 +415,9 @@ try {
     await travelToPlace(page, place.id);
     const arrived = await readState(page);
     assert.equal(arrived.prints, "0", "its prints are left behind where it was");
-    await waitWithin(page, "mode~standing|walking", 60);
-    await waitForGameTime(page, 3);
+    const living = await waitWithin(page, "mode~standing|walking,calls>0", 60);
+    assert.ok(Number(living.calls) < MAX_CALLS, `${place.id}: ${living.calls} draws`);
+    assert.ok(Number(living.triangles) < MAX_TRIANGLES, `${place.id}: ${living.triangles} triangles`);
   }
   await travelToPlace(page, PLACES[0].id);
   await pixels("classic");
