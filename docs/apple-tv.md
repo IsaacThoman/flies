@@ -149,11 +149,12 @@ installs and launches the last physical-device build without attaching. It
 logs when the splash lifts (`drive: {"ready":"true"}`). The line's
 `[js ms]` is the time since the host started.
 
-The single-player and table soak sequences in `scripts/tvosSoak.ts` were
-written for the earlier shell. A run can time out waiting for an old screen
-or control. The solo sequence was intended to exercise feeding, ball throws,
-Vision detail at Low and High, and each place in every weather and light
-for five seconds. It then splits `--minutes` between midday and night
+The single-player and table soak sequences in `scripts/tvosSoak.ts` drive the
+shell as a player would: the Ring for tools, Left and Right for kinds, Home's
+tiles for Settings and Watch. The solo sequence exercises feeding, ball throws,
+Vision detail at Low and High (Settings → Display), and each place (Settings →
+Screensaver → Where it lives) in every weather and light for five seconds. It
+expects the Sky's time of day to start on Now, and leaves it there. It then splits `--minutes` between midday and night
 screensavers. A historical 30-minute soak took about 55 minutes. The
 `--flies N` sequence sets the fly count before the soak.
 

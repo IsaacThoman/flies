@@ -45,6 +45,9 @@ function remoteDrive() {
   let tab: "screensaver" | "display" = "screensaver";
   const home = () => {
     press("Escape");
+    wait({ screen: "home" });
+    // At the grid's vertical edge the arrow can reveal focus without moving it.
+    press(tile === "fly" ? "ArrowUp" : "ArrowDown");
     wait({ screen: "home", focus: tile });
   };
   const homeTile = (target: "settings" | "watch") => {
@@ -64,7 +67,9 @@ function remoteDrive() {
   const openSettings = (target: typeof tab) => {
     home();
     homeTile("settings");
-    wait({ screen: "settings", tab, focus: `page:${tab}` });
+    wait({ screen: "settings", tab });
+    press("ArrowUp");
+    wait({ focus: `page:${tab}` });
     if (target !== tab) {
       press(target === "display" ? "ArrowRight" : "ArrowLeft");
       tab = target;
