@@ -578,7 +578,7 @@ unlock follows a sighting that leads to it (`UNLOCKS` in
 the kitchen, arriving at the kitchen opens the scent drops and the lessons,
 the fly walking on a piece you built opens the next piece, and the fly
 walking on a place's landmark (the kitchen's peach, the sill's sea glass,
-the greenhouse trowel, the lab's forceps) opens the next place. Each also
+the greenhouse's trowel, the lab's forceps) opens the next place. Each also
 opens at a count of sightings, the way there for a player who only
 watches. There is one count everywhere: every sighting but the quiet ones.
 What every fly does by itself in its first minutes (steps, a pause,
