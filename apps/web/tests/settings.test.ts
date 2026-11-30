@@ -222,10 +222,10 @@ test("what the hints have taught comes back, of the lessons this build has, a bu
   assert.deepEqual(loadLearned(store), { learned: { arrival: true }, practised: { ring: 1 } }, "and is remembered on the next launch");
   assert.equal(practise("ring", learned, practised, store), true);
   assert.equal(practise("ring", learned, practised, store), false, "already learned");
-  for (const lesson of ["name", "watch", "company", "build-place", "build-place"] as const) practise(lesson, learned, practised, store);
-  assert.deepEqual(loadLearned(store), { learned: { arrival: true, ring: true, name: true, watch: true, "build-place": true }, practised: { company: 1 } });
-  // A lesson since dropped (the tools' old hints), or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
-  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, swoop: 1, ring: "yes", company: 0.5, "build-turn": true }) });
+  for (const lesson of ["name", "company", "build-place", "build-place"] as const) practise(lesson, learned, practised, store);
+  assert.deepEqual(loadLearned(store), { learned: { arrival: true, ring: true, name: true, "build-place": true }, practised: { company: 1 } });
+  // A lesson since dropped (including the Watch cue), or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
+  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, watch: true, tools: true, swoop: 1, ring: "yes", company: 0.5, "build-turn": true }) });
   assert.deepEqual(loadLearned(old), { learned: { arrival: true, "build-turn": true }, practised: {} });
   for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), { learned: {}, practised: {} }, raw);
   assert.deepEqual(loadLearned(null), { learned: {}, practised: {} });

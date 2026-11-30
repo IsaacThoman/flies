@@ -12,6 +12,7 @@ import { serveSite } from "../../../scripts/serve.ts";
 import { chromiumPath, contextFor, gpuFlags, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { PROTOCOL, tableCode } from "@fly/net";
 import type { Game } from "../src/game.ts";
+import { UNLOCKS } from "../src/notebook/notebook.ts";
 
 const arg = (name: string) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "flies-access-"));
@@ -166,7 +167,8 @@ try {
   await waitFor(page, "screen=places");
   const locked = page.getByRole("button", { name: "Kitchen counter", exact: true });
   assert.ok(await locked.isDisabled());
-  assert.match((await locked.getAttribute("aria-description")) ?? "", /7 sightings/);
+  const kitchenThreshold = UNLOCKS.find(({ ids }) => ids.includes("kitchen"))!.count;
+  assert.ok((await locked.getAttribute("aria-description"))?.includes(`${kitchenThreshold} sightings`));
   await activate("Picnic table");
   await waitFor(page, "placesDetail=picnic");
   await dump("postcard");

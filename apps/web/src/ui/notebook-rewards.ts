@@ -316,7 +316,7 @@ export class NotebookRewards {
     const print = this.#print ??= new RewardPrint(this.#kit);
     print.size = this.#scale;
     print.onArrive = () => this.#stack!.bump(this.#news.size);
-    // A second, smaller glint on the fly as its print lands: the eye goes from the fly to the print.
+    // The landing glint also runs for a stamp without a preceding sighting.
     print.onLand = () => {
       const now = this.#fly;
       if (Number.isFinite(now.x)) this.#glint(now.x, now.y, Math.max(6, now.radius * 0.35));

@@ -48,7 +48,6 @@ export class OtherHand {
     this.hands.looming[0].id = 100 + player;
     this.view = new HandsView(parent);
     this.view.tint(colour);
-    this.view.icon = false;
     this.view.opacity = 0;
     this.#nothing = new Pantry(world);
     const falling = this.#falling;
@@ -144,7 +143,7 @@ export class OtherHand {
     this.#input.holding = this.out && this.#holding;
     this.hands.update(dt, this.#input, fly, this.#landing);
     this.view.opacity += ((this.out ? 1 : 0) - this.view.opacity) * Math.min(1, dt * 5);
-    this.view.update(this.hands, this.#nothing, camera, time, dt, floorAt, fly.position);
+    this.view.update(this.hands, this.#nothing, camera, time, dt, floorAt);
     // Read for this frame only, as the game clears this player's own.
     this.hands.clearEvents();
   }

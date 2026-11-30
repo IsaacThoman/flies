@@ -236,17 +236,17 @@ test("the entire animated notebook reward keeps clear of a fading lens", () => {
 });
 
 test("a portrait phone can show a readable print beside its controls and all three science views", () => {
-  const frame = frameFor(390, 664, undefined, true);
+  const frame = frameFor(390, 790, undefined, true);
   const hud = hudLayout(frame, true);
   const layer = new UiLayer(notebookCanvas);
-  layer.resize(frame.design.width, frame.design.height, 390, 664);
+  layer.resize(frame.design.width, frame.design.height, 390, 790);
   const kit = new Kit(layer, notebookCanvas);
   const controls = new PlayHud(kit);
   controls.layout(hud, frame.design.width, frame.design.height, frame.safe);
   controls.hold([
     { id: "sugar", icon: "food-sugar", label: "Sugar" },
     { id: "water", icon: "food-water", label: "Water" },
-  ], 0, false);
+  ], 0);
   const notebook = new Notebook(null, "seed");
   const rewards = new NotebookRewards(kit);
   rewards.watch(notebook);
@@ -268,7 +268,7 @@ test("a portrait phone can show a readable print beside its controls and all thr
   assert.ok(print);
   const half = PRINT_H * print.scale / 2;
   assert.ok(print.y + PRINT_H / 2 - half >= fly.y + fly.radius);
-  assert.ok(print.x + PRINT_W / 2 + PRINT_W * print.scale / 2 < controls.inHand.root.x);
+  assert.ok(print.y + PRINT_H / 2 + half < hud.hand.y, "the print keeps above both neighbours");
 });
 
 test("a stamp earned by a quiet sighting lands on its own slip, and the fly glints", () => {

@@ -74,10 +74,10 @@ No input for a while ──► Watch (the screensaver) ──► any input ─�
   as a small icon. A need icon (hungry, thirsty, sleepy) appears beside it
   only while that need is notable. With companions, their dots sit in a
   row; choosing one follows that fly.
-- **The hand**: the glowing ring on the table, the cursor in the fly's world.
+- **The hand**: the crosshair on the table, the cursor in the fly's world.
   A mouse or a finger points instead.
 - **In hand** (bottom centre): one glass bubble with what you hold, and its
-  neighbouring kinds either side, smaller and dimmer (honey ‹ sugar › jam).
+  neighbouring kinds either side, smaller and dimmer, wrapping at the ends of the list.
   Pointing, the neighbours can be pressed, and the bubble opens the Ring.
 - **Home button** (top right) for a pointer; the remote uses Back.
 - The corner pictures (the fly's eyes, its nervous system) keep their
@@ -85,8 +85,10 @@ No input for a while ──► Watch (the screensaver) ──► any input ─�
 
 ### The Ring
 
-A wheel of glass bubbles around the hand. The world dims a little and the
-fly keeps living. It has eight slots:
+A wheel of glass bubbles around the hand, with the held slot tinted aqua.
+On a phone the same slots sit in two rows at the bottom, and Camera opens
+its views in the same space. The world dims a little and the fly keeps living.
+It has eight slots:
 
 | Slot | Kinds | Using it |
 | --- | --- | --- |
@@ -232,7 +234,7 @@ home.
 
 1. From black, the picnic table at the hour it is; the camera finds a fly.
 2. A name card: a suggested name, kept with one press or typed.
-3. A sugar bubble appears beside the fly with the one button shown. Press
+3. A “Drop sugar” button appears where the in-hand control goes. Press
    it to drop sugar by the fly’s mouth.
 4. When it eats, the first notebook entry arrives, the first stamp pressed
    onto it, and the notebook's tile glows once. That's all: what the fly did

@@ -52,8 +52,6 @@ const NEEDS = 3;
 const MATES = 3;
 /** The widest a name gets on the badge (design units); a longer one ends in an ellipsis. */
 const NAME_MOST = 150;
-/** Seconds the kind's name shows under what's in hand after it changes. */
-const NAME_FOR = 1.4;
 
 const rgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -243,7 +241,7 @@ export class PlayHud {
   /** The remote's button that opens the Ring, shown beside what's in hand until the Ring has been opened once. */
   readonly #hint: Sprite;
   readonly #name: LabelPill;
-  #nameFor = 0;
+  readonly #ringLabel: LabelPill;
   #hintShown = false;
   #behind = false;
   #homeShown = false;
@@ -257,7 +255,7 @@ export class PlayHud {
   constructor(kit: Kit) {
     const s = (this.surface = new Surface(kit, "play"));
     this.badge = new Badge(s, null);
-    this.inHand = new Carousel(s, "in-hand", { items: [], index: 0 });
+    this.inHand = new Carousel(s, "in-hand", { items: [], index: 0, wrap: true, labels: false });
     this.inHand.semantic = { name: "In hand" };
     this.weather = new IconBubble(s, "weather", { icon: "weather-now" });
     this.home = new IconBubble(s, "home", { icon: "home" });
@@ -266,6 +264,9 @@ export class PlayHud {
     this.home.root.visible = false;
     this.home.root.motion().opacity.tune(MOTION.fade);
     this.#name = new LabelPill(kit, "play", "in-hand:name", s.content);
+    this.#ringLabel = new LabelPill(kit, "play", "in-hand:ring", s.content, "Ring");
+    this.#ringLabel.size = TYPE.min;
+    this.#ringLabel.height = 24;
     this.#hint = kit.layer.sprite(kit.icon("remote-up"), s.content);
     this.#hint.opacity = 0;
     this.#hint.motion().opacity.tune(MOTION.fade);
@@ -287,6 +288,7 @@ export class PlayHud {
     this.weather.place(L.weather.x, L.weather.y, L.weather.w, L.weather.h);
     this.#name.placeAt(L.cx, L.nameY);
     this.#hint.place(L.hint.x, L.hint.y, L.hint.w, L.hint.h);
+    this.#ringLabel.placeAt(L.hint.x + L.hint.w / 2, L.nameY);
     this.#placeHome(L);
     const beside = L.home.x + L.home.w - L.weather.x - L.weather.w - SPACE.md;
     const side = beside >= 202;
@@ -301,16 +303,15 @@ export class PlayHud {
   }
 
   /** What's in hand: the kinds of its slot, and which is held. */
-  hold(items: readonly CarouselItem[], index: number, changed: boolean) {
+  hold(items: readonly CarouselItem[], index: number) {
     if (items !== this.inHand.items) this.inHand.setItems(items, index);
     else this.inHand.choose(index, true);
     const item = items[index];
-    if (changed && item) {
+    if (item && this.#name.text !== item.label) {
       this.#name.text = item.label;
       this.#name.placeAt(this.#cx, this.#nameY);
-      this.#name.show(true);
-      this.#nameFor = NAME_FOR;
     }
+    this.#name.show(!!item && !this.#behind);
   }
 
   /** The Sky's weather beside its times of day, or nothing for any other slot. */
@@ -360,10 +361,10 @@ export class PlayHud {
   behindRing(on: boolean) {
     if (on === this.#behind) return;
     this.#behind = on;
+    this.#hint.visible = this.#ringLabel.root.visible = !on;
     this.visit.root.visible = !on && this.#visitName !== null && !this.#shortReplay;
     for (const q of [this.inHand.root, this.weather.root]) q.motion().opacity.tune(MOTION.fade).to(on ? 0 : 1);
-    this.#name.show(false);
-    this.#nameFor = 0;
+    this.#name.show(!on && !!this.#name.text);
   }
 
   /** Which button opens the Ring, while it should be shown. */
@@ -373,6 +374,7 @@ export class PlayHud {
     if (on === this.#hintShown) return;
     this.#hintShown = on;
     this.#hint.motion().opacity.to(on ? 0.9 : 0);
+    this.#ringLabel.show(on);
   }
 
   /** The name just given lands on the badge: it springs in from small, with a burst of sparkle. */
@@ -397,10 +399,6 @@ export class PlayHud {
 
   update(dt: number, badge: BadgeState) {
     this.badge.sync(badge);
-    if (this.#nameFor > 0) {
-      this.#nameFor -= dt;
-      if (this.#nameFor <= 0) this.#name.show(false);
-    }
     // Hidden once faded, so it takes no taps.
     if (!this.#homeShown && this.home.root.opacity < 0.01) this.home.root.visible = false;
     this.toast.update(dt);
@@ -415,6 +413,7 @@ export class PlayHud {
     }
     this.#reserveRewardControl(lane, this.weather.root);
     this.#reserveRewardControl(lane, this.#hint);
+    this.#reserveRewardControl(lane, this.#ringLabel.root);
     this.#reserveRewardControl(lane, this.#name.root);
     this.#reserveRewardControl(lane, this.visit.root);
   }
@@ -505,6 +504,13 @@ export class WorldHint {
 
   get shown() {
     return this.#shown;
+  }
+
+  /** Watch starts with a clear picture, including when a Play hint was visible. */
+  hide() {
+    this.#shown = null;
+    this.root.motion().opacity.snap(0);
+    this.root.visible = false;
   }
 
   update(dt: number) {

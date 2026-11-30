@@ -16,6 +16,12 @@ let browser: Browser | undefined;
 
 async function play(page: Page) {
   await waitFor(page, "screen=play,brain=running");
+  // The fixture checks geometry and hits at the same camera projection.
+  await page.evaluate(() => {
+    const { __fly: game } = globalThis as unknown as { __fly: Game };
+    game.settings.pixels = "chunkier";
+    game.applySettings();
+  });
 }
 
 async function press(page: Page, key: string, count = 1) {
@@ -240,13 +246,16 @@ try {
   await enterWithRemote(page);
   await choose(page, "tile-blue");
   assert.ok(!(await readState(page)).buildItems.split(" ").includes("wall"));
-  // The hand waits just in front of the fly: the tile goes down as near as it has room.
+  // Aim at a clear fixture cell. A fly that stands still can block the ghost
+  // just ahead of its walking position, so that would never offer placement.
+  const firstTile = { x: -40, z: -168 };
+  await pointAt(page, firstTile.x, firstTile.z);
   // Before it, the kit draws only its ghost; after, the pieces and their shadows too.
   const before = await kitDraws(page);
   assert.equal(before, 1, `the ghost alone: ${before} draws`);
   await press(page, "ArrowUp");
   await waitFor(page, "buildHint=build-place");
-  await build(page, "tile-blue", 1);
+  await build(page, "tile-blue", 1, firstTile);
   await waitFor(page, "buildHint~^(?!build-place$)");
   const [tile] = await pieces(page);
   assert.equal(tile.kind, "tile-blue");
@@ -372,6 +381,7 @@ try {
   await page.keyboard.press("Enter");
   await clickKit(page, "dialog-action");
   await waitFor(page, "place=picnic,home=picnic,moving=,built=2,buildMode=on");
+  await page.close();
 
   for (const options of [
     { url },
@@ -393,8 +403,8 @@ try {
       pointingPage.on("pageerror", (error) => errors.push(error.message));
       await pointingPage.goto(url);
       await gameUp(pointingPage);
+      console.log(`build gestures on ${options.device ?? "desktop"}${options.landscape ? " landscape" : ""}`);
       await buildByDragging(pointingPage, options.device ? await Fingers.on(pointingPage) : undefined);
-      console.log(`build gestures passed on ${options.device ?? "desktop"}${options.landscape ? " landscape" : ""}`);
     } finally {
       await context.close();
     }

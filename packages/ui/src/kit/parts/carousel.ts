@@ -12,7 +12,7 @@ import { IconBubble } from "./bubble.ts";
 import { LabelPill } from "./pill.ts";
 
 export type CarouselItem = { id: string; icon: IconId; label: string; tint?: Rgb };
-export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number; strip?: boolean; peek?: boolean };
+export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number; strip?: boolean; peek?: boolean; wrap?: boolean; labels?: boolean };
 
 type Slot = { bubble: IconBubble; hit: Target; label: LabelPill | null };
 
@@ -21,6 +21,9 @@ export class Carousel extends Widget {
   readonly #neighbours: number;
   readonly #strip: boolean;
   readonly #peek: boolean;
+  readonly #wrap: boolean;
+  readonly #labels: boolean;
+  #repeat: Slot | null = null;
   #items: readonly CarouselItem[] = [];
   #index = -1;
   #pitch = 0;
@@ -32,6 +35,8 @@ export class Carousel extends Widget {
   constructor(surface: Surface, id: string, options: CarouselOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#strip = options.strip ?? false;
+    this.#wrap = !this.#strip && (options.wrap ?? false);
+    this.#labels = options.labels ?? !this.#strip;
     this.#peek = this.#strip && (options.peek ?? false);
     if (this.#strip) this.root.motion().dx.tune(MOTION.spring.response, MOTION.spring.damping);
     this.#neighbours = Math.max(0, Math.trunc(options.visible ?? 1));
@@ -55,7 +60,8 @@ export class Carousel extends Widget {
     this.#index = items.length ? Math.max(0, Math.min(items.length - 1, Math.trunc(index))) : -1;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      const slot = this.#slots[i] ?? this.#makeSlot(i, item);
+      const slot = this.#slots[i] ?? this.#makeSlot(i, i, item);
+      this.#slots[i] = slot;
       slot.bubble.root.visible = true;
       slot.bubble.icon = item.icon;
       if (slot.label) slot.label.text = item.label;
@@ -64,6 +70,10 @@ export class Carousel extends Widget {
       this.#slots[i].bubble.root.visible = false;
       this.#slots[i].label?.show(false);
     }
+    if (this.#wrap && items.length === 2) {
+      this.#repeat ??= this.#makeSlot("repeat", 0, items[0]);
+      this.#repeat.bubble.root.visible = true;
+    } else if (this.#repeat) this.#repeat.bubble.root.visible = false;
     this.layout(this.root.w, this.root.h);
   }
 
@@ -75,7 +85,9 @@ export class Carousel extends Widget {
 
   override arrow(direction: Direction, repeat: boolean) {
     if (!this.enabled || (direction !== "left" && direction !== "right")) return super.arrow(direction, repeat);
-    this.choose(this.#index + (direction === "left" ? -1 : 1));
+    const next = this.#index + (direction === "left" ? -1 : 1);
+    const n = this.#items.length;
+    this.choose(this.#wrap && n > 0 ? (next + n) % n : next);
     return true;
   }
 
@@ -101,6 +113,8 @@ export class Carousel extends Widget {
       slot.hit.place(0, 0, w, h);
       if (w > 0) slot.label?.placeAt(w / 2, h + SPACE.sm);
     }
+    this.#repeat?.bubble.place(0, 0, w, h);
+    this.#repeat?.hit.place(0, 0, w, h);
     this.#position(true);
     this.restyle();
   }
@@ -111,21 +125,19 @@ export class Carousel extends Widget {
     }
   }
 
-  #makeSlot(index: number, item: CarouselItem) {
-    const id = `${this.id}:item:${index}`;
+  #makeSlot(key: number | "repeat", index: number, item: CarouselItem) {
+    const id = `${this.id}:item:${key}`;
     const bubble = new IconBubble(this.surface, id, { icon: item.icon }, this.root);
     this.surface.focus.remove(bubble);
     const hit = new Target();
     hit.owner = this.surface.owner;
     this.layer.add(hit, bubble.root).is(KIT_HIT, index, 0, this.id);
-    const label = this.#strip ? null : new LabelPill(this.kit, this.surface.owner, `${id}:label`, this.root, item.label);
+    const label = key === "repeat" || !this.#labels ? null : new LabelPill(this.kit, this.surface.owner, `${id}:label`, this.root, item.label);
     const m = bubble.root.motion();
     m.dx.tune(MOTION.spring.response, MOTION.spring.damping);
     m.scale.tune(MOTION.spring.response, MOTION.spring.damping);
     m.opacity.tune(MOTION.fade);
-    const slot = { bubble, hit, label };
-    this.#slots.push(slot);
-    return slot;
+    return { bubble, hit, label };
   }
 
   override accessValue(index: number) {
@@ -155,10 +167,20 @@ export class Carousel extends Widget {
       if (snap) this.root.dx = dx.snap(shift).value;
       else dx.to(shift);
     }
-    for (let i = 0; i < this.#items.length; i++) {
-      const { bubble } = this.#slots[i];
+    const n = this.#items.length;
+    const half = Math.floor(n / 2);
+    const repeat = this.#wrap && n === 2 ? this.#repeat : null;
+    for (let i = 0; i < n + (repeat ? 1 : 0); i++) {
+      const index = i < n ? i : 1 - this.#index;
+      const { bubble, hit } = i < n ? this.#slots[i] : repeat!;
+      const item = this.#items[index];
       const root = bubble.root;
-      const offset = i - this.#index;
+      const delta = index - this.#index;
+      const offset = i === n ? 1 : this.#wrap ? (delta + half + n) % n - half : delta;
+      if (i === n) {
+        bubble.icon = item.icon;
+        hit.is(KIT_HIT, index, 0, this.id);
+      }
       const distance = Math.abs(offset);
       const peek = this.#peek && peekScale >= 0.32 && (i === start - 1 || i === start + capacity);
       const inset = this.#pitch - (this.root.w * (1 + peekScale) / 2 + SPACE.xs);
@@ -166,9 +188,10 @@ export class Carousel extends Widget {
       const scale = distance === 0 ? 1 : peek ? peekScale : this.#strip ? 0.88 : distance === 1 ? 0.72 : 0.6;
       const visible = this.#strip ? i >= start && i < start + capacity : distance <= this.#neighbours && this.#pitch > 0;
       const opacity = distance === 0 ? 1 : peek ? 0.65 : !visible ? 0 : this.#strip ? 0.94 : 0.55 / distance;
-      bubble.glass.tint(...(this.#items[i].tint ?? (offset === 0 ? GLASS.chosen : GLASS.body)));
+      bubble.glass.tint(...(item.tint ?? (offset === 0 ? GLASS.chosen : GLASS.body)));
       const m = root.motion();
-      if (snap) {
+      // A wrap past the edge of the strip must never slide across the held kind.
+      if (snap || (this.#wrap && (n === 2 || Math.abs(m.dx.target - x) > this.#pitch * 1.5))) {
         root.dx = m.dx.snap(x).value;
         root.scale = m.scale.snap(scale).value;
         root.opacity = m.opacity.snap(opacity).value;

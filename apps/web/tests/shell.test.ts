@@ -5,6 +5,7 @@ import { TV_FRAME, frameFor } from "../src/display.ts";
 import { Notebook, UNLOCKS } from "../src/notebook/notebook.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
+import { PhotoMode } from "../src/ui/screens/photo.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
 import { BuildPalette } from "../src/ui/shell/build.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
@@ -49,8 +50,8 @@ test("Ring slots expose the kinds they hold and each kind has artwork", () => {
 test("Ring arrows and compass aim take slots by Select or tap, and Back and the outside close it", () => {
   const { kit, step, tap, layer } = kitRig();
   const ring = new Ring(kit);
-  ring.layout(854, 480);
-  const open = () => ring.open(427, 240, 0, SLOTS.map(({ icon }) => icon), TV_FRAME.safe, true);
+  ring.layout(TV_FRAME);
+  const open = () => ring.open(427, 240, 0, false, true);
   const tick = (count?: number) => step((dt) => ring.update(dt), count);
   const calls: number[] = [];
   ring.onTake = (index) => calls.push(index);
@@ -89,8 +90,8 @@ test("Ring arrows and compass aim take slots by Select or tap, and Back and the 
 test("the Ring's arrows step round it, even pressed as it opens, and a swipe picks the slot it points at", () => {
   const { kit, step } = kitRig();
   const ring = new Ring(kit);
-  ring.layout(854, 480);
-  const open = (at: number) => ring.open(427, 240, at, SLOTS.map(({ icon }) => icon), TV_FRAME.safe, true);
+  ring.layout(TV_FRAME);
+  const open = (at: number) => ring.open(427, 240, at, false, true);
   // Slots run clockwise from the top: Food, Feather, Fingertip, Breeze, Ball, Camera, Build, Sky.
   const walks: [number, ("up" | "down" | "left" | "right")[], number[]][] = [
     [0, ["right", "right", "right", "right", "right", "right", "right", "right"], [1, 2, 3, 4, 5, 6, 7, 0]],
@@ -131,8 +132,8 @@ test("the Ring's arrows step round it, even pressed as it opens, and a swipe pic
 test("a pointer-opened Ring shows focus at the first arrow before stepping", () => {
   const { kit, step } = kitRig();
   const ring = new Ring(kit);
-  ring.layout(854, 480);
-  ring.open(427, 240, 3, SLOTS.map(({ icon }) => icon), TV_FRAME.safe, false);
+  ring.layout(TV_FRAME);
+  ring.open(427, 240, 3, false, false);
   step((dt) => ring.update(dt), 1);
   ring.press("right", false);
   assert.equal(ring.pointed, 3);
@@ -141,7 +142,79 @@ test("a pointer-opened Ring shows focus at the first arrow before stepping", () 
   assert.equal(ring.pointed, 4);
 });
 
-test("Play HUD holds a kind, shows its name on change, and routes badge presses", () => {
+test("the phone Ring and all Camera views stay in thumb reach when rotated", () => {
+  const portrait = frameFor(393, 852, { top: 59, right: 0, bottom: 34, left: 0 }, true);
+  const landscape = frameFor(852, 393, { top: 0, right: 59, bottom: 21, left: 59 }, true);
+  const { kit, step, tap } = kitRig(portrait);
+  const ring = new Ring(kit);
+  const tick = () => step((dt) => ring.update(dt));
+  const press = (id: string) => {
+    const { x, y, w, h } = ring.surface.widgets.get(id)!.root;
+    assert.equal(tap("ring", x + w / 2, y + h / 2, (p) => ring.point(p))?.id, id);
+    tick();
+  };
+  const checkReach = (frame: typeof portrait) => {
+    const a = safeRect(frame);
+    for (const widget of ring.surface.widgets.values()) {
+      const { visible, x, y, w, h } = widget.root;
+      if (!visible) continue;
+      assert.ok(w >= SIZE.target && h >= SIZE.target, widget.id);
+      assert.ok(x >= a.x && x + w <= a.x + a.w, widget.id);
+      assert.ok(y >= a.y && y + h <= a.y + a.h, widget.id);
+      assert.ok(y + h / 2 >= frame.design.height * 2 / 3, widget.id);
+    }
+  };
+
+  ring.layout(portrait);
+  ring.open(20, 30, 0, false, false);
+  tick();
+  checkReach(portrait);
+  press("slot-camera");
+  assert.equal(ring.bubbles[0].root.visible, false);
+  checkReach(portrait);
+  ring.layout(landscape);
+  tick();
+  checkReach(landscape);
+  press("ring-tools");
+  checkReach(landscape);
+  press("slot-camera");
+  let chosen = "";
+  ring.onCamera = (kind) => { chosen = kind; };
+  press("camera-inside");
+  assert.equal(chosen, "inside");
+  assert.equal(ring.isOpen, false);
+
+  ring.open(20, 30, 0, false, false);
+  tick();
+  assert.ok(ring.surface.access({ id: "slot-camera", action: "activate" }));
+  tick();
+  assert.equal(ring.surface.focus.current?.id, "camera-photo");
+  assert.ok(ring.surface.describe().some(({ id }) => id === "camera-above"));
+});
+
+test("small phones leave space for Photo zoom and the landscape print", () => {
+  const portrait = frameFor(320, 568, undefined, true);
+  const landscape = frameFor(852, 393, { top: 0, right: 59, bottom: 21, left: 59 }, true);
+  const { kit } = kitRig(portrait);
+  const noop = () => {};
+  const photo = new PhotoMode(kit, { zoom: noop, back: noop, snap: noop, album: noop, refused: noop, changed: noop });
+  const box = (id: string) => photo.surface.widgets.get(id)!.root;
+  for (const frame of [portrait, landscape]) {
+    photo.layout(frame);
+    const ids = ["photo-back", "photo-far", "photo-shutter", "photo-near"];
+    const a = safeRect(frame);
+    let edge = a.x;
+    for (const id of ids) {
+      const { x, y, w, h } = box(id);
+      assert.ok(x >= edge && x + w <= a.x + a.w, id);
+      assert.ok(y + h / 2 >= frame.design.height * 2 / 3 && y + h <= a.y + a.h, id);
+      edge = x + w;
+    }
+  }
+  assert.ok(box("photo-print").h > 60, "there is room for an image over the print's caption");
+});
+
+test("Play HUD holds a kind, shows its name, and routes badge presses", () => {
   const { kit, layer, step, tap } = kitRig();
   const hud = new PlayHud(kit);
   const layout = hudLayout(TV_FRAME, true);
@@ -154,15 +227,26 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
   const tick = (count?: number) => step((dt) => hud.update(dt, state), count);
   const name = layer.quads.find((q) => q instanceof Card && q.image.name === "play:in-hand:name");
   assert.ok(name instanceof Card);
-  hud.hold(items, 0, false);
+  hud.hold(items, 0);
   hud.showWeather(null);
   tick();
   assert.equal(hud.inHand.index, 0);
-  assert.ok(name.culled || name.wOpacity < 0.05);
+  assert.ok(name.wOpacity > 0.9);
   assert.ok(hud.home.root.culled);
   assert.ok(hud.weather.root.culled);
 
-  hud.hold(items, 1, true);
+  // A slot with exactly two kinds shows the other kind on both sides.
+  const [cx, cy] = hud.inHandCentre;
+  const neighbour = (x: number) => layer.hitAt(x, cy, 0, "play")?.hit.index;
+  assert.equal(neighbour(cx - 60), 1);
+  assert.equal(neighbour(cx + 60), 1);
+  tap("play", cx - 60, cy, (p) => hud.surface.point(p));
+  tick();
+  assert.equal(hud.inHand.index, 1);
+  assert.equal(neighbour(cx - 60), 0);
+  assert.equal(neighbour(cx + 60), 0);
+
+  hud.hold(items, 1);
   hud.showWeather("weather-clear");
   hud.pointing(true);
   tick();
@@ -179,7 +263,7 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
   state.companions = ["#333333", "#335577"];
   hud.pointing(false);
   tick(120);
-  assert.ok(name.culled || name.wOpacity < 0.05);
+  assert.ok(name.wOpacity > 0.9);
   assert.ok(hud.home.root.culled);
   assert.ok(hud.badge.width > firstWidth);
   assert.ok(layer.quads.some((q) => q instanceof Sprite && q.image === kit.icon("need-hungry") && !q.culled));

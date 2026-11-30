@@ -5,7 +5,7 @@ import { TV_FRAME } from "../../display.ts";
 import type { Photos } from "../../journal/photos.ts";
 import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
-import { safeRect } from "../layout.ts";
+import { phoneLayout, safeRect } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
 import { printCriteria } from "./album-model.ts";
 import { entryIcon } from "./notebook-model.ts";
@@ -38,11 +38,13 @@ type Actions = {
 };
 
 class PhotoZoom extends Widget {
+  readonly glass = new Glass();
   readonly #icon: Sprite;
   readonly #hit: Target;
 
   constructor(surface: Surface, id: string, label: string, icon: "minus" | "plus", parent: Group, action: () => void) {
     super(surface, id, parent);
+    this.layer.add(this.glass, this.root);
     this.#icon = this.layer.sprite(this.kit.icon(icon), this.root);
     this.#hit = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, id);
     this.#hit.owner = surface.owner;
@@ -51,6 +53,7 @@ class PhotoZoom extends Widget {
   }
 
   protected layout(w: number, h: number) {
+    this.glass.place((w - h) / 2, 0, h, h).radius = h / 2;
     this.#icon.place((w - 20) / 2, (h - 20) / 2, 20, 20);
     this.#hit.place(0, 0, w, h);
   }
@@ -258,37 +261,48 @@ export class PhotoMode {
     c[7].place(right - 2, bottom - arm, 2, arm);
 
     const portrait = safe.w < safe.h * 0.9;
+    const phone = phoneLayout(frame);
     const shutter = frame.coarse ? 54 : 56;
     const controlsY = bottom - shutter - 10;
-    this.#back.place(left + 12, controlsY + (shutter - 44) / 2, 44, 44);
-    this.#shutter.place(mid - shutter / 2, controlsY, shutter, shutter);
+    const backX = phone ? left : left + 12;
+    const zoomW = 44;
+    const gap = 5;
+    const shutterX = phone ? Math.max(mid - shutter / 2, backX + 44 + 2 * gap + zoomW) : mid - shutter / 2;
+    this.#back.place(backX, controlsY + (shutter - 44) / 2, 44, 44);
+    this.#shutter.place(shutterX, controlsY, shutter, shutter);
 
     this.#track.place(mid - 45, top + 16, 90, 4);
-    this.#zoomOut.place(mid - 83, top, 44, 36);
-    this.#zoomIn.place(mid + 39, top, 44, 36);
+    const zoomY = phone ? controlsY + (shutter - 44) / 2 : top;
+    this.#zoomOut.glass.visible = this.#zoomIn.glass.visible = phone;
+    this.#zoomOut.place(phone ? shutterX - gap - zoomW : mid - 83, zoomY, zoomW, phone ? 44 : 36);
+    this.#zoomIn.place(phone ? shutterX + shutter + gap : mid + 39, zoomY, zoomW, phone ? 44 : 36);
     this.#setZoom();
+
     const trayRight = right - 8;
-    this.#offerButton.place(trayRight - 74, controlsY + (shutter - 44) / 2, 74, 44);
+    const stackOffer = phone && trayRight - 74 < shutterX + shutter + gap + zoomW + 12;
+    const offerY = stackOffer ? controlsY - 53 : controlsY + (shutter - 44) / 2;
+    this.#offerButton.place(trayRight - 74, offerY, 74, 44);
     this.#offerBook.place(9, 9, 26, 26);
     this.#offerGlyph.place(36, 9, 26, 26);
-    this.#offerCue.place(mid + shutter / 2 + 7, controlsY + (shutter - 17) / 2, 17, 17);
-    this.#offerLabel.placeAt(trayRight - Math.max(37, this.#offerLabel.width / 2), controlsY - 35);
+    this.#offerCue.place(phone ? trayRight - 98 : shutterX + shutter + 7, offerY + (44 - 17) / 2, 17, 17);
+    this.#offerLabel.placeAt(trayRight - Math.max(37, this.#offerLabel.width / 2), offerY - 35);
 
     const print = this.#print.entry;
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
     const resultW = Math.min(portrait ? 262 : 242, right - left - 16);
     const judgeH = 70;
     const judgeW = portrait ? Math.floor(resultW * 0.62) : resultW;
+    const resultFoot = stackOffer ? 90 : 30;
     const imageH = Math.max(1, portrait
-      ? Math.min(133, (resultW - judgeW - 18) / ratio, controlsY - top - 80)
-      : Math.min(114, (resultW - 12) / ratio, controlsY - top - 36 - judgeH - 57));
+      ? Math.min(133, (resultW - judgeW - 18) / ratio, controlsY - top - Math.max(80, resultFoot + 33))
+      : Math.min(114, (resultW - 12) / ratio, controlsY - top - 36 - judgeH - 27 - resultFoot));
     const printW = portrait ? resultW - judgeW - 6 : resultW;
     const printH = imageH + 33;
     const resultH = portrait ? Math.max(printH, judgeH) : judgeH + 5 + printH;
     const printX = portrait && !this.#resultOnLeft ? judgeW + 6 : 0;
     const judgeX = portrait && this.#resultOnLeft ? printW + 6 : 0;
     this.#result.originX = this.#resultOnLeft ? 0 : 1;
-    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - resultW, controlsY - resultH - 30, resultW, resultH);
+    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - resultW, controlsY - resultH - resultFoot, resultW, resultH);
     this.#judging.place(judgeX, portrait ? resultH - judgeH : 0, judgeW, judgeH);
     this.#criteria.parent!.place(0, 0, judgeW, judgeH);
     this.surface.kit.layer.resizeCard(this.#criteria, judgeW - 10, judgeH);
