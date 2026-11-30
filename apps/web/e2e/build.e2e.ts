@@ -139,7 +139,7 @@ try {
     const held = food.y;
     builder.cancelMove();
     const restored = food.y;
-    life.pantry.remove(food.id);
+    life.pantry.remove(food);
     return [before, held, restored];
   }, tile);
   assert.deepEqual(foodHeights, [0.5, 0, 0.5], "canceling a move restores the food's support");
