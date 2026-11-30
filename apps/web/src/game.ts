@@ -167,6 +167,8 @@ const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
 const MEAL_SIDE = 1.35;
 /** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
 const RING_REACH = 126;
+/** Beyond its bubbles, the room the Ring keeps for the name under its middle, as it keeps itself on screen (ui/shell/ring.ts). */
+const TYPE_LABEL_ROOM = 26;
 const RING_CLEAR = 16;
 /** Seconds the fly has to have been eating before the arrival's print: the player sees it eat first. */
 const EATEN_BEFORE_PRINT = 1.4;
@@ -3117,13 +3119,24 @@ export class Game implements Shell {
       x = (ndc.x * 0.5 + 0.5) * width;
       y = (0.5 - ndc.y * 0.5) * height;
     }
-    // The arrival's own offer opens beside the fly (below it on a tall screen), clear of the fly as big as it is on screen, so it stays in view.
+    // The arrival's own offer opens clear of the fly, as big as it is on screen, so it stays in view: below it on a tall screen, else
+    // beside it, else wherever there is room (the Ring keeps itself on screen, and pushed back it would cover the fly).
     if (offered) {
       const { width, height } = this.shape.design;
+      const { top, right, bottom, left } = this.shape.safe;
       const p = this.life.body.position;
       const aside = RING_REACH + RING_CLEAR + pixelsLong(this.director.camera, this.#photoAt.set(p.x, p.y, p.z), FLY_LENGTH, height) / 2;
-      if (height > width) y += aside;
-      else x += x > width / 2 ? -aside : aside;
+      const reach = RING_REACH + TYPE_LABEL_ROOM;
+      // Where each would really be, kept on screen: the first that stays clear of the fly, else the one that ends up farthest from it.
+      const tall = height > width;
+      const tries: [number, number][] = tall
+        ? [[x, y + aside], [x, y - aside], [x + aside, y], [x - aside, y]]
+        : x > width / 2 ? [[x - aside, y], [x + aside, y], [x, y + aside], [x, y - aside]] : [[x + aside, y], [x - aside, y], [x, y + aside], [x, y - aside]];
+      const kept = tries.map(([cx, cy]): [number, number] => [Math.max(left + reach, Math.min(width - right - reach, cx)), Math.max(top + reach, Math.min(height - bottom - reach, cy))]);
+      const clear = (i: number) => Math.max(Math.abs(kept[i][0] - x), Math.abs(kept[i][1] - y));
+      let best = kept.findIndex((_, i) => clear(i) >= aside);
+      if (best < 0) for (let i = 0; i < kept.length; i++) if (best < 0 || clear(i) > clear(best)) best = i;
+      [x, y] = kept[best];
     }
     // A finger or a mouse sees no focus ring, as always: the arrival's glyph over the sugar shows it what to press.
     this.ring.open(x, y, this.#slot, icons, this.shape.safe, !pointer && !this.devices.pointing);
