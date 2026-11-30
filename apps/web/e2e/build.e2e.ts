@@ -157,16 +157,20 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   if (fingers) {
     await tap("group-nature");
     await waitFor(page, "buildKind=crumb");
+    await waitForGameTime(page, 0.5);
     const items = (await readState(page)).buildItems.split(" ");
     const at = await targetOf(page, "kit:palette", items.indexOf("crumb"));
     await fingers.drag(at, [Math.min(0.97, at[0] + 0.19), at[1]]);
     await waitFor(page, "buildKind~^(?!crumb$),built=0");
   }
   await tap("group-dishes");
-  await waitFor(page, "buildKind=tile-blue");
-  await tap("palette-next");
-  await waitFor(page, "buildKind=tile-yellow");
-  const item = (await readState(page)).buildItems.split(" ").indexOf("tile-yellow");
+  const available = (await readState(page)).buildItems.split(" ");
+  const item = available.indexOf("tile-yellow");
+  await waitFor(page, `buildKind=${available[0]}`);
+  for (let i = 1; i <= item; i++) {
+    await tap("palette-next");
+    await waitFor(page, `buildKind=${available[i]}`);
+  }
   if (!fingers) {
     const p = await canvasPoint(page, landing);
     await page.mouse.move(p.x, p.y);

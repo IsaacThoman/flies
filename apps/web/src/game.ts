@@ -4035,7 +4035,7 @@ export class Game implements Shell {
       if (grip.kind === "browse") {
         const dx = (g.x - grip.x) * shape.design.width;
         if (Math.abs(dx) >= 26) {
-          palette.step(dx < 0 ? 1 : -1);
+          palette.step(dx < 0 ? 1 : -1, false);
           grip.x = g.x;
         }
         return;

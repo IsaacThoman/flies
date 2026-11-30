@@ -173,9 +173,10 @@ export class BuildPalette {
     this.palette.choose(index);
   }
 
-  step(direction: -1 | 1) {
+  step(direction: -1 | 1, wrap = true) {
     const count = this.#ids.length;
-    if (count) this.choose((this.palette.index + direction + count) % count);
+    const next = this.palette.index + direction;
+    if (count) this.choose(wrap ? (next + count) % count : next);
   }
 
   stepGroup(direction: -1 | 1) {
