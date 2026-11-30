@@ -201,8 +201,13 @@ export class LessonsScreen extends KitScreen {
     this.#caption.size = short ? TYPE.min : TYPE.label;
     this.#caption.placeAt(this.#captionX, this.#captionY);
     const valuesW = 96;
-    this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
-    this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, footer - 5);
+    if (portrait) {
+      this.#placeText(this.#note, inset, h - footer, body, 20);
+      this.#values.place((w - valuesW) / 2, h - footer + 21, valuesW, 29);
+    } else {
+      this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
+      this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, footer - 5);
+    }
   }
 
   publish(data: DOMStringMap) {

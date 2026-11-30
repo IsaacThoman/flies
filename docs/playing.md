@@ -147,7 +147,8 @@ settles for 5 seconds before the game asks the brain for its
 memory: the smell's cells stay eligible for a few seconds, and a smell going
 away makes PPL1-γ1 fire for 2 to 5 seconds, which teaches as well. The lens
 fades as the result card rises. The card shows the measured progress and
-"Reading its wiring" while it waits. It then shows
+"Reading its wiring" while it waits, and can be put away once the reading
+arrives. It then shows
 the smell's reading before the lesson and after it, and under it any other
 smells whose readings moved too, which happens when smells share Kenyon
 cells. A change of less than a point in the taught reading is called a tiny

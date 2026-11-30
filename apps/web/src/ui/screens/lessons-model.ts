@@ -25,7 +25,7 @@ export function lessonsLayout(frame: Frame, locked: boolean) {
   const banner = locked ? 43 : 0;
   const legend = locked ? 0 : compact ? 18 : 24;
   const caption = locked ? 0 : compact ? 24 : 34;
-  const footer = locked ? 60 : compact ? 18 : 35;
+  const footer = locked ? 60 : compact ? 18 : portrait ? 54 : 35;
   const rows = locked ? 0 : Math.ceil(LESSON_SMELLS.length / columns);
   const fixed = header + banner + legend + caption + footer + Math.max(0, rows - 1) * gap;
   const room = portrait ? sheetHeight(safe.h, margin, Infinity) : safe.h - 2 * margin;

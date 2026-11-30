@@ -16,7 +16,7 @@ import { LensBars, LessonStrip } from "../src/ui/shell/lesson-strip.ts";
 import { Objective } from "../src/lessons/objective.ts";
 import { lensLayout } from "../src/nerves/lens.ts";
 import { hudLayout } from "../src/ui/layout.ts";
-import { Surface } from "@fly/ui";
+import { Sprite, Surface } from "@fly/ui";
 import { kitRig } from "./shell-rig.ts";
 
 test("smell memory percentages keep small readings visible", () => {
@@ -178,6 +178,9 @@ test("all linked readings fit above the lesson result buttons on a landscape pho
     const row = screen.surface.widgets.get(`lesson-row:${smell}`)!.root;
     assert.ok(row.visible && row.y + row.h + 20 <= done.y, `${smell} fits above the note and buttons`);
   }
+  const check = kit.icon("check");
+  assert.ok(!kit.layer.quads.some((quad) => quad instanceof Sprite && quad.image === check && quad.visible),
+    "the timeout card shows neither a completion check nor a smell badge");
   assert.match(screen.accessBody ?? "", /^Time’s up · 0\/5 ball pairings/);
   assert.match(screen.accessBody ?? "", /Smell-linked wiring changes\./);
 });
