@@ -133,10 +133,8 @@ async function tableAway(page: Page): Promise<[number, number] | null> {
 }
 
 /**
- * The frame the feather first strokes the fly: the parts it feels then, as data-touched writes them, and how far
- * (mm, across the table) the feather is from the fly's middle, which it has walked from since the feather met it.
- * A frame, not data-touched itself, which is written a few times a second: by then the fly may have walked out
- * from under the finger.
+ * Samples the parts the fly feels during the held stroke and the feather's distance from its middle.
+ * The canvas publishes touch only a few times a second.
  */
 function firstStroke(page: Page) {
   return page.evaluate(() => new Promise<{ touched: string; off: number }>((resolve, reject) => {
@@ -242,19 +240,36 @@ async function fingers() {
 
     step("fingers: a finger held on the fly strokes it with the feather, on its back");
     await tool("feather");
-    // The feather rests on whatever of the fly is under the hand, and a touch is still felt for a moment after
-    // it has gone (packages/body's senses): left following the fly, in front of its mouth, the feather is on its
-    // face, and its face still feels it on the frames after the finger lands on its back. So, as a player who
-    // means its back would, put it down away from the fly first, until the fly feels nothing.
-    const away = await tableAway(page);
-    assert.ok(away, "table to put the feather down on, away from the fly");
-    await touch.tap(away);
-    await waitFor(page, "touch=0.000,touched=");
-    const stroke = firstStroke(page);
-    await touch.hold(await screenOf(page, "fly"), async () => {
-      const { touched, off } = await stroke;
-      assert.ok(/Notum 1\.00/.test(touched) && !/Front/.test(touched), `stroked on its back, not its face: ${touched} (the feather ${off.toFixed(2)} mm from its middle)`);
+    // The screen point travels through Playwright and the input queue before it is cast into
+    // the world. Keep the fly and camera in place across that gap while its senses and brain run.
+    const release = await page.evaluateHandle(() => {
+      const { body, world } = (globalThis as unknown as { __fly: Game }).__fly.life;
+      const start = world.place.start;
+      body.place(start.x, start.z, start.yaw, start.y);
+      const step = body.step;
+      body.step = () => {};
+      return () => { body.step = step; };
     });
+    try {
+      await withTableCamera(page, async () => {
+        // Touch lingers after the feather leaves its face, where the following hand rests.
+        const away = await tableAway(page);
+        assert.ok(away, "table to put the feather down on, away from the fly");
+        await touch.tap(away);
+        await page.waitForFunction((reach) => {
+          const { hands, life } = (globalThis as unknown as { __fly: Game }).__fly;
+          const p = hands.pointer, fly = life.body.position;
+          return !hands.following && Math.hypot(p.x - fly.x, p.z - fly.z) > reach && life.senses.touched === 0;
+        }, FEATHER_REACH, { timeout: 60_000 });
+        await touch.hold(await screenOf(page, "fly"), async () => {
+          const { touched, off } = await firstStroke(page);
+          assert.ok(/Notum 1\.00/.test(touched) && !/Front/.test(touched), `stroked on its back, not its face: ${touched} (the feather ${off.toFixed(2)} mm from its middle)`);
+        });
+      });
+    } finally {
+      await release.evaluate((restore) => restore());
+      await release.dispose();
+    }
 
     step("fingers: a finger held beside it blows");
     await tool("blow");
