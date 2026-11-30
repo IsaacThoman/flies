@@ -12,9 +12,9 @@ import type { AtlasImage, Card, Kit, KitButton, KitPoint, Quad, Sprite } from "@
 import { paintFlyPortrait } from "../fly-portrait.ts";
 import { STRINGS } from "../strings.ts";
 
-const PORTRAIT = 76;
-const FIELD = 54;
-const MOST_WIDE = 360;
+const PORTRAIT = 64;
+const FIELD = 50;
+const MOST_WIDE = 320;
 /** At most this many characters, as the fly's book allows. */
 export const NAME_MOST = 24;
 const KEEP_WIDTH = 132;
@@ -244,14 +244,14 @@ export class NameCard {
     const safeWidth = Math.max(0, this.#width - left - right);
     const w = Math.min(MOST_WIDE, Math.round(safeWidth * 0.9));
     const pad = SPACE.lg;
-    const h = pad + PORTRAIT + SPACE.sm + FIELD + SPACE.md + SIZE.pill + pad + SPACE.xs;
+    const h = pad + PORTRAIT + SPACE.xs + FIELD + SPACE.sm + SIZE.pill + pad;
     // Low, in reach of a thumb on a phone, and under the fly everywhere.
     const y = Math.max(top, this.#height - bottom - SPACE.xl - h);
     this.#panel.place(Math.round(left + (safeWidth - w) / 2), Math.round(y), w, h);
     this.#glass.place(0, 0, w, h);
     this.#portrait.place((w - PORTRAIT) / 2, pad, PORTRAIT, PORTRAIT);
-    this.#field.place(pad, pad + PORTRAIT + SPACE.sm, w - 2 * pad, FIELD);
-    const by = pad + PORTRAIT + SPACE.sm + FIELD + SPACE.md;
+    this.#field.place(pad, pad + PORTRAIT + SPACE.xs, w - 2 * pad, FIELD);
+    const by = pad + PORTRAIT + SPACE.xs + FIELD + SPACE.sm;
     const typeWidth = this.#type.root.visible ? SIZE.pill + SPACE.md : 0;
     const keepWidth = Math.min(KEEP_WIDTH, w - 2 * pad - typeWidth);
     const x0 = (w - keepWidth - typeWidth) / 2;

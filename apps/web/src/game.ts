@@ -1402,8 +1402,8 @@ export class Game implements Shell {
     const book = this.nav.current === "fly-book" ? flyBookRoom(this.shape) : null;
     room.across = book?.across ?? 0;
     room.low = book?.low ?? 0.05;
-    if (!book && this.nameCard.isOpen) {
-      // In the middle of what is left above the card.
+    if (!book && (this.nameCard.isOpen || this.#arrival?.step === "dawn")) {
+      // In the middle of what is left above the card (coming down to the fly, where the card will be).
       const { height } = this.shape.design;
       room.low = (this.shape.safe.top + this.nameCard.top) / height - 1;
     }

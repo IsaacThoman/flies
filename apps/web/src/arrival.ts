@@ -27,7 +27,7 @@ export const BLACK = 0.5;
 export const FADE = 1.8;
 /** When the camera leaves the whole place for the fly, and how long its move takes to settle enough for the card. */
 export const FIND_AT = 2.4;
-export const NAME_AT = 5.6;
+export const NAME_AT = 6;
 /** A press during the opening shot cuts it short: the card comes this soon after. */
 const SKIP_TO = 0.5;
 /** After the brain is awake, a moment for the camera to come down to the fly before the Ring opens. */

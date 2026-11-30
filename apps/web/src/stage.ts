@@ -129,7 +129,8 @@ export class Stage {
     this.scene.add(this.hemi, this.sun);
     this.#pmrem = new THREE.PMREMGenerator(renderer);
     this.#envScene = buildEnvironment(this.light);
-    const veil = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+    // The page's own night blue (index.html), so the launch fades up from what was already there.
+    const veil = new THREE.MeshBasicMaterial({ color: "#04122b", transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), veil);
     quad.frustumCulled = false;
     this.#veil = { scene: new THREE.Scene().add(quad), material: veil };
@@ -371,7 +372,7 @@ export class Stage {
     // The world is the frame's size, in the canvas's corner when the canvas is bigger for the UI.
     if (this.#crisp) r.setViewport(0, 0, this.frame.width, this.frame.height);
     if (this.veil >= 1) {
-      // Nothing of the world shows through a black veil, but a place being built behind it is still
+      // Nothing of the world shows through an opaque veil, but a place being built behind it is still
       // drawn, so that its buffers and programs are on the GPU before it lifts: into one pixel, as
       // shading a whole frame of a large place would make each of those frames as slow as the GPU.
       r.setRenderTarget(null);
