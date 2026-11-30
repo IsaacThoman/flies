@@ -223,7 +223,7 @@ export class Gallery {
       label.text = value;
       label.maxWidth = this.#width - 2 * SPACE.lg;
       label.placeAt(this.#width / 2, this.#iconCaptionY).show(true);
-    } else this.#tooltip.showFor(target.bounds(this.#box), value);
+    } else this.#tooltip.showFor(target.drawnBounds(this.#box), value);
   }
 
   #buttons(root: Group): Page {

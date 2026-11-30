@@ -8,6 +8,7 @@ import { Button } from "../src/kit/parts/button.ts";
 import { IconBubble } from "../src/kit/parts/bubble.ts";
 import { Tile } from "../src/kit/parts/tile.ts";
 import { UiLayer } from "../src/cards/layer.ts";
+import { popIn } from "../src/cards/transitions.ts";
 
 const DT = 1 / 60;
 const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
@@ -218,4 +219,33 @@ test("a dropped widget leaves focus, the layer and its hits", () => {
   assert.equal(layer.hitAt(300, 150, 0, "test"), null);
   assert.notEqual(s.focus.settle()?.id, "tile1");
   assert.ok(!layer.quads.includes(tiles[1].root));
+});
+
+test("arrows pressed while widgets fly into place move by where they are going", () => {
+  const { layer, s, tiles, ok, bubble } = surface();
+  s.showFocus(true);
+  s.focusOn(tiles[1]);
+  // The tiles swoop in from scattered places, as a screen's do as it opens: mid-flight the middle tile is left of the first.
+  const from = [[300, -200], [-260, 150], [40, 260]];
+  tiles.forEach((t, i) => {
+    const m = t.root.motion();
+    m.dx.snap(from[i][0]).to(0);
+    m.dy.snap(from[i][1]).to(0);
+  });
+  popIn(ok.root, 0.2);
+  s.update(DT);
+  layer.update(DT);
+  assert.ok(tiles[1].drawnBounds({ x: 0, y: 0, w: 0, h: 0 }).x < tiles[0].drawnBounds({ x: 0, y: 0, w: 0, h: 0 }).x);
+  assert.equal(s.press("right"), "moved");
+  assert.equal(s.focus.current?.id, "tile2");
+  assert.equal(s.press("left"), "moved");
+  assert.equal(s.focus.current?.id, "tile1");
+  assert.equal(s.press("left"), "moved");
+  assert.equal(s.focus.current?.id, "tile0");
+  assert.equal(s.press("down"), "moved");
+  assert.equal(s.focus.current?.id, "ok", "the button below, though it is still growing from nothing");
+  assert.equal(s.press("up"), "moved");
+  assert.equal(s.press("left"), "moved");
+  assert.equal(s.focus.current, bubble);
+  assert.notDeepEqual(tiles[0].drawnBounds({ x: 0, y: 0, w: 0, h: 0 }), tiles[0].bounds({ x: 0, y: 0, w: 0, h: 0 }), "all that while, still flying");
 });
