@@ -27,13 +27,14 @@ export function adjacentPrint(entries: readonly Entry[], id: string, delta: numb
   return index < 0 ? undefined : entries[index + delta];
 }
 
-export function attachChoices(entry: Entry, doc: NotebookDocument): NotebookEntry[] {
+export function attachChoices(entry: Entry, doc: NotebookDocument, choose = false): NotebookEntry[] {
   if (entry.kind !== "photo" || !entry.size || !entry.assessment) return [];
   const { matches, score } = entry.assessment;
   return matches.flatMap((id) => {
     const sighting = ENTRY_BY_ID[id];
     const grant = doc.grants[id];
-    return sighting && grant && score.stars > (grant[4]?.[1] ?? 0) ? [sighting] : [];
+    const canKeep = choose ? grant?.[4]?.[0] !== entry.id : score.stars > (grant?.[4]?.[1] ?? 0);
+    return sighting && grant && canKeep ? [sighting] : [];
   });
 }
 
