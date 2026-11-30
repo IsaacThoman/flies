@@ -9,7 +9,7 @@ import type { ButtonOptions, Card, IconId, Kit, Quad, Sprite, Surface } from "@f
 import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
-import type { Journal } from "../../journal/store.ts";
+import type { Entry, Journal } from "../../journal/store.ts";
 import { LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
@@ -121,8 +121,7 @@ export class HomeScreen extends KitScreen {
   #journal: HomeHost["homeJournal"] = null;
   #journalChanges = -1;
   #print: HTMLImageElement | null = null;
-  #printId = "";
-  #printAt = 0;
+  #printEntry: Entry | undefined;
   #printRequest = 0;
   #postcard: HTMLImageElement | null = null;
   #place: PlaceId | null = null;
@@ -271,9 +270,9 @@ export class HomeScreen extends KitScreen {
     this.#whole.h = h;
     this.tiles.forEach((tile, i) => {
       tile.label.size = frame.coarse ? TYPE.min : TYPE.label;
-      tile.label.padding = frame.coarse ? 3 : 12;
+      tile.label.padding = frame.coarse ? 2 : 12;
       tile.label.height = frame.coarse ? 22 : 30;
-      tile.label.maxWidth = frame.coarse ? tileW + gap - 2 : 220;
+      tile.label.maxWidth = frame.coarse ? tileW + gap : 220;
       tile.place(pad + (i % 4) * (tileW + gap), pad + Math.floor(i / 4) * pitch, tileW, tileH);
       const preview = this.#previews.get(TILES[i].id);
       if (preview) {
@@ -404,10 +403,9 @@ export class HomeScreen extends KitScreen {
       this.#journal = homeJournal;
       this.#journalChanges = homeJournal?.changes ?? -1;
       const entry = homeJournal?.entries.findLast((entry) => entry.size > 0);
-      this.#printAt = entry?.at ?? 0;
-      if ((entry?.id ?? "") !== this.#printId || ownerChanged) {
+      if (entry !== this.#printEntry || ownerChanged) {
         this.#print = null;
-        this.#printId = entry?.id ?? "";
+        this.#printEntry = entry;
         this.#previews.get("album")?.invalidate();
         const request = ++this.#printRequest;
         if (entry && homeJournal) void homeJournal.picture(entry).then((url) => {
@@ -459,7 +457,7 @@ export class HomeScreen extends KitScreen {
   #viewedValue(id: ViewKey) {
     switch (id) {
       case "notebook": return this.#count;
-      case "album": return this.#printAt;
+      case "album": return this.#printEntry?.at ?? 0;
       case "places": return this.#placesValue;
       case "lessons": return this.#locked ? "" : LESSONS_UNLOCK;
     }
@@ -494,7 +492,7 @@ export class HomeScreen extends KitScreen {
     const id = VIEWED[screen];
     if (!id) return;
     this.#refresh();
-    if (id === "album" && photoId && photoId !== this.#printId) return;
+    if (id === "album" && photoId && photoId !== this.#printEntry?.id) return;
     const value = this.#viewedValue(id);
     if (!this.#isFresh(id, value)) return;
     this.#seen[id] = value;
