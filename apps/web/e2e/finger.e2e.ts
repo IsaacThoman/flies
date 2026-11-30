@@ -221,7 +221,7 @@ try {
   assert.ok(differ > withIt.length * 0.03, `the finger is in its eyes' picture: ${differ} facets`);
 
   step("(b) slid at it fast and slowly: what its looming detectors and its giant fibre make of it");
-  type Approach = { speed: number; bearing: number; looming: number; loom: number; escape: number; tookOff: boolean; fast: number; looked: number; slide: number };
+  type Approach = Peak & { speed: number; bearing: number; tookOff: boolean };
   const approaches: Approach[] = [];
   /** Watches the brain from now until `done`: its peaks, and the frames the finger moved fast near it with how many pictures its eyes took then. */
   const watch = async (done: () => Promise<unknown>) => {
