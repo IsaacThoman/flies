@@ -4,6 +4,7 @@
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
 import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
@@ -348,6 +349,31 @@ function sharedTextures() {
   return (textures ??= { ring: ringTexture(), icons: new Map(TOOLS.filter((t) => t.id !== "build").map((t) => [t.id, iconTexture(t.id)])), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
 }
 
+/** Loose crystals on the same circular patch the tarsi and labellum taste. */
+function sugarCrystals(r: number, soaked: boolean) {
+  const rnd = random(53);
+  const parts: THREE.BufferGeometry[] = [];
+  const count = 14;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.399963;
+    const size = r * rnd.range(0.16, 0.24);
+    const d = Math.sqrt(i / (count - 1)) * (r - size);
+    const lift = rnd.range(0.08, 0.19);
+    const crystal = new THREE.DodecahedronGeometry(1, 0)
+      .rotateY(rnd.range(0, Math.PI))
+      .scale(size, lift, size)
+      .translate(d * Math.cos(a), lift * 0.44, d * Math.sin(a));
+    const shade = rnd.range(0.85, 1);
+    parts.push(paint(crystal, (p, n) => {
+      const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f6f2e3";
+      return new THREE.Color(colour).multiplyScalar(shade * (0.82 + Math.max(0, n.y) * 0.18));
+    }));
+  }
+  const geometry = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  return geometry;
+}
+
 function foodGeometry(kind: FoodMesh) {
   if (kind === "scent") {
     const r = FOODS["scent-banana"].r * 0.76;
@@ -356,7 +382,8 @@ function foodGeometry(kind: FoodMesh) {
   const r = FOODS[kind].r;
   switch (kind) {
     case "sugar":
-      return paint(new THREE.BoxGeometry(r * 1.3, r * 1.3, r * 1.3).translate(0, r * 0.65, 0), (p) => (p.y > r ? "#ffffff" : "#eaf6ff"));
+    case "laced":
+      return sugarCrystals(r, kind === "laced");
     case "honey":
       return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.38, 1), (p) => (p.y > r * 0.3 ? "#ffc23a" : "#f08a00"));
     case "berry": {
@@ -373,11 +400,6 @@ function foodGeometry(kind: FoodMesh) {
     case "coffee":
       // A drop of black coffee: dark, with a little crema-brown where it is thin at its edge.
       return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 1), (p) => (p.y > r * 0.12 ? "#2a1408" : "#6b3c1c"));
-    case "laced": {
-      // A sugar lump dipped in coffee: soaked brown from its foot, white above the line.
-      const s = r * 1.3;
-      return paint(new THREE.BoxGeometry(s, s, s, 1, 3, 1).translate(0, s / 2, 0), (p) => (p.y < s * 0.1 ? "#6e3a16" : p.y < s * 0.4 ? "#d2ab7e" : p.y > r ? "#ffffff" : "#f2f6fa"));
-    }
     case "jam":
       return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.46, 0.8), (p) => {
         if (Math.sin(p.x * 12) * Math.sin(p.z * 9) > 0.55) return "#dc5379";
@@ -450,11 +472,13 @@ export class HandsView {
     this.group.add(this.#icon);
 
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
+    const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMapIntensity: 0.28 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.
       const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;
-      const mesh = new THREE.InstancedMesh(foodGeometry(kind), kind === "water" ? clear : glossy, capacity);
+      const material = kind === "water" ? clear : kind === "sugar" || kind === "laced" ? crystals : glossy;
+      const mesh = new THREE.InstancedMesh(foodGeometry(kind), material, capacity);
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.visible = false;
@@ -507,20 +531,20 @@ export class HandsView {
     this.group.removeFromParent();
   }
 
-  /** The largest dropped foods can hide the fly but aren't world solids. Use
-   * the cubes' rendered positions, spin and size as they shrink. */
+  /** Sugar is outside the world's collision meshes. Follow its rendered bounds
+   * as it falls and shrinks, so it can hide features from a low photo angle. */
   photoOcclusion(): PhotoOcclusion {
-    const cubes = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
-    for (const cube of cubes) cube.geometry.computeBoundingBox();
+    const sugar = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
+    for (const mesh of sugar) mesh.geometry.computeBoundingBox();
     const ray = new THREE.Ray();
     const instance = new THREE.Matrix4();
     const hit = new THREE.Vector3();
     return (eye, direction, distance) => {
-      for (const cube of cubes) {
-        for (let i = 0; i < cube.count; i++) {
-          cube.getMatrixAt(i, instance);
+      for (const mesh of sugar) {
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, instance);
           ray.set(eye, direction).applyMatrix4(instance.invert());
-          if (!ray.intersectBox(cube.geometry.boundingBox!, hit)) continue;
+          if (!ray.intersectBox(mesh.geometry.boundingBox!, hit)) continue;
           if (hit.applyMatrix4(instance.invert()).distanceToSquared(eye) < distance * distance) return true;
         }
       }
@@ -547,7 +571,11 @@ export class HandsView {
     if (i >= mesh.instanceMatrix.count) return;
     this.#counts[batch] = i + 1;
     this.#q.setFromAxisAngle(UP, spin);
-    mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s.setScalar(scale)));
+    // Sugar dissolves across the tasted patch: keeping the grains spread leaves
+    // them at the tarsi and mouth as the layer gets thinner.
+    this.#s.setScalar(scale);
+    if (kind === "sugar" || kind === "laced") this.#s.set(1, scale, 1);
+    mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s));
     if (scent) mesh.setColorAt(i, SCENT_TINTS[kind]);
   }
 
