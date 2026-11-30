@@ -6,6 +6,10 @@ import { FOODS, FOUND_TASTES, TABLE_RADIUS, WORLDS, World, withPieces } from "@f
 import type { Food, Piece } from "@fly/world";
 import { Moments } from "../src/journal/moments.ts";
 import type { Moment } from "../src/journal/moments.ts";
+import { Photos } from "../src/journal/photos.ts";
+import { memoryShelf, SMALL } from "../src/journal/store.ts";
+import { Notebook } from "../src/notebook/notebook.ts";
+import { Witness } from "../src/notebook/witness.ts";
 import { Life } from "../src/life.ts";
 import { CATALOG, entryForMemory, entryForMoment } from "../src/notebook/catalog.ts";
 import type { NotebookEntry } from "../src/notebook/catalog.ts";
@@ -326,6 +330,48 @@ test("companions need proximity dwell, actual contact or bites from the same foo
   step();
   assert.equal(seen("company:bump"), true);
   assert.equal(seen("company:meal"), true);
+});
+
+test("photo offers rank present activity before its setting and require a genuine sighting", () => {
+  const kit = [{ kind: "tile-blue", x: 0, z: 0, turns: 0, y: 0 }] as const;
+  const { life, context, body } = setup("picnic", kit);
+  const notebook = new Notebook(null, "fly");
+  const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
+  const witness = new Witness(notebook, photos, life, "fly", true);
+  const matches = (visible = true) => witness.photoMatches(context, () => visible);
+
+  body.surface.solid = life.world.place.solids.length - 1;
+  life.activity = "grooming";
+  const nearby = life.crowd.add()!;
+  Object.assign(nearby, body.position);
+  witness.watch(context, 0.25, 1, 1);
+  assert.deepEqual(matches(), [], "standing on a piece, a brief groom and a passing neighbour grant nothing");
+  life.walkedOnto = body.surface.solid;
+  witness.watch(context, 0.25, 2, 2);
+  const kitEntry = CATALOG.find((e) => e.detector.kind === "piece" && e.detector.pieces.includes("tile-blue"))!;
+  assert.deepEqual(matches(), ["groom", kitEntry.id, "company:near"]);
+  assert.deepEqual(matches(false), ["groom", kitEntry.id], "a neighbour outside the picture is skipped");
+
+  life.activity = "feeding";
+  life.sweetBite = { name: "Spilt sugar" } as Food;
+  life.walkedOnto = -1;
+  witness.watch(context, 0.1, 3, 3);
+  assert.deepEqual(matches(), ["meal:sugar", kitEntry.id, "company:near"], "the first real bite grants and offers the canonical meal");
+
+  body.surface.solid = life.world.place.solids.length;
+  context.onFinger = true;
+  life.walkedOnto = body.surface.solid;
+  life.sweetBite = null;
+  life.activity = "resting";
+  life.crowd.clear();
+  witness.watch(context, 0.1, 4, 4);
+  life.walkedOnto = -1;
+  context.carried = true;
+  witness.watch(context, 0.1, 5, 5);
+  assert.deepEqual(matches(), ["finger:ride", "finger:board"]);
+  context.carried = false;
+  witness.watch(context, 0.1, 6, 6);
+  assert.deepEqual(matches(), ["finger:board"], "a stationary fingertip is still in the picture");
 });
 
 test("a memory export must have an actual changed factor", () => {

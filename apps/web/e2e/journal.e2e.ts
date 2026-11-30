@@ -87,6 +87,27 @@ try {
 
   step("a first meal: sugar dropped at its mouth until its brain chooses to eat, kept with a picture of it eating");
   await waitFor(page, "tool=feed,variant=sugar");
+  // Ask for a shot on the actual feeding frame, before the observer and
+  // world capture run. Pin a close view until its photo is kept.
+  await page.evaluate(() => {
+    const { life, director, photos } = (globalThis as unknown as { __fly: Game }).__fly;
+    const stepLife = life.step;
+    const fov = director.camera.fov;
+    const stop = photos.onPhoto(() => {
+      director.pinned = null;
+      director.camera.fov = fov;
+      director.camera.updateProjectionMatrix();
+      stop();
+    });
+    life.step = function (dt, now) {
+      stepLife.call(this, dt, now);
+      if (this.sweetBite?.name.toLowerCase() !== "sugar" || !photos.state.startsWith("idle") || !photos.snap()) return;
+      this.step = stepLife;
+      const { x, y, z } = this.body.position;
+      const yaw = this.body.yaw + 0.55;
+      director.pinned = { eye: { x: x + 9 * Math.sin(yaw), y: y + 4, z: z + 9 * Math.cos(yaw) }, target: { x, y: y + 0.8, z }, fov: 37 };
+    };
+  });
   const countBeforeMeal = Number((await readState(page)).notebookCount);
   let ate = false;
   for (let drop = 1; drop <= 8 && !ate; drop++) {
@@ -115,6 +136,19 @@ try {
   assert.equal(meal.grant[2], "picnic");
   assert.ok(meal.picture);
   assert.deepEqual(meal.grant[3], [meal.fly, meal.picture]);
+  step("the same real bite offers the sugar entry, with a score from the captured close view");
+  const scored = await page.evaluate(async () => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const photo = game.journal?.entries.find((entry) => entry.kind === "photo");
+    if (!photo || !photo.assessment) return null;
+    const attached = await game.photos.attach("meal:sugar", photo.id);
+    return { id: photo.id, ...photo.assessment, attached };
+  });
+  assert.ok(scored, "a photo was taken while the fly ate");
+  assert.equal(scored.matches[0], "meal:sugar");
+  assert.ok(scored.score.inFrame && scored.score.stars >= 2, JSON.stringify(scored.score));
+  assert.ok(scored.attached);
+  console.log(`  attached ${scored.matches[0]} with ${scored.score.stars} stars`);
   await shot(page, "first-meal-play");
 
   step("the Photo tool: Select takes the world as the camera shows it, without the HUD");
@@ -124,7 +158,7 @@ try {
   await page.keyboard.press("ArrowUp");
   await waitForGameTime(page, 1);
   await page.keyboard.press("Enter");
-  assert.ok(await journalHas(page, /photo\+/, 10), `no photo: ${await journal(page)}`);
+  assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
 
   step("the journal from the menu: newest first, the pictures drawn, one opened big");
   await page.keyboard.press("Escape");
@@ -153,7 +187,7 @@ try {
   const reopened = new Map(await savedPictures(page));
   for (const [id, size] of before) assert.equal(reopened.get(id), size, `journal entry ${id} survived reload`);
   const restoredMeal = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]);
-  assert.deepEqual(restoredMeal, meal.grant);
+  assert.deepEqual(restoredMeal, [...meal.grant.slice(0, 4), [scored.id, scored.score.stars]]);
   await waitFor(page, "screen=title", 240_000);
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.open("journal"));
   await waitFor(page, "screen=journal,journalShown>2");

@@ -40,6 +40,7 @@ import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./i
 import { Life } from "./life.ts";
 import { canHandOn, handOn } from "./journal/hand-on.ts";
 import type { HandedOn } from "./journal/hand-on.ts";
+import { photoSight, scoreFraming } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import { journalShelf } from "./journal/store.ts";
 import type { Entry, Journal } from "./journal/store.ts";
@@ -492,7 +493,7 @@ export class Game implements Shell {
     const fly = this.remembered.get(0)!;
     this.notebook = new Notebook(storage(), fly.id);
     this.builder.isUnlocked = (id) => this.notebook.isUnlocked(id);
-    this.photos = new Photos(journalShelf(), fly.id, (journal) => this.#openNotebook(journal, fly.id));
+    this.photos = new Photos(journalShelf(), fly.id, { notebook: this.notebook, onOpen: (journal) => this.#openNotebook(journal, fly.id) });
     this.#notebookArrival(this.#here);
     this.remembered.onMemory = (life, place, at, bytes) => {
       if (this.notebook.state.grants["memory:changed"]) return;
@@ -1498,7 +1499,10 @@ export class Game implements Shell {
       const shot = this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
       stage.render(director.camera, dt);
-      if (shot) this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here);
+      if (shot) {
+        const assessment = shot === "own" ? this.#assessPhoto() : undefined;
+        this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+      }
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
       const showEyes = this.#showEyes();
       const showWhy = this.#showWhy();
@@ -2106,6 +2110,25 @@ export class Game implements Shell {
     }
     this.#learn("photo");
     this.haptics.feel("shutter");
+  }
+
+  #assessPhoto() {
+    const { life, director, stage } = this;
+    const camera = director.camera;
+    const v = life.body.velocity;
+    const carrySpeed = this.finger.carries(life.body) ? this.finger.speed : 0;
+    const speed = Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
+    const score = scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil);
+    const witness = this.#witnesses.get(life);
+    let matches: string[] = [];
+    if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
+      const visible = photoSight(camera, life.world);
+      matches = witness.photoMatches(this.#notebookFrame, (position, peer) => {
+        const p = peer ? this.others.companyPosition(this.company.list.findIndex((c) => c.life === peer)) : position;
+        return !!p && visible({ x: p.x, y: p.y + FLY_LENGTH * 0.3, z: p.z });
+      });
+    }
+    return { score, matches };
   }
 
   /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */
