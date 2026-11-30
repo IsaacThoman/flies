@@ -353,19 +353,19 @@ function sharedTextures() {
 function sugarCrystals(r: number, soaked: boolean) {
   const rnd = random(53);
   const parts: THREE.BufferGeometry[] = [];
-  const count = 14;
+  const count = 20;
   for (let i = 0; i < count; i++) {
     const a = i * 2.399963;
-    const size = r * rnd.range(0.16, 0.24);
+    const size = r * rnd.range(0.09, 0.22);
     const d = Math.sqrt(i / (count - 1)) * (r - size);
-    const lift = rnd.range(0.08, 0.19);
+    const lift = size * rnd.range(0.62, 0.88);
     const crystal = new THREE.DodecahedronGeometry(1, 0)
       .rotateY(rnd.range(0, Math.PI))
       .scale(size, lift, size)
       .translate(d * Math.cos(a), lift * 0.44, d * Math.sin(a));
     const shade = rnd.range(0.85, 1);
     parts.push(paint(crystal, (p, n) => {
-      const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f6f2e3";
+      const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f7eddb";
       return new THREE.Color(colour).multiplyScalar(shade * (0.82 + Math.max(0, n.y) * 0.18));
     }));
   }
@@ -472,7 +472,7 @@ export class HandsView {
     this.group.add(this.#icon);
 
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
-    const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMapIntensity: 0.28 });
+    const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, envMapIntensity: 0.28 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.

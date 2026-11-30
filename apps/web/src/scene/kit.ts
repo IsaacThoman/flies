@@ -46,7 +46,7 @@ void kitFinish(inout vec3 colour, inout float rough, vec3 p, float pattern) {
     float px = fwidth(r);
     float band = kitLine(r - 9.0, 0.37, px);
     float line = kitLine(r - 8.2, 0.18, px);
-    colour = mix(colour, vec3(1.0, 0.90, 0.71), band * 0.64);
+    colour = mix(colour, vec3(0.90, 0.79, 0.62), band * 0.52);
     colour *= 1.0 - line * 0.27;
     rough += band * 0.12;
   } else if (pattern == 2.0) {
