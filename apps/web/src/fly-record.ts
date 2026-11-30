@@ -194,17 +194,35 @@ export function note(fly: FlyRecord, life: Life, place: PlaceId, now: number) {
   fly.where = { place, x: position.x, y: position.y, z: position.z, yaw };
 }
 
-/**
- * `seconds` away, from the hour `from`: its crop empties and it grows hungry
- * and thirsty (each to a point), and its need for sleep goes as a fly left to itself would
- * have it. A clock gone backwards is no time at all.
- */
-export function liveAway(life: Life, seconds: number, from: number, sun: Sun) {
+export type AwayRecap = {
+  seconds: number;
+  hungerRose: boolean;
+  thirstRose: boolean;
+  /** Direction of the change in sleep pressure, or null without a comparable starting value. */
+  sleepChange: number | null;
+  /** Seconds counted in the clock's sleep intervals within the modelled window. */
+  slept: number;
+};
+
+export const newRecap = (): AwayRecap => ({ seconds: 0, hungerRose: false, thirstRose: false, sleepChange: null, slept: 0 });
+
+/** The crop, thirst and sleep sums run while the fly is away. Only the clock stands in for sleep. */
+export function liveAway(life: Life, seconds: number, from: number, sun: Sun, recap?: AwayRecap, restoreSleep = true) {
   if (!(seconds > 0)) return;
+  const hunger = life.hunger.level, thirst = life.thirst.level;
   life.hunger.away(seconds);
   life.thirst.away(seconds);
   const r = life.rhythm;
-  if (r) r.pressure = pressureLeftAlone(r.pressure, from, seconds, sun, r.pace);
+  if (r && restoreSleep) {
+    const before = r.pressure;
+    r.pressure = pressureLeftAlone(before, from, seconds, sun, r.pace, recap);
+    if (recap) recap.sleepChange = Math.sign(r.pressure - before);
+  }
+  if (recap) {
+    recap.seconds = seconds;
+    recap.hungerRose = life.hunger.level > hunger;
+    recap.thirstRose = life.thirst.level > thirst;
+  }
 }
 
 /**
@@ -215,17 +233,17 @@ export function liveAway(life: Life, seconds: number, from: number, sun: Sun) {
  * fly given another pace starts as sleepy as that pace leaves it, as when the
  * pace changes while it lives (Rhythm.setTime). Returns the bytes passed to its brain.
  */
-export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
+export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean, recap?: AwayRecap) {
   const body = fly.body;
   if (body) {
     const seconds = Math.max(0, now - fly.at) / 1000;
     life.hunger.level = body.hunger;
     life.hunger.fullness = body.fullness;
-    life.hunger.away(seconds);
     if (body.thirst !== null) life.thirst.level = body.thirst;
-    life.thirst.away(seconds);
     const r = life.rhythm;
-    if (r && body.sleep?.pace === r.pace) r.pressure = pressureLeftAlone(body.sleep.pressure, clockHours(new Date(fly.at)), seconds, sun, r.pace);
+    const matchedSleep = r && body.sleep?.pace === r.pace ? body.sleep : null;
+    if (r && matchedSleep) r.pressure = matchedSleep.pressure;
+    liveAway(life, seconds, clockHours(new Date(fly.at)), sun, recap, matchedSleep !== null);
   }
   // Its brain takes back what it had learned, as it starts if it is still loading; one of another connectome refuses it.
   const memory = fly.learned && fromBase64(fly.learned.data);
@@ -261,12 +279,12 @@ export class Remembered {
   }
 
   /** The fly in `slot` arrives in `life`, mirrored or not as it is, given the body it had (`restore`). */
-  arrive(slot: number, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
+  arrive(slot: number, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean, recap?: AwayRecap) {
     const fly = this.sync
       ? this.sync.record(slot) ?? newFly(this.#make(), now)
       : loadFly(slot, now, this.#make, this.#store);
     life.mirror(mirroredFly(fly.id));
-    const memory = restore(fly, life, now, sun, here, alone);
+    const memory = restore(fly, life, now, sun, here, alone, recap);
     if (memory) this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
     this.#flies.set(slot, fly);
     // Let the antenna samples record new smells until there are no cards left to discover.

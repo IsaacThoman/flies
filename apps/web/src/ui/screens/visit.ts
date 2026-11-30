@@ -116,6 +116,8 @@ export class VisitScreen extends KitScreen {
   override get semanticFocus() { return this.#dialog.isOpen || super.semanticFocus; }
   get accessSurface() { return this.#dialog.isOpen ? this.#dialog.accessSurface : this.surface; }
 
+  #waitingForRoomFocus = false;
+
   override enter() {
     this.#looking = false;
     this.#doorFrom = "rooms";
@@ -124,6 +126,7 @@ export class VisitScreen extends KitScreen {
     this.#tablePage = 0;
     this.#table = this.shell.table;
     this.view = this.#table ? "room" : this.shell.knock ? "door" : "rooms";
+    this.#waitingForRoomFocus = this.view === "rooms" && !this.#firstJoinable();
     this.#refresh("");
     this.#reconcile();
   }
@@ -190,7 +193,9 @@ export class VisitScreen extends KitScreen {
       (tableChanged && (this.view === "room" || this.view === "door"));
     if (oldView !== this.view || changed) {
       if (oldView !== this.view) this.#finishTyping();
-      this.#refresh(oldView !== this.view ? "" : undefined);
+      const ready = this.view === "rooms" && this.#waitingForRoomFocus && this.#firstJoinable();
+      if (ready || oldView !== this.view) this.#waitingForRoomFocus = false;
+      this.#refresh(ready || oldView !== this.view ? "" : undefined);
     }
 
     const ended = shell.tableEnded;
@@ -255,9 +260,18 @@ export class VisitScreen extends KitScreen {
     this.shell.menuChanged?.();
   }
 
+  #firstJoinable() {
+    if (this.#unavailable()) return null;
+    const rooms = this.#rooms ?? [];
+    const listed = this.#inlineDirectory(this.#frame) ? rooms.filter((r) => !r.everyone).slice(0, this.#pageSize()) : [];
+    const room = rooms.find((r) => r.code === EVERYONE && r.flies < MAX_FLIES) ??
+      rooms.find((r) => r.everyone && r.flies < MAX_FLIES) ?? listed.find((r) => !r.locked && r.flies < MAX_FLIES);
+    return room ? `room:${room.code}` : null;
+  }
+
   #defaultFocus() {
     switch (this.view) {
-      case "rooms": return "new";
+      case "rooms": return this.#firstJoinable() ?? "new";
       case "directory": return this.#rows[0] ?? "back";
       case "new": return "name";
       case "code": return `key:${DIGITS[0]}`;
@@ -346,7 +360,7 @@ export class VisitScreen extends KitScreen {
     this.#directoryPage = Math.min(this.#directoryPage, Math.max(0, Math.ceil(directory.length / perPage) - 1));
     this.#label(status === "version" ? "Update needed" : status === "stale" ? "Reconnecting…" :
       unavailable ? "Room server offline" : !this.#rooms ? "Finding public tables…" :
-      !directory.length ? "No public tables yet" : this.view === "directory" ? "" : "Public tables");
+      !directory.length ? "No player-made tables listed" : this.view === "directory" ? "" : "Public tables");
     if (unavailable) return;
     for (const room of directory.slice(this.#directoryPage * perPage, (this.#directoryPage + 1) * perPage)) this.#listed(room);
     this.#pager(this.#directoryPage, directory.length, (page) => {
@@ -677,6 +691,7 @@ export class VisitScreen extends KitScreen {
   }
 
   override press(button: RemoteButton, repeat: boolean) {
+    this.#waitingForRoomFocus = false;
     if (this.#dialog.isOpen) { this.#dialog.press(button, repeat); return; }
     if (button === "back" && !repeat) { this.backVisit(); return; }
     const before = this.focusedId;
@@ -697,6 +712,7 @@ export class VisitScreen extends KitScreen {
   }
 
   override point(point: Point) {
+    if (point.type === "down") this.#waitingForRoomFocus = false;
     if (this.#dialog.isOpen) this.#dialog.point(point);
     else super.point(point);
   }
@@ -713,6 +729,7 @@ export class VisitScreen extends KitScreen {
   }
 
   focusItem(id: string) {
+    this.#waitingForRoomFocus = false;
     const target = this.#controls.get(id);
     if (!target?.focusable || this.#dialog.isOpen) return;
     this.surface.focusOn(target);

@@ -192,24 +192,18 @@ try {
   await press("Escape");
   await waitFor(page, "screen=settings");
 
-  step("Settings opens iCloud and transfer, where the followed fly can be exported");
+  step("Settings opens Fly Transfer, where the followed fly can be exported");
   await settingsRow(page, "about", "sync");
   await press("Enter");
   await waitFor(page, "screen=sync,stack=home>settings>sync");
   const clickSync = async (id: string) => {
-    const index = await page.evaluate((id) => {
-      const game = (globalThis as unknown as { __fly: Game }).__fly;
-      return game.screens.sync.menu.items.findIndex((item) => item.id === id);
-    }, id);
-    assert.ok(index >= 0, `Sync offers ${id}`);
-    const p = await canvasPoint(page, await targetOf(page, "row", index));
+    const p = await canvasPoint(page, await targetOf(page, `kit:${id}`));
     await page.mouse.click(p.x, p.y);
     await waitForGameTime(page, 0.15);
   };
   await clickSync("transfer-open");
   await clickSync("transfer-make");
-  await page.waitForFunction(() =>
-    (globalThis as unknown as { __fly: Game }).__fly.screens.sync.menu.items.some(({ id }) => id === "transfer-file"));
+  await targetOf(page, "kit:transfer-file");
   await press("Escape");
   await waitFor(page, "screen=sync");
   await press("Escape");
