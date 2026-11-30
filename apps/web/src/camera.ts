@@ -247,9 +247,15 @@ export class CameraDirector {
       const preferred = Math.max(32, Math.min(95, span * 0.37));
       // Preserve a close view where it still fits, and leave room for wings and movement.
       zoom = Math.min(span * 0.62, Math.max(size, preferred)) / size;
-      zoom = Math.min(this.#rig.building ? 2.5 : 16, zoom);
-      x = (2 * free.x + free.w) / width - 1 - 2 * eye.x * pixels * zoom / width;
-      y = 1 - (2 * free.y + free.h) / height - 2 * eye.y * pixels * zoom / height;
+      const building = this.#rig.building;
+      zoom = Math.min(building ? 1.8 : 16, zoom);
+      const flyX = eye.x * pixels * zoom;
+      const flyY = eye.y * pixels * zoom;
+      // In Build keep nearby cells steady as the fly strolls through them.
+      const slackX = building ? free.w * 0.2 : 0;
+      const slackY = building ? free.h * 0.2 : 0;
+      x = (2 * (free.x - flyX + THREE.MathUtils.clamp(flyX, -slackX, slackX)) + free.w) / width - 1;
+      y = 1 - (2 * (free.y + flyY - THREE.MathUtils.clamp(flyY, -slackY, slackY)) + free.h) / height;
     }
     this.#frameX += (x - this.#frameX) * step;
     this.#frameY += (y - this.#frameY) * step;

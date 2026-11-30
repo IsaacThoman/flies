@@ -1376,7 +1376,7 @@ export class Game implements Shell {
     this.#letGo();
     this.#beforeBuild = this.hands.tool;
     this.hands.chooseTool(BUILD_TOOL);
-    this.director.enterBuild(this.life.body.position);
+    this.director.enterBuild(this.hands.pointer);
     this.#buildHover = true;
     this.#buildUnlocks = -1;
     this.#offerBuild();

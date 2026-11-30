@@ -16,7 +16,7 @@ import { LESSON_SMELLS } from "../../lessons/catalog.ts";
 import type { LessonRun } from "../../lessons/run.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 import { KitScreen } from "../shell/screen.ts";
-import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
+import { safeRect, sheetWidth } from "../layout.ts";
 import { SmellRow, smellPercent, smellRowGauges } from "../smell-row.ts";
 import { STRINGS } from "../strings.ts";
 import type { Shell } from "./types.ts";
@@ -150,8 +150,7 @@ export class LessonResultScreen extends KitScreen {
   layout(frame: Frame) {
     this.#frame = frame;
     const { a, upright, margin, w, x } = lessonResultLayout(frame);
-    const maximum = upright ? sheetHeight(a.h, margin, Infinity) : a.h - 2 * margin;
-    const h = Math.min(maximum, 58 + LEGEND + ROW + STATUS + (this.#linked.length ? 22 + this.#linked.length * (SMALL_ROW + 6) : 0) + 34 + 62);
+    const h = Math.min(a.h - 2 * margin, 58 + LEGEND + ROW + STATUS + (this.#linked.length ? 22 + this.#linked.length * (SMALL_ROW + 6) : 0) + 34 + 62);
     const y = upright ? a.y + a.h - h - margin : a.y + (a.h - h) / 2;
     this.#panel.place(x, y, w, h);
     const inner = w - 2 * SPACE.lg;

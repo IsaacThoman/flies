@@ -84,7 +84,7 @@ function paneBounds(frame: Frame) {
   const short = safe.h < 370;
   const upright = safe.w < safe.h * 0.9;
   const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : sheetWidth(safe.w, margin, short ? 522 : 494);
-  const narrow = w < 420;
+  const narrow = upright && w < 445;
   const h = upright ? sheetHeight(safe.h, margin, 548) : Math.max(1, Math.min(408, safe.h - 2 * margin));
   const x = upright ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
   const y = upright ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
