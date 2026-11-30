@@ -89,6 +89,12 @@ export type SharedTable = { readonly others: readonly Readonly<Vec3>[]; readonly
 
 /** What the place does to the fly this frame, all through its senses. */
 export type Felt = {
+  /** Kept separately from blended touch, so a contact can be attributed to its source. */
+  rain?: boolean;
+  leaf?: boolean;
+  shadow?: boolean;
+  /** Feather contact kept separate from ambient weather and other players' hands. */
+  featherFace?: boolean;
   /** The air's own velocity at the fly, mm/s (a gust): felt as wind, and it carries the fly in flight as a puff does. */
   air: Vec3;
   /** Something landing on it (a raindrop) this frame, where and how hard: felt as touch there. */

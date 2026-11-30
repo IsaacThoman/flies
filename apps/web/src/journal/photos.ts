@@ -9,8 +9,8 @@
 
 import type { Picture } from "./capture.ts";
 import { Photographer, pictureSize } from "./capture.ts";
-import { Moments } from "./moments.ts";
-import type { Lived, Moment } from "./moments.ts";
+import type { Life } from "../life.ts";
+import type { Moment } from "./moments.ts";
 import { Journal, SMALL } from "./store.ts";
 import type { Keeping, Shelf } from "./store.ts";
 
@@ -22,22 +22,21 @@ export const ARRIVAL_WAIT = 60;
 /** The player's photos waiting for a frame, at most. */
 const OWN_QUEUE = 2;
 
-type Pending = { moment: Moment; at: number; place: string; due: number; until: number };
+type Pending = { moment: Moment; at: number; place: string; due: number; until: number; target: Life | null; onPicture?: (id: string) => void };
 
 /** What `wants` says of this frame: take the player's photo, a first's, or nothing. */
 export type Shot = "own" | "moment" | null;
 
 export class Photos {
+  /** The followed fly owns this local album, including pictures of companions. */
+  readonly album: string;
   journal: Journal | null = null;
   keeping: Keeping = SMALL;
-  #moments: Moments | null = null;
   #photographer: Photographer | null = null;
-  readonly #found: Moment[] = [];
   readonly #pending: Pending[] = [];
-  /** Arrivals before the journal was open, to be had once it is. */
-  readonly #arrivals: { place: string; name: string; time: number }[] = [];
   #own = 0;
   #shooting: Shot = null;
+  #shootingMoment = -1;
   /** Seconds since the player's last photo was taken, for the flash. */
   sinceShutter = Infinity;
   /** The player's photos taken, and firsts kept, since launch. */
@@ -45,40 +44,26 @@ export class Photos {
   kept = 0;
 
   /** Opens the journal kept on `shelf` for `fly`. */
-  constructor(where: Promise<{ shelf: Shelf; keeping: Keeping }>, fly: string) {
+  constructor(where: Promise<{ shelf: Shelf; keeping: Keeping }>, fly: string, onOpen?: (journal: Journal) => void) {
+    this.album = fly;
     void where
       .then(async ({ shelf, keeping }) => {
         this.keeping = keeping;
         this.journal = await Journal.open(shelf, fly, keeping.budget);
-        this.#moments = new Moments(this.journal.entries.map((e) => e.key).filter((k) => k));
         this.#photographer = new Photographer(keeping.quality);
-        for (const a of this.#arrivals.splice(0)) this.arrived(a.place, a.name, a.time);
+        onOpen?.(this.journal);
       })
       .catch((error: unknown) => console.warn("The journal couldn't be opened", error));
   }
 
-  /** Once a frame, after the followed fly's life has stepped `dt` (game time `time`, in `place`): its firsts, if it has any. */
-  watch(life: Lived, dt: number, time: number, place: string) {
-    const moments = this.#moments;
-    if (!moments) return;
-    const found = this.#found;
-    moments.watch(life, dt, found);
-    if (!found.length) return;
-    for (const moment of found) this.#pending.push({ moment, at: Date.now(), place, due: time, until: time + MOMENT_WAIT });
-    found.length = 0;
-  }
-
-  /** The fly is somewhere (at launch, or carried there): the first time, a first visit, pictured once it has been seen there a moment. */
-  arrived(place: string, name: string, time: number) {
-    const moments = this.#moments;
-    if (!moments) {
-      this.#arrivals.push({ place, name, time });
-      return;
-    }
-    const found = this.#found;
-    moments.arrived(place, name, found);
-    for (const moment of found) this.#pending.push({ moment, at: Date.now(), place, due: time + ARRIVAL_DELAY, until: time + ARRIVAL_WAIT });
-    found.length = 0;
+  /** A sighting is already kept by its observer. Only the picture waits for a frame. */
+  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string) => void) {
+    const arrival = moment.kind === "place";
+    this.#pending.push({
+      moment, at, place, target, onPicture,
+      due: time + (arrival ? ARRIVAL_DELAY : 0),
+      until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
+    });
   }
 
   /** The player takes a photo: false when it can't be (no journal yet, or photos still waiting). */
@@ -94,7 +79,7 @@ export class Photos {
    * fly well (`good`, asked only then). Its firsts out of time are kept
    * without a picture. Once a frame: it allocates nothing.
    */
-  wants(time: number, good: () => boolean): Shot {
+  wants(time: number, place: string, good: (target: Life | null) => boolean): Shot {
     this.#shooting = null;
     const pending = this.#pending;
     if (!pending.length && !this.#own) return null;
@@ -102,15 +87,19 @@ export class Photos {
     if (!this.#photographer || this.#photographer.busy) return null;
     if (this.#own > 0) this.#shooting = "own";
     else {
-      let due = false;
-      for (let i = 0; i < pending.length && !due; i++) due = pending[i].due <= time;
-      if (due && good()) this.#shooting = "moment";
+      for (let i = 0; i < pending.length; i++) {
+        const p = pending[i];
+        if (p.due > time || p.place !== place || !good(p.target)) continue;
+        this.#shootingMoment = i;
+        this.#shooting = "moment";
+        break;
+      }
     }
     return this.#shooting;
   }
 
   /** After the world is drawn, before anything over it: takes the picture `wants` asked for, of the frame (`width` by `height` pixels, shown at `aspect`). */
-  shoot(renderer: Parameters<Photographer["take"]>[0], width: number, height: number, aspect: number, time: number, place: string) {
+  shoot(renderer: Parameters<Photographer["take"]>[0], width: number, height: number, aspect: number, place: string) {
     const shot = this.#shooting;
     const photographer = this.#photographer;
     this.#shooting = null;
@@ -125,11 +114,9 @@ export class Photos {
       });
       return;
     }
-    const i = this.#pending.findIndex((p) => p.due <= time);
-    if (i < 0) return;
-    const [p] = this.#pending.splice(i, 1);
+    const [p] = this.#pending.splice(this.#shootingMoment, 1);
     const { w, h } = pictureSize(aspect, this.keeping.auto);
-    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, false));
+    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, false, p.onPicture));
   }
 
   /** Once a frame: a little more of a picture encoded. */
@@ -168,11 +155,12 @@ export class Photos {
     }
   }
 
-  async #keep(what: { kind: Moment["kind"] | "photo"; key: string; label: string; at: number; place: string }, picture: Picture | null, own: boolean) {
+  async #keep(what: { kind: Moment["kind"] | "photo"; key: string; label: string; at: number; place: string }, picture: Picture | null, own: boolean, onPicture?: (id: string) => void) {
     const journal = this.journal;
     if (!journal) return;
     const kept = await journal.add({ ...what, picture });
     if (!kept) return;
+    if (kept.size) onPicture?.(kept.id);
     if (own) this.taken++;
     else this.kept++;
   }

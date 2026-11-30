@@ -64,7 +64,7 @@ export const LARGE: Keeping = { budget: { chars: 8_000_000, pictures: 240 }, aut
 export const journalKey = (fly: string) => `flies.journal.${fly}`;
 const pictureKey = (journal: string, id: string) => `${journal}/${id}`;
 
-const KINDS: readonly EntryKind[] = ["flight", "meal", "groom", "climb", "escape", "sleep", "place", "photo"];
+const KINDS: readonly EntryKind[] = ["flight", "meal", "groom", "climb", "escape", "sleep", "place", "notebook", "photo"];
 const JPEG = "data:image/jpeg;base64,";
 const ID = /^[a-z0-9]{1,24}$/;
 

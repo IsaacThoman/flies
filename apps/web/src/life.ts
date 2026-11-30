@@ -76,6 +76,13 @@ export class Life {
   activity: Activity = "waiting";
   /** Eating this frame. */
   eating = false;
+  /** Sweet food accepted for this fly by the pantry this step. */
+  sweetBite: Food | null = null;
+  /** Ground travel and its support transition, before any crowd shove. */
+  walkedStep = 0;
+  walkedOnto = -1;
+  /** Changes across set-downs even if the support index stays the same. */
+  placement = 0;
   /**
    * Whether its steps move the pantry on (patches filling again): a pantry
    * shared by several flies this device lives is moved on once a frame, by
@@ -84,12 +91,14 @@ export class Life {
   tendsPantry = true;
   #forces: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
   #wasEating = false;
+  #supportPlace: Place;
   #sugar = 0;
   #proboscis = 0;
   readonly #sent: BrainSenses = { loomLeft: 0, loomRight: 0, touch: 0, bumpLeft: 0, bumpRight: 0, wind: 0, sweet: 0, grounded: true, maleTaste: 0, wingbeat: 0, bitter: 0, water: 0, legsLeft: 0, legsRight: 0 };
 
   constructor(world: World, brain: BrainDriver) {
     this.world = world;
+    this.#supportPlace = world.place;
     this.brain = brain;
     this.pantry = new Pantry(world, world.place.patches);
     this.body = new FlyBody(world, world.place.start);
@@ -141,6 +150,7 @@ export class Life {
     this.body.place(x, z, yaw, y);
     this.eating = false;
     this.#wasEating = false;
+    this.placement++;
   }
 
   get intent(): Intent {
@@ -225,16 +235,24 @@ export class Life {
     forces.meal = intent.feeding && food && (food.sweet > 0 || food.water > 0) ? food : null;
     const { x, y, z } = body.position;
     const wasOnFeet = body.onFeet;
+    const solid = body.surface.solid;
+    const sameSupports = this.#supportPlace === this.world.place;
+    this.#supportPlace = this.world.place;
     body.step(intent, forces, dt);
+    const grounded = wasOnFeet && body.onFeet;
+    const moved = grounded ? Math.hypot(body.position.x - x, body.position.y - y, body.position.z - z) : 0;
+    this.walkedStep = Math.abs(body.groundSpeed) > 0.2 ? moved : 0;
+    this.walkedOnto = sameSupports && this.walkedStep > 0 && body.surface.solid !== solid ? body.surface.solid : -1;
     this.crowd.resolve(body, dt);
     if (body.events.jumped) this.takeOffs++;
     // A courting male extends the wing nearer the one he courts.
     if (intent.singing) this.songSide = this.crowd.sideOf(body) || this.songSide;
     // On its feet before and after: a take-off's leap and a landing aren't walking.
-    if (wasOnFeet && body.onFeet) this.walked += Math.hypot(body.position.x - x, body.position.y - y, body.position.z - z);
+    if (grounded) this.walked += this.crowd.touch > 0 ? Math.hypot(body.position.x - x, body.position.y - y, body.position.z - z) : moved;
 
     // Eating, or drinking: the brain wants to feed, and its mouthparts are on something sweet or on water.
     this.eating = false;
+    this.sweetBite = null;
     let water = 0;
     if (intent.feeding && food && (food.sweet > 0 || food.water > 0) && body.onFeet && this.senses.tasting.byMouth) {
       const before = food.amount;
@@ -242,6 +260,7 @@ export class Life {
       this.feed(bite, bite * food.sweet);
       // What it drank is what its bite took, here and now: a table's account of it (feed) carries sugar alone.
       water = (before - food.amount) * food.water;
+      if (bite > 0 && food.sweet > 0) this.sweetBite = food;
       this.eating = true;
     }
     this.hunger.step(dt, this.#sugar);

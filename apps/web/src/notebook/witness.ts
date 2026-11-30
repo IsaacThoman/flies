@@ -1,0 +1,80 @@
+import type { Photos } from "../journal/photos.ts";
+import { Moments } from "../journal/moments.ts";
+import type { Moment } from "../journal/moments.ts";
+import type { Life } from "../life.ts";
+import { placeInfo } from "../places/catalog.ts";
+import type { PlaceId } from "../places/catalog.ts";
+import { entryForMoment } from "./catalog.ts";
+import type { NotebookEntry } from "./catalog.ts";
+import { NotebookObserver } from "./observer.ts";
+import type { NotebookContext } from "./observer.ts";
+import type { Notebook } from "./notebook.ts";
+
+/** Each local fly keeps its own observation windows. The notebook credits the earliest witness. */
+export class Witness {
+  readonly #moments: Moments;
+  readonly #found: Moment[] = [];
+  readonly #observer = new NotebookObserver();
+  readonly #notebook: Notebook;
+  readonly #photos: Photos;
+  readonly #life: Life;
+  readonly #fly: string;
+  readonly #followed: boolean;
+  #at = 0;
+  #time = 0;
+  #place: PlaceId = "picnic";
+  readonly #emit = (entry: NotebookEntry) => this.note(entry, this.#at, this.#time, this.#place);
+
+  constructor(notebook: Notebook, photos: Photos, life: Life, fly: string, followed: boolean, had: Iterable<string> = []) {
+    this.#notebook = notebook;
+    this.#photos = photos;
+    this.#life = life;
+    this.#fly = fly;
+    this.#followed = followed;
+    this.#moments = new Moments(had);
+  }
+
+  watch(context: NotebookContext, dt: number, at: number, time: number) {
+    this.#moments.watch(this.#life, dt, this.#found);
+    this.#keepMoments(at, time, context.place);
+    this.#at = at;
+    this.#time = time;
+    this.#place = context.place;
+    this.#observer.watch(this.#life, context, dt, this.#emit);
+  }
+
+  arrived(place: PlaceId, at: number, time: number) {
+    this.#moments.arrived(place, placeInfo(place).name, this.#found);
+    this.#keepMoments(at, time, place);
+  }
+
+  note(entry: NotebookEntry, at: number, time: number, place: PlaceId) {
+    this.#keep(entry, at, time, place);
+  }
+
+  #keepMoments(at: number, time: number, place: PlaceId) {
+    for (let i = 0; i < this.#found.length; i++) {
+      const moment = this.#found[i];
+      this.#keep(entryForMoment(moment.key), at, time, place, moment);
+    }
+    this.#found.length = 0;
+  }
+
+  #keep(entry: NotebookEntry | undefined, at: number, time: number, place: PlaceId, moment?: Moment) {
+    const fly = this.#fly;
+    const notebook = this.#notebook;
+    const granted = entry && notebook.grant(entry.id, at, fly, place);
+    const photos = this.#photos;
+    const onPicture = entry && granted ? (id: string) => notebook.linkPicture(entry.id, fly, at, [photos.album, id]) : undefined;
+    if (moment && this.#followed) {
+      // Older journals still keep their own first per food, including grouped meals.
+      photos.record(moment, at, time, place, null, onPicture);
+    } else if (entry && granted) {
+      photos.record(
+        { kind: moment?.kind === "place" ? "place" : "notebook", key: `notebook:${entry.id}`, label: entry.name },
+        at, time, place, this.#followed ? null : this.#life,
+        onPicture,
+      );
+    }
+  }
+}

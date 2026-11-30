@@ -374,6 +374,20 @@ Play/Pause, or the button at the top left), with the fly living on behind it.
 It has **Play**, **Watch** (the screensaver straight away), **Settings**,
 **Online** (where it can be), **Journal** and **About**.
 
+## Notebook
+
+The notebook records the first time one of your flies does or encounters
+something, from taking a bite to landing on a high perch. Each entry records
+when it happened, which fly witnessed it and where. Each sighting comes from
+what actually happened in the fly's life or surroundings. A well-framed
+journal picture can become part of the entry.
+Meal entries require a sweet bite attributable to one fly. Shared tables
+with confirmed food receipts account for bites across the whole device.
+
+Sightings earn stamps and unlock foods, building pieces and places. Each
+local day offers up to three unseen sightings suited to where and when you
+start watching. Rare sightings are optional for unlocks.
+
 ## Journal
 
 **Journal** (`apps/web/src/ui/screens/journal.ts`) is the fly's pictures,
