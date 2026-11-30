@@ -453,7 +453,8 @@ export class Gallery {
     const playSample = (rare: boolean) => {
       const x = (effectW - PRINT_W) / 2;
       const y = (effectH - PRINT_H) / 2;
-      sample.size = Math.min(rare ? RARE_SCALE : 1, effectH / (PRINT_H + 26));
+      const fit = Math.min(1, effectW / ((PRINT_W + 26) * RARE_SCALE), effectH / ((PRINT_H + 26) * RARE_SCALE));
+      sample.size = fit * (rare ? RARE_SCALE : 1);
       if (rare) sample.play(WORDS.printCaption, "act-flying", null, null, null, 0,
         { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { rare: true });
       else sample.play(STRINGS.food.honey, "food-honey", null, "stamp-today", null, 0,
