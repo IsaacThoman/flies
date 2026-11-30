@@ -646,7 +646,11 @@ try {
   failed = true;
   console.error("failed:", error instanceof Error ? error.message : error);
   for (const [i, t] of tabs.entries()) {
-    if (!t.page.isClosed()) console.error(`tab ${i} state:`, JSON.stringify(await readState(t.page).catch(() => ({}))));
+    if (!t.page.isClosed()) {
+      console.error(`tab ${i} state:`, JSON.stringify(await readState(t.page).catch(() => ({}))));
+      const brainError = await fly<string | null>(t.page, "g.life.brain.error").catch(() => null);
+      if (brainError) console.error(`tab ${i} brain error: ${brainError}`);
+    }
     if (t.errors.length) console.error(`tab ${i} page errors:\n` + t.errors.join("\n"));
   }
 } finally {

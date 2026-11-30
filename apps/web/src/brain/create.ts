@@ -34,6 +34,20 @@ export function workerEngine(search: string, supported = wasmBrainSupported()): 
   return supported ? "wasm" : "typescript";
 }
 
+let watchdogId = 0;
+
+/** Chromium queues self-posted messages with worker replies, which input and rendering can delay. */
+function afterWorkerMessages(check: () => void) {
+  const id = `fly-brain-watchdog-${++watchdogId}`;
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== window || event.data !== id) return;
+    window.removeEventListener("message", onMessage);
+    check();
+  };
+  window.addEventListener("message", onMessage);
+  window.postMessage(id, "*");
+}
+
 const createWorker: BrainWorkerFactory = (onMessage, onError) => {
   if (typeof Worker === "undefined") throw new Error("This browser can't run the fly's brain in the background (Worker is not defined).");
   const worker = new Worker(new URL("./brain.worker.ts", import.meta.url), { type: "module", name: "fly-brain" });
@@ -46,6 +60,7 @@ const createWorker: BrainWorkerFactory = (onMessage, onError) => {
   return {
     post: (request, transfer) => transfer ? worker.postMessage(request, transfer) : worker.postMessage(request),
     terminate: () => worker.terminate(),
+    afterMessages: afterWorkerMessages,
   };
 };
 
