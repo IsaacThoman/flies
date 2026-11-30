@@ -12,7 +12,7 @@ import { IconBubble } from "./bubble.ts";
 import { LabelPill } from "./pill.ts";
 
 export type CarouselItem = { id: string; icon: IconId; label: string; tint?: Rgb };
-export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number; strip?: boolean };
+export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number; strip?: boolean; peek?: boolean };
 
 type Slot = { bubble: IconBubble; hit: Target; label: LabelPill | null };
 
@@ -20,6 +20,7 @@ export class Carousel extends Widget {
   readonly #slots: Slot[] = [];
   readonly #neighbours: number;
   readonly #strip: boolean;
+  readonly #peek: boolean;
   #items: readonly CarouselItem[] = [];
   #index = -1;
   #pitch = 0;
@@ -31,6 +32,7 @@ export class Carousel extends Widget {
   constructor(surface: Surface, id: string, options: CarouselOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#strip = options.strip ?? false;
+    this.#peek = this.#strip && (options.peek ?? false);
     if (this.#strip) this.root.motion().dx.tune(MOTION.spring.response, MOTION.spring.damping);
     this.#neighbours = Math.max(0, Math.trunc(options.visible ?? 1));
     this.setItems(options.items, options.index);
@@ -140,7 +142,11 @@ export class Carousel extends Widget {
   }
 
   #position(snap: boolean) {
-    const capacity = Math.min(this.#items.length, 1 + 2 * this.#neighbours, Math.max(1, Math.floor((this.#width + SPACE.xs) / (this.#pitch || 1))));
+    const fits = Math.min(this.#items.length, 1 + 2 * this.#neighbours, Math.max(1, Math.floor((this.#width + SPACE.xs) / (this.#pitch || 1))));
+    // Reserve a little space for the next pieces beyond the visible window.
+    const capacity = this.#peek && this.#items.length > fits && fits >= 3 ? fits - 1 : fits;
+    const free = (this.#width - (capacity - 1) * this.#pitch - this.root.w) / 2;
+    const peekScale = Math.min(0.56, (free - 2 * SPACE.xs) / Math.max(1, this.root.w));
     const start = this.#strip ? Math.max(0, Math.min(this.#index - Math.floor(capacity / 2), this.#items.length - capacity)) : 0;
     if (this.#strip) {
       // Keep the first and last pages filled as the focus moves away from the centre.
@@ -154,10 +160,12 @@ export class Carousel extends Widget {
       const root = bubble.root;
       const offset = i - this.#index;
       const distance = Math.abs(offset);
-      const x = offset * this.#pitch;
-      const scale = distance === 0 ? 1 : this.#strip ? 0.88 : distance === 1 ? 0.72 : 0.6;
+      const peek = this.#peek && peekScale >= 0.32 && (i === start - 1 || i === start + capacity);
+      const inset = this.#pitch - (this.root.w * (1 + peekScale) / 2 + SPACE.xs);
+      const x = offset * this.#pitch - (peek ? Math.sign(offset) * inset : 0);
+      const scale = distance === 0 ? 1 : peek ? peekScale : this.#strip ? 0.88 : distance === 1 ? 0.72 : 0.6;
       const visible = this.#strip ? i >= start && i < start + capacity : distance <= this.#neighbours && this.#pitch > 0;
-      const opacity = distance === 0 ? 1 : !visible ? 0 : this.#strip ? 0.94 : 0.55 / distance;
+      const opacity = distance === 0 ? 1 : peek ? 0.65 : !visible ? 0 : this.#strip ? 0.94 : 0.55 / distance;
       bubble.glass.tint(...(this.#items[i].tint ?? (offset === 0 ? GLASS.chosen : GLASS.body)));
       const m = root.motion();
       if (snap) {

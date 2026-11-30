@@ -3,12 +3,12 @@
 // synapses as they are now, before and after side by side. The one line of
 // explanation is the fly book's: "Smell-linked wiring changes." Smells that
 // share Kenyon cells with it move too, and those that did are shown under it,
-// smaller. A change too small to see says so, with its numbers, and none
+// smaller. A change too small to see says so, and none
 // says there was none. Nothing here says what the fly will do next. Until
 // the brain has answered, the card can't be put away: what it is waiting
 // for is the point of the lesson.
 
-import { Button, LabelPill, Panel, SPACE, Sparkle, TYPE, slideIn, write } from "@fly/ui";
+import { Button, Panel, SPACE, Sparkle, TYPE, slideIn, write } from "@fly/ui";
 import type { Card, Kit, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -17,7 +17,7 @@ import type { LessonRun } from "../../lessons/run.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 import { KitScreen } from "../shell/screen.ts";
 import { safeRect } from "../layout.ts";
-import { SmellRow, smellPercent, smellRowGauges } from "../smell-row.ts";
+import { SmellRow, roundedSmellPercent, smellRowGauges } from "../smell-row.ts";
 import { STRINGS } from "../strings.ts";
 import type { Shell } from "./types.ts";
 
@@ -42,13 +42,12 @@ export function taughtChange(run: Pick<LessonRun, "kind" | "reading">): number |
   return a == null || b == null ? null : b - a;
 }
 
-/** What the card says of the taught reading's change: none, a tiny one with its size in points, or nothing (the numbers say it). */
+/** A small change can remain visible even when the rounded numbers agree. */
 export function changeWords(change: number | null): string | null {
   if (change === null) return null;
   if (change === 0) return WORDS.none;
   if (Math.abs(change) >= TINY) return null;
-  const points = change * 100;
-  return `${WORDS.tiny}, ${points > 0 ? "+" : "−"}${Math.abs(points).toFixed(2)}%`;
+  return WORDS.tiny;
 }
 
 /** The other smells whose reading moved, most first. */
@@ -94,7 +93,8 @@ export class LessonResultScreen extends KitScreen {
   readonly #rows: Map<string, SmellRow> = new Map();
   readonly #also: Card;
   readonly #note: Card;
-  readonly #status: LabelPill;
+  readonly #status: Card;
+  #statusText: string = WORDS.reading;
   readonly #again: Button;
   readonly #done: Button;
   readonly #sparkle: Sparkle;
@@ -119,18 +119,20 @@ export class LessonResultScreen extends KitScreen {
     this.#legend = layer.card("lesson:legend", 1, 1, (g, w, h) => {
       const { name, gauge } = smellRowGauges(w, ROW, true);
       write(g, STRINGS.flyBook.sweet, name + gauge / 2, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
-      write(g, STRINGS.flyBook.fright, name + gauge * 1.5, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
+      write(g, STRINGS.lessons.ball, name + gauge * 1.5, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
     }, pane);
     this.#plus.hittable = this.#legend.hittable = false;
     for (const smell of LESSON_SMELLS) {
-      const row = new SmellRow(this.surface, `lesson-row:${smell.smell}`, smell, pane);
+      const row = new SmellRow(this.surface, `lesson-row:${smell.smell}`, smell, pane, STRINGS.lessons.ball);
       row.root.visible = false;
       this.#rows.set(smell.smell, row);
     }
     this.#also = layer.card("lesson:also", 1, 1, (g, w, h) => write(g, WORDS.linked, 0, h / 2, { size: TYPE.min, ink: "soft", width: w }), pane);
-    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.flyBook.memoryExplanation, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
+    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.memoryWiring, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
     this.#also.hittable = this.#note.hittable = false;
-    this.#status = new LabelPill(kit, this.id, "status", pane, WORDS.reading);
+    this.#status = layer.card("lesson:status", 1, 1, (g, w, h) =>
+      write(g, this.#statusText, w / 2, h / 2, { size: TYPE.label, align: "center", ink: "soft", width: w }), pane);
+    this.#status.hittable = false;
     this.#again = new Button(this.surface, "lesson-again", { label: WORDS.again }, pane);
     this.#again.onActivate = () => host.again();
     this.#done = new Button(this.surface, "lesson-done", { label: WORDS.done, primary: true }, pane);
@@ -150,16 +152,33 @@ export class LessonResultScreen extends KitScreen {
   layout(frame: Frame) {
     this.#frame = frame;
     const { a, upright, margin, w, x } = lessonResultLayout(frame);
-    const h = Math.min(a.h - 2 * margin, 58 + LEGEND + ROW + STATUS + (this.#linked.length ? 22 + this.#linked.length * (SMALL_ROW + 6) : 0) + 34 + 62);
+    const linked = this.#linked.length;
+    const room = a.h - 2 * margin;
+    const full = 58 + LEGEND + ROW + STATUS + (linked ? 22 + linked * (SMALL_ROW + 6) : 0) + 34 + 62;
+    const compact = !upright && full > room;
+    const columns = compact && linked > 1 ? 2 : 1;
+    const header = compact ? 42 : 58;
+    const rowHeight = compact ? 36 : ROW;
+    const status = compact ? 22 : STATUS;
+    const linkedHeader = compact ? 16 : 22;
+    const linkedGap = compact ? 4 : 6;
+    const note = compact ? 20 : 34;
+    const footer = compact ? 46 : 62;
+    const fixed = header + LEGEND + rowHeight + status + (linked ? linkedHeader : 0) + note + footer;
+    const rows = Math.ceil(linked / columns);
+    const linkedHeight = compact && rows ? Math.min(31, Math.max(20, (room - fixed) / rows - linkedGap)) : SMALL_ROW;
+    const h = Math.min(room, fixed + rows * (linkedHeight + linkedGap));
     const y = upright ? a.y + a.h - h - margin : a.y + (a.h - h) / 2;
     this.#panel.place(x, y, w, h);
     const inner = w - 2 * SPACE.lg;
     const cx = w / 2;
-    this.#icon.place(cx - 9 - 40, 10, 40, 40);
-    this.#plus.place(cx - 9, 10, 18, 40);
-    this.#kindIcon.place(cx + 9, 10, 40, 40);
-    this.#complete.place(cx + 9 + 40 + SPACE.sm, 18, 24, 24);
-    let top = 58;
+    const icon = compact ? 30 : 40;
+    const iconY = (header - icon) / 2;
+    this.#icon.place(cx - 9 - icon, iconY, icon, icon);
+    this.#plus.place(cx - 9, iconY, 18, icon);
+    this.#kindIcon.place(cx + 9, iconY, icon, icon);
+    this.#complete.place(cx + 9 + icon + SPACE.sm, (header - 24) / 2, 24, 24);
+    let top = header;
     this.kit.layer.resizeCard(this.#legend, inner, LEGEND);
     this.#legend.place(SPACE.lg, top, inner, LEGEND);
     top += LEGEND;
@@ -168,33 +187,40 @@ export class LessonResultScreen extends KitScreen {
     if (main) {
       main.root.visible = true;
       main.root.opacity = 1;
-      main.place(SPACE.lg, top, inner, ROW);
+      main.showValues(true);
+      main.place(SPACE.lg, top, inner, rowHeight);
     }
-    top += ROW;
-    this.#status.placeAt(w / 2, top + 4);
-    top += STATUS;
-    this.#also.visible = this.#linked.length > 0;
-    if (this.#linked.length) {
-      this.kit.layer.resizeCard(this.#also, inner, 18);
-      this.#also.place(SPACE.lg + 4, top, inner, 18);
-      top += 22;
-      for (const smell of this.#linked) {
+    top += rowHeight;
+    this.kit.layer.resizeCard(this.#status, inner, status);
+    this.#status.place(SPACE.lg, top, inner, status);
+    top += status;
+    this.#also.visible = linked > 0;
+    if (linked) {
+      this.kit.layer.resizeCard(this.#also, inner, linkedHeader);
+      this.#also.place(SPACE.lg + 4, top, inner, linkedHeader);
+      top += linkedHeader;
+      const indent = compact ? 0 : 18;
+      const width = (inner - indent - (columns - 1) * linkedGap) / columns;
+      for (const [i, smell] of this.#linked.entries()) {
         const row = this.#rows.get(smell)!;
         row.root.visible = true;
-        // The neighbours are shown gently: smaller, a little faded.
         row.root.opacity = 0.82;
-        row.place(SPACE.lg + 18, top, inner - 18, SMALL_ROW);
-        top += SMALL_ROW + 6;
+        row.showValues(!compact);
+        row.place(SPACE.lg + indent + (i % columns) * (width + linkedGap),
+          top + Math.floor(i / columns) * (linkedHeight + linkedGap), width, linkedHeight);
       }
+      top += rows * (linkedHeight + linkedGap);
     }
-    this.kit.layer.resizeCard(this.#note, inner, 24);
-    this.#note.place(SPACE.lg, top, inner, 24);
+    this.kit.layer.resizeCard(this.#note, inner, note);
+    this.#note.place(SPACE.lg, top, inner, note);
     // Again as wide as its words need, Done the rest, up to a pair of equal buttons.
     const again = Math.min(Button.widthFor(this.kit, { label: WORDS.again }), (inner - SPACE.md) / 2 + 30);
     const done = Math.min(Math.max(again, 150), inner - SPACE.md - again);
     const left = (w - again - SPACE.md - done) / 2;
-    this.#again.place(left, h - 52, again, 40);
-    this.#done.place(left + again + SPACE.md, h - 52, done, 40);
+    const buttonHeight = compact ? 36 : 40;
+    const buttonY = h - (footer + buttonHeight) / 2;
+    this.#again.place(left, buttonY, again, buttonHeight);
+    this.#done.place(left + again + SPACE.md, buttonY, done, buttonHeight);
   }
 
   /** Until the reading is in, nothing puts the card away: Back, Done and Again wait for it. */
@@ -219,15 +245,16 @@ export class LessonResultScreen extends KitScreen {
   get accessBody() {
     const run = this.#run;
     if (!run) return undefined;
-    if (this.#shown !== "after") return WORDS.reading;
+    const timedOut = run.objective.ended === "time";
+    if (this.#shown !== "after") return timedOut ? `${WORDS.timeUp}. ${WORDS.reading}.` : WORDS.reading;
     const line = (smell: string) => {
       const find = (all: readonly SmellMemoryReading[] | null | undefined) => all?.find((r) => r.smell === smell) ?? null;
       const before = find(run.before), after = find(run.after);
       const name = STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell;
-      return `${name}. ${STRINGS.flyBook.sweet} ${smellPercent(before?.sweet ?? null)} to ${smellPercent(after?.sweet ?? null)}. ${STRINGS.flyBook.fright} ${smellPercent(before?.fright ?? null)} to ${smellPercent(after?.fright ?? null)}.`;
+      return `${name}. ${STRINGS.flyBook.sweet} ${roundedSmellPercent(before?.sweet ?? null)} to ${roundedSmellPercent(after?.sweet ?? null)}. ${STRINGS.lessons.ball} ${roundedSmellPercent(before?.fright ?? null)} to ${roundedSmellPercent(after?.fright ?? null)}.`;
     };
-    const status = changeWords(taughtChange(run));
-    return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.flyBook.memoryExplanation].filter(Boolean).join(" ");
+    const status = timedOut ? WORDS.timeUp : changeWords(taughtChange(run));
+    return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.memoryWiring].filter(Boolean).join(" ");
   }
 
   /** What tests read. */
@@ -249,6 +276,8 @@ export class LessonResultScreen extends KitScreen {
     if (run !== this.#run) {
       this.#run = run;
       this.#shown = "none";
+      this.#statusText = run?.objective.ended === "time" ? WORDS.timeUp : WORDS.reading;
+      this.#status.invalidate();
       this.#linked = [];
       if (run) {
         this.#icon.image = this.kit.icon(run.smell.icon);
@@ -263,8 +292,6 @@ export class LessonResultScreen extends KitScreen {
     if (this.#shown === "none" && run.before !== undefined) {
       this.#shown = "before";
       row.set(run.reading("before"), true);
-      this.#status.text = WORDS.reading;
-      this.#status.show(true);
     }
     if (this.#shown !== "after" && run.after !== undefined && run.before !== undefined) {
       this.#shown = "after";
@@ -277,9 +304,9 @@ export class LessonResultScreen extends KitScreen {
       this.#complete.visible = run.objective.ended === "done";
       this.#again.enabled = this.#done.enabled = true;
       const change = taughtChange(run);
-      const status = changeWords(change);
-      this.#status.text = status ?? "";
-      this.#status.show(status !== null);
+      const status = run.objective.ended === "time" ? WORDS.timeUp : changeWords(change);
+      this.#statusText = status ?? "";
+      this.#status.invalidate();
       if (this.#frame) this.layout(this.#frame);
       // A reading that went up, by enough to see, earns a sparkle; one that went back down is shown as plainly as any other number.
       if (change !== null && change >= TINY) {

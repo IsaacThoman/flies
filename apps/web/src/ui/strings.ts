@@ -6,6 +6,7 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const STRINGS = {
+  memoryWiring: "Smell-linked wiring changes.",
   home: {
     fly: "Your fly",
     notebook: "Notebook",
@@ -79,7 +80,6 @@ export const STRINGS = {
     mealMarker: "† Smelled during a meal",
     scentEncountered: "Encountered",
     scentsAtMeal: (scents: string) => `Smelled during a meal: ${scents}`,
-    memoryWiring: "Bars show changes in smell-linked wiring.",
     memoryEmpty: "No smells met yet",
     sweet: "Sugar",
     fright: "Fright",
@@ -123,6 +123,9 @@ export const STRINGS = {
   },
   breeze: { gentle: "Gentle", strong: "Strong" },
   lessons: {
+    ball: "Ball",
+    showValues: "Show values",
+    hideValues: "Hide values",
     opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
     waking: "Waking up",
     atHome: "Not at a table",
@@ -136,6 +139,8 @@ export const STRINGS = {
     walls: "Walls & ramps",
     blueprints: "Blueprints",
     turn: "Turn",
+    pickUp: "Pick up",
+    move: "Move",
     exit: "Back",
     undo: "Undo",
     redo: "Redo",
@@ -368,6 +373,15 @@ export const STRINGS = {
       end: "End lesson",
       kenyon: "Kenyon cells",
     },
+    dropSugar: "Drop sugar at the mark",
+    sendBall: "Send the ball at the mark",
+    waitLand: "Wait for it to land",
+    waitView: "Bring the mark into view",
+    waitBall: "Wait for the ball",
+    ballProgress: (count: number, goal: number) => `${count} of ${goal} ball pairings`,
+    ballCount: (count: number, goal: number) => `Ball pairing counted. ${count} of ${goal}.`,
+    sugarPairing: (count: number) => `Sugar pairing ${count} counted.`,
+    timeUp: "Time’s up",
     hintSweet: "Sugar on the dashes",
     hintFright: "Ball at the dashes",
     linked: "Also moved",

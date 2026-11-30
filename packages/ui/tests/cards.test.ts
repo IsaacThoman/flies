@@ -10,14 +10,117 @@ const DT = 1 / 60;
 const makeCanvas = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
 const noPaint = () => {};
 
-test("the atlas repacks fragmented rows before dropping a picture", () => {
-  const atlas = new Atlas(makeCanvas, 64, 65);
-  for (let i = 0; i < 3; i++) atlas.add(new AtlasImage(`label-${i}`, 13, 7, noPaint));
-  for (let i = 0; i < 3; i++) atlas.add(new AtlasImage(`sheet-${i}`, 45, 48, noPaint));
-  assert.ok(atlas.images.some((image) => image.page < 0), "a label row blocks the third sheet");
-  assert.equal(atlas.draw(), 6);
-  assert.ok(atlas.images.every((image) => image.page >= 0));
-  assert.equal(atlas.draw(), 0, "the atlas stays clean after the content settles");
+test("cards shown with no room repack fragmented rows before being drawn below density", () => {
+  const layer = new UiLayer(makeCanvas, 64, 65);
+  const labels = Array.from({ length: 3 }, (_, i) => layer.card(`label-${i}`, 13, 7, noPaint));
+  const sheets = Array.from({ length: 3 }, (_, i) => layer.card(`sheet-${i}`, 45, 48, noPaint));
+  assert.ok(sheets.some((card) => card.image.page < 0), "a label row blocks the third sheet");
+  layer.update(0);
+  assert.equal(layer.drawn, 6, "every card shown is drawn the same frame");
+  assert.ok([...labels, ...sheets].every((card) => card.image.page >= 0 && card.image.scale === 1));
+  assert.deepEqual(layer.atlas.stats, { evicted: 0, repacks: 1, reduced: 0, lowered: 0, failed: 0 });
+  layer.update(0);
+  assert.equal(layer.drawn, 0, "the atlas stays clean after the content settles");
+});
+
+/** Screens of cards, as the game builds them: all made at once, then one shown at a time. */
+function screens(layer: UiLayer, sizes: [number, number][][]) {
+  return sizes.map((cards, n) => {
+    const root = layer.add(new Group());
+    root.visible = false;
+    const made = cards.map(([w, h], i) =>
+      layer.card(`screen-${n}:${i}`, w, h, (_g, w, h, hits) => hits.add("kit", 0, 0, w, h, 0, 0, `screen-${n}:${i}`), root).place(i * 3, i * 3, w, h));
+    return { root, cards: made };
+  });
+}
+
+function showOnly(layer: UiLayer, all: { root: Group }[], shown: number) {
+  all.forEach((screen, n) => (screen.root.visible = n === shown));
+  layer.update(DT);
+}
+
+test("cards not on screen give their places to ones that are, least recently shown first", () => {
+  // Pages of 64×64 hold two 30-tall cards on each of their two shelves: twelve in all, three screens of four.
+  const layer = new UiLayer(makeCanvas, 64, 64);
+  const all = screens(layer, Array.from({ length: 5 }, () => Array.from({ length: 4 }, (): [number, number] => [30, 30])));
+  assert.equal(all.flatMap((s) => s.cards).filter((card) => card.image.page < 0).length, 8, "the first three screens took every place");
+  for (const n of [0, 1, 2]) showOnly(layer, all, n);
+  showOnly(layer, all, 3);
+  assert.ok(all[3].cards.every((card) => card.image.page >= 0 && !card.image.dirty), "the screen shown is placed and drawn in the frame it shows");
+  assert.ok(all[0].cards.every((card) => card.image.page < 0), "the screen shown longest ago gave its places back");
+  assert.ok([1, 2].every((n) => all[n].cards.every((card) => card.image.page >= 0)), "more recent screens kept theirs");
+  showOnly(layer, all, 4);
+  assert.ok(all[1].cards.every((card) => card.image.page < 0));
+  showOnly(layer, all, 0);
+  assert.ok(all[0].cards.every((card) => card.image.page >= 0 && card.image.draws === 2), "a screen shown again is drawn again");
+  assert.deepEqual(layer.atlas.stats, { evicted: 12, repacks: 0, reduced: 0, lowered: 0, failed: 0 });
+});
+
+test("a thousand screen changes of mixed cards never leave a card on screen unplaced or unpressable", () => {
+  const rand = randomInt(7);
+  const layer = new UiLayer(makeCanvas, 256, 128);
+  // Twelve screens, each alone fitting the three pages, together several times what they hold.
+  const sizes = Array.from({ length: 12 }, () => Array.from({ length: 3 + rand(8) }, (): [number, number] => [8 + rand(120), 6 + rand(50)]));
+  const all = screens(layer, sizes);
+  for (let turn = 0; turn < 1_000; turn++) {
+    const n = rand(all.length);
+    showOnly(layer, all, n);
+    for (const card of all[n].cards) {
+      assert.ok(card.image.page >= 0 && !card.image.dirty, `turn ${turn}: ${card.image.name} isn't drawn`);
+      const hit = layer.hitAt(card.wx + card.w / 2, card.wy + card.h / 2);
+      assert.ok(hit, `turn ${turn}: nothing to press on ${card.image.name}`);
+      assert.equal(hit.hit.id?.startsWith(`screen-${n}:`), true);
+    }
+    // Something comes and goes as a screen does: a card made, used and taken away.
+    if (rand(3) === 0) layer.remove(layer.card("passing", 10 + rand(60), 10 + rand(30), noPaint));
+  }
+  const { stats } = layer.atlas;
+  assert.equal(stats.failed, 0);
+  assert.equal(stats.reduced, 0, "every screen fits at full density once the others give way");
+  assert.ok(stats.evicted > 100, "the tour needed the pages many times over");
+});
+
+test("a card on screen that doesn't fit beside the rest is drawn softer, then sharp again once there is room", () => {
+  // Two 32-row shelves to a page, and eight rows spare.
+  const layer = new UiLayer(makeCanvas, 64, 72);
+  const root = layer.add(new Group());
+  const filler = Array.from({ length: 6 }, (_, i) => layer.card(`filler-${i}`, 62, 30, noPaint, root));
+  layer.update(DT);
+  const late = layer.card("late", 40, 10, noPaint, root);
+  layer.update(DT);
+  assert.ok(late.image.page >= 0 && late.image.scale === 0.5, "every place is on screen, so the newcomer is drawn smaller");
+  assert.equal(late.image.u1 - late.image.u0, (40 * late.image.scale) / 64, "its whole content is sampled, at its own density");
+  assert.equal(layer.atlas.stats.reduced, 1);
+  layer.remove(filler[0]);
+  layer.update(DT);
+  assert.equal(late.image.scale, 1);
+  assert.equal(late.image.draws, 2);
+  assert.equal(layer.atlas.stats.reduced, 0);
+  assert.equal(layer.atlas.stats.failed, 0);
+});
+
+test("a card too large for any page at any density still records its targets and is pressed", (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const layer = new UiLayer(makeCanvas, 16, 16);
+  const huge = layer.card("huge", 200, 100, (_g, w, h, hits) => hits.add("kit", 0, 0, w, h, 0, 0, "huge"));
+  layer.update(DT);
+  layer.update(DT);
+  assert.equal(huge.image.page, -1);
+  assert.equal(layer.atlas.stats.failed, 1, "it is tried once, not every frame");
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(layer.hitAt(100, 50)?.hit.id, "huge");
+});
+
+test("empty shelves join their neighbours and split for whatever comes next", () => {
+  const packer = new ShelfPacker(64, 64);
+  const rows = [packer.alloc(64, 16), packer.alloc(64, 16), packer.alloc(64, 16), packer.alloc(64, 16)];
+  assert.ok(rows.every(Boolean));
+  packer.free(0, 16, 64);
+  packer.free(0, 32, 64);
+  assert.deepEqual(packer.alloc(30, 32), { x: 0, y: 16 }, "two freed rows hold a card twice as tall");
+  packer.free(0, 16, 30);
+  assert.deepEqual(packer.alloc(64, 8), { x: 0, y: 16 }, "a small card takes only its rows of the empty shelf");
+  assert.deepEqual(packer.alloc(64, 24), { x: 0, y: 24 }, "and the rest is still one shelf");
 });
 
 function close(actual: number, expected: number, tolerance = 1e-9) {
@@ -220,12 +323,11 @@ test("atlas images have a filtering gutter and spill to new pages only up to the
     assert.deepEqual(pixels(image), { x: 0, y: 0, w: 32, h: 32 });
     assert.deepEqual([image.u0, image.v0, image.u1, image.v1], [1 / 32, 1 / 32, 31 / 32, 31 / 32]);
   }
-  assert.equal(atlas.add(new AtlasImage("overflow", 30, 30, noPaint)).page, -1);
+  assert.equal(atlas.add(new AtlasImage("overflow", 30, 30, noPaint)).page, -1, "it waits to be placed until it is shown");
   assert.equal(atlas.add(new AtlasImage("more overflow", 30, 30, noPaint)).page, -1);
   assert.equal(atlas.pages.length, MAX_PAGES);
   assert.equal(atlas.draw(), MAX_PAGES);
-  assert.equal(warn.mock.callCount(), 1);
-  assert.match(String(warn.mock.calls[0].arguments[0]), /atlas is full.*overflow/);
+  assert.equal(warn.mock.callCount(), 0);
 });
 
 test("rescaling places every image at the new density and requests full uploads", () => {
@@ -379,20 +481,24 @@ test("group transforms and opacity compose and clip children against the parent'
   assert.deepEqual(packed.slice(16, 24), [0.25, 0.25, 0.25, 0.25, 40, 80, 100, 160]);
 });
 
-test("hidden, transparent and unplaced quads and their descendants are skipped", (t) => {
+test("hidden and transparent quads and their descendants are skipped; a card too big for a page is drawn smaller, with its contents", (t) => {
   const layer = new UiLayer(makeCanvas, 32, 32);
-  t.mock.method(console, "warn", () => {});
+  const warn = t.mock.method(console, "warn", () => {});
   const hidden = layer.add(new Group());
   hidden.visible = false;
   const underHidden = layer.add(new Scrim().place(0, 0, 10, 10), hidden);
   const transparent = layer.add(new Scrim().place(0, 0, 10, 10));
   transparent.opacity = 0.001;
   const underTransparent = layer.add(new Scrim().place(0, 0, 10, 10), transparent);
-  const unplaced = layer.card("unplaced", 34, 12, noPaint);
-  const underUnplaced = layer.add(new Scrim().place(0, 0, 10, 10), unplaced);
+  const wide = layer.card("wide", 34, 12, noPaint);
+  const underWide = layer.add(new Scrim().place(0, 0, 10, 10), wide);
   layer.update(0);
-  assert.equal(layer.count, 1);
-  assert.ok([hidden, underHidden, transparent, underTransparent, unplaced, underUnplaced].every((quad) => quad.culled));
+  assert.equal(layer.count, 3);
+  assert.ok([hidden, underHidden, transparent, underTransparent].every((quad) => quad.culled));
+  assert.ok(!wide.culled && !underWide.culled);
+  assert.equal(wide.image.scale, 0.75);
+  assert.equal(layer.atlas.stats.reduced, 1);
+  assert.equal(warn.mock.callCount(), 0, "drawn softer, not missing");
 });
 
 test("only unscaled axis-aligned transforms snap to physical pixels", () => {
