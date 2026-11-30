@@ -98,10 +98,10 @@ test("every inset corner fits the safe area and the Play corner stays clear of t
   }
 });
 
-test("on the TV the corners are where they always were", () => {
+test("on the TV the corners leave a title-safe gutter", () => {
   const layout = insetLayout(TV_FRAME);
-  assert.deepEqual(layout.rects["top-right"], { x: 662, y: 16, width: 176, height: 92 });
-  assert.deepEqual(layout.rects["bottom-left"], { x: 16, y: 372, width: 176, height: 92 });
+  assert.deepEqual(layout.rects["top-right"], { x: 636, y: 24, width: 176, height: 92 });
+  assert.deepEqual(layout.rects["bottom-left"], { x: 42, y: 364, width: 176, height: 92 });
   assert.deepEqual(layout.panel, { width: 132, height: 92 });
-  assert.deepEqual(layout.origins["top-right"], { x: 496, y: 16 });
+  assert.deepEqual(layout.origins["top-right"], { x: 477, y: 24 });
 });

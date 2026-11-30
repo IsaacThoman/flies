@@ -22,6 +22,7 @@ export class StampEmblem extends Widget {
   readonly #fall = new Tween(1);
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #earned: boolean;
+  #approachStrength = 1;
 
   constructor(surface: Surface, id: string, { icon, earned = false, focusable = true }: StampOptions, parent: Quad | null = null) {
     super(surface, id, parent, focusable);
@@ -56,7 +57,8 @@ export class StampEmblem extends Widget {
     this.#card.invalidate();
   }
 
-  land() {
+  land(strength = 1) {
+    this.#approachStrength = strength;
     this.#sparkle ??= new Sparkle(this.kit, this.root);
     this.#sparkle.clear();
     this.#fall.snap(0).to(1, FALL_TIME, linear);
@@ -98,7 +100,7 @@ export class StampEmblem extends Widget {
   }
 
   #approach(t: number) {
-    const approach = 1 - t * t;
+    const approach = (1 - t * t) * this.#approachStrength;
     this.#face.dy = -SPACE.xl * approach;
     this.#face.rotation = -0.16 * approach;
     this.#face.scale = 1 + 0.7 * approach;

@@ -101,7 +101,7 @@ import type { StatsState } from "./stats/panel.ts";
 import { Tally } from "./stats/tally.ts";
 import { Recorder } from "./why/recorder.ts";
 import type { Recorded } from "./why/recorder.ts";
-import { ReplayView } from "./why/replay.ts";
+import { ReplayView, replayUsesTop } from "./why/replay.ts";
 import { CornerDeck, waitFor } from "./ui/corners.ts";
 import type { CornerPicture } from "./ui/corners.ts";
 import { hudLayout, loadingLayout, playRoom, touchSlop } from "./ui/layout.ts";
@@ -601,8 +601,8 @@ export class Game implements Shell {
     this.nerves = new NervesPanel(this.fly.model.nerves);
     this.overlay.scene.add(this.nerves.mesh);
     this.overlay.scene.add(this.statsPanel.mesh);
-    this.why = new ReplayView(this.fly.model.nerves);
-    this.overlay.scene.add(this.why.mesh, this.why.card);
+    this.why = new ReplayView(this.fly.model.nerves, this.ui);
+    this.overlay.scene.add(this.why.mesh);
     this.#recorded = { regionRates: this.life.brain.regionRates, state: null, sensed: this.life.sensed, intent: this.life.intent, onFeet: true, jumped: false };
     this.touchLoupe = inputs.pointers ? new TouchLoupe() : null;
     if (this.touchLoupe) this.overlay.scene.add(this.touchLoupe.mesh);
@@ -1520,9 +1520,10 @@ export class Game implements Shell {
     laid.kind = statsKind;
     const frame = this.display.frame;
     const size = OVERLAY_SIZES[overlaySize];
-    this.inset.layout(frame, this.#hudLayout, size);
-    this.nerves.layout(frame, this.#hudLayout, size);
-    this.statsPanel.layout(frame, this.#hudLayout, size, statsKind);
+    const pixels = this.display.pixels;
+    this.inset.layout(frame, this.#hudLayout, size, pixels);
+    this.nerves.layout(frame, this.#hudLayout, size, pixels);
+    this.statsPanel.layout(frame, this.#hudLayout, size, statsKind, pixels);
     this.why.layout(frame, this.#hudLayout);
   }
 
@@ -2544,21 +2545,6 @@ export class Game implements Shell {
     this.kit.update(this.builder, this.#buildAim, this.#removing, this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
     this.fingerView.update(this.finger, this.#floorAt);
 
-    if (this.#notebookRewards.pending) {
-      const show = playing && !this.#loading && !this.#showEyes() && !this.#showWhy();
-      if (show) {
-        const camera = director.camera;
-        camera.updateMatrixWorld();
-        const body = this.life.body.position;
-        const pos = this.#photoAt.set(body.x, body.y + FLY_LENGTH / 4, body.z);
-        const ndc = this.#ndc.set(pos.x, pos.y, pos.z).project(camera);
-        const design = this.shape.design;
-        this.#rewardFly.x = (ndc.x + 1) * design.width / 2;
-        this.#rewardFly.y = (1 - ndc.y) * design.height / 2;
-        this.#rewardFly.radius = pixelsLong(camera, pos, FLY_LENGTH, design.height) / 2 + 12;
-      }
-      this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly);
-    }
     this.#overlay(dt);
     this.#interface(dt);
     this.#drawBook(dt);
@@ -2609,6 +2595,11 @@ export class Game implements Shell {
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
+      if (this.#notebookRewards.pending) {
+        const show = playing && !this.#loading && !full && !this.#building && !this.ring.isOpen;
+        if (show) this.#projectRewardFly(director.camera, true);
+        this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
+      }
       this.why.update(dt, showWhy);
       if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
       this.ui.update(dt);
@@ -3416,6 +3407,13 @@ export class Game implements Shell {
       this.#screenGesture(g, current === "play" ? this.ring : current === "notebook" ? this.#notebookScreen : current === "places" ? this.#placesScreen : current === "fly-book" ? null : this.screens[current]);
       return;
     }
+    if (g.type === "up" && g.tap && this.#showWhy() && !this.#hitAt(g.x, g.y)) {
+      const { width, height } = this.shape.design;
+      if (this.why.seek(g.x * width, g.y * height)) {
+        this.#controls.gesture({ type: "cancel" }, this.#target, this.devices.current === "mouse");
+        return;
+      }
+    }
     this.#controls.gesture(g, this.#target, this.devices.current === "mouse");
   }
 
@@ -3906,6 +3904,7 @@ export class Game implements Shell {
     const hud = this.hud;
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;
+    hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
     if (playing) this.#syncHud();
     if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     hud.behindRing(this.ring.isOpen);
@@ -3966,9 +3965,28 @@ export class Game implements Shell {
       const { life } = this;
       photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
     }
-    const body = this.life.body.position;
-    const aim = this.#ndc.set(body.x, body.y + FLY_LENGTH / 4, body.z).project(camera);
-    photo.update(dt, this.director.zoomFraction, Math.abs(aim.z) <= 1 ? aim.x : Infinity, aim.y);
+    this.#projectRewardFly(camera, photo.hasPrint);
+    const { x, y, radius } = this.#rewardFly;
+    const { width, height } = this.shape.design;
+    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height, radius);
+  }
+
+  #projectRewardFly(camera: THREE.PerspectiveCamera, reserve: boolean) {
+    const { position, onFeet } = this.life.body;
+    const { width, height } = this.shape.design;
+    const eye = this.#photoAt.set(position.x, position.y + FLY_LENGTH / 4, position.z).applyMatrix4(camera.matrixWorldInverse);
+    const depth = -eye.z;
+    const ndc = this.#ndc.copy(eye).applyMatrix4(camera.projectionMatrix);
+    const fly = this.#rewardFly;
+    fly.x = depth > 0 && ndc.z <= 1 ? (ndc.x + 1) * width / 2 : Infinity;
+    fly.y = (1 - ndc.y) * height / 2;
+    fly.radius = 0;
+    if (!reserve || !Number.isFinite(fly.x)) return;
+    // Cover the wings and legs, including the nearer edge when perspective enlarges it.
+    const extent = FLY_LENGTH * (onFeet ? 0.64 : 0.88);
+    const projection = camera.projectionMatrix.elements;
+    const span = Math.max((projection[0] + Math.abs(ndc.x)) * width, (projection[5] + Math.abs(ndc.y)) * height) / 2;
+    fly.radius = Math.min(width + height, extent * span / Math.max(0.01, depth - extent));
   }
 
   /** What the HUD shows, from the fly and the hand as they are this frame: only what changed is told to it. */
