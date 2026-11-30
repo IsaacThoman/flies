@@ -1,22 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Pantry, World } from "@fly/world";
+import { Pantry, SCENT_DROPS, World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { DINER } from "../../../packages/world/tests/diner.ts";
 import { FLY_LENGTH, MOUTH_AHEAD } from "@fly/body";
-import { FEATHER_REACH, FEATHER_REST, POINTER_RETURN, PUFF_RADIUS, PUFF_SPEED, Hands, TOOLS, toolFromWire, toolToWire } from "../src/tools/hands.ts";
+import { FEATHER_REACH, FEATHER_REST, FEED_KINDS, POINTER_RETURN, PUFF_RADIUS, PUFF_SPEED, Hands, TOOLS, toolFromWire, toolToWire } from "../src/tools/hands.ts";
 import { FINGER_HALF_WIDTH } from "../src/tools/finger.ts";
+import { SMELL_MEMORY_DATA } from "../src/smell-memory-data.ts";
 
 const bare: Place = { floor: { kind: "rect", hx: 500, hz: 500 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 300 };
 
-function setup() {
+function setup(isUnlocked?: (id: string) => boolean) {
   const world = new World(bare);
-  const hands = new Hands(world);
+  const hands = new Hands(world, {}, isUnlocked);
   const pantry = new Pantry(world);
   const fly = { position: { x: 0, y: 0, z: 0 }, yaw: 0, onFeet: true };
   const eye = { x: 0, y: 5, z: -10 };
   const update = (dt: number, use = false) => hands.update(dt, { use, holding: use, eye }, fly, pantry);
-  return { hands, update };
+  return { hands, pantry, update };
 }
 
 for (const [tool, event, value] of [["feed", "dropped", "sugar"], ["swoop", "swooped", true]] as const) {
@@ -176,6 +177,44 @@ for (const kind of ["coffee", "laced"] as const) {
     assert.deepEqual(pantry.foods.map((f) => f.kind), [kind]);
   });
 }
+
+test("Feed skips locked kinds in both directions and updates as the notebook unlocks them", () => {
+  const unlocked = new Set<string>();
+  const { hands, pantry, update } = setup((id) => unlocked.has(id));
+  const choices = () => {
+    const ids = [hands.variant.id];
+    while (hands.stepVariant(1)) ids.push(hands.variant.id);
+    return ids;
+  };
+  assert.deepEqual(choices(), ["sugar", "honey", "berry", "water", "coffee", "laced", "clear"]);
+  assert.ok(hands.stepVariant(-1));
+  assert.equal(hands.variant.id, "laced");
+  unlocked.add("banana");
+  assert.deepEqual(choices(), ["laced", "banana", "clear"]);
+  assert.ok(hands.stepVariant(1, true));
+  assert.equal(hands.variant.id, "sugar");
+  unlocked.add("jam");
+  unlocked.add("scent-drops");
+  assert.deepEqual(choices(), [...FEED_KINDS.map(({ id }) => id), "clear"]);
+  for (const { id, unlock } of FEED_KINDS) {
+    if (!unlock) continue;
+    hands.variants[0] = hands.current.variants.findIndex((v) => v.id === id);
+    unlocked.delete(unlock);
+    hands.clearEvents();
+    update(0, true);
+    assert.equal(hands.events.dropped, null);
+    assert.equal(hands.events.blocked, true);
+    unlocked.add(unlock);
+    update(0, true);
+    assert.equal(hands.events.dropped, id);
+    update(1);
+    assert.equal(pantry.foods.at(-1)?.kind, id);
+  }
+});
+
+test("each smell-memory probe has one matching scent drop", () => {
+  assert.deepEqual(Object.values(SCENT_DROPS).map((scent) => scent.memory).sort(), SMELL_MEMORY_DATA.smells.map((probe) => probe.smell).sort());
+});
 
 test("Feed's Clear dropped kind removes offerings and falling food, leaving patches and finds", () => {
   const world = new World(bare);

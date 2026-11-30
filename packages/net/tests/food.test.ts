@@ -1,10 +1,45 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EAT_RATE, MAX_DROPPED, PATCHES, Pantry, RESTAURANT_PATCHES, RESTAURANT_START, TABLE_TOPS, createPicnic, createRestaurant } from "@fly/world";
-import { DROP_ID, FoodMirror, TableFood, fromWire, toWire } from "../src/index.ts";
+import { EAT_RATE, MAX_DROPPED, PATCHES, Pantry, RESTAURANT_PATCHES, RESTAURANT_START, SCENT_DROPS, TABLE_TOPS, TASTES, createPicnic, createRestaurant, isScentDrop } from "@fly/world";
+import type { ScentDropKind } from "@fly/world";
+import { DROP_ID, FoodMirror, TableFood, fromWire, readServerMessage, toWire } from "../src/index.ts";
 
 const world = createPicnic();
 const sugar = PATCHES.findIndex((p) => p.name === "sugar") + 1;
+
+test("new offerings round-trip through room messages and saved food, with scent bites refused", () => {
+  const table = new TableFood(world, []);
+  const kinds = ["jam", "banana", ...Object.keys(SCENT_DROPS) as ScentDropKind[]] as const;
+  for (let i = 0; i < kinds.length; i++) {
+    const id = DROP_ID + i + 1;
+    const kind = kinds[i];
+    assert.equal(table.drop(1, id + 0.5, kind, 20, 20), null);
+    const food = table.drop(1, id, kind, 20, 20)!;
+    assert.ok(food);
+    assert.deepEqual(fromWire(world, toWire(food)), food);
+    assert.equal(table.drop(1, id, kind, 20, 20), null);
+    const message = { type: "drop", by: 1, id, kind, x: food.x, y: food.y, z: food.z, at: 0 };
+    assert.deepEqual(readServerMessage(JSON.stringify(message)), message);
+    assert.equal(readServerMessage(JSON.stringify({ ...message, kind: "toString" })), null);
+    if (isScentDrop(kind)) {
+      assert.deepEqual(table.bite(1, id, 0.1, [food], 0), { granted: 0, refused: "unknown" });
+      assert.equal(food.amount, 1);
+      assert.deepEqual(table.takeMeal(1), [0, 0]);
+    } else {
+      const { sweet, water, bitter, odor } = TASTES[kind];
+      assert.deepEqual([food.sweet, food.water, food.bitter, food.odor], [sweet, water, bitter, odor]);
+      assert.equal(food.name.toLowerCase(), kind);
+      assert.equal(table.bite(1, id, 0.1, [food], 0).granted, 0.1);
+      assert.deepEqual(table.takeMeal(1), [0.1, 0.1 * sweet]);
+    }
+  }
+  const foods = table.foods.map(toWire);
+  const snapshot = { type: "place", place: "picnic", epoch: 1, foods, spots: {} };
+  assert.deepEqual(readServerMessage(JSON.stringify(snapshot)), snapshot);
+  const restored = new TableFood(world, []);
+  restored.restore(foods);
+  assert.deepEqual(restored.foods, table.foods);
+});
 
 test("the room's patches have the ids every device's pantry gives them", () => {
   const table = new TableFood(world, PATCHES);

@@ -427,7 +427,7 @@ export class Game implements Shell {
     this.builder = new Builder(world);
     this.builder.enter(this.#here, scene.place);
     this.#shelf = loadShelf(Date.now());
-    this.hands = new Hands(world, this.#shelf);
+    this.hands = new Hands(world, this.#shelf, (id) => this.notebook.isUnlocked(id));
     // The light and the weather are already as chosen, or as the clock (and an answer kept from the
     // last run, if it is still fresh) has them, when the game appears.
     this.outside.enabled = this.settings.realWeather;

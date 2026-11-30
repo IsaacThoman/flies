@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CAFFEINE_SPIKES, CONTENTS, FOODS, FOUND_TASTES, NO_ODOR, ODORANTS, SUGAR_SPIKES, TASTES, WORLDS, WATER_SIGNAL, mix, mixtureSpikes, otherTastes, solution, tastesOf } from "../src/index.ts";
+import { CAFFEINE_SPIKES, CONTENTS, FOODS, FOUND_TASTES, NO_ODOR, ODORANTS, SUGAR_SPIKES, TASTES, WORLDS, WATER_SIGNAL, isScentDrop, mix, mixtureSpikes, otherTastes, solution, tastesOf } from "../src/index.ts";
 import type { Tastes } from "../src/index.ts";
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
@@ -73,7 +73,13 @@ const same = (a: Tastes, b: Tastes) => a.sweet === b.sweet && a.water === b.wate
 
 test("every food anywhere tastes and smells as some food makes it, none set by hand", () => {
   const derived = Object.values(TASTES);
-  for (const [kind, spec] of Object.entries(FOODS)) assert.ok(derived.some((t) => same(t, { sweet: spec.sweet, water: spec.water, bitter: spec.bitter }) && t.odor === spec.odor), `Feed's ${kind}`);
+  for (const [kind, spec] of Object.entries(FOODS)) {
+    if (isScentDrop(kind)) {
+      assert.ok(derived.some((t) => t.odor === spec.odor), `Feed's ${kind} reuses a food's odour`);
+    } else {
+      assert.ok(derived.some((t) => same(t, spec) && t.odor === spec.odor), `Feed's ${kind}`);
+    }
+  }
   for (const [id, place] of Object.entries(WORLDS)) {
     for (const p of place.patches) assert.ok(derived.some((t) => same(t, { sweet: p.sweet, water: p.water ?? 0, bitter: p.bitter ?? 0 }) && t.odor === p.odor), `${id}'s ${p.name}`);
   }

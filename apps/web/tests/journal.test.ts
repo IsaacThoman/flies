@@ -17,6 +17,7 @@ import type { PhotographChange } from "../src/notebook/notebook.ts";
 import { Journal, LARGE, SMALL, evictions, journalKey, memoryShelf, readEntry } from "../src/journal/store.ts";
 import type { Adding, Entry, Shelf } from "../src/journal/store.ts";
 import { Life } from "../src/life.ts";
+import { entryForMoment } from "../src/notebook/catalog.ts";
 import { places } from "../../../scripts/fuzz/body.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import { JournalScreen, journalGrid, shortDate, twoWords } from "../src/ui/screens/journal.ts";
@@ -78,6 +79,20 @@ test("a real life's first meal of each food is a first, once; a meal before the 
   const none: Moment[] = [];
   later.watch(life, 1 / 30, none);
   assert.deepEqual(none, []);
+});
+
+test("dropped jam and banana share their place food's notebook meal", () => {
+  const pantry = new Life(new World(places.picnic), new Commands()).pantry;
+  const life = lived();
+  const moments = new Moments();
+  const found: Moment[] = [];
+  for (const kind of ["jam", "banana"] as const) {
+    life.sweetBite = pantry.drop(kind, 20, 20);
+    moments.watch(life, 1 / 60, found);
+    life.sweetBite = { name: kind };
+    moments.watch(life, 1 / 60, found);
+  }
+  assert.deepEqual(found.map((moment) => entryForMoment(moment.key)?.id), ["meal:jam", "meal:banana"]);
 });
 
 test("a real life's escape is a first at the jump; flight a first only after a second of wings beating", () => {

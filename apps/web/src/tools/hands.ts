@@ -6,7 +6,7 @@
 
 import type { Contacts, Looming } from "@fly/body";
 import { FLY_HEIGHT, FLY_LENGTH, MOUTH_AHEAD, STEP_UP } from "@fly/body";
-import { BALL_RADIUS, SWOOP_SECONDS, createSurface, swoopAt } from "@fly/world";
+import { BALL_RADIUS, FOODS, SWOOP_SECONDS, createSurface, isScentDrop, swoopAt } from "@fly/world";
 import type { FoodKind, Pantry, PieceKind, Vec3, World } from "@fly/world";
 import type { View } from "../camera.ts";
 import { FINGER_HALF_WIDTH } from "./finger.ts";
@@ -17,7 +17,15 @@ import type { WeatherKind } from "../scene/weather.ts";
 
 export type ToolId = "feed" | "finger" | "feather" | "blow" | "swoop" | "build" | "sky" | "view" | "place" | "photo";
 
-export type Variant = { id: string; label: string };
+export type Variant = { id: string; label: string; unlock?: string };
+
+/** The Ring can show every food and look up its lock in the notebook. */
+export const FEED_KINDS: readonly { id: FoodKind; label: string; unlock?: "jam" | "banana" | "scent-drops" }[] =
+  (Object.keys(FOODS) as FoodKind[]).map((id) => ({
+    id,
+    label: FOODS[id].name,
+    unlock: isScentDrop(id) ? "scent-drops" : id === "jam" || id === "banana" ? id : undefined,
+  }));
 
 /** The Build tool's pieces, by the names they go by on the shelf. */
 const BUILD_PIECES: readonly { id: PieceKind; label: string }[] = [
@@ -58,7 +66,7 @@ const WEATHERS: readonly Variant[] = [{ id: "now", label: "Now" }, { id: "clear"
  * and what the shelf keeps follow from the list.
  */
 export const TOOLS: readonly Tool[] = [
-  { id: "feed", name: "Feed", verb: "Drop", hold: false, variants: [{ id: "sugar", label: "Sugar" }, { id: "honey", label: "Honey" }, { id: "berry", label: "Raspberry" }, { id: "water", label: "Water" }, { id: "coffee", label: "Coffee" }, { id: "laced", label: "Bitter sugar" }, { id: "clear", label: "Clear dropped" }] },
+  { id: "feed", name: "Feed", verb: "Drop", hold: false, variants: [...FEED_KINDS, { id: "clear", label: "Clear dropped" }] },
   // A fingertip in the fly's world (tools/finger.ts): Select puts it down on the table or lifts it.
   { id: "finger", name: "Finger", verb: "Put down or lift", hold: false, variants: [{ id: "fingertip", label: "Fingertip" }] },
   { id: "feather", name: "Tickle", verb: "Tickle", hold: true, variants: [{ id: "feather", label: "Feather" }] },
@@ -205,10 +213,12 @@ export class Hands {
   /** Select was held at the last update. */
   #holding = false;
   #world: World;
+  readonly #isUnlocked: (id: string) => boolean;
 
   /** `start`: a kind to start on for some dials, by id; any the shelf doesn't have are passed over. */
-  constructor(world: World, start: { readonly [D in DialId]?: { readonly kind: string } } = {}) {
+  constructor(world: World, start: { readonly [D in DialId]?: { readonly kind: string } } = {}, isUnlocked: (id: string) => boolean = () => false) {
     this.#world = world;
+    this.#isUnlocked = isUnlocked;
     for (const id of Object.keys(DIALS) as DialId[]) {
       const kind = start[id]?.kind;
       if (kind !== undefined) this.setKind(id, kind);
@@ -256,21 +266,27 @@ export class Hands {
 
   /** Steps through the current tool's kinds on a dial (up and down, or round and round with `wrap`); false when it has only one or is at the end. */
   stepVariant(dir: -1 | 1, wrap = false, dial: Dial = 0): boolean {
-    const n = kindsOf(this.current, dial).length;
+    const choices = kindsOf(this.current, dial);
+    const n = choices.length;
     if (this.fixed.has(this.current.id)) {
       this.events.blocked = true;
       return false;
     }
     const kinds = dial === 1 ? this.seconds : this.variants;
-    let next = kinds[this.tool] + dir;
-    if (wrap && n > 1) next = (next + n) % n;
-    if (n <= 1 || next < 0 || next >= n) {
-      this.events.blocked = true;
-      return false;
+    const start = kinds[this.tool];
+    let next = start;
+    for (let i = 1; i < n; i++) {
+      next += dir;
+      if (wrap) next = (next + n) % n;
+      if (next < 0 || next >= n) break;
+      const { unlock } = choices[next];
+      if (unlock && !this.#isUnlocked(unlock)) continue;
+      kinds[this.tool] = next;
+      this.events.variantChanged = true;
+      return true;
     }
-    kinds[this.tool] = next;
-    this.events.variantChanged = true;
-    return true;
+    this.events.blocked = true;
+    return false;
   }
 
   /** The time of day chosen on the Sky: one of the five, or the time outside by the clock. */
@@ -387,9 +403,11 @@ export class Hands {
     const tool = this.current.id;
     if (input.use) {
       if (tool === "feed") {
-        if (this.variant.id === "clear") {
+        const { id, unlock } = this.variant;
+        if (unlock && !this.#isUnlocked(unlock)) this.events.blocked = true;
+        else if (id === "clear") {
           if (pantry.clearDropped()) this.falling.length = 0;
-        } else this.#drop(this.variant.id as FoodKind);
+        } else this.#drop(id as FoodKind);
       }
       else if (tool === "swoop") this.#swoop(fly.yaw);
     }

@@ -25,8 +25,8 @@ import type {
 } from "@fly/net";
 import type { FlyPose } from "@fly/contracts";
 import type { Company } from "../company.ts";
-import { BALL_RADIUS, FOODS, SWOOP_SECONDS, WORLDS } from "@fly/world";
-import type { FoodKind, Vec3, World } from "@fly/world";
+import { BALL_RADIUS, SWOOP_SECONDS, WORLDS, isFoodKind } from "@fly/world";
+import type { Vec3, World } from "@fly/world";
 import type { Eyes } from "../eyes/eyes.ts";
 import type { FlyView } from "../fly-view.ts";
 import type { Life } from "../life.ts";
@@ -334,7 +334,7 @@ export class Online {
         this.#leave(m.id);
         return;
       case "drop":
-        if (m.by !== this.id && isFood(m.kind)) this.#hands.get(m.by)?.drop(m.id, m.kind, m.x, m.z, m.y, (this.now - m.at) / 1000);
+        if (m.by !== this.id && isFoodKind(m.kind)) this.#hands.get(m.by)?.drop(m.id, m.kind, m.x, m.z, m.y, (this.now - m.at) / 1000);
         return;
       case "found":
         this.pantry.mirror.add(fromWire(this.#world, m.food));
@@ -746,7 +746,6 @@ function writeState(s: FlyState, id: number, life: Life, p: FlyPose, seq: number
   q.roll = p.roll;
 }
 
-const isFood = (kind: string): kind is FoodKind => Object.hasOwn(FOODS, kind);
 const scratchClosest = { ax: 0, az: 0, bx: 0, bz: 0 };
 
 /** The gap between two flies' bodies as capsules (mm; below 0 they overlap). */
