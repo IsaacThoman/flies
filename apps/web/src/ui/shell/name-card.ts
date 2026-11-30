@@ -194,6 +194,11 @@ export class NameCard {
       if (button === "back" && !repeat) this.#stopTyping(false);
       return;
     }
+    // A press before the ring has come counts as if it had: an arrow moves at once.
+    if (this.#focusIn > 0) {
+      this.#focusIn = 0;
+      this.surface.showFocus(true);
+    }
     // Back keeps the suggestion too: there is no way past the card that leaves the fly without a name.
     if (this.surface.press(button, repeat) === "back") this.#keepIt();
   }

@@ -131,7 +131,7 @@ async function run() {
       await rm(roomData, { recursive: true, force: true });
     }
 
-    const glyphs = { keys: "key-enter", remote: "remote-click", mouse: "mouse", touch: "touch" } as const;
+    const glyphs = { keys: "key-enter", remote: "remote-press", mouse: "mouse-click", touch: "tap" } as const;
     for (const device of ["keys", "remote", "mouse", "touch"] as const) {
       const options = device === "touch" ? contextFor({ url, arrival: true, device: "iPhone 15" }) : fresh;
       await check(`${device} arrival and reload`, options, async (page) => {
