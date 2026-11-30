@@ -572,13 +572,17 @@ Sightings earn stamps and unlock foods, building pieces and places. Each
 unlock follows a sighting that leads to it (`UNLOCKS` in
 `apps/web/src/notebook/notebook.ts`): honey eaten opens jam, jam eaten opens
 the kitchen, arriving at the kitchen opens the scent drops and the lessons,
-and the fly walking on a piece you built opens the next piece. Otherwise,
-and for the places after the kitchen, a count of sightings opens it.
+the fly walking on a piece you built opens the next piece, and the fly
+walking on a place's landmark (the kitchen's peach, the sill's sea glass,
+the greenhouse trowel, the lab's forceps) opens the next place. Each also
+opens at a count of sightings, the way there for a player who only
+watches. There is one count everywhere: every sighting but the quiet ones.
 What every fly does by itself in its first minutes (steps, a pause,
 grooming, a takeoff, flight, a changed connection) is kept quietly: no
-print, and it counts towards no unlock. Each local day offers up to three
+print, and it counts towards nothing. Rare sightings count like the rest
+and are never needed. Each local day offers up to three
 unseen sightings suited to where and when you start watching, from
-different chapters. Rare sightings are optional for unlocks.
+different chapters.
 
 A new sighting seen in Play shows as a print of its snapshot, coming out of
 the fly; a stamp it earned is pressed onto it; then it flies into the stack

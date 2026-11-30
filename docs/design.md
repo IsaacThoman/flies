@@ -178,15 +178,17 @@ It is a book: a two-page spread, entries as pictures in a grid, the count
   quiet ones, never punished if missed.
 - **Quiet sightings**: what every fly does by itself in its first minutes
   (steps, a pause, grooming, a takeoff, flight, a changed connection) goes
-  into the book without a print, and counts towards no unlock.
-- **Unlocks** in the first hour each follow a moment that leads to it: the
-  next food after the fly eats one you gave it (honey opens jam), the
-  kitchen after it eats the jam, a first lesson on arriving at the kitchen,
-  the next piece after it walks on one you built. A count of sightings (not
-  the quiet ones) opens the places after the kitchen, one every few days of
-  play, and is the way there for a player who only watches. Each is
-  announced once, and handed
-  over ready to use. They are things to use, never decoration.
+  into the book without a print, and counts towards nothing.
+- **One count.** Every screen counts the same thing: sightings, every entry
+  but the quiet ones, rare finds included.
+- **Unlocks** each follow a moment that leads to it, from the first hour to
+  the second week: the next food after the fly eats one you gave it (honey
+  opens jam), the kitchen after it eats the jam, a first lesson on arriving
+  at the kitchen, the next piece after it walks on one you built, the next
+  place after it walks on this one's landmark. Each also opens at a count of
+  sightings, the way there for a player who only watches, and those counts
+  pace the road to about one new thing a day. Each is announced once, and
+  handed over ready to use. They are things to use, never decoration.
 
 ## Your fly
 
