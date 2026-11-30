@@ -1169,6 +1169,55 @@ The whole-animal capture above uses `performance.now()` at both `Life.step` call
 
 **Cost.** Next to nothing while nothing is learned, which in the game is nearly always: a byte looked up for each spike, and the few KC and DAN spikes a second gone through in order. Building the brain must stay quick (`src/cost.budget.ts`, 250 ms), so it does no more than sort out which neurons are KCs and DANs by their types (6 to 9 ms in the process that builds it); how each DAN teaches is worked out at the first DAN spike, and the 33,496 learning connections are found when first needed, at the first DAN spike with a KC still eligible or for a memory (7 to 22 ms, on the brain's own thread), which in the game is the fly's first record save. Until then no factor can have left 1, so this gives the same results as finding them at once, which the native brain does (a few ms there). A whole TypeScript brain built in a fresh process took 424 to 442 ms of CPU with learning against 396 to 446 without (medians 431 and 420, ten runs each, alternating, on an M5 Pro at a load of about 42: about 11 ms more), so the build budget's 227 ms on CI would come to about 233. Running: CPU time per simulated second, learning on against off on the same seed, three runs each alternating (load about 43): at rest 0.183 to 0.196 s against 0.178 to 0.183; every sense at once 0.70 to 0.75 against 0.70 to 0.71; an odour with a loom every 2 s, KCs and DANs firing and synapses changing, 0.32 to 0.37 against 0.33 to 0.37, within the runs' own spread on a machine this busy. Natively it is the same code, line for line. Memory: about 41 bytes per learning connection once they are found (its factor twice, in the learning and in the engine, its weight at 1, its gate, its KC, its edge, its place in the list of changes), 1.4 MB, and 5 bytes per neuron (which KC or DAN it is, whether its spikes are logged), 0.8 MB.
 
+### Reading saved smell memory in the game
+
+The game's `smellMemory(slot)` reports how much the saved KC → MBON
+connections for each smell have weakened from naive. Each edge counts once
+in each group it belongs to. The sweet score covers PAM γ4 and β′2a, and
+the fright score covers loom-responsive PPL1 γ1, γ2, α′1 and α3. Each score
+is 1 minus the mean of the stored, quantized factors, with edge and KC
+counts alongside it. It describes saved wiring. A score can reflect
+several smells or sources of dopamine, and cannot tell which event taught
+the fly, how its MBONs fire, or what the fly will do.
+
+Regenerate the map with `node scripts/smell-learning.ts --part map` after
+fetching the connectome. Each of 12 seeds runs a fresh, hungry brain with
+its eyes shut, 1 s at rest and 2 s with the food's edge-strength odour at
+both antennae. A KC must fire in at least 7 seeds. For banana and soda,
+the assay's selected pair, a KC that fires for both is excluded in that
+seed before counting. The other probes retain shared cells. The generated
+map is 4,178 bytes (2,748 bytes of packed indices) and addresses the
+31,502-edge FLYM layout with hash 1835257363. A scent drop at a mapped
+dose can use that probe. A new odour vector needs its own probe.
+[Probe protocol](../../docs/smell-learning-protocol.md#part-a-which-two-odours)
+
+The game reads the last saved export on arrival and as each save completes,
+normally every 30 game seconds. A missing or incompatible save gives no
+reading. A group with no mapped edges also gives no reading. The followed
+fly's result is available to tests as JSON in `data-smell-memory`.
+
+**Check against training.** Means over seeds 1–3 with both banana and soda
+present, after the protocol's 300-second training phase with banana paired.
+The game reader scored the exported FLYM bytes before training and again
+after it. Every group began at 0% and stayed there in a separate 15-second
+no-odour resting control with learning enabled.
+
+| Probe | Banana + sugar, sweet | Banana + sugar, fright | Banana + loom, sweet | Banana + loom, fright |
+| --- | ---: | ---: | ---: | ---: |
+| Ripe fruit | 0.0% | 0.0% | 0.0% | 0.7% |
+| Banana | 20.1% | 3.4% | 0.0% | 29.8% |
+| Vinegar / ketchup | 6.6% | 1.5% | 0.0% | 37.9% |
+| Soda / CO₂ | 0.5% | 2.4% | 0.0% | 2.4% |
+| Lab fly food | 12.6% | 2.0% | 0.0% | 11.8% |
+
+Ketchup shares 76 of its 88 fright edges with banana. Weakened shared
+edges can contribute a larger share of a smaller probe. Soda shares no
+mapped edges with banana, and both sources were present in the arena.
+To reproduce the training rows, run `--part select --out <dir>`, then
+`--part train --out <dir> --seeds 1-3 --shard 1/4 --seconds 300,0` with
+`node scripts/smell-learning.ts`. Each trial file has the game readout in
+`before` and `afterTraining.smellMemory`.
+
 ## What it does and doesn't reproduce
 
 From the response matrix (`scripts/report.ts` section a):

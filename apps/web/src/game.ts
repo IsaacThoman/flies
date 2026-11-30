@@ -24,6 +24,7 @@ import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
 import { Company, companionSpot } from "./company.ts";
 import { Remembered, liveAway } from "./fly-record.ts";
+import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
 import { TV_FRAME, worldSize } from "./display.ts";
 import type { Display, Frame } from "./display.ts";
@@ -301,6 +302,7 @@ export class Game implements Shell {
   #ready = false;
   #awakeAt = -1;
   #datasetAt = 0;
+  #publishedSmellMemory: readonly SmellMemoryReading[] | null | undefined;
   /** What the HUD last drew, to tell when it needs drawing again. */
   #hudKey = { preview: -1, tool: -1, variant: -1, activity: "", food: null as string | null, following: false, touched: false, hints: false, eyes: false, taught: -1, here: null as PlaceId | null, fixed: false, outside: false, surface: "", running: false, pressed: null as Readonly<Hit> | null };
   #hudAt = 0;
@@ -1065,6 +1067,11 @@ export class Game implements Shell {
 
   get brain(): BrainDriver {
     return this.life.brain;
+  }
+
+  /** What the last saved memory says for the local fly in this place in line. */
+  smellMemory(slot = 0) {
+    return this.remembered.smellMemory(slot);
   }
 
   get weatherOutside() {
@@ -2517,6 +2524,11 @@ export class Game implements Shell {
   #publish() {
     const d = this.canvas.dataset;
     if (!d) return;
+    const smellMemory = this.smellMemory();
+    if (smellMemory !== this.#publishedSmellMemory) {
+      this.#publishedSmellMemory = smellMemory;
+      d.smellMemory = JSON.stringify(smellMemory);
+    }
     const { life } = this;
     const s = life.sensed;
     d.screen = this.#loading ? "loading" : this.nav.current;

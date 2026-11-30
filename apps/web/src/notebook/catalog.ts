@@ -1,6 +1,7 @@
 // A sighting is an observable outcome. Place and time tags describe where to
 // suggest it, and place-specific tags also group entries for place stamps.
 
+import { MEMORY } from "@fly/brain";
 import type { PieceKind } from "@fly/world";
 import { PLACES } from "../places/catalog.ts";
 import type { PlaceId } from "../places/catalog.ts";
@@ -152,17 +153,17 @@ export function entryForMoment(key: string): NotebookEntry | undefined {
 // Both brain drivers use the FLYM wire format (packages/brain/src/learning.ts).
 // Only read live exports. A saved blob is not evidence of a new observation.
 export function entryForMemory(bytes: Uint8Array): NotebookEntry | undefined {
-  if (bytes.byteLength < 24) return undefined;
-  const header = new DataView(bytes.buffer, bytes.byteOffset, 24);
-  if (header.getUint32(0, true) !== 0x4d594c46 || header.getUint32(4, true) !== 1) return undefined;
+  if (bytes.byteLength < MEMORY.header) return undefined;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, MEMORY.header);
+  if (header.getUint32(0, true) !== MEMORY.magic || header.getUint32(4, true) !== MEMORY.version) return undefined;
   const count = header.getUint32(12, true);
   const encoding = header.getUint32(16, true);
   const entries = header.getUint32(20, true);
   if (entries === 0 || entries > count || encoding > 1) return undefined;
-  const stride = encoding === 0 ? 5 : 1;
-  if (bytes.byteLength !== 24 + stride * entries || (encoding === 1 && entries !== count)) return undefined;
-  for (let i = 24 + stride - 1; i < bytes.byteLength; i += stride) {
-    if (bytes[i] !== 255) return ENTRY_BY_ID["memory:changed"];
+  const stride = encoding === 0 ? MEMORY.entry : 1;
+  if (bytes.byteLength !== MEMORY.header + stride * entries || (encoding === 1 && entries !== count)) return undefined;
+  for (let i = MEMORY.header + stride - 1; i < bytes.byteLength; i += stride) {
+    if (bytes[i] !== MEMORY.steps) return ENTRY_BY_ID["memory:changed"];
   }
   return undefined;
 }
