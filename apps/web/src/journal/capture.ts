@@ -1,8 +1,8 @@
 // Taking a picture: the frame already drawn, as the world is in it before the
 // pictures in the corners, the hints and the menus go over it, copied on the
 // GPU, made smaller with one quad, read back without waiting for it, and made
-// into a JPEG a little at a time. Nothing of the world is drawn again for it,
-// and no frame waits on it: on the Apple TV, where JavaScript is slow, the
+// into a JPEG a little at a time. No frame waits on it: on the Apple TV,
+// where JavaScript is slow, the
 // encoding is spread over as many frames as it takes.
 
 import * as THREE from "three";
@@ -42,6 +42,7 @@ export class Photographer {
   readonly #scene: THREE.Scene;
   readonly #camera = new THREE.Camera();
   #reading = false;
+  #readId = 0;
   #w = 0;
   #h = 0;
   #done: ((picture: Picture | null) => void) | null = null;
@@ -72,6 +73,17 @@ export class Photographer {
   take(renderer: THREE.WebGLRenderer, frameW: number, frameH: number, w: number, h: number, done: (picture: Picture | null) => void) {
     if (this.#done) return done(null);
     this.#done = done;
+    if (this.#pixels.length !== w * h * 4) this.#pixels = new Uint8Array(w * h * 4);
+    this.#w = w;
+    this.#h = h;
+    this.shots++;
+    const before = renderer.getRenderTarget();
+    // A separately framed first is already at print size and has display-encoded
+    // pixels. Reading it directly also avoids copying between different GL formats.
+    if (before?.width === w && before.height === h) {
+      this.#read(renderer, before);
+      return;
+    }
     let copy = this.#copy;
     if (!copy || copy.image.width !== frameW || copy.image.height !== frameH) {
       copy?.dispose();
@@ -85,29 +97,32 @@ export class Photographer {
       target?.dispose();
       target = this.#target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     }
-    if (this.#pixels.length !== w * h * 4) this.#pixels = new Uint8Array(w * h * 4);
-    this.#w = w;
-    this.#h = h;
-    this.shots++;
     renderer.copyFramebufferToTexture(copy);
     this.#material.uniforms.frame.value = copy;
     // Made no smaller, a picture is the frame as it is.
     const smaller = frameW > w * 1.25 || frameH > h * 1.25;
     this.#spread.set(smaller ? 0.25 / w : 0, smaller ? 0.25 / h : 0);
-    const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.render(this.#scene, this.#camera);
-    this.#reading = true;
-    const read = renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, this.#pixels);
+    this.#read(renderer, target);
     renderer.setRenderTarget(before);
+  }
+
+  #read(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
+    this.#reading = true;
+    const id = ++this.#readId;
+    const read = renderer.readRenderTargetPixelsAsync(target, 0, 0, this.#w, this.#h, this.#pixels);
     read.then(
       () => {
+        if (id !== this.#readId) return;
         this.#reading = false;
         // WebGL reads from the bottom row up.
         this.#encoder.begin(this.#pixels, this.#w, this.#h, true);
       },
       (error: unknown) => {
+        if (id !== this.#readId) return;
         console.warn("A picture couldn't be read back", error);
+        this.#reading = false;
         this.#finish(null);
       },
     );
@@ -128,6 +143,8 @@ export class Photographer {
     this.#copy = null;
     this.#target = null;
     if (this.#reading) {
+      this.#readId++;
+      this.#pixels = new Uint8Array(0);
       this.#reading = false;
       this.#finish(null);
     }

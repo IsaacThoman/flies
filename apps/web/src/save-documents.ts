@@ -19,7 +19,7 @@ const MAX_JPEG = 1024 * 1024;
 const MAX_URL = JPEG.length + 4 * Math.ceil(MAX_JPEG / 3);
 const hex = (word: number) => (word >>> 0).toString(16).padStart(8, "0");
 const cmp = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
-const NOTEBOOK_FIELDS = new Set(["v", "seed", "migrated", "grants", "stamps", "unlocks", "today", "dailyProgress", "removedPhotos", "photoCandidates"]);
+const NOTEBOOK_FIELDS = new Set(["v", "seed", "migrated", "grants", "stamps", "unlocks", "today", "dailyProgress", "removedPhotos", "photoCandidates", "photoSelections", "observations"]);
 
 export function parseDocument(text: string | undefined): Record<string, unknown> | null {
   if (text === undefined) return null;
