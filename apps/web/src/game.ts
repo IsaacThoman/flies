@@ -3857,9 +3857,9 @@ export class Game implements Shell {
   }
 
   /**
-   * An unlock's new thing has reached where it is used: a food is in hand at
-   * once, a piece is chosen the next time Build opens, a place or a first
-   * lesson waits behind its tile on Home, which glows.
+   * An unlock's new thing has reached where it is used: a food is in hand
+   * (at once if food is held), a piece is chosen the next time Build opens, a
+   * place or a first lesson waits behind its tile on Home, which glows.
    */
   #handOver(id: string) {
     if (isPlaceId(id)) this.#homeGlows.add("places");
@@ -3867,10 +3867,13 @@ export class Game implements Shell {
     else if ((PIECE_KINDS as readonly string[]).includes(id) || id.startsWith("blueprint-")) {
       this.#handedPiece = id;
       this.#buildUnlocks = -1;
-    } else if (this.nav.current === "play" && !this.#building && !this.ring.isOpen) {
-      this.#takeSlot(FOOD_SLOT);
-      const food = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === id);
-      if (food >= 0) this.#holdKind(food);
+    } else {
+      const kind = kindsOf(SLOTS[FOOD_SLOT], (unlock) => this.notebook.isUnlocked(unlock)).find((k) => TOOLS[k.tool].variants[k.variant]?.id === id);
+      if (!kind) return;
+      // Holding food, it is in hand at once; holding something else, it is what the Food slot gives next, and the player's tool is left alone.
+      if (this.#slot === FOOD_SLOT && this.nav.current === "play" && !this.#building && !this.ring.isOpen) {
+        this.#holdKind(this.#kinds.findIndex((k) => k.tool === kind.tool && k.variant === kind.variant));
+      } else this.#slotHeld[FOOD_SLOT] = { tool: kind.tool, variant: kind.variant };
     }
   }
 

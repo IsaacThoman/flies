@@ -73,7 +73,7 @@ try {
   console.log("Opening Places and checking the locked kitchen");
   if (values.shots) await tvLayout(page);
   await openPlacesWithKeys(page);
-  await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:7");
+  await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:6");
   await shot(page, "tv-locked");
   const { uiDraws } = await readState(page);
   await page.keyboard.press("ArrowRight");
