@@ -13,7 +13,7 @@ import { partRegions } from "../nerves/regions.ts";
 import { COMMANDS as ALL_COMMANDS, SENSES } from "../stats/panel.ts";
 import { hudLayout, safeRect } from "../ui/layout.ts";
 import type { HudLayout, Rect } from "../ui/layout.ts";
-import { AFTER, explain } from "./pick.ts";
+import { AFTER, explain, rise } from "./pick.ts";
 import type { Why } from "./pick.ts";
 import { AT, CAPACITY, Clip, SAMPLE_HZ } from "./recorder.ts";
 import type { Action, Recorder } from "./recorder.ts";
@@ -353,10 +353,17 @@ export class ReplayView {
   open(recorder: Recorder) {
     recorder.copyTo(this.#clip);
     const why = (this.#why = explain(this.#clip));
-    this.#inputIcons = [...new Set([
-      ...why.senses.flatMap((i) => SENSE_ICONS[SENSES[i][0]] ?? []),
-      ...why.regions.map((i) => regionIcon(REGIONS[i].id)),
-    ])].slice(0, 3);
+    const inputs: { icon: IconId; rose: number }[] = [];
+    for (const i of why.senses) {
+      const icon = SENSE_ICONS[SENSES[i][0]];
+      if (icon) inputs.push({ icon, rose: rise(this.#clip, AT.senses + i, why.onset) });
+    }
+    for (const i of why.regions) {
+      const region = REGIONS[i];
+      inputs.push({ icon: regionIcon(region.id), rose: rise(this.#clip, AT.regions + i, why.onset, region.fullHz) });
+    }
+    inputs.sort((a, b) => b.rose - a.rose);
+    this.#inputIcons = [...new Set(inputs.map(({ icon }) => icon))].slice(0, 3);
     if (this.#details) {
       this.#details = false;
       this.layout(this.#frame, this.#hud);
