@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blankCanvas } from "../../../apps/web/tests/canvas.ts";
+import { blankCanvas, writtenOn } from "../../../apps/web/tests/canvas.ts";
 import { UiLayer } from "../src/cards/layer.ts";
 import { Card, Glass, Group, Scrim, Sprite } from "../src/cards/quad.ts";
 import { BookSpread } from "../src/kit/parts/book.ts";
@@ -11,7 +11,7 @@ import { ListRow, Slider, Stepper, Toggle } from "../src/kit/parts/row.ts";
 import { Tabs } from "../src/kit/parts/tabs.ts";
 import { Tile } from "../src/kit/parts/tile.ts";
 import { Tooltip } from "../src/kit/parts/tooltip.ts";
-import { CHAPTER_COLOR, GLASS, RADIUS, SIZE, SPACE } from "../src/kit/tokens.ts";
+import { CHAPTER_COLOR, COLOR, GLASS, RADIUS, SIZE, SPACE, TYPE } from "../src/kit/tokens.ts";
 import { KIT_HIT, Kit, Surface } from "../src/kit/widget.ts";
 import type { KitPoint, Widget } from "../src/kit/widget.ts";
 
@@ -151,6 +151,101 @@ test("rows share layout and focus while toggles and sliders release arrows at th
   assert.equal(slider.arrow("right", false), false);
   assert.deepEqual(events, ["row", true, false, 1, 2, 0, 1, 0, 1, 0.25, 0.5, 0.75, 1]);
   settle();
+});
+
+test("rows measure their content and stack at 280 with full-width control hits", () => {
+  const { layer, surface, frame, settle, part, tap } = screen();
+  const kit = surface.kit;
+  const list = { label: "Where it lives", value: "Picnic table", icon: "home-places" } as const;
+  const switchOptions = { label: "Show hints", value: true };
+  const choices = { label: list.label, choices: ["Desk", list.value], index: 0 };
+  const range = { label: "Light intensity", min: 0, max: 1, step: 0.25, value: 0.5 };
+  const row = new ListRow(surface, "place", list);
+  const toggle = new Toggle(surface, "hints", switchOptions);
+  const stepper = new Stepper(surface, "place-picker", choices);
+  const slider = new Slider(surface, "light", range);
+  const rows = [row, toggle, stepper, slider];
+  const heights = (width: number) => [
+    ListRow.heightFor(kit, width, list), Toggle.heightFor(kit, width, switchOptions),
+    Stepper.heightFor(kit, width, choices), Slider.heightFor(kit, width, range),
+  ];
+  function layOut(width: number) {
+    let y = 12;
+    assert.deepEqual(rows.map((item) => {
+      item.place(30, y, width);
+      y += item.root.h + SPACE.sm;
+      assert.equal(item.heightFor(width), item.root.h);
+      return item.root.h;
+    }), heights(width));
+    settle();
+  }
+  function card(widget: Widget, name: string) {
+    const found = layer.quads.find((q) => q instanceof Card && q.image.name === `screen:${widget.id}:${name}`);
+    assert.ok(found instanceof Card);
+    return found;
+  }
+  function writing(card: Card) {
+    const g = blankCanvas();
+    card.image.paint(g, card.w, card.h, card.image.hits);
+    return { ...writtenOn(g).at(-1), ink: g.fillStyle };
+  }
+  const label = card(row, "label");
+  const value = card(row, "value");
+  layOut(480);
+  assert.deepEqual(heights(480), Array(4).fill(SIZE.row));
+  assert.equal(label.y, value.y);
+  assert.equal(writing(value).align, "right");
+  part(30 + 480 - SPACE.lg - 16, stepper.root.y + SIZE.row / 2, stepper.id, 1);
+
+  layOut(280);
+  const stacked = SIZE.row + 34;
+  assert.deepEqual(heights(280), [stacked, SIZE.row, stacked, stacked]);
+  assert.equal(value.x, label.x);
+  assert.equal(value.y, label.y + label.h);
+  assert.equal(writing(label).text, list.label);
+  assert.equal(writing(label).size, TYPE.body);
+  assert.equal(writing(value).text, list.value);
+  assert.equal(writing(value).align, "left");
+  assert.equal(writing(value).ink, COLOR.inkSoft);
+
+  const left = 30 + SPACE.lg;
+  const right = 30 + 280 - SPACE.lg;
+  const stepY = stepper.root.y + stacked * 0.75;
+  part(left + 1, stepY, stepper.id, -1);
+  part(right - 1, stepY, stepper.id, 1);
+  part(left + 1, stepper.root.y + stacked / 4, stepper.id);
+  tap(right - 16, stepY);
+  assert.equal(stepper.index, 1);
+  frame();
+  assert.equal(layer.drawn, 1);
+  const choice = card(stepper, "choice");
+  assert.equal(choice.parent!.x + choice.w / 2, 140);
+  assert.equal(writing(choice).text, list.value);
+  frame();
+  assert.equal(layer.drawn, 0);
+  tap(left + 16, stepY);
+  assert.equal(stepper.index, 0);
+
+  const trackY = slider.root.y + stacked * 0.75;
+  const track = part(left + 1, trackY, slider.id, 1);
+  assert.equal(track.x, left);
+  assert.equal(track.x + track.w, right);
+  part(left + 1, slider.root.y + stacked / 4, slider.id);
+  tap(right - 1, trackY);
+  assert.equal(slider.value, 1);
+  slider.ringInset = 5;
+  surface.focusOn(slider);
+  surface.showFocus(true);
+  settle();
+  const bounds = slider.bounds({ x: 0, y: 0, w: 0, h: 0 });
+  const scale = bounds.w / slider.root.w;
+  assert.ok(Math.abs(surface.ring.h - (stacked - 10) * scale) < 0.01);
+  assert.ok(Math.abs(surface.ring.radius - RADIUS.control * scale) < 0.01);
+
+  row.value = "";
+  assert.equal(row.heightFor(280), SIZE.row);
+  assert.equal(row.root.h, SIZE.row);
+  assert.equal(value.visible, false);
 });
 
 test("tabs remember selection when returning from the grid and page edges keep lateral focus", () => {

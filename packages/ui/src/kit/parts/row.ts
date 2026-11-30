@@ -5,9 +5,25 @@ import type { Hit } from "../../hits.ts";
 import type { IconId } from "../../icons/index.ts";
 import type { Direction } from "../focus.ts";
 import { GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
-import { write } from "../type.ts";
+import { measure, write } from "../type.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
-import type { KitPoint, Surface } from "../widget.ts";
+import type { Kit, KitPoint, Surface } from "../widget.ts";
+
+const ROW_ICON = 28;
+const ROW_CHEVRON = 24;
+const STEPPER_BUTTON = 32;
+const SLIDER_WIDTH = 208;
+const STACKED_HEIGHT = SIZE.row + 34;
+
+function labelInset(hasIcon: boolean) {
+  return SPACE.lg + (hasIcon ? ROW_ICON + SPACE.sm : 0);
+}
+
+function rowHeight(kit: Kit, width: number, label: string, hasIcon: boolean, control: number) {
+  const available = width - labelInset(hasIcon) - SPACE.lg;
+  return control > 0 && Math.ceil(measure(kit.g, label, TYPE.body)) + SPACE.md + control > available
+    ? STACKED_HEIGHT : SIZE.row;
+}
 
 function horizontal(direction: Direction) {
   return direction === "left" ? -1 : direction === "right" ? 1 : 0;
@@ -19,6 +35,10 @@ abstract class Row extends Widget {
   readonly #icon: Sprite | null;
   readonly #target = new Target();
   #text: string;
+  #placedHeight?: number;
+  #controlWidth = 0;
+  protected stacked = false;
+  protected get canStack() { return true; }
 
   constructor(surface: Surface, id: string, label: string, parent: Quad | null, icon?: IconId) {
     super(surface, id, parent);
@@ -39,22 +59,51 @@ abstract class Row extends Widget {
     if (value === this.#text) return;
     this.#text = value;
     this.#label.invalidate();
+    this.relayout();
   }
 
-  override place(x: number, y: number, w: number, h: number = SIZE.row) {
-    return super.place(x, y, w, h);
+  /** Preferred height for the current content. Call place again when reflowing a list. */
+  heightFor(width: number) {
+    return this.#preferredHeight(width, this.controlWidth(width));
   }
 
-  protected layoutRow(w: number, h: number, controlWidth: number) {
+  override place(x: number, y: number, w: number, h?: number) {
+    this.#placedHeight = h;
+    this.#controlWidth = this.controlWidth(w);
+    const preferred = this.#preferredHeight(w, this.#controlWidth);
+    this.stacked = preferred === STACKED_HEIGHT;
+    return super.place(x, y, w, h ?? preferred);
+  }
+
+  protected relayout() {
+    if (this.root.w > 0) this.place(this.root.x, this.root.y, this.root.w, this.#placedHeight);
+  }
+
+  #preferredHeight(w: number, control: number) {
+    return this.canStack ? rowHeight(this.kit, w, this.label, this.#icon !== null, control) : SIZE.row;
+  }
+
+  protected get labelX() { return labelInset(this.#icon !== null); }
+
+  protected abstract controlWidth(w: number): number;
+  protected abstract layoutControl(x: number, y: number, w: number, h: number): void;
+
+  protected layout(w: number, h: number) {
     this.glass.place(0, 0, w, h);
     this.#target.place(0, 0, w, h);
-    const icon = Math.min(28, h);
-    this.#icon?.place(SPACE.lg, (h - icon) / 2, icon, icon);
-    const x = SPACE.lg + (this.#icon ? icon + SPACE.sm : 0);
-    const width = Math.max(1, w - SPACE.lg - x - controlWidth - (controlWidth ? SPACE.md : 0));
-    this.resize(this.#label, width, h);
-    this.#label.place(x, 0, width, h);
-    return w - SPACE.lg - controlWidth;
+    const lane = this.stacked ? h / 2 : h;
+    // Leave extra room below the second line for the focus ring.
+    const first = this.stacked ? Math.max(0, lane - SPACE.xs) : lane;
+    const icon = Math.min(ROW_ICON, first);
+    this.#icon?.place(SPACE.lg, (first - icon) / 2, icon, icon);
+    const x = this.labelX;
+    const control = Math.min(this.#controlWidth, Math.max(0, w - 2 * SPACE.lg));
+    const reserved = !this.stacked && control > 0 ? control + SPACE.md : 0;
+    const width = Math.max(1, w - SPACE.lg - x - reserved);
+    this.resize(this.#label, width, first);
+    this.#label.place(x, 0, width, first);
+    if (this.stacked) this.layoutControl(SPACE.lg, first, Math.max(1, w - 2 * SPACE.lg), lane);
+    else this.layoutControl(w - SPACE.lg - control, 0, control, h);
   }
 
   protected part(index: number) {
@@ -66,16 +115,26 @@ abstract class Row extends Widget {
 
 export type ListRowOptions = { label: string; icon?: IconId; value?: string; chevron?: boolean };
 
+function listValueWidth(kit: Kit, value: string) {
+  return Math.ceil(measure(kit.g, value, TYPE.label));
+}
+
 export class ListRow extends Row {
   readonly #secondary: Card;
   readonly #chevron: Sprite | null;
+  #valueAlign: CanvasTextAlign = "right";
   #value: string;
+
+  static heightFor(kit: Kit, width: number, options: ListRowOptions) {
+    return options.value ? rowHeight(kit, width, options.label, !!options.icon, listValueWidth(kit, options.value)) : SIZE.row;
+  }
 
   constructor(surface: Surface, id: string, options: ListRowOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent, options.icon);
     this.#value = options.value ?? "";
     this.#secondary = this.card("value", 1, 1, (g, w, h) => {
-      if (this.#value) write(g, this.#value, w, h / 2, { size: TYPE.label, ink: "soft", align: "right", width: w });
+      if (this.#value) write(g, this.#value, this.#valueAlign === "left" ? 0 : w, h / 2,
+        { size: TYPE.label, ink: "soft", align: this.#valueAlign, width: w });
     });
     this.#secondary.hittable = false;
     this.#chevron = options.chevron ? this.layer.sprite(this.kit.icon("chevron-right"), this.root) : null;
@@ -88,20 +147,31 @@ export class ListRow extends Row {
     if (value === this.#value) return;
     this.#value = value;
     this.#secondary.invalidate();
-    if (this.root.w > 0) this.layout(this.root.w, this.root.h);
+    this.relayout();
   }
 
-  protected layout(w: number, h: number) {
-    const width = this.#value ? Math.max(1, Math.round(w * 0.4)) : this.#chevron ? 24 : 0;
-    const x = this.layoutRow(w, h, width);
+  protected override get canStack() { return !!this.#value; }
+
+  protected controlWidth() {
+    return this.#value ? listValueWidth(this.kit, this.#value) : this.#chevron ? ROW_CHEVRON : 0;
+  }
+
+  protected layoutControl(x: number, y: number, w: number, h: number) {
     this.#secondary.visible = this.#value.length > 0;
     if (this.#value) {
+      const align = this.stacked ? "left" : "right";
+      if (align !== this.#valueAlign) {
+        this.#valueAlign = align;
+        this.#secondary.invalidate();
+      }
+      const inset = this.stacked ? this.labelX - SPACE.lg : 0;
+      const width = Math.max(1, w - inset);
       this.resize(this.#secondary, width, h);
-      this.#secondary.place(x, 0, width, h);
+      this.#secondary.place(x + inset, y, width, h);
     }
     if (this.#chevron) {
       this.#chevron.visible = !this.#value;
-      this.#chevron.place(x, (h - 24) / 2, 24, 24);
+      this.#chevron.place(x, (h - ROW_CHEVRON) / 2, ROW_CHEVRON, ROW_CHEVRON);
     }
   }
 }
@@ -114,6 +184,10 @@ export class Toggle extends Row {
   #value: boolean;
   #travel = 0;
   onChange: ((value: boolean) => void) | null = null;
+
+  static heightFor(_kit: Kit, _width: number, _options: ToggleOptions) {
+    return SIZE.row;
+  }
 
   constructor(surface: Surface, id: string, options: ToggleOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent);
@@ -144,11 +218,13 @@ export class Toggle extends Row {
     return true;
   }
 
-  protected layout(w: number, h: number) {
-    const width = 60;
-    const height = Math.min(32, h);
-    const x = this.layoutRow(w, h, width);
-    const y = (h - height) / 2;
+  protected override get canStack() { return false; }
+
+  protected controlWidth() { return 60; }
+
+  protected layoutControl(x: number, y: number, width: number, h: number) {
+    const height = Math.min(32, h, width);
+    y += (h - height) / 2;
     const diameter = Math.max(0, height - 2 * SPACE.xs);
     this.#track.place(x, y, width, height).radius = height / 2;
     this.#knob.place(x + SPACE.xs, y + SPACE.xs, diameter, diameter).radius = diameter / 2;
@@ -165,18 +241,35 @@ export class Toggle extends Row {
 
 export type StepperOptions = { label: string; choices: readonly string[]; index: number; wrap?: boolean };
 
+function stepperValueWidth(kit: Kit, choices: readonly string[]) {
+  // Stepping through choices should never reflow the surrounding rows.
+  let longest = 1;
+  for (const choice of choices) longest = Math.max(longest, Math.ceil(measure(kit.g, choice, TYPE.label)));
+  return longest;
+}
+
+function stepperWidth(width: number, valueWidth: number) {
+  return Math.max(2 * (STEPPER_BUTTON + SPACE.xs) + valueWidth, Math.min(208, Math.round(width * 0.52)));
+}
+
 export class Stepper extends Row {
   readonly #choices: readonly string[];
   readonly #wrap: boolean;
   readonly #choice: Card;
   readonly #choiceClip = new Group();
   readonly #buttons: readonly { glass: Glass; icon: Sprite; target: Target }[];
+  readonly #valueWidth: number;
   #index: number;
   onChange: ((index: number) => void) | null = null;
+
+  static heightFor(kit: Kit, width: number, options: StepperOptions) {
+    return rowHeight(kit, width, options.label, false, stepperWidth(width, stepperValueWidth(kit, options.choices)));
+  }
 
   constructor(surface: Surface, id: string, options: StepperOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent);
     this.#choices = options.choices;
+    this.#valueWidth = stepperValueWidth(this.kit, this.#choices);
     this.#index = this.#choices.length ? Math.max(0, Math.min(this.#choices.length - 1, Math.trunc(options.index))) : -1;
     this.#wrap = options.wrap ?? false;
     this.#choiceClip.clipChildren = true;
@@ -206,21 +299,25 @@ export class Stepper extends Row {
     return true;
   }
 
-  protected layout(w: number, h: number) {
-    const diameter = Math.min(32, h);
-    const width = Math.min(208, Math.max(2 * diameter + 2 * SPACE.xs + 1, Math.round(w * 0.52)));
-    const x = this.layoutRow(w, h, width);
-    const text = width - 2 * (diameter + SPACE.xs);
-    this.#choiceClip.place(x + diameter + SPACE.xs, 0, text, h);
+  protected controlWidth(w: number) {
+    return stepperWidth(w, this.#valueWidth);
+  }
+
+  protected layoutControl(x: number, y: number, width: number, h: number) {
+    const diameter = Math.min(STEPPER_BUTTON, h, width / 3);
+    const face = this.stacked ? diameter : Math.min(diameter, Math.max(0, h - 2 * (this.ringInset + SPACE.xs)));
+    const text = Math.max(1, width - 2 * (diameter + SPACE.xs));
+    this.#choiceClip.place(x + (width - text) / 2, y, text, h);
     this.resize(this.#choice, text, h);
     this.#choice.place(0, 0, text, h);
-    const y = (h - diameter) / 2;
+    const by = y + (h - face) / 2;
     for (let i = 0; i < this.#buttons.length; i++) {
       const { glass, icon, target } = this.#buttons[i];
       const bx = x + (i === 0 ? 0 : width - diameter);
-      glass.place(bx, y, diameter, diameter).radius = diameter / 2;
-      icon.place(bx + diameter * 0.2, y + diameter * 0.2, diameter * 0.6, diameter * 0.6);
-      target.place(bx, 0, diameter, h);
+      const fx = bx + (diameter - face) / 2;
+      glass.place(fx, by, face, face).radius = face / 2;
+      icon.place(fx + face * 0.2, by + face * 0.2, face * 0.6, face * 0.6);
+      target.place(bx, y, diameter, h);
     }
   }
 
@@ -251,6 +348,10 @@ export class Slider extends Row {
   readonly #step: number;
   #value: number;
   onChange: ((value: number) => void) | null = null;
+
+  static heightFor(kit: Kit, width: number, options: SliderOptions) {
+    return rowHeight(kit, width, options.label, false, SLIDER_WIDTH);
+  }
 
   constructor(surface: Surface, id: string, options: SliderOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent);
@@ -293,7 +394,7 @@ export class Slider extends Row {
   }
 
   override pointDrag(hit: Hit, p: KitPoint) {
-    if (this.enabled && hit.index === TRACK && hit.w > 0) {
+    if (this.enabled && hit.index === TRACK && hit.w > 0 && this.#track.w > this.#thumb.w) {
       const inset = hit.w * this.#thumb.w / (2 * this.#track.w);
       const fraction = Math.max(0, Math.min(1, (p.x - hit.x - inset) / (hit.w - 2 * inset)));
       this.value = this.#min + fraction * (this.#max - this.#min);
@@ -305,15 +406,14 @@ export class Slider extends Row {
     if (use) this.pointDrag(hit, p);
   }
 
-  protected layout(w: number, h: number) {
-    const diameter = Math.min(24, h);
-    const width = Math.max(1, Math.min(208, Math.round(w * 0.44)) - diameter);
-    const x = this.layoutRow(w, h, width + diameter);
+  protected controlWidth() { return SLIDER_WIDTH; }
+
+  protected layoutControl(x: number, y: number, width: number, h: number) {
+    const diameter = Math.min(24, h, width);
     const height = Math.min(12, h);
-    const y = (h - height) / 2;
-    this.#track.place(x, y, width + diameter, height).radius = height / 2;
-    this.#thumb.place(x, (h - diameter) / 2, diameter, diameter).radius = diameter / 2;
-    this.#trackTarget.place(x, 0, width + diameter, h);
+    this.#track.place(x, y + (h - height) / 2, width, height).radius = height / 2;
+    this.#thumb.place(x, y + (h - diameter) / 2, diameter, diameter).radius = diameter / 2;
+    this.#trackTarget.place(x, y, width, h);
     this.#position();
   }
 

@@ -278,11 +278,15 @@ export class Gallery {
   #rows(root: Group): Page {
     const panel = new Panel(this.#surface, "rows-panel", { title: WORDS.controls }, root);
     const rows = [
-      new ListRow(this.#surface, "row-value", { label: STRINGS.home.fly, icon: "home-fly", value: WORDS.one }, panel.root),
+      new ListRow(this.#surface, "row-value", {
+        label: STRINGS.home.notebook, icon: "home-notebook", value: STRINGS.chapters.weather,
+      }, panel.root),
       new ListRow(this.#surface, "row-chevron", { label: STRINGS.home.settings, icon: "home-settings", chevron: true }, panel.root),
       new Toggle(this.#surface, "row-toggle", { label: WORDS.hints, value: true }, panel.root),
-      new Stepper(this.#surface, "row-stepper", { label: WORDS.view, choices: [STRINGS.framing.close, STRINGS.framing.wide], index: 1 }, panel.root),
-      new Slider(this.#surface, "row-slider", { label: WORDS.light, min: 0, max: 1, step: 0.05, value: 0.65 }, panel.root),
+      new Stepper(this.#surface, "row-stepper", {
+        label: STRINGS.settings.screensaver, choices: [STRINGS.framing.close, STRINGS.framing.whole], index: 1,
+      }, panel.root),
+      new Slider(this.#surface, "row-slider", { label: STRINGS.settings.display, min: 0, max: 1, step: 0.05, value: 0.65 }, panel.root),
     ];
     for (const row of rows) row.ringInset = 5;
     const gauges = NEEDS.map(([icon, color, value]) => new Gauge(this.#surface, icon, { icon, color, value }, root));
@@ -292,19 +296,28 @@ export class Gallery {
       root,
       layout(w, h) {
         const wide = w >= 590;
-        const split = Math.min(404, wide ? w * 0.59 : w);
+        const split = Math.min(wide ? 404 : 340, wide ? w * 0.59 : w);
+        const rowWidth = split - 2 * SPACE.lg;
         const gap = wide ? 7 : SPACE.sm;
         const gaugeH = 38;
         const gaugeGap = SPACE.sm;
         const gaugeRows = wide ? 4 : 2;
         const bandH = gaugeRows * gaugeH + (gaugeRows - 1) * gaugeGap;
         const rowsArea = wide ? h : h - bandH - SPACE.xl;
-        const rowH = Math.min(SIZE.row, (rowsArea - panel.top - SPACE.lg - 4 * gap) / 5);
-        const panelH = panel.top + 5 * rowH + 4 * gap + SPACE.lg;
+        const heights = rows.map((row) => row.heightFor(rowWidth));
+        const total = heights.reduce((sum, height) => sum + height, 0);
+        const padding = panel.top + SPACE.lg + (rows.length - 1) * gap;
+        const fit = Math.min(1, (rowsArea - padding) / total);
+        const panelH = padding + total * fit;
         const px = wide ? Math.max(0, (w - 754) / 2) : (w - split) / 2;
         const py = wide ? (h - panelH) / 2 : Math.max(0, (h - panelH - bandH - SPACE.xl) / 2);
         panel.place(px, py, split, panelH);
-        for (let i = 0; i < rows.length; i++) rows[i].place(SPACE.lg, panel.top + i * (rowH + gap), split - 2 * SPACE.lg, rowH);
+        let y = panel.top;
+        for (let i = 0; i < rows.length; i++) {
+          const rowH = heights[i] * fit;
+          rows[i].place(SPACE.lg, y, rowWidth, rowH);
+          y += rowH + gap;
+        }
         const gw = wide ? Math.min(280, w - split - px - SPACE.xxl) : (split - SPACE.lg) / 2;
         const gx = wide ? px + split + SPACE.xxl : (w - split) / 2;
         const gy = wide ? (h - bandH) / 2 : py + panelH + SPACE.xl;
