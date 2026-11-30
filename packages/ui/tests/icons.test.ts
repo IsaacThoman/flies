@@ -119,6 +119,10 @@ class RecordingContext {
     return { addColorStop() {} };
   }
 
+  createRadialGradient(): Pick<CanvasGradient, "addColorStop"> {
+    return { addColorStop() {} };
+  }
+
   checkBounds(radius: number) {
     const bleed = this.size * 0.06;
     assert.ok(this.left - radius >= 13 - bleed && this.right + radius <= 13 + this.size + bleed,
@@ -172,10 +176,12 @@ for (const id of ICON_IDS) {
 }
 
 test("drawIcon restores its state when the context cannot draw", () => {
-  const g = new RecordingContext(64);
-  const before = { ...g.state };
-  g.fill = () => { throw new Error("canvas unavailable"); };
-  assert.throws(() => drawIcon(g as unknown as CanvasRenderingContext2D, "slot-food", 64), /canvas unavailable/);
-  assert.equal(g.stack.length, 0);
-  assert.deepEqual(g.state, before);
+  for (const id of ["slot-food", "entry-shadow"] as const) {
+    const g = new RecordingContext(64);
+    const before = { ...g.state };
+    g.fill = () => { throw new Error("canvas unavailable"); };
+    assert.throws(() => drawIcon(g as unknown as CanvasRenderingContext2D, id, 64), /canvas unavailable/);
+    assert.equal(g.stack.length, 0);
+    assert.deepEqual(g.state, before);
+  }
 });

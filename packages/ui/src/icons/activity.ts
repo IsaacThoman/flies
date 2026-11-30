@@ -1,5 +1,5 @@
 import { arrow } from "./actions.ts";
-import { cube, drop } from "./food.ts";
+import { dish, drop } from "./food.ts";
 import { AQUA, BERRY, COFFEE, HONEY, NIGHT, SKY, SKIN, SUGAR, WATER, WOOD } from "./palette.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
@@ -37,15 +37,36 @@ export function fly(g: Ctx) {
   gloss(g, 32, 31, 4, 2.4, -0.7);
 }
 
-function footprint(g: Ctx, x: number, y: number, hue: typeof COFFEE, tilt: number) {
-  oval(g, hue, x - 3, y + 11, 6, 7, tilt);
-  oval(g, hue, x + 4, y - 5, 10, 13, tilt);
+function footprint(g: Ctx, x: number, y: number, tilt = 0) {
+  oval(g, WOOD, x, y, 5.5, 7.5, tilt);
 }
 
 export function steps(g: Ctx) {
-  footprint(g, 30, 66, WOOD, 0.55);
-  footprint(g, 62, 35, WOOD, 0.55);
-  gloss(g, 64, 27, 3, 5, 0.5);
+  // A stride alternates two tripods, each with two outside feet and one inside foot.
+  footprint(g, 27, 30);
+  footprint(g, 54, 39);
+  footprint(g, 27, 65);
+  footprint(g, 73, 36);
+  footprint(g, 46, 61);
+  footprint(g, 73, 72);
+}
+
+export function curvedSteps(g: Ctx) {
+  footprint(g, 19, 69, 0.4);
+  footprint(g, 47, 62, 0.58);
+  footprint(g, 40, 37, 0.76);
+  footprint(g, 57, 79, 0.61);
+  footprint(g, 59, 44, 0.97);
+  footprint(g, 82, 50, 1.16);
+  gloss(g, 38, 35, 2.5, 1.6, -0.65);
+  gloss(g, 80, 48, 2.5, 1.6, -0.35);
+}
+
+function walking(g: Ctx) {
+  g.translate(50, 50);
+  g.rotate(0.54);
+  g.translate(-50, -50);
+  steps(g);
 }
 
 export function perch(g: Ctx) {
@@ -85,11 +106,13 @@ function sleepy(g: Ctx) {
 
 export const needs = {
   "need-hungry": (g: Ctx) => {
-    box(g, HONEY, 26, 53, 49, 29, 12);
-    oval(g, HONEY, 50, 61, 37, 14);
-    inset(g, 20, 2, 0.58, cube);
+    inset(g, 0, 8, 1, (ctx) => dish(ctx, HONEY));
+    poly(g, SUGAR, [39, 51, 45, 40, 58, 43, 63, 52, 53, 58, 42, 57]);
   },
-  "need-thirsty": (g: Ctx) => drop(g, WATER),
+  "need-thirsty": (g: Ctx) => {
+    inset(g, 5, 30, 0.9, (ctx) => dish(ctx, SKY));
+    drop(g, WATER, 52, 31, 18);
+  },
   "need-crop": (g: Ctx) => {
     g.beginPath();
     g.moveTo(40, 28);
@@ -135,19 +158,16 @@ export function hourglass(g: Ctx) {
 
 export const activities = {
   "act-resting": (g: Ctx) => {
-    box(g, NIGHT, 14, 47, 72, 35, 13);
-    box(g, SKY, 18, 26, 64, 42, 14);
-    g.beginPath();
-    g.moveTo(40, 42);
-    g.quadraticCurveTo(50, 51, 60, 42);
-    stroke(g, SKY.edge, 4.5);
-    gloss(g, 32, 36, 7, 2.5);
+    line(g, SKY.edge, 5, [17, 89, 77, 89]);
+    inset(g, -4, 5, 0.94, fly);
+    box(g, NIGHT, 76, 19, 4, 15, 2);
+    box(g, NIGHT, 89, 19, 4, 15, 2);
   },
   "act-sleeping": moon,
-  "act-walking": steps,
+  "act-walking": walking,
   "act-backing": (g: Ctx) => {
-    inset(g, 10, 32, 0.79, steps);
-    inset(g, 4, 1, 0.83, (ctx) => arrow(ctx, Math.PI, AQUA));
+    inset(g, 8, 17, 0.83, walking);
+    inset(g, 34, -11, 0.63, (ctx) => arrow(ctx, Math.PI, AQUA));
   },
   "act-turning": (g: Ctx) => {
     g.beginPath();
@@ -166,14 +186,16 @@ export const activities = {
     drop(g, HONEY, 69, 64, 22);
   },
   "act-tasting": (g: Ctx) => {
-    drop(g, HONEY, 33, 63, 19);
+    drop(g, HONEY, 28, 66, 19);
+    oval(g, SKIN, 73, 31, 19, 17, -0.27);
+    oval(g, BERRY, 69, 27, 10, 11, -0.27);
+    gloss(g, 66, 23, 3.5, 2.2);
     g.beginPath();
-    g.moveTo(83, 20);
-    g.quadraticCurveTo(72, 28, 58, 48);
+    g.moveTo(68, 47);
+    g.quadraticCurveTo(64, 59, 57, 58);
+    g.quadraticCurveTo(49, 56, 45, 63);
     stroke(g, COFFEE.edge, 11);
     stroke(g, SKIN.fill, 5);
-    line(g, BERRY.edge, 4, [58, 60, 65, 64]);
-    line(g, BERRY.edge, 4, [48, 35, 45, 27]);
   },
   "act-singing": (g: Ctx) => {
     inset(g, 13, 4, 0.74, wings);

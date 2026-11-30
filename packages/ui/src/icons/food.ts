@@ -3,6 +3,17 @@ import type { Hue } from "./palette.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
 
+export function dish(g: Ctx, hue: Hue) {
+  g.beginPath();
+  g.moveTo(11, 46);
+  g.bezierCurveTo(15, 81, 85, 81, 89, 46);
+  g.closePath();
+  paint(g, hue);
+  oval(g, hue, 50, 46, 39, 19);
+  oval(g, { fill: hue.edge, edge: hue.edge }, 50, 48, 25, 8);
+  gloss(g, 37, 34, 10, 2.8, -0.2);
+}
+
 export function drop(g: Ctx, hue: Hue, x = 50, y = 53, r = 30) {
   g.beginPath();
   g.moveTo(x, y - 1.35 * r);

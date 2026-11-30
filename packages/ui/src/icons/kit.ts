@@ -1,20 +1,9 @@
-import { berry, cube } from "./food.ts";
+import { berry, cube, dish } from "./food.ts";
 import { AQUA, BERRY, COFFEE, HONEY, LEAF, SKY, SUGAR, WHITE, WOOD } from "./palette.ts";
 import type { Hue } from "./palette.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx, Painter } from "./shapes.ts";
 import { fly } from "./activity.ts";
-
-function dish(g: Ctx, hue: Hue) {
-  g.beginPath();
-  g.moveTo(11, 46);
-  g.bezierCurveTo(15, 81, 85, 81, 89, 46);
-  g.closePath();
-  paint(g, hue);
-  oval(g, hue, 50, 46, 39, 19);
-  oval(g, { fill: hue.edge, edge: hue.edge }, 50, 48, 25, 8);
-  gloss(g, 37, 34, 10, 2.8, -0.2);
-}
 
 function tile(g: Ctx, hue: Hue) {
   poly(g, hue, [11, 43, 58, 21, 89, 44, 89, 57, 42, 80, 11, 57]);

@@ -13,16 +13,31 @@ function label(g: Ctx, value: string, size: number, y = 51) {
   g.fillText(value, 50, y);
 }
 
-function clickpad(g: Ctx, angle?: number) {
-  oval(g, SKY, 50, 50, 36);
-  oval(g, angle === undefined ? AQUA : SUGAR, 50, 50, 20);
-  if (angle !== undefined) {
-    g.beginPath();
-    g.arc(50, 50, 29, angle - 0.67, angle + 0.67);
-    stroke(g, AQUA.edge, 15);
-    stroke(g, AQUA.fill, 10);
-  }
-  gloss(g, 34, 28, 6, 2.5, -0.55);
+function clickpad(g: Ctx) {
+  oval(g, SKY, 50, 50, 35);
+  oval(g, SUGAR, 50, 50, 23);
+  g.beginPath();
+  g.arc(50, 50, 16, 0, Math.PI * 2);
+  stroke(g, AQUA.edge, 3.5);
+  oval(g, AQUA, 50, 50, 8);
+  gloss(g, 34, 27, 6, 2.5, -0.55);
+  gloss(g, 48, 48, 3.5, 1.8);
+}
+
+function direction(g: Ctx, angle: number) {
+  // Offset the pad away from the arrow so both fit in the same square as Click.
+  const x = 50 - 8 * Math.cos(angle);
+  const y = 50 - 8 * Math.sin(angle);
+  oval(g, SKY, x, y, 30);
+  oval(g, SUGAR, x, y, 17);
+  gloss(g, x - 15, y - 18, 5, 2.2, -0.55);
+  g.beginPath();
+  g.arc(x, y, 26, angle - 0.82, angle + 0.82);
+  stroke(g, AQUA.edge, 14);
+  stroke(g, AQUA.fill, 9);
+  g.translate(x, y);
+  g.rotate(angle);
+  poly(g, AQUA, [39, -10, 55, 0, 39, 10]);
 }
 
 function remoteButton(g: Ctx) {
@@ -63,7 +78,7 @@ export const controls = {
     line(g, SUGAR.fill, 4, [58, 68, 58, 77]);
     gloss(g, 43, 23, 4, 2);
   },
-  "remote-click": (g: Ctx) => clickpad(g),
+  "remote-click": clickpad,
   "remote-swipe": (g: Ctx) => {
     box(g, SKY, 12, 21, 76, 58, 17);
     poly(g, AQUA, [24, 52, 43, 33, 43, 43, 64, 43, 64, 33, 80, 52, 64, 68, 64, 58, 43, 58, 43, 68]);
@@ -79,10 +94,10 @@ export const controls = {
     line(g, SUGAR.fill, 6, [59, 39, 59, 61]);
     line(g, SUGAR.fill, 6, [70, 39, 70, 61]);
   },
-  "remote-up": (g: Ctx) => clickpad(g, -Math.PI / 2),
-  "remote-down": (g: Ctx) => clickpad(g, Math.PI / 2),
-  "remote-left": (g: Ctx) => clickpad(g, Math.PI),
-  "remote-right": (g: Ctx) => clickpad(g, 0),
+  "remote-up": (g: Ctx) => direction(g, -Math.PI / 2),
+  "remote-down": (g: Ctx) => direction(g, Math.PI / 2),
+  "remote-left": (g: Ctx) => direction(g, Math.PI),
+  "remote-right": (g: Ctx) => direction(g, 0),
   "pad-a": (g: Ctx) => faceButton(g, "A", LEAF),
   "pad-b": (g: Ctx) => faceButton(g, "B", BERRY),
   "pad-x": (g: Ctx) => faceButton(g, "X", SKY),

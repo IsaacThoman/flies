@@ -1,7 +1,8 @@
-import { activities, fly, groom, perch, steps, wings } from "./activity.ts";
+import { curvedSteps, fly, groom, perch, steps, wings } from "./activity.ts";
 import { arrow, star } from "./actions.ts";
 import { berry } from "./food.ts";
-import { AQUA, BERRY, INK, NIGHT, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
+import { leaf } from "./kit.ts";
+import { AQUA, BERRY, INK, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
 import { fingertip } from "./ring.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
@@ -51,9 +52,12 @@ function ledge(g: Ctx) {
 
 export const chapters = {
   "chapter-meals": berry,
-  "chapter-feet": steps,
+  "chapter-feet": curvedSteps,
   "chapter-air": wings,
-  "chapter-resting": activities["act-resting"],
+  "chapter-resting": (g: Ctx) => {
+    inset(g, 9, 23, 0.82, leaf);
+    inset(g, 14, 0, 0.68, fly);
+  },
   "chapter-weather": partlySunny,
   "chapter-hand": fingertip,
   "chapter-together": twoFlies,
@@ -86,20 +90,38 @@ export const entries = {
   "entry-groom": groom,
   "entry-wake": eye,
   "entry-shadow": (g: Ctx) => {
-    oval(g, SKY, 50, 53, 39, 30);
+    g.save();
+    try {
+      g.translate(51, 81);
+      g.scale(1, 0.37);
+      const shade = g.createRadialGradient(0, 0, 2, 0, 0, 43);
+      shade.addColorStop(0, `${INK.fill}e0`);
+      shade.addColorStop(0.5, `${INK.fill}b0`);
+      shade.addColorStop(1, `${INK.fill}00`);
+      g.beginPath();
+      g.arc(0, 0, 43, 0, Math.PI * 2);
+      g.fillStyle = shade;
+      g.fill();
+    } finally {
+      g.restore();
+    }
+    inset(g, 28, 54, 0.48, fly);
+
     g.beginPath();
-    g.moveTo(16, 41);
-    g.quadraticCurveTo(34, 38, 45, 50);
-    g.quadraticCurveTo(47, 46, 50, 46);
-    g.quadraticCurveTo(53, 46, 55, 50);
-    g.quadraticCurveTo(66, 38, 84, 41);
-    g.quadraticCurveTo(69, 48, 59, 59);
-    g.lineTo(55, 69);
-    g.quadraticCurveTo(50, 66, 45, 69);
-    g.lineTo(41, 59);
-    g.quadraticCurveTo(31, 48, 16, 41);
-    paint(g, { fill: NIGHT.edge, edge: INK.edge }, 2.5);
-    gloss(g, 38, 31, 7, 2.5);
+    g.moveTo(7, 16);
+    g.quadraticCurveTo(25, 17, 40, 29);
+    g.quadraticCurveTo(46, 34, 52, 29);
+    g.quadraticCurveTo(59, 18, 64, 23);
+    g.lineTo(72, 28);
+    g.quadraticCurveTo(83, 21, 93, 19);
+    g.quadraticCurveTo(83, 32, 69, 37);
+    g.quadraticCurveTo(64, 51, 49, 49);
+    g.lineTo(36, 54);
+    g.lineTo(38, 45);
+    g.quadraticCurveTo(22, 32, 7, 16);
+    g.closePath();
+    paint(g, INK, 3);
+    gloss(g, 30, 31, 6, 1.8, 0.55);
   },
   "entry-bubble": (g: Ctx) => {
     oval(g, WATER, 50, 50, 35);
