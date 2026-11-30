@@ -1,9 +1,8 @@
-import { curvedSteps, fly, groom, perch, steps, wings } from "./activity.ts";
+import { fly, groom, perch, steps, wings } from "./activity.ts";
 import { arrow, star } from "./actions.ts";
-import { berry } from "./food.ts";
+import { berry, dish, drop } from "./food.ts";
 import { leaf } from "./kit.ts";
-import { AQUA, BERRY, GOLDEN, HONEY, INK, LEAF, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
-import { fingertip } from "./ring.ts";
+import { AQUA, BERRY, COFFEE, GOLDEN, HONEY, INK, JAM, LEAF, SKIN, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
 import { clock, eye, partlySunny } from "./sky.ts";
@@ -53,14 +52,47 @@ function ledge(g: Ctx) {
 
 export const chapters = {
   "chapter-meals": berry,
-  "chapter-feet": curvedSteps,
+  "chapter-feet": (g: Ctx) => {
+    line(g, WOOD.edge, 5, [10, 83, 90, 83]);
+    line(g, COFFEE.edge, 6, [27, 49, 35, 60, 25, 81, 15, 81]);
+    line(g, COFFEE.edge, 6, [46, 51, 54, 67, 48, 81, 40, 81]);
+    line(g, COFFEE.edge, 6, [66, 48, 76, 62, 79, 81, 88, 81]);
+    oval(g, WOOD, 43, 43, 31, 13, 0.1);
+    oval(g, SKIN, 71, 36, 15, 16);
+    oval(g, BERRY, 74, 34, 9, 11);
+    line(g, COFFEE.edge, 3.5, [77, 22, 83, 14]);
+  },
   "chapter-air": wings,
   "chapter-resting": (g: Ctx) => {
     inset(g, 9, 23, 0.82, leaf);
     inset(g, 14, 0, 0.68, fly);
   },
   "chapter-weather": partlySunny,
-  "chapter-hand": fingertip,
+  "chapter-hand": (g: Ctx) => {
+    g.beginPath();
+    g.moveTo(37, 90);
+    g.lineTo(37, 76);
+    g.lineTo(16, 53);
+    g.quadraticCurveTo(11, 45, 18, 43);
+    g.quadraticCurveTo(24, 42, 35, 53);
+    g.lineTo(31, 26);
+    g.quadraticCurveTo(31, 18, 38, 21);
+    g.lineTo(44, 43);
+    g.lineTo(44, 13);
+    g.quadraticCurveTo(45, 6, 52, 11);
+    g.lineTo(56, 40);
+    g.lineTo(60, 16);
+    g.quadraticCurveTo(64, 10, 69, 17);
+    g.lineTo(68, 44);
+    g.lineTo(75, 30);
+    g.quadraticCurveTo(82, 23, 85, 32);
+    g.lineTo(78, 62);
+    g.quadraticCurveTo(74, 74, 66, 79);
+    g.lineTo(66, 90);
+    g.closePath();
+    paint(g, SKIN);
+    gloss(g, 50, 56, 9, 5, -0.5);
+  },
   "chapter-together": twoFlies,
   "chapter-places": (g: Ctx) => {
     poly(g, SUGAR, [10, 29, 35, 21, 63, 31, 89, 22, 89, 72, 63, 81, 35, 72, 10, 81]);
@@ -71,10 +103,151 @@ export const chapters = {
     oval(g, BERRY, 75, 47, 8, 9);
     gloss(g, 73, 44, 2.4, 1.6);
   },
-  "chapter-memories": wiring,
+  "chapter-memories": (g: Ctx) => {
+    inset(g, 9, 9, 0.87, book);
+    inset(g, 51, 4, 0.43, berry);
+    star(g, false, 75, 60, 14);
+  },
 } as const;
 
+// The source shape stays recognizable in ink, even when the entry is unseen.
 export const entries = {
+  "entry-peach": (g: Ctx) => {
+    oval(g, GOLDEN, 50, 54, 31, 29, -0.13);
+    g.beginPath();
+    g.moveTo(49, 29);
+    g.quadraticCurveTo(71, 49, 57, 78);
+    stroke(g, GOLDEN.edge, 4);
+    inset(g, 36, 5, 0.43, leaf);
+  },
+  "entry-grapes": (g: Ctx) => {
+    inset(g, 22, 2, 0.45, leaf);
+    for (const [x, y] of [[32, 39], [53, 32], [69, 45], [40, 58], [58, 61], [48, 78]]) oval(g, JAM, x, y, 11);
+  },
+  "entry-juice-ring": (g: Ctx) => {
+    g.beginPath();
+    g.ellipse(47, 62, 34, 17, -0.12, 0, Math.PI * 2);
+    stroke(g, GOLDEN.edge, 8);
+    drop(g, GOLDEN, 77, 28, 12);
+  },
+  "entry-plum": (g: Ctx) => {
+    line(g, WOOD.edge, 5, [49, 31, 55, 17, 62, 12]);
+    oval(g, JAM, 40, 57, 22, 32, 0.24);
+    oval(g, BERRY, 67, 63, 17, 26, 0.27);
+    oval(g, WOOD, 68, 63, 6, 13, 0.27);
+  },
+  "entry-fig": (g: Ctx) => {
+    g.beginPath();
+    g.moveTo(52, 9);
+    g.quadraticCurveTo(53, 24, 73, 43);
+    g.bezierCurveTo(94, 72, 68, 91, 48, 88);
+    g.bezierCurveTo(18, 86, 10, 62, 29, 42);
+    g.quadraticCurveTo(44, 26, 45, 10);
+    g.closePath();
+    paint(g, JAM);
+    oval(g, BERRY, 51, 61, 20, 22, -0.08);
+  },
+  "entry-tomato": (g: Ctx) => {
+    oval(g, BERRY, 51, 62, 36, 22);
+    oval(g, BERRY, 52, 51, 32, 22);
+    poly(g, LEAF, [39, 32, 52, 34, 57, 13, 64, 16, 62, 35, 79, 40, 62, 44, 53, 53, 50, 43, 34, 44, 44, 37]);
+  },
+  "entry-agar": (g: Ctx) => {
+    oval(g, WATER, 50, 62, 39, 20);
+    oval(g, JAM, 50, 55, 38, 20);
+    oval(g, JAM, 50, 55, 30, 14);
+  },
+  "entry-grains": (g: Ctx) => {
+    for (const [x, y, t] of [[24, 63, -0.4], [44, 50, 0.4], [40, 74, 0.8], [70, 63, -0.6], [66, 80, 0.25]]) oval(g, HONEY, x, y, 10, 5, t);
+    drop(g, AQUA, 63, 29, 12);
+  },
+  "entry-bar": (g: Ctx) => {
+    poly(g, WATER, [27, 11, 73, 11, 65, 54, 57, 62, 57, 78, 74, 84, 74, 89, 25, 89, 25, 84, 43, 78, 43, 62, 35, 54]);
+    oval(g, GOLDEN, 76, 21, 13, 12);
+    line(g, WATER.edge, 3, [33, 37, 65, 37]);
+  },
+  "entry-tart": (g: Ctx) => {
+    poly(g, WOOD, [12, 63, 58, 29, 85, 44, 88, 70, 52, 86, 12, 76]);
+    poly(g, BERRY, [12, 63, 58, 29, 85, 44, 51, 70]);
+    oval(g, BERRY, 60, 30, 10);
+  },
+  "entry-syrup": (g: Ctx) => {
+    box(g, WOOD, 12, 60, 76, 23, 4);
+    g.beginPath();
+    g.moveTo(24, 64);
+    g.bezierCurveTo(23, 50, 27, 36, 45, 38);
+    g.bezierCurveTo(60, 40, 56, 52, 69, 48);
+    g.bezierCurveTo(83, 45, 87, 57, 77, 65);
+    g.closePath();
+    paint(g, HONEY);
+  },
+  "entry-mints": (g: Ctx) => {
+    oval(g, AQUA, 32, 57, 17, 12, -0.57);
+    oval(g, AQUA, 56, 43, 17, 11, 0.48);
+    oval(g, AQUA, 67, 73, 18, 10, -0.24);
+    gloss(g, 51, 40, 7, 2, 0.45);
+  },
+  "entry-spill": (g: Ctx) => {
+    oval(g, COFFEE, 49, 74, 37, 12, -0.09);
+    g.save();
+    g.translate(51, 42);
+    g.rotate(-0.87);
+    box(g, WATER, -16, -22, 32, 44, 4);
+    line(g, WATER.edge, 4, [-13, -15, 13, -15]);
+    g.restore();
+    drop(g, COFFEE, 83, 62, 8);
+  },
+  "entry-saucer": (g: Ctx) => dish(g, SKY),
+  "entry-glass": (g: Ctx) => poly(g, AQUA, [16, 71, 24, 43, 41, 27, 61, 29, 84, 54, 82, 75, 53, 84]),
+  "entry-trowel": (g: Ctx) => {
+    poly(g, INK, [12, 75, 24, 50, 52, 44, 62, 54, 45, 76, 22, 86]);
+    line(g, WOOD.edge, 14, [55, 53, 84, 19]);
+  },
+  "entry-forceps": (g: Ctx) => {
+    g.beginPath();
+    g.moveTo(15, 14);
+    g.lineTo(47, 26);
+    g.lineTo(82, 77);
+    g.quadraticCurveTo(89, 90, 75, 87);
+    g.lineTo(27, 48);
+    g.lineTo(14, 22);
+    g.moveTo(30, 32);
+    g.lineTo(78, 79);
+    stroke(g, INK.edge, 6);
+  },
+  "entry-menu": (g: Ctx) => {
+    poly(g, SUGAR, [23, 11, 83, 25, 68, 90, 8, 76]);
+    line(g, BERRY.edge, 6, [29, 31, 68, 40]);
+    line(g, INK.edge, 4, [25, 47, 64, 56]);
+    line(g, INK.edge, 4, [21, 61, 54, 69]);
+  },
+  "entry-meal-together": (g: Ctx) => {
+    inset(g, 0, 4, 0.48, fly);
+    inset(g, 52, 4, 0.48, fly);
+    drop(g, HONEY, 50, 69, 17);
+  },
+  "entry-bump": (g: Ctx) => {
+    inset(g, 10, 40, 0.55, fly);
+    inset(g, 36, 11, 0.53, fly);
+    star(g, false, 78, 26, 11);
+  },
+  "entry-ride": (g: Ctx) => {
+    inset(g, 17, 21, 0.8, chapters["chapter-hand"]);
+    inset(g, 7, 5, 0.53, fly);
+  },
+  "entry-forward": (g: Ctx) => {
+    inset(g, 1, 13, 0.69, fly);
+    inset(g, 50, 26, 0.5, (ctx) => arrow(ctx, -Math.PI / 4, AQUA));
+  },
+  "entry-backward": (g: Ctx) => {
+    inset(g, 29, 13, 0.69, fly);
+    inset(g, 1, 27, 0.5, (ctx) => arrow(ctx, -3 * Math.PI / 4, SKY));
+  },
+  "entry-sleep-rain": (g: Ctx) => {
+    inset(g, 6, 27, 0.73, fly);
+    drop(g, WATER, 18, 27, 11);
+    drop(g, SKY, 81, 38, 14);
+  },
   "entry-steps": steps,
   "entry-climb": (g: Ctx) => {
     poly(g, WOOD, [12, 72, 37, 72, 37, 50, 60, 50, 60, 26, 87, 26, 87, 85, 12, 85]);

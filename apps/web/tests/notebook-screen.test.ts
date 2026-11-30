@@ -53,6 +53,8 @@ test("notebook entries distinguish silhouette, witness picture, and starred phot
   notebook.forgetPhoto("own");
   assert.equal(row().state, "seen");
   assert.equal(notebookStamps(notebook.state).find((stamp) => stamp.id === "first")?.earned, true);
+  const meals = CATALOG.filter((entry) => entry.chapter === "Meals");
+  assert.equal(new Set(meals.map(entryIcon)).size, meals.length);
   for (const entry of CATALOG) {
     const icon = entryIcon(entry);
     assert.notEqual(icon, "entry-unseen", entry.id);

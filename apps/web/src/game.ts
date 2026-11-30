@@ -52,6 +52,7 @@ import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
+import type { NotebookEntry } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
 import { NOTEBOOK_KEY, merge, readNotebook } from "./notebook/notebook.ts";
@@ -191,6 +192,23 @@ const OFFER_HINT_AFTER = 0.55;
 /** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
 const QUIET_AFTER_ARRIVAL = 15;
 /** The Ring's food slot, which the arrival opens it on. */
+const NOTEBOOK_TRY: Readonly<Record<string, readonly [ToolId, string]>> = {
+  "meal:sugar": ["feed", "sugar"],
+  "meal:honey": ["feed", "honey"],
+  "meal:raspberry": ["feed", "berry"],
+  "meal:jam": ["feed", "jam"],
+  "meal:banana": ["feed", "banana"],
+  backing: ["feather", "feather"],
+  groom: ["blow", "gentle"],
+  escape: ["swoop", "ball"],
+  "takeoff:backward": ["swoop", "ball"],
+  swoop: ["swoop", "ball"],
+  "feather:face": ["feather", "feather"],
+  "finger:board": ["finger", "fingertip"],
+  "finger:ride": ["finger", "fingertip"],
+};
+
+const SWITCH_FLY_HOLD = 0.55;
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
 const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
@@ -347,6 +365,7 @@ export class Game implements Shell {
   #flyBook: FlyBook | null = null;
   #bookTyped = false;
   #bookRefresh = 0;
+  #switchFlyHold: number | null = null;
   #bookSlot = -1;
   readonly #bookSnapshot: FlyBookSnapshot = {
     flies: [], home: "", maxFlies: 1, adding: false, needs: null, today: null, met: [], readings: null, links: [],
@@ -1026,6 +1045,37 @@ export class Game implements Shell {
       if (photoId && album.showing(photoId, reference?.album ?? this.notebookAlbum)) return;
     } else if (this.nav.current !== "album") this.open("album");
     album.start(photoId, reference);
+  }
+
+  notebookTry(entry: NotebookEntry) {
+    const kind = NOTEBOOK_TRY[entry.id];
+    if (kind && this.#availableKind(...kind) >= 0) {
+      return { label: STRINGS.notebook.try, run: () => this.#tryKind(...kind) };
+    }
+    const places = entry.places;
+    if (!places || places.includes(this.#here) || !this.placesAvailable) return;
+    const place = places.find((candidate) => this.#mayTravelTo(candidate)) ?? places[0];
+    return { label: STRINGS.home.places, run: () => {
+      this.open("places");
+      this.#placesScreen?.showPlace(place);
+    } };
+  }
+
+  #availableKind(tool: ToolId, variant: string) {
+    if (this.hands.fixed.has(tool)) return -1;
+    const slot = SLOTS[slotOf(tool)];
+    if (!slot) return -1;
+    return kindsOf(slot, (id) => this.notebook.isUnlocked(id)).findIndex((kind) =>
+      TOOLS[kind.tool].id === tool && TOOLS[kind.tool].variants[kind.variant].id === variant);
+  }
+
+  #tryKind(tool: ToolId, variant: string) {
+    const index = this.#availableKind(tool, variant);
+    if (index < 0) return;
+    this.play();
+    this.#slot = slotOf(tool);
+    this.#offer();
+    this.#holdKind(index);
   }
 
   openNotebookEntry(id: string) {
@@ -2221,6 +2271,10 @@ export class Game implements Shell {
     if (this.#cloudBlocked || this.#loading) return;
     const book = this.#flyBook ??= new FlyBook(this.uiKit, this.typing, {
       close: () => this.back(),
+      offer: (slot, food) => {
+        this.#follow(slot);
+        this.#tryKind("feed", food);
+      },
       rename: (slot, name) => {
         const fly = this.#roster.find((c) => c.slot === slot);
         if (fly) this.remembered.rename(slot, name, fly.life, this.#here, Date.now());
@@ -2232,7 +2286,7 @@ export class Game implements Shell {
       rest: (slot) => this.#restBookFly(slot),
     });
     this.#bookRefresh = 0;
-    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot);
+    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot, !!this.glyphs);
     if (this.nav.current !== "fly-book") {
       this.nav.push("fly-book");
       this.#entered();
@@ -3285,6 +3339,7 @@ export class Game implements Shell {
         this.#ringShown = true;
       } else this.screens[screen].press(press.button, press.repeat);
     }
+    this.#stepCompanionShortcut(dt);
     const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : this.nav.current === "album" ? this.screens.album : null;
     if (paging && remote.touch.touching) {
       this.#pageSwipe += remote.dx;
@@ -4166,6 +4221,7 @@ export class Game implements Shell {
         snapshot.met = met;
         snapshot.links = smellLinks(met);
       }
+      snapshot.mealSmells = this.remembered.get(selected.slot)?.mealSmells;
       snapshot.readings = this.smellMemory(selected.slot);
     }
     book.update(dt, this.shape, snapshot);
@@ -4245,7 +4301,10 @@ export class Game implements Shell {
       case "up":
       case "down":
         if (repeat) break;
-        else if (button === "up") this.#openRing(false);
+        else if (button === "up") {
+          if (this.#hasReadyCompanion()) this.#switchFlyHold = 0;
+          else this.#openRing(false);
+        }
         else this.#nextFraming();
         break;
       case "playPause":
@@ -4263,6 +4322,35 @@ export class Game implements Shell {
       case "back":
         if (!repeat) this.#toHome();
         break;
+    }
+  }
+
+  #hasReadyCompanion() {
+    for (const fly of this.#roster) {
+      if (fly !== this.#followed && fly.life.brain.status === "running") return true;
+    }
+    return false;
+  }
+
+  #stepCompanionShortcut(dt: number) {
+    const heldFor = this.#switchFlyHold;
+    if (heldFor === null) return;
+    if (this.nav.current !== "play" || this.ring.isOpen || this.#building || this.nameCard.isOpen) {
+      this.#switchFlyHold = null;
+    } else if (!this.remote.held.has("up")) {
+      this.#switchFlyHold = null;
+      if (heldFor < SWITCH_FLY_HOLD) this.#openRing(false);
+    } else if (heldFor < SWITCH_FLY_HOLD) {
+      const elapsed = this.#switchFlyHold = heldFor + dt;
+      if (elapsed < SWITCH_FLY_HOLD) return;
+      const roster = this.#roster;
+      const start = roster.indexOf(this.#followed);
+      for (let i = 1; i < roster.length; i++) {
+        const next = roster[(start + i) % roster.length];
+        if (next.life.brain.status !== "running") continue;
+        this.#follow(next.slot);
+        return;
+      }
     }
   }
 
@@ -4528,6 +4616,7 @@ export class Game implements Shell {
       this.#mateSlots.push(c.slot);
     }
     b.companions = mates;
+    b.switchCue = !!this.glyphs && !this.ring.isOpen && !this.nameCard.isOpen && this.#hasReadyCompanion();
   }
 
   /** The regions glowing now, brightest first, as id:glow, for scripts to read the nervous system's state. */

@@ -61,6 +61,7 @@ export class Life {
   smells = true;
   /** A readout of what reached either antenna, kept apart from the brain's input. */
   onOdor?: OdorEncounter;
+  onSweetBite?: () => void;
   /** The eyes' picture for this frame, when the brain has eyes and they're open. Set by the eyes before `step`. */
   light: { left: Float32Array; right: Float32Array } | null = null;
   /** The wing it sings with: 1 its left, -1 its right, toward the nearest other fly where there is one. */
@@ -283,7 +284,10 @@ export class Life {
       this.feed(bite, bite * food.sweet);
       // What it drank is what its bite took, here and now: a table's account of it (feed) carries sugar alone.
       water = (before - food.amount) * food.water;
-      if (bite > 0 && food.sweet > 0) this.sweetBite = food;
+      if (bite > 0 && food.sweet > 0) {
+        this.sweetBite = food;
+        this.onSweetBite?.();
+      }
       this.eating = true;
     }
     this.hunger.step(dt, this.#sugar);

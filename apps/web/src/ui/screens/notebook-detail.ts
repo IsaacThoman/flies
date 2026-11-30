@@ -14,6 +14,7 @@ export type Detail = {
   note?: string;
   facts?: readonly string[];
   stars?: number;
+  action?: { label: string; run: () => void };
 };
 
 export class NotebookDetail {
@@ -28,6 +29,7 @@ export class NotebookDetail {
   readonly #paper;
   readonly #close: Button;
   readonly #album: Button;
+  readonly #try: Button;
   #frame: Frame;
   #detail: Detail | null = null;
   #openPhoto: (() => void) | null = null;
@@ -61,6 +63,8 @@ export class NotebookDetail {
     }, this.#sheet);
     this.#album.glass.shadow = 0.66;
     this.#album.onActivate = () => this.#openPhoto?.();
+    this.#try = new Button(this.surface, "detail:try", { label: "", primary: true }, this.#sheet);
+    this.#try.onActivate = () => this.#detail?.action?.run();
   }
 
   get open() { return this.#detail !== null; }
@@ -81,6 +85,8 @@ export class NotebookDetail {
     this.#detail = detail;
     this.#openPhoto = null;
     this.#album.root.visible = false;
+    this.#try.root.visible = !!detail.action;
+    this.#try.label = detail.action?.label ?? "";
     this.#picture.image = this.surface.kit.icon(detail.icon);
     this.#shadow.visible = this.#mat.visible = false;
     this.#picture.silhouette = !!detail.silhouette;
@@ -96,7 +102,7 @@ export class NotebookDetail {
     this.surface.root.visible = true;
     this.surface.kit.layer.raise(this.surface.root);
     this.layout(this.#frame);
-    this.surface.focusOn(this.#close);
+    this.surface.focusOn(detail.action ? this.#try : this.#close);
     this.surface.showFocus(showFocus);
     slideIn(this.#sheet, 0, 36);
   }
@@ -167,13 +173,14 @@ export class NotebookDetail {
       this.#stars[i].place(cx + 19 * (i - stars / 2), cy + ph / 2 + (this.#openPhoto ? 11 : 2), 19, 19);
     }
     const y = h - SIZE.pill - SPACE.lg;
-    const two = this.#album.root.visible;
+    const two = this.#album.root.visible || this.#try.root.visible;
     const closeW = SIZE.pill;
     const albumW = Math.min(154, w - closeW - 3 * SPACE.sm);
     const gap = SPACE.lg;
     const x = two ? (w - closeW - gap - albumW) / 2 : (w - closeW) / 2;
     this.#close.place(x, y, closeW, SIZE.pill);
     this.#album.place(x + closeW + gap, y, albumW, SIZE.pill);
+    this.#try.place(x + closeW + gap, y, albumW, SIZE.pill);
   }
 
   #paint(g: CanvasRenderingContext2D, w: number, h: number) {
