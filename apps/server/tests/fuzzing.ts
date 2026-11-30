@@ -17,13 +17,14 @@ import {
   EVERYONE_SERIES, createFlyState, decodeFlies, encodeBites, encodeOwn, everyoneCode, everyoneIndex, readServerMessage, seriesCode, stream,
 } from "@fly/net";
 import type { ClientMessage, ServerMessage, TableStart } from "@fly/net";
-import { WORLDS } from "@fly/world";
+import { FOODS, WORLDS } from "@fly/world";
 import { hashKey, isHello, startServer } from "../src/server.ts";
 import { REMOVED_MAX, Table, isTableRecord, placeOf } from "../src/table.ts";
 import type { Link, Seat } from "../src/table.ts";
 import { Tables } from "../src/tables.ts";
 
 const PLACES = Object.keys(WORLDS);
+const DROP_KINDS = [...Object.keys(FOODS), "patch", "found", "toString"];
 const CODES = ["23456789ab", "bcdefghjkm", "npqrstuvwx", EVERYONE, everyoneCode(1), everyoneCode(EVERYONE_ROOMS - 1), seriesCode(1), seriesCode(EVERYONE_SERIES - 1, 1), everyoneCode(EVERYONE_ROOMS * EVERYONE_SERIES)];
 const KEYS = 32;
 
@@ -100,7 +101,7 @@ export class Fuzz {
   message(id: number, epoch = 0): unknown {
     const m = this.pick<() => Record<string, unknown> | unknown>([
       () => ({ type: "ping", t: this.num(1e6) }),
-      () => ({ type: "drop", id: this.or(id * DROP_ID + this.int(0, 50)), kind: this.or(this.pick(["sugar", "honey", "berry", "water", "coffee", "laced", "patch", "found"])), x: this.num(), z: this.num(), y: this.num(), at: this.num(1e6) }),
+      () => ({ type: "drop", id: this.or(id * DROP_ID + this.int(0, 50)), kind: this.or(this.pick(DROP_KINDS)), x: this.num(), z: this.num(), y: this.num(), at: this.num(1e6) }),
       () => ({ type: "ball", at: this.num(1e6), from: this.v3(), via: this.v3(), to: this.v3() }),
       () => ({ type: "world", light: this.or(this.pick(TABLE_LIGHTS)), weather: this.or(this.pick(TABLE_WEATHERS)) }),
       () => ({ type: "place", place: this.or(this.pick(PLACES)) }),

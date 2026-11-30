@@ -350,13 +350,14 @@ they answer, worked out the same way for every food from what it is made of
 | Water: Feed's, the saucers | 0 / 1 / 0 (the greenhouse's 0.05 sweet) | 0 / 1 / 0 | none |
 | Coffee (Feed) | 0 / 0 / 1 | 0 / 1 / 1 | none; 11 mM of caffeine |
 | Bitter sugar (Feed), the espresso's dregs | 1 / 0 / 0.5; 0.9 / 0 / 1 | 0.98 / 0 / 0.85 | saturated; 4.9 mM of caffeine |
-| jam | 0.95 / 0 / 0 | 0.98 / 0 / 0 | saturated |
+| Jam (Feed and picnic) | 0.95 / 0 / 0 | 0.98 / 0 / 0 | saturated |
 | strawberry juice | 0.8 and 0.7 / 0 / 0 | 0.73 / 0.93 / 0 | 0.28 M |
 | lemonade | 0.7, 0.65 / 0 / 0 | 0.93 / 0.37 / 0 | 0.55 M |
 | orange | 0.6 / 0 / 0 | 0.89 / 0.63 / 0 | 0.40 M |
 | orange juice | 0.6 to 0.7 / 0 / 0 | 0.88 / 0.71 / 0 | 0.36 M |
 | juice ring (dried orange juice) | 0.55 / 0 / 0 | 1 / 0 / 0 | saturated |
-| banana | 0.9, 0.95 / 0 / 0 | 0.98 / 0.36 / 0 | 0.75 M |
+| Banana (Feed, kitchen and windowsill) | 0.9, 0.95 / 0 / 0 | 0.98 / 0.36 / 0 | 0.75 M |
+| Scent drops (Feed) | — | 0 / 0 / 0 | none |
 | peach, peach juice | 0.85 to 0.9 / 0 / 0 | 0.89 / 0.72 / 0 | 0.36 M |
 | plum juice | 0.8 / 0 / 0 | 0.97 / 0.37 / 0 | 0.54 M |
 | grape juice | 0.8 / 0 / 0 | 0.98 / 0.35 / 0 | 0.84 M |
@@ -504,6 +505,29 @@ smell (none of the five) a food doesn't give off here.
 | Spilt soda | CO₂ 0.3 | the gas it is made fizzy with, less once spilt (chosen) |
 | Ripe fruit and its juice, the coulis and the grape agar | ethyl acetate and ethanol, 0.1 each | ripe fruit makes ethanol and ethyl acetate, more as it goes off (strawberries kept short of air: Larsen and Watkins, known from abstracts only; in overripe mango ethanol and acetic acid are among what flies' antennae answer: Zhu, Park & Baker 2003, J Chem Ecol 29:899, abstract). A fresh fruit's own esters, its butanoates and hexanoates, aren't among the five: a trace (chosen) |
 | Sugar, honey, syrup, jam, sweets, cake, biscuit, bread and toast, coffee, water, a dried juice ring | nothing | sugar isn't volatile; what the others smell of (honey's, coffee's and baked bread's aromas, cooked fruit's) isn't among the five, or how much of it reaches the air (coffee's acetic acid) wasn't found |
+
+The notebook unlocks Feed's jam, banana and scent drops. In solo play, a meal
+from dropped jam or banana counts as the same notebook meal as its place's
+food. Scent drops are beads that release banana, ripe fruit, vinegar
+(ketchup's odour), fly food or soda through the same plume as their food
+sources. The fly can smell the bead while tasting sugar beside it. The bead
+has no taste, yields no bites, and lasts until cleared or replaced by another
+offering.
+
+In a 3-second run on a bare table with the fly's mouth over each drop
+(`node scripts/foods.ts --part unlocks --seeds 1 --hunger 1 --seconds 3`),
+the fly first bit jam at 0.12 s and banana at 0.13 s. The beads all stayed
+whole. Antenna strengths below are the peak across either antenna for each
+channel, in order: ethyl acetate, acetic acid, ethanol, isoamyl acetate, CO₂.
+
+| Drop | Peak antenna strengths | Receptor spikes | Distinct Kenyon cells that fired |
+|---|---|---:|---:|
+| Control (no odor sent) | 0, 0, 0, 0, 0 | 0 | 0 |
+| Banana scent | 0.1, 0, 0.1, 1, 0 | 282,456 | 220 |
+| Ripe fruit scent | 0.1, 0, 0.1, 0, 0 | 21,817 | 101 |
+| Vinegar scent | 0, 1, 0, 0, 0 | 29,750 | 47 |
+| Fly food scent | 1, 1, 1, 1, 1 | 327,212 | 462 |
+| Soda scent | 0, 0, 0, 0, 0.3 | 12,000 | 74 |
 
 The air carries it as the steady solution of advection and diffusion from a
 point on a floor in uniform air, normalised to the food's edge:

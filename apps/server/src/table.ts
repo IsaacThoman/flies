@@ -14,7 +14,7 @@
 // own light and weather there. No brains, no drawing and no sockets here (server.ts), so a
 // whole table can run in a test.
 
-import { BALL_RADIUS, Pace, VentilationClock, World, WORLDS, hourOfDay } from "@fly/world";
+import { BALL_RADIUS, Pace, VentilationClock, World, WORLDS, hourOfDay, isFoodKind } from "@fly/world";
 import type { Happening } from "@fly/world";
 import {
   KINDS, forecast, MAX_FOUND, AIRBORNE, AWAY, BITES, CLOSE, TABLE_BUBBLES, COLOURS, FLIES_MAX, FLY, LIMITS, Leash, MAX_FLIES, MAX_OWN, PLAYING, PROTOCOL, ROOM_LIMITS, Rate, TABLE_LIGHTS,
@@ -161,7 +161,7 @@ const isSeatRecord = (v: unknown, ids: Set<number>) => {
   );
 };
 const isFoodRecord = (v: unknown) =>
-  Array.isArray(v) && (v.length === 9 || v.length === 10) && finite(v[0], v[3], v[4], v[5], v[6], v[7]) && text(v[1], 16) && text(v[2], 40) && (v[8] === 0 || v[8] === 1) && (v[9] === undefined || finite(v[9]));
+  Array.isArray(v) && (v.length === 9 || v.length === 10) && finite(v[0], v[3], v[4], v[5], v[6], v[7]) && (v[1] === "patch" || v[1] === "found" || isFoodKind(v[1])) && text(v[2], 40) && (v[8] === 0 || v[8] === 1) && (v[9] === undefined || finite(v[9]));
 
 /**
  * Whether something read back from the file of tables is a table as it was
