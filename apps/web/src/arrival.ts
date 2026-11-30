@@ -1,6 +1,6 @@
 // The first launch (docs/design.md, "Arrival"): from black, the place at the
 // hour it is, the camera finding the fly; its name, kept with one press or
-// typed; the Ring opening by itself on sugar, one press dropping it by the
+// typed; a sugar bubble appearing, one press dropping sugar by the
 // fly; and when it eats, its first notebook entry. Then it gets out of the way.
 //
 // This is only the order and the timing. The game does each step (game.ts):
@@ -13,9 +13,9 @@
  * - `dawn`: black, then the whole place, then the camera finding the fly.
  * - `name`: the name card.
  * - `wake`: named, the brain not yet running: the world and the fly, calm;
- *   a press goes into Play to look round, and the Ring is offered there once
+ *   a press goes into Play to look round, and sugar is offered there once
  *   the brain is awake.
- * - `offer`: Play, the Ring open by itself on sugar.
+ * - `offer`: Play, with sugar offered beside the fly.
  * - `meal`: food is down (or in hand); the fly's brain decides when it eats.
  * - `fed`: it ate; the first entry arrives, then the way Home glows once.
  * - `done`: nothing more; the game plays on.
@@ -30,7 +30,7 @@ export const FIND_AT = 3.3;
 export const NAME_AT = 7;
 /** A press during the opening shot cuts it short: the card comes this soon after. */
 const SKIP_TO = 0.5;
-/** After the brain is awake, a moment for the camera to come down to the fly before the Ring opens. */
+/** After the brain is awake, a moment for the camera to come down to the fly before sugar is offered. */
 export const OFFER_AFTER = 1.6;
 /** Food in hand and nothing eaten this long after the last drop: the button shows at the hand again. */
 export const REMIND_AFTER = 10;
@@ -64,7 +64,7 @@ export class Arrival {
     return this.step === "dawn" || this.step === "name" || (this.step === "wake" && !this.exploring);
   }
 
-  /** The button that drops what's in hand is shown at the hand: as the Ring closes, and again if a while passes with nothing eaten. */
+  /** The button that drops what's in hand is shown at the hand: if the first drop failed, or a while passes with nothing eaten. */
   get remind() {
     return this.step === "meal" && (this.sinceDrop === Infinity || this.sinceDrop > REMIND_AFTER);
   }
@@ -103,8 +103,8 @@ export class Arrival {
     if (this.step === "name") this.#go(awake ? "offer" : "wake");
   }
 
-  /** The Ring has done its part, whatever was taken: the meal is the fly's. */
-  offered() {
+  /** The offer was accepted. Even if the drop failed, the player can try again in Play. */
+  accepted() {
     if (this.step === "offer") this.#go("meal");
   }
 

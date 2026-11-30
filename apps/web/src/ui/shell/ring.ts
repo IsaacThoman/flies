@@ -23,7 +23,6 @@ export class Ring {
   readonly bubbles: IconBubble[] = [];
   /** Called with the slot taken. */
   onTake: ((slot: number) => void) | null = null;
-  onClose: (() => void) | null = null;
   readonly #scrim = new Scrim(...DIM.color, 0);
   /** A tap anywhere off the bubbles closes it. */
   readonly #outside = new Target();
@@ -122,7 +121,6 @@ export class Ring {
       m.opacity.to(0);
       b.hovered = false;
     }
-    this.onClose?.();
   }
 
   /** The slot pointed at now. */

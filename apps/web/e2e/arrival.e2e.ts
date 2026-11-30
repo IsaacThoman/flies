@@ -173,13 +173,13 @@ async function run() {
           await waitFor(page, "nameCard=open");
         }
         await press(() => targetOf(page, "kit:name-keep"));
-        const offered = await waitFor(page, `screen=play,arrival=offer,nameCard=,flyName=${name},ringOpen=true,focus=food,tool=feed,variant=sugar,hint=${glyphs[device]}`);
+        const offered = await waitFor(page, `screen=play,arrival=offer,nameCard=,flyName=${name},offer=sugar,ringOpen=false,focus=,tool=feed,variant=sugar,hint=${glyphs[device]}`);
         if (shots) {
           await waitForGameTime(page, 0.6);
           await shot(page, `${device}/sugar`);
         }
-        await press(() => targetOf(page, "kit:slot-food"));
-        await waitFor(page, `ringOpen=false,food>${offered.food}`, 5_000);
+        await press(() => targetOf(page, "kit:drop-sugar"));
+        await waitFor(page, `arrival=meal,offer=,ringOpen=false,tool=feed,variant=sugar,food>${offered.food}`, 5_000);
         let prompted: boolean = false;
         let reminders = 0;
         for (;;) {
@@ -224,6 +224,42 @@ async function run() {
       });
     }
 
+    await check("iPhone landscape ignores a tap on the fly during the sugar offer", contextFor({ url, arrival: true, device: "iPhone 15", landscape: true }), async (page) => {
+      const fingers = await Fingers.on(page);
+      const at = new URL(url);
+      at.searchParams.set("accessibility", "1");
+      await launch(page, at.href);
+      await waitFor(page, "screen=arrival,nameCard=open");
+      await fingers.tap(await targetOf(page, "kit:name-keep"));
+      const offered = await waitFor(page, "arrival=offer,offer=sugar,ringOpen=false,tool=feed,variant=sugar,hint=tap");
+      const sugar = await targetOf(page, "kit:drop-sugar");
+      const mirror = page.getByRole("button", { name: "Drop sugar", exact: true });
+      await mirror.waitFor({ state: "attached" });
+      assert.equal(await mirror.count(), 1);
+      assert.equal(await page.getByRole("button", { name: "Fingertip", exact: true }).count(), 0);
+      await fingers.tap(await screenOf(page, "fly"));
+      // Read after input and a canvas publish, so a stray selection cannot pass on stale state.
+      await waitForGameTime(page, 0.5);
+      const afterTap = await readState(page);
+      assert.deepEqual(
+        [afterTap.offer, afterTap.ringOpen, afterTap.tool, afterTap.variant, afterTap.finger, afterTap.food],
+        ["sugar", "false", "feed", "sugar", "away", offered.food],
+      );
+      await fingers.tap(sugar);
+      await waitFor(page, `arrival=meal,offer=,ringOpen=false,food>${offered.food}`);
+    });
+
+    await check("Back dismisses the offer and leaves sugar in hand", fresh, async (page) => {
+      await launch(page);
+      await waitFor(page, "screen=arrival,nameCard=open");
+      await enter(page);
+      const offered = await waitFor(page, "screen=play,offer=sugar,ringOpen=false");
+      await page.keyboard.press("Escape");
+      const dismissed = await waitFor(page, "screen=play,arrival=,offer=,ringOpen=false,tool=feed,variant=sugar");
+      assert.equal(dismissed.food, offered.food);
+      assert.equal((await learned(page)).arrival, true);
+    });
+
     const id = "a1234567";
     const name = suggestedName(id);
     await check("a previously met fly is offered its name once in Play", {
@@ -263,7 +299,13 @@ async function run() {
         await enter(page);
         await waitFor(page, "screen=play,arrival=wake,brain=loading,waking=true,ringOpen=false");
         release();
-        await waitFor(page, "screen=play,arrival=offer,brain=running,ringOpen=true,focus=food,hint=key-enter");
+        const offered = await waitFor(page, "screen=play,arrival=offer,brain=running,offer=sugar,ringOpen=false,hint=key-enter");
+        await page.keyboard.press("Tab");
+        const ring = await waitFor(page, "screen=play,arrival=,offer=,ringOpen=true,focus=food");
+        assert.equal(ring.food, offered.food);
+        await page.keyboard.press("ArrowRight");
+        await enter(page);
+        await waitFor(page, "offer=,ringOpen=false,slot=feather");
       } finally {
         release();
       }
