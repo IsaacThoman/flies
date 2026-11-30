@@ -252,9 +252,11 @@ export class CameraDirector {
       const fit = span * 0.62 / size;
       const flyX = eye.x * pixels;
       const flyY = eye.y * pixels;
+      // Leave room for placing pieces around the pivot on a narrow screen.
+      const boost = Math.max(1, Math.min(1.8, free.w * 0.08 / size));
       // Pull out when the fly and the grid anchor need to fit side by side.
       zoom = building
-        ? Math.min(1.8, fit, free.w * 0.54 / (Math.abs(flyX) + size), free.h * 0.5 / (Math.abs(flyY) + size))
+        ? Math.min(boost, fit, free.w * 0.54 / (Math.abs(flyX) + size), free.h * 0.5 / (Math.abs(flyY) + size))
         : Math.min(16, fit, Math.max(1, preferred / size));
       const cx = (2 * free.x + free.w) / width - 1;
       const cy = 1 - (2 * free.y + free.h) / height;

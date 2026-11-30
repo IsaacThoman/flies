@@ -157,8 +157,8 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   });
   await waitForGameTime(page, 1.5);
   await setDown(page, -8, -195, 0);
-  const landing = await worldPoint(page, -55, -174);
-  const destination = await worldPoint(page, -23, -174);
+  const landing = await worldPoint(page, -40, -175);
+  const destination = await worldPoint(page, -25, -175);
   for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
   const item = state.buildItems.split(" ").indexOf("tile-yellow");
   assert.ok(item >= 0, state.buildItems);
