@@ -1,13 +1,12 @@
 import { CHAPTER_COLOR } from "@fly/ui";
 import type { BookEntry, IconId, TabItem } from "@fly/ui";
-import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import { CATALOG, ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Chapter, NotebookEntry } from "../../notebook/catalog.ts";
 import { sightedToday } from "../../notebook/notebook.ts";
 import type { Grant, NotebookDocument, PictureRef } from "../../notebook/notebook.ts";
 import { PLACES } from "../../places/catalog.ts";
-import { safeRect } from "../layout.ts";
+import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.notebook;
@@ -28,11 +27,11 @@ export function notebookLayout(frame: Frame) {
   const safe = safeRect(frame);
   const portrait = safe.w < safe.h * 0.9;
   const margin = frame.coarse ? 8 : 28;
-  const side = frame !== TV_FRAME && !portrait && safe.h >= 390 && safe.w >= 680;
-  const w = Math.max(1, side ? Math.min(660, Math.max(500, safe.w - 192)) : Math.min(740, safe.w - 2 * margin));
+  const side = !portrait;
+  const w = side ? sheetWidth(safe.w, margin, 660) : Math.max(1, Math.min(740, safe.w - 2 * margin));
   const wide = w >= 490;
   const header = safe.h < 365 ? 38 : 48;
-  const h = Math.max(1, Math.min(portrait ? 520 : 408, safe.h - 2 * margin - header));
+  const h = portrait ? Math.max(1, sheetHeight(safe.h, margin, 520 + header) - header) : Math.max(1, Math.min(408, safe.h - 2 * margin - header));
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - header - margin : (safe.h - h - header) / 2);
   return { x, y, w, h, header, wide, side };

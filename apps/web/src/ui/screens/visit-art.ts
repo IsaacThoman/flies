@@ -1,5 +1,5 @@
 import { CODE_LENGTH } from "@fly/net";
-import { COLOR, Glass, RADIUS, TYPE, Widget, paragraph, qrCode, write } from "@fly/ui";
+import { COLOR, Glass, RADIUS, TYPE, Widget, measure, paragraph, qrCode, write } from "@fly/ui";
 import type { Card, Quad, Surface } from "@fly/ui";
 import { placeInfo } from "../../places/catalog.ts";
 import type { PlaceId } from "../../places/catalog.ts";
@@ -77,11 +77,14 @@ export class VisitPrint extends Widget {
     if (horizontal) {
       const x = photoW + 16;
       const width = w - x - 8;
-      const size = width < 154 ? TYPE.caption : TYPE.emphasis;
-      paragraph(g, this.#name, x, h / 2 - 12, width, { size, lines: 2, leading: 1.02 });
-      const caption = this.#count ? `${this.#where} · ${this.#count}` : "";
-      if (width < 130) paragraph(g, caption, x, h / 2 + 14, width, { size: TYPE.min, ink: "soft", lines: 2, leading: 1 });
-      else write(g, caption, x, h / 2 + 17, { size: TYPE.min, ink: "soft", width });
+      const titleSize = measure(g, this.#name, TYPE.emphasis, 700) <= width ? TYPE.emphasis : TYPE.min;
+      const caption = `${this.#where} · ${this.#count}`;
+      const stacked = this.#count && (width < 130 || measure(g, caption, TYPE.min) > width);
+      write(g, this.#name, x, h / 2 - (stacked ? 17 : this.#count ? 10 : 0), { size: titleSize, weight: 700, width });
+      if (stacked) {
+        write(g, this.#where, x, h / 2, { size: TYPE.min, ink: "soft", width });
+        write(g, this.#count, x, h / 2 + 17, { size: TYPE.min, weight: 650, ink: "soft", width });
+      } else if (this.#count) write(g, caption, x, h / 2 + 14, { size: TYPE.min, ink: "soft", width });
     } else {
       paragraph(g, this.#name, w / 2, h - 19, w - 7, { size: TYPE.min, weight: 650, align: "center", lines: 2, leading: 1.03 });
       if (this.#count) {

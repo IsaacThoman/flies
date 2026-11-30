@@ -131,6 +131,8 @@ export class NameCard {
     this.#keep.onActivate = () => this.#keepIt();
   }
 
+  get pane() { return this.#panel; }
+
   get isOpen() {
     return this.surface.root.visible;
   }
@@ -171,16 +173,6 @@ export class NameCard {
     this.#scrim.place(0, 0, width, height);
     this.#shield.place(0, 0, width, height);
     this.#layoutPanel();
-  }
-
-  /** How far up the screen the card's top is, design units: the camera keeps the fly above it. */
-  get top() {
-    return this.#panel.y;
-  }
-
-  /** On a short, wide screen (a phone on its side) the card stands at the right, and the camera keeps the fly left of it: its left edge, or null when it is low in the middle. */
-  get left(): number | null {
-    return this.#beside ? this.#panel.x : null;
   }
 
   get #beside() {

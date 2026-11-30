@@ -8,6 +8,7 @@
 import { Sparkle } from "@fly/ui";
 import type { IconId, Kit } from "@fly/ui";
 import { TV_FRAME } from "../display.ts";
+import { LESSONS_UNLOCK } from "../lessons/catalog.ts";
 import type { Frame } from "../display.ts";
 import type { Picture } from "../journal/capture.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
@@ -47,6 +48,7 @@ const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
 const IN_HAND = new Set(["jam", "berry", "banana", "dish-blue", "dish-yellow", "tile-red", "leaf", "twig", "ramp", "wall", "blueprint-path", "blueprint-feeding-station", "blueprint-garden", "blueprint-maze"]);
 
 function unlock(id: string) {
+  if (id === LESSONS_UNLOCK) return { name: STRINGS.home.lessons, icon: "home-lessons" as IconId };
   if (isPlaceId(id)) return { name: placeInfo(id).name, icon: `place-${id}` as IconId };
   const foods = STRINGS.food as Readonly<Record<string, string>>;
   const pieces = WORDS.kit as Readonly<Record<string, string>>;

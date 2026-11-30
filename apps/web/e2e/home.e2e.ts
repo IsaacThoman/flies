@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { parseArgs } from "node:util";
 import type { Page } from "playwright";
-import { canvasPoint, openGame, readState, startServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { canvasPoint, contextFor, Fingers, holdSteady, mouseDrag, openGame, readState, startServer, stopServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { clickKit, pickSlot, tapNextKind } from "./shell.ts";
 import { LABEL_SWIPE } from "../src/controls.ts";
 import type { Game } from "../src/game.ts";
@@ -44,6 +44,92 @@ try {
       await waitForGameTime(page, 0.12);
     }
   };
+
+  step("Home returns to Play from the footer or the uncovered world");
+  async function openHome() {
+    await page.keyboard.press("Escape");
+    await waitFor(page, "screen=home");
+    await waitForGameTime(page, 0.45);
+  }
+  await openHome();
+  await mouseDrag(page, [0.08, 0.52], [0.20, 0.57]);
+  assert.equal((await readState(page)).screen, "home", "moving across the world leaves Home open");
+  const uncovered = await canvasPoint(page, [0.10, 0.55]);
+  await page.mouse.click(uncovered.x, uncovered.y);
+  await waitFor(page, "screen=play");
+  await openHome();
+  await clickKit(page, "play");
+  await waitFor(page, "screen=play");
+
+  step("a sealed Lesson leads to today's Try actions, and Try readies the selected tool")
+  await game(page, `(() => {
+    const old = g.notebook.state;
+    g.notebook.apply({ ...old, today: { ...old.today, entries: ["feather:face", "meal:honey", "kit:tile"] } });
+  })()`);
+  await openHome();
+  await clickKit(page, "lessons");
+  await waitFor(page, "screen=lessons,lessonsLocked=8,lessonsFocus=today");
+  await page.keyboard.press("Enter");
+  await waitFor(page, "screen=home,focus=try-0");
+  await page.keyboard.press("Enter");
+  await waitFor(page, "screen=play,tool=feather,variant=feather");
+  await openHome();
+  await clickKit(page, "try-1");
+  await waitFor(page, "screen=play,tool=feed,variant=honey");
+  await openHome();
+  await clickKit(page, "try-2");
+  await waitFor(page, "screen=play,tool=build");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play,tool=feed");
+
+  await game(page, `(() => {
+    g.notebook.unlock("kitchen");
+    const old = g.notebook.state;
+    g.notebook.apply({ ...old, today: { ...old.today, entries: ["spot:kitchen", "feather:face", "meal:honey"] } });
+  })()`);
+  await openHome();
+  await clickKit(page, "try-0");
+  await waitFor(page, "screen=places,placesDetail=kitchen");
+  assert.equal((await readState(page)).place, "picnic", "Try offers the postcard and leaves travel for the player");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "placesDetail=");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  await clickKit(page, "play");
+  await waitFor(page, "screen=play");
+
+  step("an idle Home wakes into Play, with the wake press spent")
+  await openHome();
+  await game(page, "g.settings.wallpaperAfter = 1");
+  await waitFor(page, "wallpaper=true,screen=play");
+  await game(page, "g.settings.wallpaperAfter = 0");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "wallpaper=false,screen=play");
+
+  step("touch returns to the fly in both orientations and on a tablet")
+  for (const [device, landscape] of [["iPhone 15", false], ["iPhone 15", true], ["iPad Pro 11", true]] as const) {
+    const context = await opened.browser.newContext(contextFor({ url, device, landscape }));
+    try {
+      await holdSteady(context);
+      const touch = await context.newPage();
+      await touch.goto(url);
+      await waitFor(touch, "brain=running,screen=play", 120_000);
+      const fingers = await Fingers.on(touch);
+      const home = async () => {
+        await fingers.tap(await targetOf(touch, "kit:home"));
+        await waitFor(touch, "screen=home");
+        await waitForGameTime(touch, 0.45);
+      };
+      await home();
+      await fingers.tap(await targetOf(touch, "kit:play"));
+      await waitFor(touch, "screen=play");
+      await home();
+      await fingers.tap(landscape && device === "iPad Pro 11" ? [0.06, 0.55] : [0.45, 0.12]);
+      await waitFor(touch, "screen=play");
+    } finally {
+      await context.close();
+    }
+  }
 
   step("the remote: the Sky slot, Right through every time of day, Select round every weather");
   await pickSlot(page, "sky");
@@ -112,5 +198,5 @@ try {
   console.log("home e2e passed");
 } finally {
   await opened?.browser.close();
-  server?.kill();
+  if (server) await stopServer(server);
 }

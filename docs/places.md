@@ -250,8 +250,11 @@ level. They are drawn by `scene/kit.ts` over the stage's set, not by the
 place: every piece in one merged mesh of one material, what each is made of
 in its vertices, and their shadows in one more, built again only when they
 change, so a place with the most it keeps costs two draws and the fly's eyes
-one a view. `apps/web/tests/kit.budget.ts` holds a frame among 40 pieces to a
-budget.
+one a view. The shared material uses piece-local coordinates for the bands
+in the glaze, wood grain and leaf veins, fading fine marks with their
+projected size. Rounded edges and tapered bark follow the existing solid
+profiles within the scale of those details. `apps/web/tests/kit.budget.ts`
+holds a frame among 40 pieces to a budget.
 
 ## A large place
 

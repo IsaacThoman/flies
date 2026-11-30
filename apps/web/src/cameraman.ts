@@ -224,7 +224,7 @@ export class Cameraman {
   /** The screensaver starts, or starts again, on the next of its shots: the whole place's straight away, the others from where the camera is. */
   start() {
     this.#rechoose = true;
-    if (this.style === "whole") this.#started = false;
+    if (!this.title && this.style === "whole") this.#started = false;
     this.#shotTime = 0;
     this.#shot = (this.#shot + 1) % WALLPAPER.length;
     this.#scoutIn = 0;
@@ -508,6 +508,12 @@ export class Cameraman {
       }
       const reachNow = Math.min(this.#arm, wanted);
       eye.set(focus.x + d.x * reachNow, focus.y + d.y * reachNow, focus.z + d.z * reachNow);
+      // A spring may still put the eye on the wrong side of a thin rim.
+      if (centre < reachNow && centre + 2 * CLEARANCE >= reachNow) {
+        eye.set(focus.x + d.x * centre, focus.y + d.y * centre, focus.z + d.z * centre);
+        this.#arm = centre;
+        v[0] = 0;
+      }
       if (world.solidAt(eye.x, eye.y, eye.z) >= 0) {
         // In something all the same: out over the top of it, if that is not far (as over the surface under it); else in front of it, at once.
         const top = world.topAbove(eye.x, eye.y, eye.z) - eye.y;
@@ -551,7 +557,7 @@ export class Cameraman {
     // Short of it by the clearance, measured square to it (but not without end, grazing it).
     const clear = Math.max(hit.t * 0.5, hit.t - CLEARANCE / Math.max(0.25, -(r.x * hit.normal.x + r.y * hit.normal.y + r.z * hit.normal.z)));
     this.#raw = clear;
-    if (hit.t < BY_THE_FLY) return Infinity;
+    if (hit.t < BY_THE_FLY && length > hit.t + 2 * CLEARANCE && !this.#inside(x, y, z)) return Infinity;
     if (this.#inside(x, y, z)) return Math.max(clear, NEAREST);
     if (near < length) {
       const k = near / length;

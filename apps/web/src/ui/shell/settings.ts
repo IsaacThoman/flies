@@ -1,5 +1,5 @@
 import { Group, IconBubble, ListRow, MOTION, Panel, SIZE, SPACE, Stepper, Tabs, Toggle, indexOf } from "@fly/ui";
-import type { Kit, Option, SemanticCommand, TabItem, Widget } from "@fly/ui";
+import type { Card, Kit, Option, SemanticCommand, TabItem, Widget } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import { PLACES } from "../../places/catalog.ts";
@@ -7,6 +7,7 @@ import { WALLPAPER_DELAYS } from "../../settings.ts";
 import type { Settings } from "../../settings.ts";
 import type { Point, SettingsPage, Shell } from "../screens/types.ts";
 import { STRINGS } from "../strings.ts";
+import { sheetHeight, sheetWidth } from "../layout.ts";
 import { KitScreen } from "./screen.ts";
 
 const { settings: groups, settingLabels: labels, settingValues: values, framing } = STRINGS;
@@ -38,6 +39,7 @@ export class SettingsScreen extends KitScreen {
   readonly #back: IconBubble;
   readonly #clip: Group;
   readonly #column: Group;
+  readonly #edge: Card;
   readonly #ringClip: Group;
   readonly #pages: Record<SettingsPage, Row[]>;
   #scrollFrom: number | null = null;
@@ -55,6 +57,15 @@ export class SettingsScreen extends KitScreen {
     this.#column = kit.layer.add(new Group(), this.#clip);
     this.#column.motion().dy.tune(MOTION.settle.response);
 
+    this.#edge = kit.layer.card("settings:scroll-edge", 1, 20, (g, w, h) => {
+      const fade = g.createLinearGradient(0, 0, 0, h);
+      fade.addColorStop(0, "rgba(231, 248, 251, 0)");
+      fade.addColorStop(1, "rgba(231, 248, 251, 0.95)");
+      g.fillStyle = fade;
+      g.fillRect(0, 0, w, h);
+    }, this.#panel.root);
+    this.#edge.hittable = false;
+
     // The surface's ring uses screen coordinates. Clip it with the rows only while it follows one.
     kit.layer.remove(this.surface.ring);
     this.#ringClip = kit.layer.add(new Group(), this.surface.root);
@@ -63,7 +74,7 @@ export class SettingsScreen extends KitScreen {
     const about = new ListRow(this.surface, "about", { label: labels.about, chevron: true }, this.#column);
     about.onActivate = () => shell.open("about");
     // Where the fly's record lives, where there's a choice (iCloud on Apple devices) or a transfer.
-    const sync = (shell.syncActions?.().length ?? 0) > 0 ? new ListRow(this.surface, "sync", { label: STRINGS.sync.row, chevron: true }, this.#column) : null;
+    const sync = shell.syncLabel ? new ListRow(this.surface, "sync", { label: shell.syncLabel, chevron: true }, this.#column) : null;
     if (sync) sync.onActivate = () => shell.open("sync");
     this.#pages = {
       screensaver: [
@@ -112,7 +123,10 @@ export class SettingsScreen extends KitScreen {
       ],
     };
     this.#showGroup();
-    this.#tabs.onChange = () => this.#showGroup();
+    this.#tabs.onChange = () => {
+      this.#showGroup();
+      this.layout(this.shell.shape);
+    };
     this.surface.focusOn(this.#tabs.widgets[0]);
   }
 
@@ -131,11 +145,11 @@ export class SettingsScreen extends KitScreen {
     const { design, safe } = frame;
     const width = design.width - safe.left - safe.right;
     const height = design.height - safe.top - safe.bottom;
-    const portrait = width < height;
+    const portrait = width < height * 0.9;
     const margin = portrait ? SPACE.sm : SPACE.lg;
-    const w = Math.min(556, Math.max(1, width - 2 * margin));
-    const h = Math.min(620, Math.max(1, height - 2 * margin));
-    const x = safe.left + (width >= 960 ? width - w - margin : (width - w) / 2);
+    const w = portrait ? Math.min(556, Math.max(1, width - 2 * margin)) : sheetWidth(width, margin, 556);
+    const h = portrait ? sheetHeight(height, margin, 620) : Math.max(1, Math.min(620, height - 2 * margin));
+    const x = safe.left + (portrait ? (width - w) / 2 : width - w - margin);
     const y = safe.top + (portrait ? height - h - margin : (height - h) / 2);
     this.#panel.place(x, y, w, h);
     this.#back.place(w - SPACE.xl - SIZE.target, SPACE.lg + SPACE.xs, SIZE.target, SIZE.target);
@@ -147,8 +161,22 @@ export class SettingsScreen extends KitScreen {
     const tabInset = Math.min(portrait ? 48 : SPACE.xl + SPACE.sm, Math.max(0, (w - 4 * SIZE.target - 3 * SPACE.sm) / 2));
     this.#tabs.place(tabInset, tabsY, Math.max(1, w - 2 * tabInset), tabsH);
     const rowsY = tabsY + tabsH + SIZE.labelPill + SPACE.md;
-    const clipH = Math.max(1, h - rowsY - SPACE.md);
+    const rowW = Math.max(1, w - 2 * (pad + SPACE.sm));
+    const available = Math.max(1, h - rowsY - SPACE.md);
+    let next = ROW_TOP;
+    let clipH = available;
+    for (const { widget } of this.#pages[this.tab]) {
+      const end = next + widget.heightFor(rowW);
+      if (end > available) {
+        // Leave enough of the next row showing to suggest a swipe or Down.
+        if (available - next < 20 && next > ROW_TOP) clipH = Math.min(available + SPACE.sm, next + 20);
+        break;
+      }
+      next = end + ROW_GAP;
+    }
     this.#clip.place(0, rowsY, w, clipH);
+    this.kit.layer.resizeCard(this.#edge, rowW + SPACE.sm, 20);
+    this.#edge.place(pad + SPACE.sm / 2, rowsY + clipH - 20, rowW + SPACE.sm, 20);
     // The ring keeps the same origin as the surface, while the clip starts at the panel's rows.
     this.#ringClip.place(x, y + rowsY, w, clipH);
     const ring = this.surface.ring;
@@ -158,7 +186,6 @@ export class SettingsScreen extends KitScreen {
 
     for (const { id } of TABS) {
       const rows = this.#pages[id];
-      const rowW = Math.max(1, w - 2 * (pad + SPACE.sm));
       let top = ROW_TOP;
       for (const { widget } of rows) {
         const h = widget.heightFor(rowW);
@@ -208,6 +235,10 @@ export class SettingsScreen extends KitScreen {
 
   override update(dt: number) {
     this.#ringClip.clipChildren = this.surface.focus.current?.group === this.tab;
+    const last = this.#pages[this.tab].at(-1)?.widget.root;
+    const remaining = last ? last.y + last.h + this.#column.dy - this.#clip.h : 0;
+    this.#edge.visible = remaining > 0;
+    this.#edge.opacity = Math.min(1, Math.max(0, remaining / 20));
     return super.update(dt);
   }
 

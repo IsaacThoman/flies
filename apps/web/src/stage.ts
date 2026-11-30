@@ -11,6 +11,7 @@
 // and scales it over the whole canvas, pixels kept square and sharp. The
 // Apple TV's host does the same itself (contracts' UiComposite).
 
+import type { BuildClearance } from "./scene/build-clearance.ts";
 import * as THREE from "three";
 import { TV_FRAME, worldSize } from "./display.ts";
 import type { Frame, PixelSize, Pixels } from "./display.ts";
@@ -105,7 +106,10 @@ export class Stage {
   #seen: THREE.Object3D | null = null;
   #uncull: THREE.Object3D[] = [];
 
-  constructor(canvas: HTMLCanvasElement, time: TimeOfDay, scene: Scene) {
+  readonly #buildClearance?: BuildClearance;
+
+  constructor(canvas: HTMLCanvasElement, time: TimeOfDay, scene: Scene, buildClearance?: BuildClearance) {
+    this.#buildClearance = buildClearance;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", stencil: false });
     renderer.setPixelRatio(1);
     renderer.setSize(TV_FRAME.width, TV_FRAME.height, false);
@@ -118,7 +122,7 @@ export class Stage {
     this.light = new Daylight(time, scene.palettes, scene.open);
     const started = performance.now();
     this.backdrop = scene.buildBackdrop(this.light);
-    this.set = scene.buildSet();
+    this.set = scene.buildSet(this.#buildClearance);
     // Nothing is shown yet: the rest of it at once.
     while (this.set.more?.());
     this.buildMs = performance.now() - started;
@@ -152,7 +156,7 @@ export class Stage {
     this.light.use(scene.palettes, scene.open);
     const started = performance.now();
     this.backdrop = scene.buildBackdrop(this.light);
-    this.set = scene.buildSet();
+    this.set = scene.buildSet(this.#buildClearance);
     this.buildMs = performance.now() - started;
     this.buildStepMs = this.buildMs;
     this.#unseen = null;
@@ -320,7 +324,9 @@ export class Stage {
     }
     if (!this.#up.texture) {
       const texture = new THREE.FramebufferTexture(width, height);
-      texture.minFilter = texture.magFilter = THREE.NearestFilter;
+      // Reconstruct subpixel edges during the existing UI composite. The
+      // optional chunky modes still use nearest when enlarged to world pixels.
+      texture.minFilter = texture.magFilter = THREE.LinearFilter;
       this.#up.texture = texture;
       this.#up.uniforms.map.value = texture;
     }

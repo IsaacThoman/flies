@@ -157,6 +157,20 @@ export class OrbitRig {
     this.#behind = false;
   }
 
+  get building() { return this.#beforeBuild !== null; }
+
+  keepBuildNear(at: THREE.Vector3Like) {
+    // A small stroll can use the projection offset. If the fly leaves the
+    // work area altogether, move the pivot so it stays in front of the lens.
+    const room = Math.min(BUILD_VIEW.distance, Math.max(this.#goal.distance, this.#distance)) * 0.45;
+    const dx = at.x - this.#buildAt.x, dy = at.y - this.#buildAt.y, dz = at.z - this.#buildAt.z;
+    if (dx * dx + dy * dy + dz * dz > room * room) this.recentreBuild(at);
+  }
+
+  recentreBuild(at: THREE.Vector3Like) {
+    if (this.building) this.#buildAt.copy(at);
+  }
+
   enterBuild(at?: Readonly<THREE.Vector3Like>) {
     if (this.#beforeBuild) return;
     const goal = this.#goal;
@@ -202,7 +216,7 @@ export class OrbitRig {
    * screensaver's), going on from that yaw to the player's distance and
    * pitch, its aim and its field of view easing over to the rig's.
    */
-  enter(body: FlyBody) {
+  enter(body: FlyBody, keepOrbit: boolean) {
     const cam = this.#camera;
     const t = this.#target.set(body.position.x, body.position.y + MIDDLE, body.position.z);
     const dx = cam.position.x - t.x;
@@ -212,7 +226,7 @@ export class OrbitRig {
     this.#yaw = Math.atan2(dx, dz);
     this.#pitch = Math.asin(clamp(dy / d, -1, 1));
     this.#distance = d;
-    this.#goal.yaw = this.#yaw;
+    this.#goal.yaw = keepOrbit ? this.#yaw + wrap(this.#goal.yaw - this.#yaw) : this.#yaw;
     this.#turnEase = this.#distanceEase = VIEW_EASE;
     cam.getWorldDirection(this.#aimOff);
     this.#aimOff.multiplyScalar(d).add(cam.position).sub(t);

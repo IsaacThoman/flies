@@ -477,6 +477,10 @@ try {
   await seesFly(maker.page, 2);
   await seesFly(guest.page, 1);
 
+  // The invite is the page in use now. Let the seated flies rest so their frames don't
+  // contend with the fresh page's startup on Chromium's shared software GPU in CI.
+  await hide(maker.page, true);
+  await hide(guest.page, true);
   const linked = await open();
   await linked.page.goto(`${url}?table=${lockedCode}&rooms=${roomsAt}`);
   const door = await waitFor(linked.page, "screen=online,onlineView=door,table=", 60_000);

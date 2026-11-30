@@ -4,8 +4,10 @@
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
-import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
-import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { BALL_RADIUS, FOODS, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
+import type { Food, FoodKind, Pantry, ScentDropKind, Vec3, World } from "@fly/world";
+import type { BuildClearance } from "../scene/build-clearance.ts";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
@@ -27,6 +29,7 @@ const PUFFS = 24;
 const PRESS_IN = 0.22;
 const HOLD_IN = 0.1;
 const RIPPLE_SECONDS = 0.8;
+const crystalRanges = new WeakMap<THREE.BufferGeometry, { bounds: THREE.Box3; first: number; end: number }[]>();
 
 function ringTexture() {
   const { canvas, g } = canvas2d(128, 128);
@@ -348,6 +351,38 @@ function sharedTextures() {
   return (textures ??= { ring: ringTexture(), icons: new Map(TOOLS.filter((t) => t.id !== "build").map((t) => [t.id, iconTexture(t.id)])), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
 }
 
+/** Loose crystals on the same circular patch the tarsi and labellum taste. */
+function sugarCrystals(r: number, soaked: boolean) {
+  const rnd = random(53);
+  const parts: THREE.BufferGeometry[] = [];
+  const ranges = [];
+  const count = 20;
+  let first = 0;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.399963;
+    const size = r * rnd.range(0.09, 0.22);
+    const d = Math.sqrt(i / (count - 1)) * (r - size);
+    const lift = size * rnd.range(0.62, 0.88);
+    const crystal = new THREE.DodecahedronGeometry(1, 0)
+      .rotateY(rnd.range(0, Math.PI))
+      .scale(size, lift, size)
+      .translate(d * Math.cos(a), lift * 0.44, d * Math.sin(a));
+    const shade = rnd.range(0.85, 1);
+    parts.push(paint(crystal, (p, n) => {
+      const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f7eddb";
+      return new THREE.Color(colour).multiplyScalar(shade * (0.82 + Math.max(0, n.y) * 0.18));
+    }));
+    crystal.computeBoundingBox();
+    const end = first + crystal.attributes.position.count;
+    ranges.push({ bounds: crystal.boundingBox!, first, end });
+    first = end;
+  }
+  const geometry = mergeGeometries(parts)!;
+  crystalRanges.set(geometry, ranges);
+  for (const part of parts) part.dispose();
+  return geometry;
+}
+
 function foodGeometry(kind: FoodMesh) {
   if (kind === "scent") {
     const r = FOODS["scent-banana"].r * 0.76;
@@ -356,7 +391,8 @@ function foodGeometry(kind: FoodMesh) {
   const r = FOODS[kind].r;
   switch (kind) {
     case "sugar":
-      return paint(new THREE.BoxGeometry(r * 1.3, r * 1.3, r * 1.3).translate(0, r * 0.65, 0), (p) => (p.y > r ? "#ffffff" : "#eaf6ff"));
+    case "laced":
+      return sugarCrystals(r, kind === "laced");
     case "honey":
       return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.38, 1), (p) => (p.y > r * 0.3 ? "#ffc23a" : "#f08a00"));
     case "berry": {
@@ -373,11 +409,6 @@ function foodGeometry(kind: FoodMesh) {
     case "coffee":
       // A drop of black coffee: dark, with a little crema-brown where it is thin at its edge.
       return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 1), (p) => (p.y > r * 0.12 ? "#2a1408" : "#6b3c1c"));
-    case "laced": {
-      // A sugar lump dipped in coffee: soaked brown from its foot, white above the line.
-      const s = r * 1.3;
-      return paint(new THREE.BoxGeometry(s, s, s, 1, 3, 1).translate(0, s / 2, 0), (p) => (p.y < s * 0.1 ? "#6e3a16" : p.y < s * 0.4 ? "#d2ab7e" : p.y > r ? "#ffffff" : "#f2f6fa"));
-    }
     case "jam":
       return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.46, 0.8), (p) => {
         if (Math.sin(p.x * 12) * Math.sin(p.z * 9) > 0.55) return "#dc5379";
@@ -419,6 +450,9 @@ export class HandsView {
   #s = new THREE.Vector3();
   #p = new THREE.Vector3();
   #n = new THREE.Vector3();
+  #world?: World;
+  #surface = createSurface();
+  #sugarUp = new WeakMap<Food, THREE.Quaternion>();
   #right = new THREE.Vector3();
   #iconSide = 1;
   #rnd = random(9);
@@ -433,7 +467,8 @@ export class HandsView {
     return [this.#ball, this.#ballShadow, this.#feather, ...this.#foods.values()];
   }
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, world?: World, clearance?: BuildClearance) {
+    this.#world = world;
     parent.add(this.group);
     const shared = sharedTextures();
     this.#icons = shared.icons;
@@ -450,11 +485,16 @@ export class HandsView {
     this.group.add(this.#icon);
 
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
+    const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, envMapIntensity: 0.28 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
+    clearance?.apply(glossy);
+    clearance?.apply(crystals);
+    clearance?.apply(clear);
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.
       const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;
-      const mesh = new THREE.InstancedMesh(foodGeometry(kind), kind === "water" ? clear : glossy, capacity);
+      const material = kind === "water" ? clear : kind === "sugar" || kind === "laced" ? crystals : glossy;
+      const mesh = new THREE.InstancedMesh(foodGeometry(kind), material, capacity);
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.visible = false;
@@ -507,21 +547,35 @@ export class HandsView {
     this.group.removeFromParent();
   }
 
-  /** The largest dropped foods can hide the fly but aren't world solids. Use
-   * the cubes' rendered positions, spin and size as they shrink. */
+  /** Sugar is outside the world's collision meshes. Test the actual crystals
+   * so a low photo angle can see through the gaps between grains. */
   photoOcclusion(): PhotoOcclusion {
-    const cubes = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
-    for (const cube of cubes) cube.geometry.computeBoundingBox();
+    const sugar = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
+    for (const mesh of sugar) mesh.geometry.computeBoundingBox();
     const ray = new THREE.Ray();
     const instance = new THREE.Matrix4();
     const hit = new THREE.Vector3();
+    const end = new THREE.Vector3();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     return (eye, direction, distance) => {
-      for (const cube of cubes) {
-        for (let i = 0; i < cube.count; i++) {
-          cube.getMatrixAt(i, instance);
-          ray.set(eye, direction).applyMatrix4(instance.invert());
-          if (!ray.intersectBox(cube.geometry.boundingBox!, hit)) continue;
-          if (hit.applyMatrix4(instance.invert()).distanceToSquared(eye) < distance * distance) return true;
+      for (const mesh of sugar) {
+        const geometry = mesh.geometry;
+        const position = geometry.attributes.position;
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, instance);
+          instance.invert();
+          ray.set(eye, direction).applyMatrix4(instance);
+          if (!ray.intersectsBox(geometry.boundingBox!)) continue;
+          const reach = end.copy(direction).multiplyScalar(distance).add(eye).applyMatrix4(instance).distanceToSquared(ray.origin);
+          for (const crystal of crystalRanges.get(geometry)!) {
+            if (!ray.intersectsBox(crystal.bounds)) continue;
+            for (let j = crystal.first; j < crystal.end; j += 3) {
+              a.fromBufferAttribute(position, j);
+              b.fromBufferAttribute(position, j + 1);
+              c.fromBufferAttribute(position, j + 2);
+              if (ray.intersectTriangle(a, b, c, true, hit) && hit.distanceToSquared(ray.origin) < reach) return true;
+            }
+          }
         }
       }
       return false;
@@ -539,7 +593,7 @@ export class HandsView {
     (this.#ripple.material as THREE.MeshBasicMaterial).color.set(colour);
   }
 
-  #place(kind: FoodKind, x: number, y: number, z: number, scale: number, spin: number) {
+  #place(kind: FoodKind, x: number, y: number, z: number, scale: number, spin: number, settled?: Food) {
     const scent = isScentDrop(kind);
     const batch = scent ? "scent" : kind;
     const i = this.#counts[batch];
@@ -547,7 +601,23 @@ export class HandsView {
     if (i >= mesh.instanceMatrix.count) return;
     this.#counts[batch] = i + 1;
     this.#q.setFromAxisAngle(UP, spin);
-    mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s.setScalar(scale)));
+    // Sugar dissolves across the tasted patch: keeping the grains spread leaves
+    // them at the tarsi and mouth as the layer gets thinner.
+    this.#s.setScalar(scale);
+    if (kind === "sugar" || kind === "laced") {
+      this.#s.set(1, scale, 1);
+      if (settled && this.#world) {
+        let up = this.#sugarUp.get(settled);
+        if (!up) {
+          // A shallow layer hugs its support instead of hanging off the side of a ramp.
+          const n = this.#world.surface(x, z, this.#surface, y).normal;
+          up = new THREE.Quaternion().setFromUnitVectors(UP, this.#n.set(n.x, n.y, n.z));
+          this.#sugarUp.set(settled, up);
+        }
+        this.#q.premultiply(up);
+      }
+    }
+    mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s));
     if (scent) mesh.setColorAt(i, SCENT_TINTS[kind]);
   }
 
@@ -622,7 +692,7 @@ export class HandsView {
     const counts = this.#counts;
     for (const kind of KINDS) counts[kind] = 0;
     for (const f of hands.falling) this.#place(f.kind, f.x, f.y, f.z, 1, f.y * 0.3);
-    for (const food of pantry.foods) if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, 0.35 + 0.65 * Math.cbrt(food.amount), food.id * 1.7);
+    for (const food of pantry.foods) if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, 0.35 + 0.65 * Math.cbrt(food.amount), food.id * 1.7, food);
     for (const kind of KINDS) {
       const mesh = this.#foods.get(kind)!;
       const n = counts[kind];

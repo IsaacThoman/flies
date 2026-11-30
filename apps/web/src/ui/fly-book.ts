@@ -12,7 +12,7 @@ import type { flyNeeds } from "../life.ts";
 import type { Day } from "../settings.ts";
 import type { SmellMemoryReading } from "../smell-memory.ts";
 import { loadFlyPortrait, paintFlyPortrait } from "./fly-portrait.ts";
-import { safeRect } from "./layout.ts";
+import { safeRect, sheetHeight, sheetWidth } from "./layout.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.flyBook;
@@ -82,23 +82,17 @@ type BookActions = {
   offer?(slot: number, food: "sugar" | "water"): void;
 };
 
-function paneBounds(frame: Frame) {
+export function flyBookBounds(frame: Frame) {
   const safe = safeRect(frame);
   const margin = frame.coarse ? 9 : Math.min(44, safe.w * 0.055);
   const short = safe.h < 370;
-  const narrow = safe.w < 445;
-  const w = Math.max(1, Math.min(short ? 522 : 494, safe.w - 2 * margin));
-  const h = Math.max(1, Math.min(narrow ? 548 : 408, safe.h - 2 * margin));
-  const x = narrow || short ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
-  const y = narrow ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
+  const upright = safe.w < safe.h * 0.9;
+  const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : sheetWidth(safe.w, margin, short ? 522 : 494);
+  const narrow = upright && w < 445;
+  const h = upright ? sheetHeight(safe.h, margin, 548) : Math.max(1, Math.min(408, safe.h - 2 * margin));
+  const x = upright ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
+  const y = upright ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
   return { safe, margin, x, y, w, h, narrow, short };
-}
-
-/** Leave the fly in the space alongside the sheet on screens wide enough to show both. */
-export function flyBookRoom(frame: Frame) {
-  const { safe, x, narrow, short } = paneBounds(frame);
-  if (narrow || short || x - safe.x < 140) return null;
-  return { across: (safe.x + x) / frame.design.width - 1, low: 0.1 };
 }
 
 function put(kit: Kit, card: Card, x: number, y: number, w: number, h: number) {
@@ -340,6 +334,10 @@ export class FlyBook {
   #adding = false;
   #rosterFooter = false;
 
+  get modalPane() { return this.#namePad.visible ? this.#entryGlass : this.#dialog.pane; }
+
+  get pane() { return this.#pane; }
+
   constructor(kit: Kit, typing: TextEntry | null, actions: BookActions) {
     this.#kit = kit;
     this.#typing = typing;
@@ -409,8 +407,10 @@ export class FlyBook {
     });
     this.#countIcons = COUNTS.map(([, icon]) => layer.sprite(kit.icon(icon), today));
     this.#memoryNote = this.#card("memory-note", memories, (g, w, h) => {
-      const note = this.#markedMeal ? WORDS.mealMarker : this.#met.length ? WORDS.memoryWiring : WORDS.memoryExplanation;
-      write(g, note, w / 2, h / 2, { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" });
+      const note = this.#met.length ? STRINGS.memoryWiring : WORDS.memoryExplanation;
+      const style = { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" } as const;
+      write(g, note, w / 2, this.#markedMeal ? h / 4 : h / 2, style);
+      if (this.#markedMeal) write(g, WORDS.mealMarker, w / 2, h * 0.75, style);
     });
     this.#memoryEmptyIcon = layer.sprite(kit.icon("chapter-memories"), memories);
     this.#memoryEmpty = this.#card("memory-empty", memories, (g, w, h) => {
@@ -526,7 +526,7 @@ export class FlyBook {
       ].filter(Boolean).join(". ");
       case "memories": return [
         fly?.name,
-        this.#memoryEmpty.visible ? WORDS.memoryEmpty : WORDS.memoryExplanation + " " + WORDS.memoryWiring,
+        this.#memoryEmpty.visible ? WORDS.memoryEmpty : STRINGS.memoryWiring,
         ...(this.#mealSmells.length ? [WORDS.scentsAtMeal(this.#mealSmells.map(scentName).join(", "))] : []),
         ...this.#wires.map(({ from, to }) => `${scentName(from)} and ${scentName(to)} linked`),
       ].filter(Boolean).join(". ");
@@ -899,7 +899,7 @@ export class FlyBook {
   }
 
   #layout(frame: Frame) {
-    const { safe, margin, x, y, w, h, narrow, short } = paneBounds(frame);
+    const { safe, margin, x, y, w, h, narrow, short } = flyBookBounds(frame);
     this.#w = w;
     this.#h = h;
     this.#narrow = narrow;
@@ -1068,11 +1068,13 @@ export class FlyBook {
     const count = SCENTS.reduce((n, [key]) => n + Number(met.includes(key)), 0);
     const compact = this.#body < 185;
     const legend = compact ? 16 : 17;
-    const note = compact ? 18 : 23;
+    const noteLine = compact ? 18 : 23;
     const gap = compact ? 3 : MEMORY_GAP;
     const rails = this.#wires.length ? Math.min(35, this.#wires.length * 3 + 7) : 0;
-    const height = Math.min(MEMORY_H, Math.max(14, (this.#body - legend - note - (count - 1) * gap) / Math.max(1, count)));
-    this.#markedMeal = height < 34 && this.#mealSmells.length > 0;
+    const space = this.#body - legend - noteLine - Math.max(0, count - 1) * gap;
+    this.#markedMeal = count > 0 && space < 34 * count && this.#mealSmells.length > 0;
+    const note = this.#markedMeal ? noteLine * 2 : noteLine;
+    const height = Math.min(MEMORY_H, Math.max(14, (space - (note - noteLine)) / Math.max(1, count)));
     const rows = count * height + Math.max(0, count - 1) * gap;
     const start = count ? Math.min(30, Math.max(0, (this.#body - rows - note - legend) / 2)) : this.#body / 2 - 64;
     const panelW = w - rails;

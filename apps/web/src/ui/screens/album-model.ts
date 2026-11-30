@@ -5,7 +5,7 @@ import type { Entry } from "../../journal/store.ts";
 import { ENTRY_BY_ID, entryForMoment } from "../../notebook/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
 import type { NotebookDocument } from "../../notebook/notebook.ts";
-import { safeRect } from "../layout.ts";
+import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
 import { entryIcon } from "./notebook-model.ts";
 
@@ -82,9 +82,9 @@ export function albumLayout(frame: Frame) {
   const portrait = safe.w < safe.h * 0.9;
   const tv = frame === TV_FRAME;
   const margin = tv ? 38 : frame.coarse ? 10 : 24;
-  const side = !tv && !portrait && safe.h >= 390 && safe.w >= 660;
-  const w = Math.max(1, Math.min(side ? Math.min(648, safe.w - 148) : 750, safe.w - 2 * margin));
-  const h = Math.max(1, Math.min(portrait ? 500 : 398, safe.h - 2 * margin));
+  const side = !portrait;
+  const w = side ? sheetWidth(safe.w, margin, 648) : Math.max(1, Math.min(750, safe.w - 2 * margin));
+  const h = portrait ? sheetHeight(safe.h, margin, 500) : Math.max(1, Math.min(398, safe.h - 2 * margin));
   const x = side ? safe.x + safe.w - w - margin : safe.x + (safe.w - w) / 2;
   const y = portrait ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
   const columns = portrait ? 2 : w >= 545 ? 4 : 3;

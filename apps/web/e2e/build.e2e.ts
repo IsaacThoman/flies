@@ -146,28 +146,62 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   await tap("in-hand");
   await waitFor(page, "ringOpen=true");
   await tap("slot-build");
-  const state = await waitFor(page, "buildMode=on,ringOpen=false");
-  // Both cells are in the anchored work area across the tested aspect ratios.
+  await waitFor(page, "buildMode=on,ringOpen=false");
+  // Use the same fly position and work area on each device. The remote
+  // scenario exercises the live fly walking across the placed pieces.
+  await page.evaluate(() => {
+    const { director, life } = (globalThis as unknown as { __fly: Game }).__fly;
+    life.setDown(-8, -195, 0);
+    life.step = () => {};
+    director.recentreBuild({ x: -40, y: 0, z: -175 });
+    director.turnBy(-director.yaw, 0);
+  });
   await waitForGameTime(page, 1.5);
-  // Keep the real fly outside the fixture while its brain and the rest of the table run.
-  await setDown(page, 210, -210, 0);
-  const landing = await worldPoint(page, -55, -174);
-  const destination = await worldPoint(page, -23, -174);
-  for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
-  const item = state.buildItems.split(" ").indexOf("tile-yellow");
-  assert.ok(item >= 0, state.buildItems);
+  const landing = await worldPoint(page, -40, -175);
+  const destination = await worldPoint(page, -25, -175);
+  const room = await page.evaluate(() => {
+    const { director, shape } = (globalThis as unknown as { __fly: Game }).__fly;
+    const { x, y, w, h } = director.framing.window;
+    const { width, height } = shape.design;
+    return { left: x / width, right: (x + w) / width, top: y / height, bottom: (y + h) / height };
+  });
+  for (const [x, y] of [landing, destination]) {
+    assert.ok(x > room.left && x < room.right && y > room.top && y < room.bottom, `visible work cell ${x}, ${y}`);
+  }
+  if (fingers) {
+    await tap("group-nature");
+    await waitFor(page, "buildKind=crumb");
+    await waitForGameTime(page, 0.5);
+    const items = (await readState(page)).buildItems.split(" ");
+    const at = await targetOf(page, "kit:palette", items.indexOf("crumb"));
+    await fingers.drag(at, [Math.min(0.97, at[0] + 0.19), at[1]]);
+    await waitFor(page, "buildKind~^(?!crumb$),built=0");
+  }
+  await tap("group-dishes");
+  const available = (await readState(page)).buildItems.split(" ");
+  const choice = available.indexOf("tile-yellow");
+  await waitFor(page, `buildKind=${available[0]}`);
+  for (let i = 1; i <= choice; i++) {
+    await tap("palette-next");
+    await waitFor(page, `buildKind=${available[i]}`);
+  }
   if (!fingers) {
     const p = await canvasPoint(page, landing);
     await page.mouse.move(p.x, p.y);
-    await tap("turn");
-    await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.turns === 1);
   }
+  await tap("turn");
+  await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.turns === 1);
+  await waitForGameTime(page, 0.5);
+  // A sighting can add a group to the palette while the view settles.
+  const items = (await readState(page)).buildItems;
+  const item = items.split(" ").indexOf("tile-yellow");
+  assert.ok(item >= 0, items);
   const tile = await targetOf(page, "kit:palette", item);
   await drag(tile, landing);
   await waitFor(page, "built=1");
   const [before] = await pieces(page);
   assert.equal(before.kind, "tile-yellow");
-  assert.equal(before.turns, fingers ? 0 : 1);
+  assert.equal(before.turns, 1);
   const [startX, startY] = await worldPoint(page, before.x, before.z, before.y + 0.5);
   assert.ok(Math.hypot(startX - landing[0], startY - landing[1]) < 0.06, "the tile landed under the pointer");
 
@@ -337,7 +371,7 @@ try {
   await pointRingAtBuild(page);
   await page.keyboard.press("Enter");
   await clickKit(page, "dialog-action");
-  await waitFor(page, "place=picnic,home=picnic,moving=,built=2");
+  await waitFor(page, "place=picnic,home=picnic,moving=,built=2,buildMode=on");
 
   for (const options of [
     { url },

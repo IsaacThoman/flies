@@ -2,7 +2,7 @@
 // was seen while no print could show (docs/design.md, "Rewards"). A small
 // glass pill at the top corner, the notebook's icon and how many pages are new
 // since the notebook was last opened. It comes when something lands in it and
-// goes again a few seconds later: Home's Notebook tile keeps the count.
+// goes again a few seconds later: on Home, the Notebook's tile glows instead.
 
 import { Glass, Group, MOTION, Scrim, TYPE, write } from "@fly/ui";
 import type { Card, Kit } from "@fly/ui";
