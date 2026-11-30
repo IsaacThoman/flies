@@ -373,8 +373,9 @@ export class Hands {
   update(dt: number, input: HandsInput, fly: { readonly position: Vec3; readonly yaw: number; readonly onFeet: boolean }, pantry: Pantry) {
     const ev = this.events;
     const world = this.#world;
+    const tool = this.current.id;
     this.#idle += dt;
-    if (this.current.id === "finger") {
+    if (tool === "finger") {
       // Taken up while the hand waits by the fly, the fingertip comes to a spot just ahead of it, clear of its head.
       if (this.following) {
         const reach = MOUTH_AHEAD * FLY_LENGTH + FINGER_HALF_WIDTH + FINGER_CLEAR;
@@ -388,8 +389,9 @@ export class Hands {
       this.following = false;
     } else if (!this.following && this.#idle > POINTER_RETURN) this.following = true;
     if (this.following) {
-      // Just in front of its mouth, on whatever is there at its feet (within a step) or below them.
-      const reach = (MOUTH_AHEAD + 0.55) * FLY_LENGTH;
+      // Feed stays close enough for even a small lump of sugar to reach a resting mouth.
+      // The other tools still aim ahead, at the surface within a step or below.
+      const reach = (MOUTH_AHEAD + (tool === "feed" ? 0.3 : 0.55)) * FLY_LENGTH;
       const x = fly.position.x + Math.sin(fly.yaw) * reach;
       const z = fly.position.z + Math.cos(fly.yaw) * reach;
       const k = Math.min(1, dt * 4);
@@ -400,7 +402,6 @@ export class Hands {
       copy(this.normal, s.normal);
     }
 
-    const tool = this.current.id;
     if (input.use) {
       if (tool === "feed") {
         const { id, unlock } = this.variant;
