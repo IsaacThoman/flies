@@ -1,4 +1,4 @@
-import { COLOR, Glass, Group, RADIUS, SPACE, TYPE, drawIcon, slideIn, slideOut, write } from "@fly/ui";
+import { COLOR, Glass, Group, RADIUS, SPACE, TYPE, drawIcon, measure, slideIn, slideOut, write } from "@fly/ui";
 import type { Card, IconId, Kit, Quad } from "@fly/ui";
 import type { AwayRecap } from "../../fly-record.ts";
 import { NOTABLE_NEEDS } from "../../life.ts";
@@ -63,6 +63,8 @@ export class ReturnCard {
   #strip = false;
   #stripIndex = 0;
 
+  get active() { return this.#story !== null; }
+
   constructor(kit: Kit, parent: Quad) {
     this.#kit = kit;
     const { layer } = kit;
@@ -91,13 +93,18 @@ export class ReturnCard {
         const textX = SPACE.md + 55;
         const width = w - SPACE.md - textX;
         write(g, reach.name, textX, y - 8, { size: TYPE.caption, width });
-        if (!reach.almost) icon("home-notebook", textX, y + 9, 15);
-        const offset = reach.almost ? 0 : 19;
-        write(g, reach.progress, textX + offset, y + 9, { size: TYPE.min, ink: "soft", width: width - offset });
+        let progressX = textX;
+        if (!reach.almost) {
+          write(g, WORDS.inReach, textX, y + 9, { size: TYPE.min, ink: "soft" });
+          const countX = textX + measure(g, WORDS.inReach, TYPE.min) + SPACE.sm;
+          icon("home-notebook", countX, y + 9, 15);
+          progressX = countX + 19;
+        }
+        write(g, reach.progress, progressX, y + 9, { size: TYPE.min, ink: "soft", width: w - SPACE.md - progressX });
       };
       const picks = (y: number) => {
-        write(g, WORDS.today, SPACE.md, y, { size: TYPE.caption, ink: "soft" });
-        today.forEach((entry, i) => icon(entryIcon(entry), w - SPACE.md - (today.length - i) * 28, y));
+        today.forEach((entry, i) => icon(entryIcon(entry), SPACE.md + i * 28, y));
+        write(g, STRINGS.notebook.today, SPACE.md + today.length * 28 + 4, y, { size: TYPE.caption, ink: "soft" });
       };
       if (this.#strip) {
         const i = this.#stripIndex;
@@ -133,7 +140,7 @@ export class ReturnCard {
     const { head, lines, reach, today } = story;
     const spoken = [head.text, ...lines.map(({ text }) => text)];
     if (reach) spoken.push(`${WORDS.inReach}. ${reach.name}. ${reach.spokenProgress}`);
-    if (today.length) spoken.push(`${WORDS.today}. ${today.map(({ name }) => name).join(", ")}`);
+    if (today.length) spoken.push(`${STRINGS.notebook.sightings}. ${today.map(({ name }) => name).join(", ")}`);
     return spoken.join(". ") + ".";
   }
 
@@ -155,12 +162,14 @@ export class ReturnCard {
 
   update(dt: number, showing: boolean) {
     const story = this.#story;
-    if (!this.root.visible || !showing || !story) return false;
+    if (!story) return false;
+    this.root.visible = showing;
     const previous = this.#elapsed;
     this.#elapsed += dt;
     const pages = 1 + story.lines.length + Number(!!story.reach) + Number(!!story.today.length);
     const hold = this.#strip ? pages * STRIP_HOLD : HOLD;
     if (this.#elapsed >= hold + 0.3) {
+      this.#story = null;
       this.root.visible = false;
       return true;
     }

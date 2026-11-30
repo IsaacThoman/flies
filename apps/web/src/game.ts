@@ -431,7 +431,7 @@ export class Game implements Shell {
   /** Which fly each of the badge's companion dots is, by slot. */
   readonly #mateSlots: number[] = [];
   #awayRecap = newRecap();
-  #returnWaiting = false;
+  #returnHoldsCorners = false;
   #returnVisit = false;
   readonly #returnedPieces = new Set<PieceKind>();
   /** What the HUD last showed of the hand: the tool and kind, the weather (-1: show again). */
@@ -3043,7 +3043,7 @@ export class Game implements Shell {
       let eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
       let nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
       let statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
-      if (this.#returnWaiting || (playing && !this.wallpaper && this.hud.returning.root.visible)) {
+      if (this.#returnHoldsCorners) {
         if (eyesWanted === "show") eyesWanted = "fade";
         if (nervesNow === "show") nervesNow = "fade";
         if (statsNow === "show") statsNow = "fade";
@@ -3223,7 +3223,7 @@ export class Game implements Shell {
     if (this.#returnedPieces.has(piece)) return;
     this.#returnedPieces.add(piece);
     if (entry && !this.notebook.state.grants[entry.id]) return;
-    this.photos.preview(this.time, this.#here, this.#notebookRewards.onPiece(piece, this.time));
+    this.photos.preview(this.time, this.#here, this.life, this.#notebookRewards.onPiece(piece, this.time));
   };
 
   #nightFor(life: Life) {
@@ -3248,8 +3248,7 @@ export class Game implements Shell {
     const p = body.position;
     frame.swoop = body.events.jumped && ball.active && ball.t <= SWOOP_DIVE + SWOOP_HOLD &&
       Math.hypot(ball.position.x - p.x, ball.position.y - p.y, ball.position.z - p.z) < 140;
-    const watching = this.#returnVisit && life === this.life && this.nav.current === "play" && !this.wallpaper &&
-      !this.#building && !this.#moving && !this.#loading && !this.ring.isOpen && !this.lessons.running;
+    const watching = this.#returnVisit && life === this.life && this.#returnInPlay();
     witness.watch(frame, dt, at, this.time, watching ? this.#returnedOnto : undefined);
   }
 
@@ -4835,6 +4834,12 @@ export class Game implements Shell {
     if (this.settings.stats) drawStats(g, this, L.statsX, L.statsY);
   };
 
+  #returnInPlay() {
+    return this.nav.current === "play" && !this.wallpaper && !this.#loading && !this.#building &&
+      !this.#moving && !this.glLost && !this.ring.isOpen && !this.nameCard.isOpen && !this.buildPalette.away.isOpen &&
+      !this.lessons.running && (this.hands.current.id !== "view" || this.hands.view === "follow");
+  }
+
   /**
    * The kit's cards, once a frame before the UI layer moves them: Play's HUD
    * and the Ring, shown only in Play and fading for the screensaver with the
@@ -4847,17 +4852,18 @@ export class Game implements Shell {
     hud.opacity = this.uiAlpha;
     hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
     if (playing) this.#syncHud();
-    const roomForReturn = playing && !this.ring.isOpen && !this.nameCard.isOpen;
-    this.#returnWaiting = roomForReturn && this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS && this.#witnesses.has(this.life);
-    if (this.#returnWaiting && !this.#pictures.some((picture) => picture.placement.alpha > 0)) {
+    const pendingReturn = this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS && this.#witnesses.has(this.life);
+    this.#returnHoldsCorners = (pendingReturn || hud.returning.active) && this.#returnInPlay();
+    const cornersClear = this.#returnHoldsCorners && !this.#pictures.some((picture) => picture.placement.alpha > 0);
+    if (pendingReturn && cornersClear) {
+      this.#notebookRewards.clearPiecePrints();
       hud.returning.show(returnStory(this.#awayRecap, this.notebook.state, this.tally.day.date, this.#currentSightings()));
       this.#awayRecap = newRecap();
-      this.#returnWaiting = false;
       this.#returnVisit = true;
       this.#returnedPieces.clear();
       this.menuChanged();
     }
-    if (hud.returning.update(dt, playing && !this.wallpaper)) this.menuChanged();
+    if (hud.returning.update(dt, cornersClear)) this.menuChanged();
     if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     const offer = this.#sugarButton.surface;
     if (!playing) this.#closeOffer();

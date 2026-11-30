@@ -118,6 +118,10 @@ export class RewardQueue {
     this.#stamps.length = 0;
   }
 
+  clearPieces() {
+    this.#pieces.length = 0;
+  }
+
   /** Lets go of prints too old to belong to their moment; carried stamps are kept for the next. */
   prune(now: number) {
     while (this.#pieces[0] && now - this.#pieces[0].at > FRESH) this.#pieces.shift();

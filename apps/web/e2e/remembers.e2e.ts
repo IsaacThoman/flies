@@ -146,17 +146,18 @@ try {
   await chooseFlies(page, 1);
   await waitFor(page, "flies=1,company=");
 
-  step("a day away gets a short story, then the Stats corner comes back");
+  step("a day away holds back the visible Stats corner for a short story");
   await page.addInitScript(() => {
-    const key = "flies.fly.0";
-    const record = JSON.parse(localStorage.getItem(key)!);
-    record.at = Date.now() - 24 * 3600_000;
-    localStorage.setItem(key, JSON.stringify(record));
     const settings = JSON.parse(localStorage.getItem("flies.settings") ?? "{}");
     localStorage.setItem("flies.settings", JSON.stringify({ ...settings, statsPanel: "always" }));
   });
   await page.reload();
   await waitFor(page, "brain=running", 90_000);
+  await page.waitForFunction(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    return !!game && game.statsPanel.placement.alpha === 1;
+  });
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.wake(24 * 3600_000));
   const recap = await page.waitForFunction(() => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
     const text = game.hud.returning.announcement;

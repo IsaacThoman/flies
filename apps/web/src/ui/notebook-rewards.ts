@@ -198,6 +198,11 @@ export class NotebookRewards {
     };
   }
 
+  clearPiecePrints() {
+    this.#queue.clearPieces();
+    if (this.#active?.kind === "piece") this.#stop();
+  }
+
   /** The notebook is open: what it shows as new there is not played again in Play. */
   seen() {
     this.#queue.seen();
@@ -360,9 +365,12 @@ export class NotebookRewards {
     this.#from.x = fly.x;
     this.#from.y = fly.y;
     if (item.kind === "piece") {
-      this.#announcement = STRINGS.returning.onPiece(WORDS.kit[item.piece]);
+      const { piece } = item;
+      const name = piece.startsWith("tile-") ? STRINGS.returning.tile
+        : piece.startsWith("dish-") ? STRINGS.returning.dish : WORDS.kit[piece];
+      this.#announcement = STRINGS.returning.onPiece(name);
       print.onArrive = null;
-      print.play(this.#announcement, `piece-${item.piece}` as IconId, item.image ?? null, null, null, 0, this.#from, x, y);
+      print.play(this.#announcement, `piece-${piece}`, item.image ?? null, null, null, 0, this.#from, x, y);
       return;
     }
     if (item.kind === "stamp") {

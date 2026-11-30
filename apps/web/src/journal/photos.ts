@@ -29,7 +29,6 @@ type Pending = {
   until: number;
   target: Life | null;
   complete: (picture: Picture | null) => void;
-  preview?: true;
   held: HeldFrame | null;
   holds: number;
   best: number;
@@ -103,10 +102,10 @@ export class Photos {
   }
 
   /** A short-lived print can use this frame without adding anything to the album. */
-  preview(time: number, place: string, complete: (picture: Picture | null) => void) {
+  preview(time: number, place: string, target: Life, complete: (picture: Picture | null) => void) {
     if (!this.#photographer || this.#photographer.busy) return complete(null);
     this.#pending.push({
-      place, target: null, complete, preview: true, due: time, until: time + 0.15,
+      place, target, complete, due: time, until: time + 0.15,
       held: null, holds: 0, best: -Infinity, ready: false,
     });
   }
@@ -146,7 +145,7 @@ export class Photos {
         return null;
       }
       if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
-      const score = !p.preview && !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
+      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
       if (!score) continue;
       const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
       if (!rank) continue;

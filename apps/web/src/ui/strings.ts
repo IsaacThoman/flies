@@ -382,7 +382,8 @@ export const STRINGS = {
     thirsty: "Got thirsty",
     inReach: "In reach",
     almost: "Almost open",
-    today: "Today’s three",
+    tile: "tile",
+    dish: "dish",
     onPiece: (name: string) => `On your ${name.toLowerCase()}`,
   },
   /** A lesson in Play and what it shows at its end. */
