@@ -17,7 +17,7 @@ export const UNLOCKS: readonly { count: number; ids: readonly string[] }[] = [
   { count: 11, ids: ["banana", "tile-red"] },
   { count: 14, ids: ["windowsill", "blueprint-path"] },
   { count: 17, ids: ["twig"] },
-  { count: 20, ids: ["greenhouse", "dish-yellow"] },
+  { count: 20, ids: ["greenhouse", "dish-yellow", "blueprint-feeding-station"] },
   { count: 23, ids: ["ramp", "blueprint-garden"] },
   { count: 26, ids: ["lab"] },
   { count: 29, ids: ["scent-drops", "wall"] },

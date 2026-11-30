@@ -17,8 +17,8 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { Navigator, UiLayer, sameTarget } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap } from "@fly/ui";
-import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, isDropped } from "@fly/world";
-import type { RayHit, Vec3 } from "@fly/world";
+import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
+import type { Piece, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
@@ -467,6 +467,7 @@ export class Game implements Shell {
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
     this.builder.keepOut = (piece) => this.finger.blocks(piece);
+    this.builder.onChange = (restored) => this.#rebuilt(restored);
     this.fingerView = new FingerView(this.stage.scene);
     this.eyes = new Eyes(this.stage, this.life);
     this.eyes.standIns = this.others;
@@ -491,6 +492,7 @@ export class Game implements Shell {
     // The followed fly's journal: its firsts are its own, by its record's id.
     const fly = this.remembered.get(0)!;
     this.notebook = new Notebook(storage(), fly.id);
+    this.builder.isUnlocked = (id) => this.notebook.isUnlocked(id);
     this.photos = new Photos(journalShelf(), fly.id, { notebook: this.notebook, onOpen: (journal) => this.#openNotebook(journal, fly.id) });
     this.#notebookArrival(this.#here);
     this.remembered.onMemory = (life, place, at, bytes) => {
@@ -895,23 +897,30 @@ export class Game implements Shell {
   /** The pieces built here are in the world at home, and put away on a visit or at a table (docs/online.md). */
   #buildHere() {
     const home = this.#atHome;
-    if (home !== this.builder.active) {
-      this.builder.setActive(home);
-      this.#rebuilt();
-    }
+    this.builder.setActive(home);
     if (this.hands.fixed !== this.#fixedTools()) this.#lockTools();
   }
 
   /** What is built has changed: each fly stands on what is under it now, and food lies on it, or falls to it. */
-  #rebuilt() {
+  #rebuilt(restored?: Readonly<Piece>) {
     const world = this.life.world;
     const bodies = this.company.list;
+    const solid = restored && pieceSolid(restored);
+    const bottom = restored?.y ?? 0;
     for (let i = -1; i < bodies.length; i++) {
       const body = i < 0 ? this.life.body : bodies[i].life.body;
       const p = body.position;
+      if (solid && p.y + TOUCH >= bottom && inside(solid.footprint, p.x, p.z)) {
+        p.y = Math.max(p.y, topHeight(solid, p.x, p.z));
+      }
       world.surface(p.x, p.z, body.surface, p.y + TOUCH);
     }
-    for (const food of this.life.pantry.foods) food.y = world.heightAt(food.x, food.z, food.y + TOUCH);
+    for (const food of this.life.pantry.foods) {
+      // Returning a piece also returns the support for any food that fell while it was held.
+      const below = solid && food.y + TOUCH >= bottom && inside(solid.footprint, food.x, food.z)
+        ? Math.max(food.y, topHeight(solid, food.x, food.z)) : food.y;
+      food.y = world.heightAt(food.x, food.z, below + TOUCH);
+    }
     for (const f of this.hands.falling) f.floor = world.heightAt(f.x, f.z, f.y);
   }
 
@@ -922,7 +931,6 @@ export class Game implements Shell {
     const aim = action && !hands.fixed.has("build") ? this.#pointBuild() : null;
     if (action && aim && this.builder.use(action, this.#fliesAt, this.life.pantry.foods)) {
       hands.events.built = true;
-      this.#rebuilt();
       this.#learn("build");
       this.haptics.feel("drop");
       return;
