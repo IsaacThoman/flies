@@ -165,8 +165,13 @@ const HUNGRY = 0.85;
 const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
 /** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
 const MEAL_SIDE = 1.35;
-/** The arrival's Ring opens this far (design units) beside the fly, so the fly stays in view. */
-const RING_ASIDE = 150;
+/** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
+const RING_REACH = 126;
+const RING_CLEAR = 16;
+/** Seconds the fly has to have been eating before the arrival's print: the player sees it eat first. */
+const EATEN_BEFORE_PRINT = 1.4;
+/** Seconds after the arrival ends before the corner pictures come back (the way Home is shown first). */
+const CORNERS_AFTER_ARRIVAL = 6;
 /** Seconds after the Ring opens (its bubbles out) before the arrival shows the button over the sugar. */
 const OFFER_HINT_AFTER = 0.55;
 /** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
@@ -435,6 +440,8 @@ export class Game implements Shell {
   #offered = false;
   /** The arrival's first meal's entry, once granted (the fly may find spilt food before it is offered any). */
   #firstMeal = "";
+  /** Seconds the fly has eaten since the arrival offered it sugar. */
+  #eatingFor = 0;
   /** When the Ring last opened (game time, s). */
   #ringOpenedAt = 0;
   /** Until then (game time, s), other prints and the Ring's own button wait: the arrival's last moment is the first meal's. */
@@ -2426,7 +2433,7 @@ export class Game implements Shell {
       // Either fills the middle of the screen: the corner pictures make way.
       const full = showEyes || showWhy;
       // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
-      const screen = this.#loading || this.#arrival ? "loading" : this.nav.current;
+      const screen = this.#loading || this.#arrival || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
       const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
       const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
@@ -3110,11 +3117,13 @@ export class Game implements Shell {
       x = (ndc.x * 0.5 + 0.5) * width;
       y = (0.5 - ndc.y * 0.5) * height;
     }
-    // The arrival's own offer opens beside the fly (below it on a tall screen), so the fly stays in view.
+    // The arrival's own offer opens beside the fly (below it on a tall screen), clear of the fly as big as it is on screen, so it stays in view.
     if (offered) {
       const { width, height } = this.shape.design;
-      if (height > width) y += RING_ASIDE;
-      else x += x > width / 2 ? -RING_ASIDE : RING_ASIDE;
+      const p = this.life.body.position;
+      const aside = RING_REACH + RING_CLEAR + pixelsLong(this.director.camera, this.#photoAt.set(p.x, p.y, p.z), FLY_LENGTH, height) / 2;
+      if (height > width) y += aside;
+      else x += x > width / 2 ? -aside : aside;
     }
     // A finger or a mouse sees no focus ring, as always: the arrival's glyph over the sugar shows it what to press.
     this.ring.open(x, y, this.#slot, icons, this.shape.safe, !pointer && !this.devices.pointing);
@@ -3137,6 +3146,8 @@ export class Game implements Shell {
     this.#wake(dt, awake);
     const a = this.#arrival;
     if (!a) {
+      // What's held comes back beside the hand once the arrival's quiet is over.
+      if (!this.handsView.icon && this.time >= this.#quietUntil) this.handsView.icon = true;
       if (!this.#moving && this.time < LAUNCH_FADE + 0.1) {
         const k = Math.min(1, this.time / LAUNCH_FADE);
         this.stage.veil = 1 - k * k * (3 - 2 * k);
@@ -3166,7 +3177,8 @@ export class Game implements Shell {
     if (a.step === "offer" || a.step === "meal") {
       if (!this.#offered && a.inStep > OFFER_AFTER && !this.#loading && this.nav.current === "play") this.#offerSugar();
       // Its first meal, as the notebook saw it: a real bite, whenever the brain takes one (and, if it found food before it was offered any, the next).
-      if (this.#offered && this.#firstMeal && this.#primary.life.eating) {
+      this.#eatingFor = this.#primary.life.eating ? this.#eatingFor + dt : this.#eatingFor;
+      if (this.#offered && this.#firstMeal && this.#eatingFor > EATEN_BEFORE_PRINT) {
         a.ate();
         this.#notebookRewards.lead(this.#firstMeal);
       }
@@ -3200,6 +3212,8 @@ export class Game implements Shell {
     this.director.launch = null;
     if (this.nav.atRoot) this.play();
     else this.#entered();
+    // The arrival's name lands on the badge as Play comes in.
+    if (this.#arrival) this.hud.greet();
     // Asked once the game is up, not over the opening: the first time, the TV asks whether it may know where it is. The arrival asks after the first meal.
     if (!this.#arrival) this.outside.begin();
   }
@@ -3260,15 +3274,17 @@ export class Game implements Shell {
       const body = this.life.body;
       const side = Math.sin(this.director.yaw - body.yaw) >= 0 ? MEAL_SIDE : -MEAL_SIDE;
       if (this.hands.events.dropped) this.director.lookFrom(body.yaw + side);
+      a.offered();
+    } else {
+      // Something else taken: the player has gone their own way, and the arrival steps aside for it.
+      this.#endArrival();
     }
-    a.offered();
   }
 
   #endArrival() {
     this.#arrival?.finish();
     this.#arrival = null;
     this.#quietUntil = this.time + QUIET_AFTER_ARRIVAL;
-    this.handsView.icon = true;
     this.director.launch = null;
     this.#learn("arrival");
     if (this.#placeEntryWaits) {
@@ -3289,6 +3305,7 @@ export class Game implements Shell {
    */
   #teach() {
     let icon: IconId | null = null;
+    let bare = false;
     const at = this.#hintAt;
     if (this.settings.hints && !this.#loading && this.nav.current === "play" && !this.nameCard.isOpen) {
       const a = this.#arrival;
@@ -3309,6 +3326,7 @@ export class Game implements Shell {
         // Without room above it (a phone on its side) it comes down onto the sugar's top, as a badge would, still on screen.
         at[0] = b.x + b.w / 2 - HINT_SIZE / 2 - SPACE.lg;
         at[1] = Math.max(b.y - SPACE.xs, this.shape.safe.top + HINT_SIZE + SPACE.sm + SPACE.xs);
+        bare = true;
       } else if (this.ring.isOpen) {
         // Nothing over the Ring.
       } else if (a?.remind && hands.current.id === "feed") {
@@ -3326,7 +3344,7 @@ export class Game implements Shell {
         icon = glyph;
       }
     }
-    this.#hint.show(icon, at[0], at[1]);
+    this.#hint.show(icon, at[0], at[1], bare);
   }
 
   readonly #hintAt: [number, number] = [0, 0];

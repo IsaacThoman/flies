@@ -6,7 +6,7 @@
 // away. All cards and springs: nothing here is drawn again unless the kind in
 // hand changes its name.
 
-import { Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
+import { Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sparkle, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
 import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
@@ -219,6 +219,7 @@ export class PlayHud {
   readonly toast: Toast;
   /** Once, after the first entry: a halo round the Home button. */
   readonly #halo = new Scrim(0.5, 0.92, 1, 0);
+  readonly #sparkle: Sparkle;
   /** The remote's button that opens the Ring, shown beside what's in hand until the Ring has been opened once. */
   readonly #hint: Sprite;
   readonly #name: LabelPill;
@@ -245,6 +246,7 @@ export class PlayHud {
     kit.layer.add(this.#halo, s.content);
     this.#halo.feather = 10;
     this.#halo.motion().opacity.tune(0.9, 1);
+    this.#sparkle = new Sparkle(kit, s.content);
   }
 
   /** Where everything goes (ui/layout.ts, which the pictures in the corners keep clear of too). */
@@ -306,6 +308,13 @@ export class PlayHud {
     if (on === this.#hintShown) return;
     this.#hintShown = on;
     this.#hint.motion().opacity.to(on ? 0.9 : 0);
+  }
+
+  /** The name just given lands on the badge: it springs in from small, with a burst of sparkle. */
+  greet() {
+    const r = this.badge.root;
+    r.motion().scale.snap(0.5).to(1);
+    this.#sparkle.burst(r.x + SPACE.md + 11, r.y + r.h / 2, 10);
   }
 
   /**
@@ -384,10 +393,15 @@ export class WorldHint {
     this.#icon.place((HINT - HINT_ICON) / 2, (HINT - HINT_ICON) / 2, HINT_ICON, HINT_ICON);
   }
 
-  /** The glyph, beside (above and to the right of) `x`, `y` on the screen, design units; or null to let it go. */
-  show(icon: IconId | null, x = this.#x, y = this.#y) {
+  /**
+   * The glyph, beside (above and to the right of) `x`, `y` on the screen,
+   * design units; or null to let it go. `bare`: without its glass, for a
+   * glyph over a bubble (the Ring's sugar), so it isn't taken for another.
+   */
+  show(icon: IconId | null, x = this.#x, y = this.#y, bare = false) {
     this.#x = x;
     this.#y = y;
+    this.#glass.visible = !bare;
     if (icon !== this.#shown) {
       const m = this.root.motion();
       if (icon) {

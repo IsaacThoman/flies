@@ -31,7 +31,7 @@ export const NAME_AT = 7;
 /** A press during the opening shot cuts it short: the card comes this soon after. */
 const SKIP_TO = 0.5;
 /** After the brain is awake, a moment for the camera to come down to the fly before the Ring opens. */
-export const OFFER_AFTER = 0.9;
+export const OFFER_AFTER = 1.6;
 /** Food in hand and nothing eaten this long after the last drop: the button shows at the hand again. */
 export const REMIND_AFTER = 10;
 

@@ -308,7 +308,8 @@ export class Cameraman {
     this.#wasWide = wide;
     const descending = this.#descent > 0;
     this.#descent = Math.max(0, this.#descent - dt);
-    if (table < 1 && this.#descent === 0) this.#chooseSide(body, shot, distance, height, dt);
+    // Coming down it keeps its side, unless the fly can't be filmed from there (it has climbed onto the fruit): then it goes round, as ever.
+    if (table < 1 && (this.#descent === 0 || this.#score(this.#goal, distance, height, shot) === -Infinity)) this.#chooseSide(body, shot, distance, height, dt);
     // The whole place: circling its middle (a room's own point), from its own angle, at its own pace.
     const whole = this.#scene.whole;
     const room = this.#scene.focus;
