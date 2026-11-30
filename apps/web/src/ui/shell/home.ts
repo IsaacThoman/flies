@@ -4,7 +4,7 @@
 // the Apple TV, Back here leaves for the system, as tvOS expects: the host
 // takes it before the game sees it).
 
-import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, Target, Tile, Tween, TYPE, easeInOut, paragraph, uiPreferences, write } from "@fly/ui";
+import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, Target, Tile, Tween, TYPE, easeInOut, measure, paragraph, uiPreferences, write } from "@fly/ui";
 import type { ButtonOptions, Card, IconId, Kit, Quad, Sprite, Surface } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
@@ -43,13 +43,14 @@ const TILES: readonly { id: HomeTileId; icon: IconId }[] = [
 type HomeHost = Shell & {
   readonly notebook: Notebook;
   readonly notebookAlbum: string;
-  readonly homeJournal: Journal | null;
+  readonly homeJournal: Pick<Journal, "changes" | "entries" | "picture"> | null;
   readonly homeBadge: BadgeState;
   trySighting(entry: NotebookEntry): void;
 };
 
 type ViewKey = "notebook" | "album" | "places" | "lessons";
 
+const NOTEBOOK_FLAG_ROOM = 13;
 const VIEW_KEYS: readonly ViewKey[] = ["notebook", "album", "places", "lessons"];
 const VIEWED: Partial<Record<ScreenId, ViewKey>> = {
   notebook: "notebook", album: "album", places: "places", lessons: "lessons",
@@ -117,10 +118,11 @@ export class HomeScreen extends KitScreen {
   #count = 0;
   #locked = true;
   #placesValue = "";
-  #journal: Journal | null = null;
+  #journal: HomeHost["homeJournal"] = null;
   #journalChanges = -1;
   #print: HTMLImageElement | null = null;
   #printId = "";
+  #printAt = 0;
   #printRequest = 0;
   #postcard: HTMLImageElement | null = null;
   #place: PlaceId | null = null;
@@ -135,7 +137,7 @@ export class HomeScreen extends KitScreen {
   #date = "";
   #backgroundDown = false;
   #touch = false;
-  #portrait = false;
+  #flyAbove = false;
 
   constructor(shell: HomeHost, kit: Kit, soon: SoonScreen, store: Storage | null, postcard: (place: PlaceId) => Promise<HTMLImageElement>) {
     super(shell, kit, "home", "row");
@@ -177,12 +179,13 @@ export class HomeScreen extends KitScreen {
       const card = this.#card(`today-${i}`, this.#chrome, (g, w, h) => {
         const row = this.#rows[i];
         if (!row && i > 0) return;
-        if (row) {
+        const hasIcon = !!row && w >= 75;
+        if (hasIcon) {
           g.globalAlpha = row.checked ? 1 : 0.58;
           homeIcon(g, entryIcon(row.entry), 0, (h - 24) / 2, 24);
           g.globalAlpha = 1;
         }
-        const x = row ? 26 : 0;
+        const x = hasIcon ? 26 : 0;
         paragraph(g, row?.entry.name ?? WORDS.empty, x, h / 2, w - x, {
           size: w < 120 ? TYPE.min : TYPE.caption, lines: 2, leading: 1.1,
         });
@@ -214,6 +217,8 @@ export class HomeScreen extends KitScreen {
     this.#grower.visible = false;
   }
 
+  override get pane() { return this.#whole; }
+
   /** The tile with this id, for the first-launch glow and tests. */
   tile(id: HomeTileId) {
     return this.tiles[TILES.findIndex((t) => t.id === id)];
@@ -231,15 +236,16 @@ export class HomeScreen extends KitScreen {
     const bottom = H - Math.max(tvY, safe.bottom) - 8;
     const usableW = right - left;
     const usableH = bottom - top;
-    const portrait = this.#portrait = usableW < usableH * 0.9;
-    const short = !portrait && usableH < 368 && usableW >= 386;
-    const w = Math.min(usableW, portrait ? 416 : short ? Math.min(550, usableW - 76) : Math.min(432, usableW * 0.62));
+    const portrait = usableW < usableH * 0.9;
+    const short = usableH < 368;
+    const flyAbove = this.#flyAbove = portrait || short;
+    const w = Math.min(usableW, short ? 550 : portrait ? 416 : Math.min(432, usableW * 0.62));
     const pad = w < 335 ? 8 : 12;
     const gap = w < 335 ? 7 : 12;
     const footer = 51;
     const row = 39;
     const dailyH = 31 + 3 * row + 4;
-    const gridW = short ? Math.floor(w * 0.58) - pad : w - 2 * pad;
+    const gridW = short ? Math.floor(w * 0.56) - pad : w - 2 * pad;
     const tileW = Math.floor((gridW - 3 * gap) / 4);
     const gridHeight = short
       ? Math.min(160, usableH - footer - 3 * pad)
@@ -251,8 +257,8 @@ export class HomeScreen extends KitScreen {
     const dailyW = w - dailyX - pad;
     const footerY = short ? Math.max(dailyH, 2 * pitch) + 2 * pad : dailyY + dailyH + pad;
     const h = footerY + footer;
-    const x = portrait ? (left + right - w) / 2 : right - w;
-    const y = portrait ? Math.max(top, bottom - h) : top + Math.max(0, (usableH - h) / 2);
+    const x = flyAbove ? (left + right - w) / 2 : right - w;
+    const y = flyAbove ? bottom - h : top + (usableH - h) / 2;
     this.#chrome.place(x, y, w, h);
     this.#desk.place(0, 0, w, footerY - 4);
     this.#fallbackPane.x = left;
@@ -270,15 +276,19 @@ export class HomeScreen extends KitScreen {
       tile.label.maxWidth = frame.coarse ? tileW + gap - 2 : 220;
       tile.place(pad + (i % 4) * (tileW + gap), pad + Math.floor(i / 4) * pitch, tileW, tileH);
       const preview = this.#previews.get(TILES[i].id);
-      if (preview) this.#placeCard(preview, 0, 0, tileW, tileH);
+      if (preview) {
+        const ribbonRoom = TILES[i].id === "notebook" ? NOTEBOOK_FLAG_ROOM : 0;
+        this.#placeCard(preview, 0, -ribbonRoom, tileW, tileH + ribbonRoom);
+      }
     });
     this.#dailyGlass.place(dailyX, dailyY, dailyW, dailyH);
-    const inset = 9;
+    const inset = dailyW < 145 ? 6 : 9;
+    const tryWidth = dailyW < 145 ? 44 : 52;
     this.#placeCard(this.#dailyHeading, dailyX + inset, dailyY, dailyW - 2 * inset, 31);
     for (const [i, { card, button }] of this.#daily.entries()) {
       const y = dailyY + 31 + i * row;
-      this.#placeCard(card, dailyX + inset, y, dailyW - 70, row - 2);
-      button.place(dailyX + dailyW - 60, y, 52, 36);
+      this.#placeCard(card, dailyX + inset, y, Math.max(1, dailyW - tryWidth - 2 * inset - 4), row - 2);
+      button.place(dailyX + dailyW - tryWidth - inset, y, tryWidth, 36);
     }
     this.#footerGlass.place(0, footerY, w, footer);
     this.#placeCard(this.#footer, pad, footerY, w - 2 * pad - 79, footer);
@@ -289,8 +299,8 @@ export class HomeScreen extends KitScreen {
   frameFly(frame: Frame) {
     const { safe, design } = frame;
     const { x, y } = this.#whole;
-    return this.#portrait
-      ? { across: 0, low: (safe.top + y) / design.height - 1 }
+    return this.#flyAbove
+      ? { across: 0, low: 2 * (safe.top + Math.max(0, y - safe.top) * 0.44) / design.height - 1 }
       : { across: (safe.left + x) / design.width - 1, low: 0 };
   }
 
@@ -313,11 +323,15 @@ export class HomeScreen extends KitScreen {
     } else if (id === "album" && this.#print) {
       homePrint(g, this.#print, w, h);
     } else if (id === "places" && this.#postcard && this.#place) {
-      homePrint(g, this.#postcard, w, h, placeInfo(this.#place).name);
+      const { name } = placeInfo(this.#place);
+      const caption = w >= 85 ? name : name.split(" ")[0];
+      homePrint(g, this.#postcard, w, h, measure(g, caption, TYPE.min) <= w - 8 ? caption : "");
     } else if (id === "notebook") {
-      homeIcon(g, icon, (w - size * 0.68) / 2, 1, size * 0.68);
-      write(g, String(this.#count), w / 2, h - 24, { size: TYPE.min, align: "center", width: w - 8 });
-      const d = Math.min(16, w / 3 - 2);
+      const tileH = h - NOTEBOOK_FLAG_ROOM;
+      const s = Math.min(tileH * 0.50, w * 0.38);
+      homeIcon(g, icon, w * 0.28 - s / 2, Math.max(21, NOTEBOOK_FLAG_ROOM + (tileH - s - 16) / 2), s);
+      write(g, String(this.#count), w * 0.71, h - 24, { size: TYPE.min, align: "center", width: w * 0.49 });
+      const d = Math.min(tileH * 0.28, 16);
       this.#rows.forEach(({ entry, checked }, i) => {
         g.globalAlpha = checked ? 1 : 0.52;
         homeIcon(g, entryIcon(entry), (w - this.#rows.length * d) / 2 + i * d, h - d - 2, d);
@@ -390,6 +404,7 @@ export class HomeScreen extends KitScreen {
       this.#journal = homeJournal;
       this.#journalChanges = homeJournal?.changes ?? -1;
       const entry = homeJournal?.entries.findLast((entry) => entry.size > 0);
+      this.#printAt = entry?.at ?? 0;
       if ((entry?.id ?? "") !== this.#printId || ownerChanged) {
         this.#print = null;
         this.#printId = entry?.id ?? "";
@@ -444,7 +459,7 @@ export class HomeScreen extends KitScreen {
   #viewedValue(id: ViewKey) {
     switch (id) {
       case "notebook": return this.#count;
-      case "album": return this.#printId;
+      case "album": return this.#printAt;
       case "places": return this.#placesValue;
       case "lessons": return this.#locked ? "" : LESSONS_UNLOCK;
     }
@@ -453,7 +468,7 @@ export class HomeScreen extends KitScreen {
   #refreshRibbons() {
     for (const id of VIEW_KEYS) {
       const value = this.#viewedValue(id);
-      const fresh = !!value && this.#seen[id] !== value;
+      const fresh = this.#isFresh(id, value);
       if (fresh === this.#ribbons.has(id)) continue;
       if (fresh) this.#ribbons.add(id);
       else this.#ribbons.delete(id);
@@ -467,12 +482,21 @@ export class HomeScreen extends KitScreen {
     }
   }
 
-  markViewed(screen: ScreenId) {
+  #isFresh(id: ViewKey, value: string | number) {
+    if (id === "album") {
+      const viewedAt = this.#seen.album;
+      return Number(value) > (typeof viewedAt === "number" ? viewedAt : 0);
+    }
+    return !!value && this.#seen[id] !== value;
+  }
+
+  markViewed(screen: ScreenId, photoId?: string) {
     const id = VIEWED[screen];
     if (!id) return;
     this.#refresh();
+    if (id === "album" && photoId && photoId !== this.#printId) return;
     const value = this.#viewedValue(id);
-    if (this.#seen[id] === value) return;
+    if (!this.#isFresh(id, value)) return;
     this.#seen[id] = value;
     save(this.#store, this.#seenKey, this.#seen);
     this.#refreshRibbons();

@@ -124,7 +124,7 @@ try {
       await fingers.tap(await targetOf(touch, "kit:play"));
       await waitFor(touch, "screen=play");
       await home();
-      await fingers.tap(landscape ? [0.06, 0.55] : [0.45, 0.12]);
+      await fingers.tap(landscape && device === "iPad Pro 11" ? [0.06, 0.55] : [0.45, 0.12]);
       await waitFor(touch, "screen=play");
     } finally {
       await context.close();

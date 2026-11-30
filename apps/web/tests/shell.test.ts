@@ -209,8 +209,28 @@ test("Home keeps remote focus on a footer action and distinguishes world taps fr
   assert.deepEqual(calls, ["play", "play"]);
 });
 
+test("opening an older print or deleting the newest preserves Album's new state", () => {
+  const { kit } = kitRig();
+  const older = { id: "old", at: 100, place: "picnic", label: "Older", size: 12, w: 100, h: 100, key: "", kind: "photo" as const };
+  const latest = { ...older, id: "latest", at: 200, label: "Latest" };
+  const journal = { changes: 0, entries: [older, latest], picture: async () => null };
+  const home = homeRig({} as Shell, kit, journal);
+  home.layout(TV_FRAME);
+  home.show();
+  const ribbon = () => home.tile("album").describe()?.description;
+  assert.equal(ribbon(), "New");
+  home.markViewed("album", older.id);
+  assert.equal(ribbon(), "New");
+  home.markViewed("album");
+  assert.equal(ribbon(), undefined);
+  journal.entries.pop();
+  journal.changes++;
+  home.update(1 / 60);
+  assert.equal(ribbon(), undefined);
+});
+
 test("every Home tile is reachable by a pointer on TV, phone and tablet frames", () => {
-  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames()]) {
+  for (const [name, frame] of [["TV", TV_FRAME] as const, ["a short and narrow window", frameFor(390, 300)] as const, ...frames()]) {
     const { kit, layer, step } = kitRig(frame);
     const shell = {} as Shell;
     const home = homeRig(shell, kit);
@@ -218,11 +238,11 @@ test("every Home tile is reachable by a pointer on TV, phone and tablet frames",
     home.show();
     step((dt) => home.update(dt));
     const safe = safeRect(frame);
-    for (const tile of home.tiles) {
-      const { x, y, w, h } = tile.bounds({ x: 0, y: 0, w: 0, h: 0 });
+    for (const widget of [...home.tiles, home.surface.widgets.get("play")!]) {
+      const { x, y, w, h } = widget.bounds({ x: 0, y: 0, w: 0, h: 0 });
       assert.ok(x >= safe.x && y >= safe.y && x + w <= safe.x + safe.w && y + h <= safe.y + safe.h, name);
-      assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, "home")?.hit.id, tile.id, name);
-      if (frame.coarse) assert.ok(Math.min(w, h) * frame.unit >= 44, `${name}: ${tile.id}`);
+      assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, "home")?.hit.id, widget.id, name);
+      if (frame.coarse) assert.ok(Math.min(w, h) * frame.unit >= 44, `${name}: ${widget.id}`);
     }
   }
 });

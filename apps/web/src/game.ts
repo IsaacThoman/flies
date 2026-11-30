@@ -760,7 +760,8 @@ export class Game implements Shell {
         lessonReady: () => this.online ? "table" : this.brain.status === "running" ? "ready" : "brain",
         startLesson: (smell, kind) => this.lessons.start(smell, kind),
         showToday: () => {
-          this.back();
+          this.nav.reset("home");
+          this.#entered();
           this.screens.home.focusToday();
           this.menuChanged();
         },
@@ -1046,7 +1047,10 @@ export class Game implements Shell {
       if (photoId && album.showing(photoId, reference?.album ?? this.notebookAlbum)) return;
     } else if (this.nav.current !== "album") this.open("album");
     album.start(photoId, reference);
+    if (photoId && (!reference || reference.album === this.notebookAlbum)) this.screens.home.markViewed("album", photoId);
   }
+
+  markAlbumViewed() { this.screens.home.markViewed("album"); }
 
   openNotebookEntry(id: string) {
     // When the Notebook brought us here, return to its existing chapter.
@@ -1674,6 +1678,7 @@ export class Game implements Shell {
     const book = this.nav.current === "fly-book" ? flyBookRoom(this.shape) : null;
     room.across = book?.across ?? 0;
     room.low = book?.low ?? 0.05;
+    room.offsetSettle = undefined;
     if (!book && (this.nameCard.isOpen || this.#arrival?.step === "dawn")) {
       // In the middle of what the card leaves (coming down to the fly, where the card will be): above it, or left of it on a short wide screen.
       const { width, height } = this.shape.design;
@@ -1685,6 +1690,7 @@ export class Game implements Shell {
       const { across, low } = this.screens.home.frameFly(this.shape);
       room.across = across;
       room.low = low;
+      room.offsetSettle = 0.7;
     }
     if (!this.#loading && this.nav.current === "notebook") {
       const layout = notebookLayout(this.shape);
@@ -2576,7 +2582,7 @@ export class Game implements Shell {
     }
     this.ui.legacy.visible = current !== "fly-book" && current !== "photo";
     if (current !== "online" && current !== "fly-book" && !this.#transferPanel) this.typing?.end();
-    this.screens.home.markViewed(current);
+    if (current !== "album") this.screens.home.markViewed(current);
     if (current !== "album") this.screens.album.leave();
     if (current === "photo") {
       this.#photoMode ??= new PhotoMode(this.uiKit, {

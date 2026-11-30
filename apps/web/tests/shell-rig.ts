@@ -31,14 +31,15 @@ export function kitRig(frame: Frame = TV_FRAME) {
 }
 
 
-export function homeRig(shell: Shell, kit: Kit) {
-  const host = Object.assign(shell, {
+export function homeRig(shell: Shell, kit: Kit, homeJournal: ConstructorParameters<typeof HomeScreen>[0]["homeJournal"] = null) {
+  const host = {
+    ...shell,
+    here: "picnic" as const,
     notebook: new Notebook(null, "home-test"),
     notebookAlbum: "home-test",
-    homeJournal: null,
+    homeJournal,
     homeBadge: { name: "Pip", activity: "walking" as const, colour: "#43a8be", needs: [], companions: [] },
     trySighting() {},
-  });
-  const atPicnic = { ...host, here: "picnic" as const };
-  return new HomeScreen(atPicnic, kit, new SoonScreen(shell, kit), null, async () => { throw Error("No postcards in this test"); });
+  };
+  return new HomeScreen(host, kit, new SoonScreen(shell, kit), null, async () => { throw Error("No postcards in this test"); });
 }
