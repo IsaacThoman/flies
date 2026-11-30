@@ -9,7 +9,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, startServer, stopServer, swipe, targetOf, waitFor } from "./play.ts";
+import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, stopServer, swipe, targetOf, waitFor } from "./play.ts";
 import type { Pt } from "./play.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, out: { type: "string" }, device: { type: "string" }, landscape: { type: "boolean" }, size: { type: "string" }, input: { type: "string" }, name: { type: "string" } } });
@@ -74,7 +74,18 @@ try {
   await page.waitForTimeout(1200);
   await step("sugar");
   await press("kit:slot-food");
-  await waitFor(page, "arrival=fed", 120_000);
+  // The brain decides when it eats: if the fly wanders off, the button shows at the hand again, and a player presses it.
+  for (;;) {
+    const now = await waitFor(page, "arrival~^(fed|meal)$", 120_000);
+    if (now.arrival === "fed") break;
+    if (now.hint && now.hint !== "") {
+      if (input === "keys" || input === "remote") await page.keyboard.press("Enter");
+      else await tap(await screenOf(page, "hand"));
+      await step("again");
+      await page.waitForTimeout(1500);
+    } else await page.waitForTimeout(250);
+    if (Date.now() - began > 150_000) throw new Error("no meal");
+  }
   await step('arrival=fed');
   const fed = (Date.now() - began) / 1000;
   await waitFor(page, "arrival=", 60_000);

@@ -3336,6 +3336,8 @@ export class Game implements Shell {
         return;
     }
     this.#copyEye();
+    // The arrival's food lands at the fly's mouth, wherever it has walked since the hand last caught up.
+    if (this.#arrival && hands.current.id === "feed") hands.catchUp(this.life.body);
     hands.update(0, { use: true, holding: true, eye: this.#eye, mirrored: this.life.mirrored }, this.life.body, this.life.pantry);
     if (hands.events.blocked) this.#refuse();
   }

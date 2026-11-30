@@ -372,6 +372,25 @@ export class Hands {
     this.#holding = false;
   }
 
+  /** Following the fly, the hand goes at once where it is easing to: food dropped now lands at its mouth, not where the hand trailed a walking fly. */
+  catchUp(fly: { readonly position: Vec3; readonly yaw: number }) {
+    if (this.following) this.#follow(fly, 1);
+  }
+
+  /** The hand `k` of the way to just ahead of the fly's head. */
+  #follow(fly: { readonly position: Vec3; readonly yaw: number }, k: number) {
+    // Feed stays close enough for even a small lump of sugar to reach a resting mouth.
+    // The other tools still aim ahead, at the surface within a step or below.
+    const reach = (MOUTH_AHEAD + (this.current.id === "feed" ? 0.3 : 0.55)) * FLY_LENGTH;
+    const x = fly.position.x + Math.sin(fly.yaw) * reach;
+    const z = fly.position.z + Math.cos(fly.yaw) * reach;
+    this.pointer.x += (x - this.pointer.x) * k;
+    this.pointer.z += (z - this.pointer.z) * k;
+    const s = this.#world.surface(this.pointer.x, this.pointer.z, surface, fly.position.y + STEP_UP);
+    this.pointer.y = s.y;
+    copy(this.normal, s.normal);
+  }
+
   update(dt: number, input: HandsInput, fly: { readonly position: Vec3; readonly yaw: number; readonly onFeet: boolean }, pantry: Pantry) {
     const ev = this.events;
     const world = this.#world;
@@ -390,19 +409,7 @@ export class Hands {
       // It stays where it was put, and goes where the hand goes: a hand drifting after the fly would carry it along, or press on it.
       this.following = false;
     } else if (!this.following && this.#idle > POINTER_RETURN) this.following = true;
-    if (this.following) {
-      // Feed stays close enough for even a small lump of sugar to reach a resting mouth.
-      // The other tools still aim ahead, at the surface within a step or below.
-      const reach = (MOUTH_AHEAD + (tool === "feed" ? 0.3 : 0.55)) * FLY_LENGTH;
-      const x = fly.position.x + Math.sin(fly.yaw) * reach;
-      const z = fly.position.z + Math.cos(fly.yaw) * reach;
-      const k = Math.min(1, dt * 4);
-      this.pointer.x += (x - this.pointer.x) * k;
-      this.pointer.z += (z - this.pointer.z) * k;
-      const s = world.surface(this.pointer.x, this.pointer.z, surface, fly.position.y + STEP_UP);
-      this.pointer.y = s.y;
-      copy(this.normal, s.normal);
-    }
+    if (this.following) this.#follow(fly, Math.min(1, dt * 4));
 
     if (input.use) {
       if (tool === "feed") {
