@@ -81,7 +81,8 @@ export function albumLayout(frame: Frame) {
   const safe = safeRect(frame);
   const portrait = safe.w < safe.h * 0.9;
   const tv = frame === TV_FRAME;
-  const margin = tv ? 38 : frame.coarse ? 10 : 24;
+  // The TV's safe area is its title-safe area, already well in from the edge.
+  const margin = tv ? 8 : frame.coarse ? 10 : 24;
   const side = !portrait;
   const w = side ? sheetWidth(safe.w, margin, 648) : Math.max(1, Math.min(750, safe.w - 2 * margin));
   const h = portrait ? sheetHeight(safe.h, margin, 500) : Math.max(1, Math.min(398, safe.h - 2 * margin));

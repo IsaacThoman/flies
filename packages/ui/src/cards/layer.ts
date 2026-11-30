@@ -251,6 +251,15 @@ export class UiLayer {
           v1 = q.v1;
         } else {
           const image = (q as Card | Sprite).image;
+          // Scrolled wholly out of what clips it (a list's far rows), it isn't on screen and needs no place.
+          if (q.cx0 > -1e5 || q.cy0 > -1e5 || q.cx1 < 1e5 || q.cy1 < 1e5) {
+            const ax = q.wa * q.w;
+            const ay = q.wb * q.w;
+            const bx = q.wc * q.h;
+            const by = q.wd * q.h;
+            if (q.wx + Math.max(0, ax) + Math.max(0, bx) <= q.cx0 || q.wx + Math.min(0, ax) + Math.min(0, bx) >= q.cx1
+              || q.wy + Math.max(0, ay) + Math.max(0, by) <= q.cy0 || q.wy + Math.min(0, ay) + Math.min(0, by) >= q.cy1) continue;
+          }
           this.atlas.show(image);
           if (image.page < 0) continue;
           page = image.page + 1;

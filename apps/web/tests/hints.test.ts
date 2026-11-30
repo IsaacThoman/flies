@@ -21,7 +21,7 @@ test("the Ring hint shows the input device's button in its HUD rect and fades wh
     advance();
     assert.equal(hint.image, kit.icon(icon));
     assert.ok(hint.wOpacity > 0.85);
-    assert.deepEqual({ x: hint.wx, y: hint.wy, w: hint.w, h: hint.h }, { ...layout.hint, x: Math.round(layout.hint.x) });
+    assert.deepEqual({ x: hint.wx, y: hint.wy, w: hint.w, h: hint.h }, { ...layout.hint, x: Math.round(layout.hint.x), y: Math.round(layout.hint.y) });
     assert.equal(layer.hitAt(hint.wx + hint.w / 2, hint.wy + hint.h / 2, 0, "play"), null);
   }
   hud.hint(null);

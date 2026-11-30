@@ -169,7 +169,9 @@ export function cardLayout(frame: Frame, hud: HudLayout = hudLayout(frame), deta
   const dock = sideScale >= 0.65 && sideScale * frame.unit * TYPE.min >= TYPE.min;
   const top = topEdge ? a.y + GAP : Math.max(a.y + a.h * 0.11, hud.topClear);
   const bottom = topEdge ? hud.handZone.y - GAP : Math.min(a.y + a.h * 0.76, hud.handZone.y - GAP);
-  const room = { w: a.w * (frame.coarse ? 0.91 : 0.84), h: Math.max(1, bottom - top) };
+  // The TV's safe area is its title-safe area, already in from the edge: there the card takes as much of the screen as elsewhere.
+  const across = frame === TV_FRAME ? Math.min(a.w, frame.design.width * 0.84) : a.w * (frame.coarse ? 0.91 : 0.84);
+  const room = { w: across, h: Math.max(1, bottom - top) };
   let shape = dock ? side : SHAPES[0], scale = dock ? sideScale : 0;
   if (!dock) {
     for (const candidate of SHAPES) {

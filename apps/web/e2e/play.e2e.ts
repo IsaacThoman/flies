@@ -24,7 +24,6 @@ import { framing, homeTile, pickCameraKind, pickKind, pickSlot, pickWeather } fr
 import { travelToPlace } from "./places.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
-import { SLOTS } from "../src/ui/shell/slots.ts";
 import { settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
 import { watchSwoop } from "./swoop.ts";
 
@@ -269,10 +268,14 @@ try {
   await waitFor(page, "ringOpen=false");
   await press("ArrowUp");
   await waitFor(page, "ringOpen=true,focus=ball");
-  // Directional focus uses the drawn positions. Wait for the bubbles to spread into the Ring.
-  await Promise.all(SLOTS.map(({ id }) => targetOf(page, `kit:slot-${id}`)));
+  // The arrows step round the Ring, pressed at once while its bubbles are still flying out: Up from
+  // the bottom sets off clockwise, Right carries on clockwise, Left goes back.
   await press("ArrowUp");
-  await waitFor(page, "ringOpen=true,focus=food");
+  await waitFor(page, "focus=camera");
+  for (const [key, focus] of [["ArrowRight", "build"], ["ArrowRight", "sky"], ["ArrowLeft", "build"], ["ArrowRight", "sky"], ["ArrowRight", "food"]] as const) {
+    await press(key);
+    await waitFor(page, `ringOpen=true,focus=${focus}`);
+  }
   await press("Enter");
   await waitFor(page, "screen=play,ringOpen=false,slot=food");
   await pickSlot(page, "ball");
@@ -447,8 +450,8 @@ try {
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false, "rumble stays off after reloading");
   const again = await waitFor(page, "screen=play");
   assert.deepEqual([again.tool, again.variant, again.view, again.time, again.weather], ["feed", "sugar", "wide", "noon", "clear"]);
-  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true>);
-  assert.deepEqual(Object.keys(learned).sort(), ["arrival", "name", "ring", "watch"], "the hints for what was used aren't taught again");
+  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true | number>);
+  assert.deepEqual(learned, { arrival: true, name: true, ring: true, watch: true }, "the Ring, opened more than once, and Watch aren't taught again");
 
   step("three flies on the roster live, see and meet each other, survive a reload, then return to one");
   await chooseFlies(page, 3);

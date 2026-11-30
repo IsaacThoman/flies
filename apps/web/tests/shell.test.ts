@@ -10,7 +10,7 @@ import { BuildPalette } from "../src/ui/shell/build.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
 import type { BadgeState } from "../src/ui/shell/hud.ts";
-import { Ring } from "../src/ui/shell/ring.ts";
+import { Ring, ringStep } from "../src/ui/shell/ring.ts";
 import { SLOTS, kindsOf, slotOf } from "../src/ui/shell/slots.ts";
 import { homeRig, kitRig } from "./shell-rig.ts";
 import { blankCanvas, writtenOn } from "./canvas.ts";
@@ -84,6 +84,61 @@ test("Ring arrows and compass aim take slots by Select or tap, and Back and the 
   ring.press("back", false);
   assert.equal(ring.isOpen, false);
   assert.deepEqual(calls, [2, "closed", 4, "closed", "closed", "closed"]);
+});
+
+test("the Ring's arrows step round it, even pressed as it opens, and a swipe picks the slot it points at", () => {
+  const { kit, step } = kitRig();
+  const ring = new Ring(kit);
+  ring.layout(854, 480);
+  const open = (at: number) => ring.open(427, 240, at, SLOTS.map(({ icon }) => icon), TV_FRAME.safe, true);
+  // Slots run clockwise from the top: Food, Feather, Fingertip, Breeze, Ball, Camera, Build, Sky.
+  const walks: [number, ("up" | "down" | "left" | "right")[], number[]][] = [
+    [0, ["right", "right", "right", "right", "right", "right", "right", "right"], [1, 2, 3, 4, 5, 6, 7, 0]],
+    [0, ["left", "left"], [7, 6]],
+    [6, ["left", "right"], [5, 6]],
+    [2, ["up", "up", "up"], [1, 0, 0]],
+    [2, ["down", "down", "down"], [3, 4, 4]],
+    [6, ["up", "up", "down"], [7, 0, 1]],
+    // Up on the Camera opens its kinds: still the Camera's slot, and Down comes back to it.
+    [4, ["down", "up"], [4, 5]],
+    [5, ["up", "right", "down", "left"], [5, 5, 5, 4]],
+    [7, ["down", "down", "down"], [6, 5, 4]],
+  ];
+  for (const [from, presses, expected] of walks) {
+    // Pressed in the first frame, the bubbles still at the middle, as fast as the remote's own repeat.
+    open(from);
+    step((dt) => ring.update(dt), 1);
+    const seen = presses.map((button, i) => {
+      ring.press(button, i > 0 && button === presses[i - 1]);
+      return ring.pointed;
+    });
+    assert.deepEqual(seen, expected, `from ${SLOTS[from].id}: ${presses.join(" ")}`);
+    ring.close();
+    step((dt) => ring.update(dt), 60);
+  }
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((at) => [ringStep("up", at, 8), ringStep("down", at, 8)]), [[0, 1], [-1, 1], [-1, 1], [-1, 1], [1, 0], [1, -1], [1, -1], [1, -1]]);
+
+  // A swipe on the remote (y up) points like a compass, whichever way it goes.
+  for (let slot = 0; slot < 8; slot++) {
+    open(slot === 0 ? 4 : 0);
+    const a = (slot / 8) * Math.PI * 2;
+    for (let i = 0; i < 4; i++) ring.aim(Math.sin(a) * 0.15, Math.cos(a) * 0.15);
+    assert.equal(ring.pointed, slot, `a swipe towards ${SLOTS[slot].id}`);
+    ring.close();
+  }
+});
+
+test("a pointer-opened Ring shows focus at the first arrow before stepping", () => {
+  const { kit, step } = kitRig();
+  const ring = new Ring(kit);
+  ring.layout(854, 480);
+  ring.open(427, 240, 3, SLOTS.map(({ icon }) => icon), TV_FRAME.safe, false);
+  step((dt) => ring.update(dt), 1);
+  ring.press("right", false);
+  assert.equal(ring.pointed, 3);
+  assert.ok(ring.surface.showingFocus);
+  ring.press("right", false);
+  assert.equal(ring.pointed, 4);
 });
 
 test("Play HUD holds a kind, shows its name on change, and routes badge presses", () => {

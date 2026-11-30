@@ -91,8 +91,8 @@ import { KitView } from "./scene/kit.ts";
 import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
-import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, read, saveDay, saveLearned, saveShelf, saveTableSeat } from "./settings.ts";
-import type { BuildLesson, Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
+import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, practise, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
+import type { BuildLesson, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt } from "./tools/aim.ts";
 import { Builder } from "./tools/build.ts";
@@ -568,7 +568,8 @@ export class Game implements Shell {
   /** The shelf's choices a launch comes back to, as saved. */
   #shelf: ShelfChoices;
   /** What the player has done that a hint would show, as saved: a hint, once its lesson is learned, goes for good. */
-  #learned: Learned = loadLearned(saveStore.legacy);
+  readonly #lessons = loadLearned(saveStore.legacy);
+  readonly #learned = this.#lessons.learned;
   /** The weather outside's state when last logged. */
   #outsideState = "";
   readonly #inputs: Inputs;
@@ -805,7 +806,7 @@ export class Game implements Shell {
       if (this.builder.moving) this.#buildResult(this.builder.removeHeld());
       else this.#removing = !this.#removing;
     };
-    build.onChoose = () => this.#browseBuild();
+    build.onChoose = () => this.#browseBuild(true);
     build.undo.onActivate = () => this.#buildHistory(true);
     build.redo.onActivate = () => this.#buildHistory(false);
     build.away.action.onActivate = () => {
@@ -1576,14 +1577,15 @@ export class Game implements Shell {
     if (undo && done) this.#learn("build-undo");
   }
 
-  #prepareBuildChoice() {
+  /** `learn`: this is a new choice (not a held key's repeat, nor a drag going on), so it counts towards the hint's second use. */
+  #prepareBuildChoice(learn = true) {
     this.builder.cancelMove();
     this.#removing = false;
-    this.#learn("build-choose");
+    if (learn) this.#learn("build-choose");
   }
 
-  #browseBuild() {
-    this.#prepareBuildChoice();
+  #browseBuild(learn: boolean) {
+    this.#prepareBuildChoice(learn);
     this.#aim.active = this.#buildHover = false;
   }
 
@@ -1591,7 +1593,7 @@ export class Game implements Shell {
     if (button === "left" || button === "right") {
       const direction = button === "left" ? -1 : 1;
       if (repeat && this.time < this.#nextBuildGroupAt) return;
-      this.#prepareBuildChoice();
+      this.#prepareBuildChoice(!repeat);
       this.#buildHover = true;
       this.#nextBuildGroupAt = this.time + 0.32;
       if (repeat) this.buildPalette.stepGroup(direction);
@@ -3984,9 +3986,10 @@ export class Game implements Shell {
   /**
    * The one hint at a time, a glyph where its action happens, until it has
    * been done (docs/design.md, "Look", teaching), and never with Hints off:
-   * the arrival's sugar in the Ring, then at the hand; and, as each is first
-   * met, following a companion (at its dot, for a pointer) and coming back
-   * from the screensaver. Build mode teaches its own steps (ui/shell/build.ts),
+   * the arrival's sugar in the Ring, then at the hand; and, as it is first
+   * met, following a companion (at its dot, for a pointer), and for a moment
+   * as Watch first begins, coming back from it.
+   * Build mode teaches its own steps (ui/shell/build.ts),
    * and Photo mode shows its framing; both with the same glyphs.
    */
   #teach() {
@@ -3999,6 +4002,7 @@ export class Game implements Shell {
       const glyph = selectGlyph(this.devices.current);
       const { width, height } = this.shape.design;
       if (this.wallpaper) {
+        // Only a moment as Watch begins, the first time: how to come back. Then the world alone.
         if (!this.#learned.watch && this.time - this.#watchStarted < 1.8) {
           icon = glyph;
           // Low in the middle: WorldHint sits up and to the right of the point it is given.
@@ -4242,7 +4246,8 @@ export class Game implements Shell {
     }
     if (g.type === "wheel") {
       if (hit?.kind === "build-tray" || id === "palette") {
-        this.#browseBuild();
+        // A wheel or a trackpad sends a stream of these for one scroll: they don't count as choosing.
+        this.#browseBuild(false);
         palette.step(g.dx + g.dy >= 0 ? 1 : -1);
       } else this.#zoomCamera(Math.exp(g.dy * NOTCH_ZOOM / 1000));
       return;
@@ -4275,12 +4280,13 @@ export class Game implements Shell {
         // The work area can be diagonal from the selected piece after reframing.
         const browsing = grip.kind === "palette" && across > 2 * up && up < 24;
         if (browsing && across < BUILD_BROWSE_STEP) return;
+        const started = !grip.dragging;
         grip.dragging = true;
         if (browsing) grip.kind = "browse";
         if (grip.kind === "browse") {
-          this.#browseBuild();
+          this.#browseBuild(started);
         } else if (grip.kind === "palette") {
-          this.#prepareBuildChoice();
+          this.#prepareBuildChoice(started);
           palette.choose(grip.index);
         } else if (grip.piece && !this.builder.pickUp(this.builder.pieces.indexOf(grip.piece))) {
           this.#cancelBuildDrag();
@@ -4316,7 +4322,7 @@ export class Game implements Shell {
       palette.surface.point(p);
       this.#buildGesture = null;
       if (p.tap && grip.kind === "palette" && id === "palette") {
-        this.#browseBuild();
+        this.#browseBuild(true);
       } else if (grip.kind === "browse") {
         return;
       } else if (grip.dragging && this.builder.moving && id === "bin") {
@@ -4367,6 +4373,7 @@ export class Game implements Shell {
         this.director.held = held;
       },
       home: () => this.#home(),
+      recentresOnWorld: () => this.nav.current !== "photo",
     };
   }
 
@@ -4642,11 +4649,9 @@ export class Game implements Shell {
     }
   }
 
-  /** The player has done what a hint shows: it goes, now and on later launches. */
+  /** The player has done what a hint shows: once it is learned (settings.ts `practise`) it goes, now and on later launches. */
   #learn(lesson: Lesson) {
-    if (this.#learned[lesson]) return;
-    this.#learned[lesson] = true;
-    saveLearned(this.#learned, saveStore.legacy);
+    practise(lesson, this.#learned, this.#lessons.practised, saveStore.legacy);
   }
 
   /** The finger moved on the touch surface: the pointer moves the same way across the screen, staying on the world. */

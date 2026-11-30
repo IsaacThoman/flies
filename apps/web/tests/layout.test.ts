@@ -53,10 +53,15 @@ function shell(frame: Frame, glyphs: Shell["glyphs"] = null, online = true): She
   };
 }
 
+/** Equal to the hundredth of a design unit. */
+function near(actual: Record<string, number>, expected: Record<string, number>) {
+  for (const key of Object.keys(expected)) assert.ok(Math.abs(actual[key] - expected[key]) < 0.01, `${key}: ${actual[key]}, expected ${expected[key]}`);
+}
+
 test("a brain's failure panel: where it always was on the TV, and at every shape inside the safe area, with Try again a finger can press", () => {
   const tv = loadingLayout(TV_FRAME);
-  assert.deepEqual(tv.failure, { x: 167, y: 274, w: 520, h: 150 });
-  assert.deepEqual(tv.retry, { x: 337, y: 378, w: 180, h: 34 });
+  near(tv.failure, { x: 167, y: 253.41, w: 520, h: 150 });
+  near(tv.retry, { x: 337, y: 357.41, w: 180, h: 34 });
   const failed = { status: "failed", error: "", neurons: 0, failure: "download", phase: "download", progress: 0.4, source: { received: 4e6, total: 14.2e6, from: "network" }, retry() {} } as unknown as Parameters<typeof drawBrainFailure>[1];
   for (const [name, frame] of frames()) {
     const l = loadingLayout(frame);
@@ -82,14 +87,13 @@ test("a brain's failure panel: where it always was on the TV, and at every shape
 
 test("the TV HUD keeps to the title-safe area: the badge and Home at the top, the hand in the middle", () => {
   const hud = hudLayout(TV_FRAME, true);
-  // About 5% in from each edge, where a television may cut the picture.
-  assert.deepEqual(hud.badge, { x: 854 * 0.045, y: 24, w: 240, h: 48 });
-  assert.deepEqual(hud.home, { x: 854 - 854 * 0.045 - 52, y: 22, w: 52, h: 52 });
-  assert.equal(hud.hand.x + hud.hand.w / 2, 427);
-  assert.equal(hud.hand.y + hud.hand.h, 418);
-  assert.equal(hud.nameY, 426);
+  // About 5% in from each side, and on the title-safe line at the top and bottom, where a television may cut the picture.
+  near(hud.badge, { x: 854 * 0.045, y: 60 / 2.25, w: 240, h: 48 });
+  near(hud.home, { x: 854 - 854 * 0.045 - 52, y: 60 / 2.25, w: 52, h: 52 });
+  near({ x: hud.hand.x + hud.hand.w / 2 }, { x: 427 });
+  near({ y: hud.hand.y + hud.hand.h, name: hud.nameY }, { y: 415.33, name: 423.33 });
   assert.ok(hud.topRight > hud.home.y + hud.home.h);
-  assert.ok(hudLayout(TV_FRAME).topRight < hud.home.y, "a remote leaves room at the top right");
+  assert.ok(hudLayout(TV_FRAME).topRight < hud.home.y + hud.home.h, "a remote leaves room at the top right");
 });
 
 test("Play HUD and the full eye picture fit the safe area without overlap", () => {

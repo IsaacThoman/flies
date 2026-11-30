@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PIXEL_BUDGET, TV_FRAME, UI_MAX_PIXELS, frameFor, keyboardInset, pixelsPerUnit, sameFrame, uiPageSize, uiPixelsFor, worldSize } from "../src/display.ts";
+import { PIXEL_BUDGET, TV_FRAME, TV_TITLE_SAFE, UI_MAX_PIXELS, frameFor, keyboardInset, pixelsPerUnit, sameFrame, uiPageSize, uiPixelsFor, worldSize } from "../src/display.ts";
 import { SHAPES } from "./shapes.ts";
 
-test("the Apple TV's frame is what it always was: 640×480, shown at 16:9, laid out 854×480", () => {
+test("the Apple TV's frame is what it always was: 640×480, shown at 16:9, laid out 854×480, kept to title safe", () => {
   assert.equal(TV_FRAME.width, 640);
   assert.equal(TV_FRAME.height, 480);
   assert.equal(TV_FRAME.aspect, 16 / 9);
   assert.deepEqual(TV_FRAME.design, { width: 854, height: 480 });
-  assert.deepEqual(TV_FRAME.safe, { top: 0, right: 0, bottom: 0, left: 0 });
+  assert.equal(TV_FRAME.safe, TV_TITLE_SAFE);
+  // tvOS's own safe area: 60 of 1080 lines top and bottom, 80 of 1920 columns at the sides.
+  const px = (units: number, of: number, across: number) => Math.round((units / of) * across);
+  assert.deepEqual([px(TV_FRAME.safe.top, 480, 1080), px(TV_FRAME.safe.right, 854, 1920), px(TV_FRAME.safe.bottom, 480, 1080), px(TV_FRAME.safe.left, 854, 1920)], [60, 80, 60, 80]);
   assert.deepEqual(worldSize(TV_FRAME, "chunky"), { width: 320, height: 240 });
   assert.deepEqual(worldSize(TV_FRAME, "chunkier"), { width: 214, height: 160 });
 });

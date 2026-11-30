@@ -163,8 +163,12 @@ export class Atlas {
   #warned = false;
   /** Shown this frame with no place. */
   readonly #wanting: AtlasImage[] = [];
-  /** A place was given back since cards were last drawn below density, so they may fit at full density now. */
+  /** A place was given back since cards were drawn below density or found no place, so they may fit now. */
   #roomFreed = false;
+  /** Some card shown found no place at any density. */
+  #unplaced = false;
+  /** Placed cards not on screen this frame, least recently shown first: made once a frame, only when one is needed. */
+  #stale: AtlasImage[] | null = null;
   #scratch: CanvasRenderingContext2D | null = null;
   readonly #place = { x: 0, y: 0 };
 
@@ -244,10 +248,10 @@ export class Atlas {
     let placed = false;
     if (wanting.length > 0) {
       wanting.sort((a, b) => b.h * b.w - a.h * a.w);
-      for (const image of wanting) if (image.page < 0) this.#makeRoom(image);
-      placed = true;
+      for (const image of wanting) if (image.page < 0 && this.#makeRoom(image)) placed = true;
       wanting.length = 0;
-    } else if (this.#roomFreed && this.stats.reduced > 0) {
+      this.#stale = null;
+    } else if (this.#roomFreed && (this.stats.reduced > 0 || this.#unplaced)) {
       placed = this.#restore();
     }
     return placed;
@@ -286,14 +290,16 @@ export class Atlas {
     return n;
   }
 
-  #makeRoom(image: AtlasImage) {
-    if (this.#allocate(image, this.scale)) return;
+  /** Gives an image shown with no place one; true if it got one. */
+  #makeRoom(image: AtlasImage): boolean {
+    if (this.#allocate(image, this.scale)) return true;
     // Least recently shown first, until it fits.
-    const stale = this.images.filter((other) => other.page >= 0 && other.shown < this.frame).sort((a, b) => a.shown - b.shown);
+    const stale = (this.#stale ??= this.images.filter((other) => other.page >= 0 && other.shown < this.frame).sort((a, b) => a.shown - b.shown));
     for (const other of stale) {
+      if (other.page < 0) continue;
       this.#release(other);
       this.stats.evicted++;
-      if (this.#allocate(image, this.scale)) return;
+      if (this.#allocate(image, this.scale)) return true;
     }
     // Everything placed is on screen: the shelves may still be ragged, so pack them again, tallest first.
     this.stats.repacks++;
@@ -302,6 +308,7 @@ export class Atlas {
     const left: AtlasImage[] = [];
     for (const other of ordered) if (!this.#allocate(other, this.scale)) left.push(other);
     for (const other of left) this.#reduce(other);
+    return image.page >= 0;
   }
 
   /** Places an image below the atlas's density, as high as fits. */
@@ -310,6 +317,7 @@ export class Atlas {
       if (this.#allocate(image, this.scale * k)) return;
     }
     image.scale = -1;
+    this.#unplaced = true;
     this.stats.failed++;
     if (!this.#warned) {
       console.warn(`The card atlas can't hold "${image.name}" even at ${FALLBACK.at(-1)! * 100}% density`);
@@ -317,11 +325,16 @@ export class Atlas {
     }
   }
 
-  /** Room was given back: cards drawn below density go back to full density where they now fit. */
+  /**
+   * Room was given back: cards drawn below density go back to full density
+   * where they now fit, and cards that found no place are tried again as
+   * they next show. Once for each time room is given back, not every frame.
+   */
   #restore(): boolean {
-    this.#roomFreed = false;
     let any = false;
+    this.#unplaced = false;
     for (const image of this.images) {
+      if (image.page < 0 && image.scale < 0) image.scale = 0;
       if (image.page < 0 || image.scale >= this.scale) continue;
       const { page, px, py, pw, ph, scale, dirty } = image;
       this.#release(image);
@@ -338,6 +351,8 @@ export class Atlas {
       image.dirty = dirty || this.#place.x !== px || this.#place.y !== py;
       this.stats.reduced++;
     }
+    // What was given back and taken again above isn't new room.
+    this.#roomFreed = false;
     return any;
   }
 

@@ -263,7 +263,7 @@ export class Surface {
     this.ring.visible = !f?.drawsFocus;
     if (!this.#showing || !f || !f.focusable || f.drawsFocus) return;
     // The ring is drawn in the surface's space, which may itself be moved or scaled (a dialog rising).
-    const b = f.bounds(this.#box);
+    const b = f.drawnBounds(this.#box);
     const layer = this.kit.layer;
     const a = layer.toLocal(this.root, b.x, b.y, this.#p0);
     const c = layer.toLocal(this.root, b.x + b.w, b.y + b.h, this.#p1);
@@ -399,8 +399,43 @@ export abstract class Widget implements Focusable {
     return this;
   }
 
-  /** Where it is on the screen now, as drawn last frame. */
+  /**
+   * Where it is laid out on the screen, once whatever moves it and the
+   * groups it is in has settled (design units). Focus moves by this: a press
+   * while a screen is still opening goes where the layout puts things, not to
+   * wherever they are mid-flight.
+   */
   bounds(out: Box): Box {
+    let a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
+    for (let q: Quad | null = this.root; q; q = q.parent) {
+      const m = q.springs;
+      const s = m ? m.scale.target : q.scale;
+      const r = m ? m.rotation.target : q.rotation;
+      const ox = q.originX * q.w;
+      const oy = q.originY * q.h;
+      const cos = Math.cos(r) * s;
+      const sin = Math.sin(r) * s;
+      const tx = q.x + (m ? m.dx.target : q.dx) + ox - (cos * ox - sin * oy);
+      const ty = q.y + (m ? m.dy.target : q.dy) + oy - (sin * ox + cos * oy);
+      // This quad's transform applied after what is inside it, as the layer composes them.
+      const na = cos * a - sin * b, nb = sin * a + cos * b, nc = cos * c - sin * d, nd = sin * c + cos * d;
+      const ne = cos * e - sin * f + tx, nf = sin * e + cos * f + ty;
+      a = na; b = nb; c = nc; d = nd; e = ne; f = nf;
+    }
+    const q = this.root;
+    const ax = a * q.w;
+    const ay = b * q.w;
+    const bx = c * q.h;
+    const by = d * q.h;
+    out.x = e + Math.min(0, ax) + Math.min(0, bx);
+    out.y = f + Math.min(0, ay) + Math.min(0, by);
+    out.w = Math.abs(ax) + Math.abs(bx);
+    out.h = Math.abs(ay) + Math.abs(by);
+    return out;
+  }
+
+  /** Where it is on the screen now, as drawn last frame: what the focus ring follows. */
+  drawnBounds(out: Box): Box {
     const q = this.root;
     const ax = q.wa * q.w;
     const ay = q.wb * q.w;

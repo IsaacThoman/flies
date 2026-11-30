@@ -1,7 +1,6 @@
 import { LESSONS_UNLOCK } from "../lessons/catalog.ts";
 import { COLOR, Glass, Group, MOTION, PrintDrop, RADIUS, Sparkle, StampEmblem, Surface, slideIn, slideOut, write } from "@fly/ui";
 import type { IconId, Kit, Sprite } from "@fly/ui";
-import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
 import type { Notebook, NotebookReward } from "../notebook/notebook.ts";
@@ -153,10 +152,8 @@ export class NotebookRewards {
 
   #place(frame: Frame, fly: RewardView, hud: HudLayout, pictures: readonly CornerPicture[], controls?: PlayHud) {
     const { design, safe } = frame;
-    const side = frame === TV_FRAME ? 42 : 8;
-    const foot = frame === TV_FRAME ? 24 : 8;
     const lane = this.#lane;
-    lane.begin(safe.left + side, hud.topClear, design.width - safe.right - side, design.height - safe.bottom - foot, fly.x, fly.y, fly.radius);
+    lane.begin(safe.left + 8, hud.topClear, design.width - safe.right - 8, design.height - safe.bottom - 8, fly.x, fly.y, fly.radius);
     if (frame.coarse && controls) controls.reserveRewardSpace(lane);
     else {
       const hand = hud.handZone;

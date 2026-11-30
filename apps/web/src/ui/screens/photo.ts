@@ -236,7 +236,8 @@ export class PhotoMode {
     this.#frame = frame;
     const safe = safeRect(frame);
     const { width, height } = frame.design;
-    const margin = frame === TV_FRAME ? 38 : frame.coarse ? 13 : 23;
+    // The TV's safe area is its title-safe area, already well in from the edge.
+    const margin = frame === TV_FRAME ? 8 : frame.coarse ? 13 : 23;
     const left = safe.x + margin;
     const right = safe.x + safe.w - margin;
     const top = safe.y + margin;
@@ -350,10 +351,16 @@ export class PhotoMode {
     this.#subjectX = x;
     this.#updateReview(dt);
     const ring = this.#reticle;
-    ring.visible = this.#hint !== "hidden" && Math.abs(x) < 1 && Math.abs(y) < 1;
+    const d = 30;
+    const { w, h } = this.#finder;
+    const rx = (x + 1) * w / 2 - d / 2;
+    const ry = (1 - y) * h / 2 - d / 2;
+    const safe = this.#frame?.safe;
+    // Keep the cue centred on the fly. Moving it in from a cut edge would point away from the fly.
+    ring.visible = safe !== undefined && this.#hint !== "hidden"
+      && rx >= safe.left && ry >= safe.top && rx + d <= w - safe.right && ry + d <= h - safe.bottom;
     if (ring.visible) {
-      const d = 30;
-      ring.place((x + 1) * this.#finder.w / 2 - d / 2, (1 - y) * this.#finder.h / 2 - d / 2, d, d);
+      ring.place(rx, ry, d, d);
       const target = this.#hint === "ready" ? 2 : this.#hint === "close" ? 1 : 0;
       this.#warmth += (target - this.#warmth) * Math.min(1, dt * 12);
       const cold = this.#warmth < 1 ? HINT_COLORS.searching : HINT_COLORS.close;
