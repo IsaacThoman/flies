@@ -109,11 +109,12 @@ try {
     const viewed = JSON.parse(localStorage.getItem(`flies.home.viewed.${game.notebookAlbum}`) ?? "{}");
     return {
       upcoming: game.notebook.upcoming?.entries.length,
-      tryButtons: home.filter(({ id }) => id.startsWith("try-")).length,
+      tryButtons: home.filter(({ id }) => id.startsWith("try-")).map(({ id }) => id),
       shown: viewed[`day:${game.tally.day.date}`],
     };
   });
-  assert.deepEqual(tomorrow, { upcoming: 3, tryButtons: 0, shown: true });
+  // The day's own Try buttons give way to one for the next envelope's moment, under tomorrow's silhouettes.
+  assert.deepEqual(tomorrow, { upcoming: 3, tryButtons: ["try-1"], shown: true });
   await shot("home-tomorrow");
   await clickKit(page, "notebook");
   await waitFor(page, "screen=notebook,notebookChapter=today");
