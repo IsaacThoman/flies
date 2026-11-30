@@ -358,3 +358,13 @@ test("a day's three done, the next day's three are promised and kept, never lost
   assert.equal(dayAfter("2026-12-31"), "2027-01-01");
   assert.equal(dayAfter("2028-02-28"), "2028-02-29");
 });
+
+test("tomorrow's three are chosen with what the completing sighting opened", () => {
+  // Across many seeds, the last of the three opening something (a piece walked on opens the next) must not leave tomorrow's pick behind.
+  for (let n = 0; n < 40; n++) {
+    const book = new Notebook(null, n.toString(16).padStart(32, "0"));
+    book.watchDay(day, { ...picnic, building: true }, 100);
+    for (const entry of book.state.today!.entries) book.grant(entry, 101, id, "picnic");
+    assert.deepEqual(book.upcoming?.entries, pickSightings(book.state, later, picnic));
+  }
+});

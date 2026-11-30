@@ -548,6 +548,8 @@ export class Notebook {
     this.#doc.grants[id] = makeGrant(at, fly, place, picture);
     this.#markSighting(id, at);
     this.#noteLatest(id, at);
+    // What this sighting opens can be among tomorrow's three.
+    derive(this.#doc);
     this.#promiseTomorrow(stamps, place);
     this.#derive();
     if (this.#rewards.size) {
@@ -715,9 +717,8 @@ export class Notebook {
   /** Today's three just done: tomorrow's are chosen now, for where the fly is by day, to be shown ahead as silhouettes. */
   #promiseTomorrow(before: readonly string[], place: PlaceId) {
     const today = this.#doc.today;
-    if (!today || before.includes(`day:${today.date}`)) return;
-    const entries = [...today.entries].sort();
-    if (this.#doc.dailyProgress[`${today.date}/${entries.join("/")}`] !== ALL_SIGHTINGS) return;
+    const stamp = today && `day:${today.date}`;
+    if (!today || !stamp || before.includes(stamp) || !this.#doc.stamps.includes(stamp)) return;
     const date = dayAfter(today.date);
     this.#doc.upcoming = { date, entries: pickSightings(this.#doc, date, { place, period: "day" }) };
   }
