@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import type { BrowserContext, BrowserContextOptions, Page } from "playwright";
+import type { BrowserContext, BrowserContextOptions, JSHandle, Page } from "playwright";
 import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import { startServer as startRooms } from "../../server/src/server.ts";
@@ -18,6 +18,7 @@ const shots = values.shots;
 
 const launch = (page: Page, at = url) => page.goto(at, { waitUntil: "domcontentloaded" }).then(() => gameUp(page));
 const enter = (page: Page) => page.keyboard.press("Enter");
+type MealChange = { fed: true; latest: string } | { fed: false; hint: boolean };
 const learned = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, boolean>);
 
 async function shot(page: Page, name: string) {
@@ -179,17 +180,18 @@ async function run() {
         }
         await press(() => targetOf(page, "kit:slot-food"));
         await waitFor(page, `ringOpen=false,food>${offered.food}`, 5_000);
-        let prompted = false;
+        let prompted: boolean = false;
         let reminders = 0;
         for (;;) {
-          const change = await page.waitForFunction(([glyph, prompted]) => {
+          const change: JSHandle<MealChange | false> = await page.waitForFunction(([glyph, prompted]): MealChange | false => {
             const state = document.getElementById("game")?.dataset;
-            if (state?.arrival === "fed") return { fed: true, latest: state.notebookLatest ?? "" } as const;
+            if (state?.arrival === "fed") return { fed: true, latest: state.notebookLatest ?? "" };
             const hint = state?.arrival === "meal" && state.hint === glyph;
-            return hint !== prompted ? { fed: false, hint } as const : false;
+            return hint !== prompted ? { fed: false, hint } : false;
           }, [glyphs[device], prompted] as const, { timeout: Math.max(1, 60_000 - (performance.now() - began)) });
           const next = await change.jsonValue();
           await change.dispose();
+          assert.ok(next);
           if (next.fed) {
             assert.match(next.latest, /^meal:/);
             break;
