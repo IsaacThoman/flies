@@ -17,7 +17,8 @@ import type { Game } from "../src/game.ts";
 import type { Frame } from "../src/display.ts";
 import { hudLayout } from "../src/ui/layout.ts";
 import { cardLayout } from "../src/why/replay.ts";
-import { pickCameraKind, pickSlot } from "./shell.ts";
+import { pickCameraKind, pickKind, pickSlot } from "./shell.ts";
+import { watchSwoop } from "./swoop.ts";
 
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
@@ -38,31 +39,26 @@ const press = async (key: string) => {
 };
 try {
   await waitFor(page, "brain=running,screen=play", 120_000);
-  await page.keyboard.press("Enter");
-  await page.evaluate(() => { (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter = 0; });
-  // Past the brain's first seconds, whatever they did, so that what is kept is what follows.
-  await waitForGameTime(page, 7);
-
   // As play.e2e.ts finds, bigger pixels hand a software GPU's eyes their pictures sooner, and the fly answers more often.
   await page.evaluate(() => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
     game.settings.pixels = "chunkier";
     game.applySettings();
   });
+  await pickSlot(page, "sky");
+  await pickKind(page, "noon");
+  await page.keyboard.press("Enter");
+  await waitFor(page, "time=noon,weather=clear");
+  // Past the brain's first seconds, whatever they did, so that what is kept is what follows.
+  await waitForGameTime(page, 7);
   /** Throws the ball until the fly takes off, at most 16 times: the brain decides. */
   const startle = async () => {
     await pickSlot(page, "ball");
     await waitFor(page, "tool=swoop");
     for (let throws = 1; throws <= 16; throws++) {
-      await page.keyboard.press("Enter");
-      const took = await page.evaluate(() => new Promise<boolean>((resolve) => {
-        const game = (globalThis as unknown as { __fly: Game }).__fly;
-        const before = game.life.takeOffs, until = game.time + 2.5;
-        const check = () => (game.life.takeOffs > before ? resolve(true) : game.time > until ? resolve(false) : requestAnimationFrame(check));
-        check();
-      }));
-      console.log(`  throw ${throws}: ${took ? "took off" : "stayed"}`);
-      if (took) return;
+      const result = await watchSwoop(page);
+      console.log(`  throw ${throws}: ${result.pictures} pictures, ${result.tookOff ? "took off" : "stayed"}`);
+      if (result.tookOff) return;
       await waitForGameTime(page, 1);
     }
     assert.fail("the fly never took off");
