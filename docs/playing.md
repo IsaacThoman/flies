@@ -52,7 +52,7 @@ table the room seats as many as it has room for.
 
 **Lessons** on Home lists the five smells the scent drops give off (banana,
 ripe fruit, vinegar, fly food and soda), each with its memory reading as the
-fly book shows it (sugar-linked and fright-linked wiring), whether the fly
+fly book shows it (sugar-linked and fright-linked wiring), a check if the fly
 has met it, and two lessons: **sweet** pairs the smell with sugar,
 **fright** with the ball. They need the scent drops, which the notebook
 unlocks at 29 sightings; until then the screen says so, with the count. A
@@ -65,33 +65,39 @@ mouth with a ring of dashes that follows it: drop the sugar there, or swoop
 the ball at it. Should the fly walk off, the drop is set down by it again.
 A strip at the top shows the smell, plus the sugar or the ball, and the
 lesson's progress. The smell's bubble lights while the smell is at the
-antennae, and the bar under it is its Kenyon cells' eligibility: full while
-they fire, draining over about 2 seconds after (the brain's learning rule,
-[Learning](../packages/brain/README.md#learning)). The sugar's or ball's
-bubble lights while the sugar is tasted or the ball swoops, and glows with
-the teaching dopamine neurons' rate. A pairing is those neurons firing while
-the smell's cells are eligible: PAM (the sugar-taught cells) for 6 seconds in
-all, or PPL1 (the loom-responsive ones) answering 2 swoops. A lesson ends at
-that, after 75 seconds, or with Back (or the close button when pointing).
-Nothing in it decides what the fly learns; the brain's rule does that, lesson
-or not.
+antennae, and the bar under it is the Kenyon cells' eligibility in the
+brain's learning rule ([Learning](../packages/brain/README.md#learning)):
+full while they fire with the smell at the antennae, draining over about 2
+seconds after. The brain reports all the Kenyon cells' rate, not one smell's,
+so they count as the lesson's smell's only while it is there. The sugar's or
+ball's bubble lights while the sugar is tasted or the ball swoops, and glows
+with the teaching dopamine neurons' rate. A pairing is those neurons firing
+within that window: PAM (the cells sugar teaches through) for 6 seconds in
+all, or PPL1 (the loom-responsive ones) answering 2 swoops. Each pairing pops
+and sparkles. A lesson ends at that, after 75 seconds, or with Back (or the
+close button when pointing). Nothing in it decides what the fly learns; the
+brain's rule does that, lesson or not. New sightings wait for it to end.
 
-Beside the fly, a brain lens shows its mushroom bodies from above: they
-glow with its Kenyon cells' firing (on a log scale from 0.01 to 1 Hz, since one
-smell fires a hundred times as many as another), and the PAM and PPL1
-dopamine neurons glow at their true cell bodies with their own rates. Bars
-under the picture show the three rates. These are display-only readouts of
-the brain ([Learning](../packages/brain/README.md#learning)).
+Beside the fly (over it, on a phone held upright), a brain lens shows its
+mushroom bodies from above. They glow with its Kenyon cells' firing, on a
+log scale from 0.01 to 1 Hz since one smell fires a hundred times as many as
+another, and the PAM and PPL1 dopamine neurons glow at their true cell
+bodies with their own rates. Bars beside the picture show the three rates.
+These are display-only readouts of the brain. Under sugar, PAM fires from a
+labelled stand-in, sugar's taste driving it as the wiring here doesn't
+([Learning](../packages/brain/README.md#learning), Reward and punishment);
+PPL1 answers the ball's loom through the wiring.
 
 When the lesson ends, its drop is taken away and the lesson settles for 5
 seconds, the lens still showing, before the game asks the brain for its
 memory: the smell's cells stay eligible for a few seconds, and a smell going
-away makes PPL1-γ1 fire for 2 to 5 seconds, which teaches as well. The card
-then shows the smell's reading before the lesson and after it, and under it
-any other smell whose reading moved, which happens when smells share Kenyon
+away makes PPL1-γ1 fire for 2 to 5 seconds, which teaches as well. Its card
+shows "Reading its wiring" until then and can't be put away. It then shows
+the smell's reading before the lesson and after it, and under it any other
+smells whose readings moved too, which happens when smells share Kenyon
 cells. A change of less than a point in the taught reading is called a tiny
-change, with its numbers. **Again** repeats the lesson. The notebook's
-memory entry comes as it does from any saved change.
+change, with its size; none is called no change. **Again** repeats the
+lesson. The notebook's memory entry comes as it does from any saved change.
 
 These numbers say how much the smell's Kenyon cells' connections in those
 compartments have weakened; they don't say what the fly will do. What
@@ -104,41 +110,42 @@ browser build with the brain as WebAssembly, a fresh fly for each smell and
 kind (hungry, at the picnic in the morning), each lesson twice on the same
 fly. A scripted player dropped sugar on the mark whenever the fly wasn't
 tasting any, or threw the ball while the smell's cells were eligible. Every
-lesson reached its goal, in 4 to 14 seconds.
+lesson reached its goal, in 4 to 22 seconds.
 
-| Lesson | Round | Sugar-linked | Fright-linked | Others that moved (sugar / fright) |
-| --- | ---: | --- | --- | --- |
-| Banana, sweet | 1 | 0.0% → 87.0% | 0.0% → 8.2% | ripe fruit 0.0%→10.5% / 0.0%→0.1%; vinegar 0.0%→92.7% / 0.0%→7.2%; fly food 0.0%→47.6% / 0.0%→3.0% |
-| Banana, sweet | 2 | 87.0% → 85.7% | 8.2% → 6.8% | vinegar 92.7%→92.7% / 7.2%→0.8%; fly food 47.6%→47.6% / 3.0%→1.7% |
-| Banana, fright | 1 | 0.0% → 0.0% | 0.0% → 26.0% | ripe fruit 0.0%→0.0% / 0.0%→1.8%; vinegar 0.0%→0.0% / 0.0%→44.5%; fly food 0.0%→0.0% / 0.0%→12.0% |
-| Banana, fright | 2 | 0.0% → 0.0% | 26.2% → 34.1% | ripe fruit 0.0%→0.0% / 1.8%→2.4%; vinegar 0.0%→0.0% / 44.8%→53.4%; fly food 0.0%→0.0% / 12.1%→15.3% |
-| Ripe fruit, sweet | 1 | 0.0% → 89.3% | 0.3% → 1.2% | fly food 0.0%→3.1% / 0.1%→0.1% |
-| Ripe fruit, sweet | 2 | 89.3% → 99.8% | 1.2% → 4.5% | fly food 3.1%→4.2% / 0.1%→0.6% |
-| Ripe fruit, fright | 1 | 0.0% → 0.0% | 0.0% → 6.3% | vinegar 0.0%→0.0% / 0.0%→1.0%; fly food 0.0%→0.0% / 0.0%→0.8% |
-| Ripe fruit, fright | 2 | 0.0% → 0.0% | 6.3% → 10.9% | — |
-| Vinegar, sweet | 1 | 0.0% → 67.7% | 0.0% → 6.9% | banana 0.0%→13.7% / 0.0%→1.0%; fly food 0.0%→10.5% / 0.0%→0.6% |
-| Vinegar, sweet | 2 | 67.7% → 67.7% | 6.9% → 6.7% | — |
-| Vinegar, fright | 1 | 0.0% → 0.0% | 0.0% → 6.7% | ripe fruit 0.0%→0.0% / 0.0%→3.8%; banana 0.0%→0.0% / 0.0%→1.3%; fly food 0.0%→0.0% / 0.0%→1.0% |
-| Vinegar, fright | 2 | 0.0% → 0.0% | 6.7% → 26.1% | ripe fruit 0.0%→0.0% / 3.8%→4.4%; banana 0.0%→0.0% / 1.3%→5.1%; fly food 0.0%→0.0% / 1.0%→2.8% |
-| Fly food, sweet | 1 | 0.0% → 81.4% | 0.0% → 5.4% | ripe fruit 0.0%→40.2% / 0.0%→5.4%; banana 0.0%→63.6% / 0.0%→2.0%; vinegar 0.0%→92.6% / 0.0%→1.4%; soda 0.0%→17.5% / 0.0%→1.5% |
-| Fly food, sweet | 2 | 81.5% → 95.0% | 5.4% → 9.3% | ripe fruit 40.2%→40.2% / 5.4%→8.4%; banana 63.6%→74.1% / 2.0%→5.9%; vinegar 92.7%→92.7% / 1.4%→5.3%; soda 17.5%→18.8% / 1.5%→2.3% |
-| Fly food, fright | 1 | 0.0% → 0.0% | 0.0% → 18.9% | ripe fruit 0.0%→0.0% / 0.0%→13.1%; banana 0.0%→0.0% / 0.0%→17.7%; vinegar 0.0%→0.0% / 0.0%→34.0%; soda 0.0%→0.0% / 0.0%→3.7% |
-| Fly food, fright | 2 | 0.0% → 0.0% | 19.0% → 22.0% | ripe fruit 0.0%→0.0% / 13.1%→14.0%; banana 0.0%→0.0% / 17.8%→20.6%; vinegar 0.0%→0.0% / 34.1%→39.9%; soda 0.0%→0.0% / 3.7%→6.1% |
-| Soda, sweet | 1 | 0.0% → 67.9% | 0.0% → 13.4% | ripe fruit 0.0%→4.6% / 0.0%→0.5%; vinegar 0.0%→3.6% / 0.0%→0.4%; fly food 0.0%→9.3% / 0.0%→0.9% |
-| Soda, sweet | 2 | 67.9% → 83.9% | 13.4% → 10.4% | fly food 9.3%→10.4% / 0.9%→0.7% |
-| Soda, fright | 1 | 0.0% → 0.0% | 0.0% → 13.3% | vinegar 0.0%→0.0% / 0.0%→2.2%; fly food 0.0%→0.0% / 0.0%→1.1% |
-| Soda, fright | 2 | 0.0% → 0.0% | 13.3% → 22.0% | ripe fruit 0.0%→0.0% / 0.3%→1.0%; fly food 0.0%→0.0% / 1.1%→1.9% |
+| Lesson | Round | Seconds | Sugar-linked | Fright-linked | Others that moved (sugar / fright) |
+| --- | ---: | ---: | --- | --- | --- |
+| Banana, sweet | 1 | 12 | 0% → 78.9% | 0% → 21.2% | vinegar 0%→92.7% / 0%→27.2%; fly food 0%→45.5% / 0%→8.6% |
+| Banana, sweet | 2 | 9 | 78.9% → 80.5% | 21.2% → 18.7% | vinegar 92.7%→92.7% / 27.3%→21.3%; fly food 45.5%→45.5% / 8.7%→7.3% |
+| Banana, fright | 1 | 6 | 0% → 0% | 0% → 12.3% | ripe fruit 0%→0% / 0%→1.7%; vinegar 0%→0% / 0%→18.8%; fly food 0%→0% / 0%→5.8% |
+| Banana, fright | 2 | 5 | 0% → 0% | 12.3% → 20.9% | ripe fruit 0%→0% / 1.7%→3.0%; vinegar 0%→0% / 18.8%→28.8%; fly food 0%→0% / 5.8%→9.4% |
+| Ripe fruit, sweet | 1 | 6 | 0% → 99.8% | 0% → 2.2% | fly food 0%→3.7% / 0%→0.2% |
+| Ripe fruit, sweet | 2 | 6 | 99.8% → 99.8% | 2.2% → 1.9% | — |
+| Ripe fruit, fright | 1 | 4 | 0% → 0% | 0% → 9.2% | vinegar 0%→0% / 0%→1.0%; fly food 0%→0% / 0%→0.9% |
+| Ripe fruit, fright | 2 | 6 | 0% → 0% | 9.2% → 25.0% | vinegar 0%→0% / 1.0%→2.0%; fly food 0%→0% / 0.9%→2.0% |
+| Vinegar, sweet | 1 | 9 | 0% → 53.5% | 0% → 3.5% | banana 0%→11.3% / 0%→0.7%; fly food 0%→8.9% / 0%→0.4% |
+| Vinegar, sweet | 2 | 6 | 53.5% → 67.7% | 3.5% → 4.7% | banana 11.3%→14.5% / 0.7%→0.9%; fly food 8.9%→11.0% / 0.4%→0.5% |
+| Vinegar, fright | 1 | 6 | 0% → 0% | 0% → 8.7% | ripe fruit 0%→0% / 0%→2.4%; banana 0%→0% / 0%→1.7%; fly food 0%→0% / 0%→1.0% |
+| Vinegar, fright | 2 | 6 | 0% → 0% | 8.8% → 24.9% | banana 0%→0% / 1.7%→4.5%; fly food 0%→0% / 1.0%→2.5% |
+| Fly food, sweet | 1 | 7 | 0% → 73.6% | 0% → 12.2% | ripe fruit 0%→15.7% / 0%→2.3%; banana 0%→61.2% / 0%→13.1%; vinegar 0%→92.7% / 0%→21.3%; soda 0%→17.5% / 0%→4.2% |
+| Fly food, sweet | 2 | 6 | 73.6% → 84.1% | 12.2% → 12.5% | ripe fruit 15.7%→31.5% / 2.3%→8.5%; banana 61.2%→66.0% / 13.1%→8.5%; vinegar 92.7%→92.7% / 21.3%→8.9%; soda 17.5%→18.8% / 4.2%→3.3% |
+| Fly food, fright | 1 | 4 | 0% → 0% | 0% → 19.3% | ripe fruit 0%→0% / 0%→13.0%; banana 0%→0% / 0%→20.8%; vinegar 0%→0% / 0%→40.2%; soda 0%→0% / 0%→3.6% |
+| Fly food, fright | 2 | 4 | 0% → 0% | 19.3% → 20.2% | ripe fruit 0%→0% / 13.0%→12.4%; banana 0%→0% / 20.8%→20.2%; vinegar 0%→0% / 40.2%→38.3%; soda 0%→0% / 3.6%→5.1% |
+| Soda, sweet | 1 | 6 | 0% → 67.1% | 0% → 13.4% | vinegar 0%→3.6% / 0%→2.3%; fly food 0%→9.3% / 0%→1.3% |
+| Soda, sweet | 2 | 22 | 67.1% → 93.5% | 13.4% → 31.4% | ripe fruit 0%→10.4% / 0%→0.2%; fly food 9.3%→11.9% / 1.3%→2.5% |
+| Soda, fright | 1 | 10 | 0% → 0% | 0% → 28.4% | vinegar 0%→0% / 0%→2.8%; fly food 0%→0% / 0.0%→1.9% |
+| Soda, fright | 2 | 4 | 0% → 0% | 28.8% → 20.1% | vinegar 0%→0% / 2.8%→2.1%; fly food 0%→0% / 1.9%→1.4% |
 
-A first lesson moves the taught reading visibly for every smell: by 68 to 89
-points with sugar, 6 to 26 with the ball. Sugar's readings come near their
-end in one lesson, so a second moves them little or even back (banana's
-87.0% to 85.7%: the smell's cells firing after sugar's dopamine can give some
-strength back, the rule's backward half), and vinegar's didn't move at all,
-which its card calls a tiny change. A second fright lesson adds 3 to 19
-points. Smells that share Kenyon cells move together: a banana lesson moves
-vinegar's reading most (vinegar's few cells are nearly all banana's too) and
-the fly food's, whose smell has all five odorants. A sweet lesson also moves
-the smell's fright-linked reading a little, from the smell going away.
+A first lesson moves the taught reading visibly for every smell: by 54 to
+100 points with sugar, 9 to 28 with the ball. Sugar's readings come near
+their end in one lesson, so a second moves them less, and less the nearer
+they are: ripe fruit's not at all, which its card calls no change, and banana's by 1.6 points. A second
+fright lesson added 1 to 16 points, but took soda's back from 28.8% to
+20.1%: the smell's cells firing after the dopamine gives some strength back,
+the rule's backward half. Smells that share Kenyon cells move together: a
+banana lesson moves vinegar's reading most (vinegar's few cells are nearly
+all banana's too) and the fly food's, whose smell has all five odorants. A
+sweet lesson also moves the smell's fright-linked reading, by up to 21 points
+here, from the smell going away at its end.
 
 ## Play
 
