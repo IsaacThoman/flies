@@ -5,7 +5,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { chromiumPath, contextFor, gpuFlags, readState } from "./play.ts";
+import { Fingers, chromiumPath, contextFor, gpuFlags, readState, targetOf, waitFor } from "./play.ts";
 
 // Playwright normally waits for fonts before a screenshot, hiding blank startup.
 process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = "1";
@@ -23,7 +23,7 @@ try {
     for (const [network, throttle] of Object.entries(networks)) {
       const dir = path.join(out, `${device}-${network}`);
       await mkdir(dir, { recursive: true });
-      const context = await browser.newContext({ ...contextFor({ url, ...(device === "phone" ? { device: "iPhone 15" } : { width: 1280, height: 720 }) }), serviceWorkers: "block" });
+      const context = await browser.newContext({ ...contextFor({ url, arrival: true, ...(device === "phone" ? { device: "iPhone 15" } : { width: 1280, height: 720 }) }), serviceWorkers: "block" });
       try {
         const page = await context.newPage();
         const cdp = await context.newCDPSession(page);
@@ -31,14 +31,16 @@ try {
         await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
         await cdp.send("Network.emulateNetworkConditions", { offline: false, ...throttle });
         await page.addInitScript(() => {
-          const timings = { boot: 0, firstFrame: 0, play: 0 };
+          const timings = { boot: 0, firstFrame: 0, name: 0, play: 0, brainReady: 0 };
           (globalThis as unknown as { __firstMinute: typeof timings }).__firstMinute = timings;
           const observe = () => {
             const data = document.getElementById("game")?.dataset;
             const now = performance.now();
             if (data?.boot && !timings.boot) timings.boot = now;
             if (data?.ready && !timings.firstFrame) timings.firstFrame = now;
-            if (data?.screen === "play" && data.brain === "running" && !timings.play) timings.play = now;
+            if (data?.nameCard === "open" && !timings.name) timings.name = now;
+            if (data?.screen === "play" && !timings.play) timings.play = now;
+            if (data?.brain === "running" && !timings.brainReady) timings.brainReady = now;
           };
           new MutationObserver(observe).observe(document, { subtree: true, attributes: true, childList: true });
         });
@@ -46,14 +48,32 @@ try {
         page.on("pageerror", (error) => errors.push(error.message));
         const start = Date.now();
         await page.goto(url, { waitUntil: "commit" });
-        const photographs = [];
-        for (const second of seconds) {
-          await page.waitForTimeout(Math.max(0, start + second * 1000 - Date.now()));
-          // Fonts still downloading must not delay a photograph of an unfinished page.
-          await page.screenshot({ path: path.join(dir, `${second}s.png`), timeout: 60_000 });
-          photographs.push({ requestedSecond: second, actualSecond: (Date.now() - start) / 1000, state: await readState(page) });
-        }
-        await page.waitForFunction(() => (globalThis as unknown as { __firstMinute: { play: number } }).__firstMinute.play > 0, null, { timeout: 600_000 });
+        const [photographs] = await Promise.all([
+          (async () => {
+            const photos = [];
+            for (const second of seconds) {
+              await page.waitForTimeout(Math.max(0, start + second * 1000 - Date.now()));
+              // Fonts still downloading must not delay a photograph of an unfinished page.
+              await page.screenshot({ path: path.join(dir, `${second}s.png`), timeout: 60_000 });
+              photos.push({ requestedSecond: second, actualSecond: (Date.now() - start) / 1000, state: await readState(page) });
+            }
+            return photos;
+          })(),
+          (async () => {
+            await waitFor(page, "screen=arrival,nameCard=open");
+            if (device === "phone") {
+              const fingers = await Fingers.on(page);
+              await fingers.tap(await targetOf(page, "kit:name-keep"));
+              const named = await waitFor(page, "nameCard=");
+              if (named.arrival === "wake") await fingers.tap([0.5, 0.5]);
+            } else {
+              await page.keyboard.press("Enter");
+              const named = await waitFor(page, "nameCard=");
+              if (named.arrival === "wake") await page.keyboard.press("Enter");
+            }
+            await waitFor(page, "screen=play,brain=running", 600_000);
+          })(),
+        ]);
         const timings = await page.evaluate(() => (globalThis as unknown as { __firstMinute: Record<string, number> }).__firstMinute);
         const report = { device, network, throttle, timings, errors, photographs };
         await writeFile(path.join(dir, "measurements.json"), JSON.stringify(report, null, 2));

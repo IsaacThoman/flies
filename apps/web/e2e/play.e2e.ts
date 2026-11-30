@@ -18,7 +18,7 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { canvasPoint, gameUp, openGame, readState, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
+import { canvasPoint, contextFor, gameUp, openGame, readState, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
 import { framing, homeTile, pickKind, pickSlot, pickWeather } from "./shell.ts";
 import { travelToPlace } from "./places.ts";
@@ -69,7 +69,7 @@ let failed = false;
 try {
   step("the first drawn frame lifts the native splash, once");
   assert.equal((await readState(page)).ready, "true", "the first published game state is ready");
-  const startup = await browser.newPage();
+  const startup = await browser.newPage(contextFor({ url }));
   await startup.addInitScript(() => {
     let next: FrameRequestCallback;
     window.requestAnimationFrame = (callback) => { next = callback; return 1; };
@@ -126,7 +126,7 @@ try {
       canvas.dispatchEvent(new PointerEvent("pointerup", { ...event, buttons: 0 }));
     };
     try {
-      // The startup page has no automatic frames: advance past the arrival screen.
+      // The startup page has no automatic frames: advance through the opening.
       game.frame(4, now);
       game.frame(4, now);
       game.play();

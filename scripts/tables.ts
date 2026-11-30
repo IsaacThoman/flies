@@ -35,7 +35,7 @@ import { World, WORLDS } from "@fly/world";
 import { startServer as startRooms } from "../apps/server/src/server.ts";
 import { disableScreensaver } from "../apps/web/e2e/settings.ts";
 import { pickKind, pickSlot } from "../apps/web/e2e/shell.ts";
-import { chromiumPath, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
+import { chromiumPath, contextFor, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
 
 /** How fast a fake fly walks its circle, mm/s: as a fly walks. */
 const FAKE_PACE = 8;
@@ -239,7 +239,7 @@ async function main() {
   try {
     for (let i = 0; i < clients; i++) {
       // A context each: storage of its own, so a device key of its own.
-      const context = await browser.newContext({ viewport: { width, height } });
+      const context = await browser.newContext(contextFor({ url, width, height }));
       const page = await context.newPage();
       const tab: Tab = { i, page, errors: [], seen: new Map(), closest: Infinity, calls: 0, triangles: 0, last: {}, firstNet: null };
       page.on("pageerror", (error) => tab.errors.push(error.message));
