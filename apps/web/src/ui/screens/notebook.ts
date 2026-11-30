@@ -1,4 +1,4 @@
-import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
+import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
 import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -16,6 +16,7 @@ import type { RoadItem } from "./notebook-road.ts";
 import type { Point, Screen, ScreenId } from "./types.ts";
 
 const WORDS = STRINGS.notebook;
+const STAMP_GAP = 6;
 const LEAVE: KitPoint = { type: "leave", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
 
 export function openNotebook(shell: { open(screen: ScreenId): void }) {
@@ -362,7 +363,7 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: STAMP_GAP, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);
@@ -378,20 +379,25 @@ export class NotebookScreen implements Screen {
     const half = wide ? w / 2 : w;
     const rowH = h < 310 || !wide ? 36 : 44;
     const step = rowH + (h < 260 ? 2 : 6);
-    const titleH = h < 260 ? 20 : 29;
-    const compact = wide && this.#layout.side && h < 182;
-    const dailyEnd = this.#rows.length
-      ? rowH + (compact ? 0 : (this.#rows.length - 1) * step)
-      : rowH + 8;
+    const titleH = h < 270 ? 20 : 29;
+    const roadCount = this.#road.filter((row) => row.item).length;
+    const stampFoot = wide ? 26 : 38;
+    // On a single page, leave room for two stamp targets, the grid's insets and its page arrows.
+    const stampRoom = wide ? 2 : titleH + STAMP_GAP + 2 * (SIZE.target + SPACE.sm) + STAMP_GAP + stampFoot;
+    const dailyFull = this.#rows.length ? rowH + (this.#rows.length - 1) * step : rowH + 8;
+    const compact = this.#rows.length > 0 && (wide
+      ? this.#layout.side && h < 182
+      : roadCount > 0 && h < dailyFull + 2 + titleH + ROAD_STEP + stampRoom);
+    const dailyEnd = compact ? rowH : dailyFull;
     const nextY = dailyEnd + 2;
-    const rowLimit = Math.floor((h - nextY - titleH - (wide ? 2 : 126)) / ROAD_STEP);
-    const shown = Math.max(0, Math.min(rowLimit, this.#road.filter((row) => row.item).length));
+    const rowLimit = Math.floor((h - nextY - titleH - stampRoom) / ROAD_STEP);
+    const shown = Math.max(0, Math.min(rowLimit, roadCount));
     this.#nextTitle.visible = shown > 0;
     const nextEnd = shown ? nextY + titleH + shown * ROAD_STEP : dailyEnd;
-    const stampY = wide ? 0 : nextEnd + 6;
+    const stampY = wide ? 0 : nextEnd + STAMP_GAP;
     const stampX = wide ? half + 10 : 0;
     const stampTop = stampY + (wide ? 0 : titleH);
-    const available = h - stampTop - (wide ? 26 : 38);
+    const available = h - stampTop - stampFoot;
     const rows = available >= 206 ? 4 : available >= 151 ? 3 : 2;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
