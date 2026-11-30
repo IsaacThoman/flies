@@ -202,10 +202,17 @@ export class CameraDirector {
       this.#cameraman.update(body, dt);
     } else {
       if (this.#handing === "rig") this.#rig.enter(body);
-      const ease = 1 - Math.exp(-dt / LOOK_EASE);
-      this.#side += (side - this.#side) * ease;
-      this.#low += (low - this.#low) * ease;
-      this.#wider += (wider - this.#wider) * ease;
+      const sideways = side - this.#side, vertical = low - this.#low, scale = wider - this.#wider;
+      if (Math.abs(sideways) + Math.abs(vertical) + Math.abs(scale) > 0.001) {
+        const ease = 1 - Math.exp(-dt / LOOK_EASE);
+        this.#side += sideways * ease;
+        this.#low += vertical * ease;
+        this.#wider += scale * ease;
+      } else {
+        this.#side = side;
+        this.#low = low;
+        this.#wider = wider;
+      }
       this.#rig.update(body, dt, this.room.lower + this.#low, this.room.wider * this.#wider, this.#side);
       if (inside) this.#clearInside(body);
     }

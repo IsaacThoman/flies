@@ -2755,6 +2755,7 @@ export class Game implements Shell {
     this.online?.send(this.#playerNow());
     const eyes = this.#showEyes();
     const replaying = this.#showWhy();
+    const inside = playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside";
     const { width, height } = this.shape.design;
     const picture = eyes ? this.#hudLayout.picture : null;
     const replay = replaying && !this.why.details ? this.why.rect : null;
@@ -2762,9 +2763,9 @@ export class Game implements Shell {
     const docked = side !== undefined && width >= height * 1.25;
     const foot = picture ? picture.y + picture.h : replay ? replay.y + replay.height : 0;
     const below = !docked && foot > 0 ? (foot + this.#hudLayout.hand.y) / height - 1 : 0;
-    director.update(life.body, dt, playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside",
+    director.update(life.body, dt, inside,
       docked ? side / width - 1 : 0, Math.max(0, below - director.room.lower), side === undefined ? 1 : 1.18);
-    this.#xray(dt);
+    this.#xray(dt, inside);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
     this.#clouds();
@@ -2814,10 +2815,7 @@ export class Game implements Shell {
         }
       }
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
-      const showEyes = this.#showEyes();
-      const showWhy = this.#showWhy();
-      // Either fills the middle of the screen: the corner pictures make way.
-      const full = showEyes || showWhy || this.#building || (!this.wallpaper && this.hands.current.id === "view" && this.hands.view === "inside") || this.ring.isOpen || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
+      const full = eyes || replaying || inside || this.#building || this.ring.isOpen || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
       // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
       const screen = this.#loading || this.#arrival || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
@@ -2853,8 +2851,8 @@ export class Game implements Shell {
         this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
         if (this.#notebookRewards.showing) this.#watchAfterReward = this.time + 6;
       }
-      this.why.update(dt, showWhy);
-      if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      this.why.update(dt, replaying);
+      if (living) this.eyes.render(dt, eyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
       this.ui.update(dt);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
@@ -2882,9 +2880,8 @@ export class Game implements Shell {
   }
 
   /** How far the fly is drawn as glass with its nervous system showing, for the next frame. */
-  #xray(dt: number) {
+  #xray(dt: number, inside: boolean) {
     const screen = this.#loading ? "loading" : this.nav.current;
-    const inside = !this.#building && this.hands.current.id === "view" && this.hands.view === "inside";
     const rows = worldSize(this.display.frame, this.stage.pixels).height;
     const pixels = pixelsLong(this.director.camera, this.fly.root.position, FLY_LENGTH, rows);
     this.xray.update(dt, xrayWanted(this.settings.xray, screen, this.wallpaper, inside), pixels);
@@ -3433,7 +3430,7 @@ export class Game implements Shell {
 
   /** The camera back to Follow's distance and pitch, at the same yaw. */
   #home() {
-    if (this.hands.view === "eyes") return;
+    if (this.#showEyes()) return;
     this.director.home();
     this.#viewFollows();
   }
@@ -3534,7 +3531,7 @@ export class Game implements Shell {
     } else this.#refuse();
   }
 
-  /** Down: the next framing (close, follow, wide, the whole place). Looking through its eyes or inside it, back to the camera. */
+  /** Down cycles the framings, returning to Follow from a lens. */
   #nextFraming() {
     const hands = this.hands;
     const at = (FRAMINGS as readonly string[]).indexOf(hands.view);
@@ -4304,7 +4301,7 @@ export class Game implements Shell {
         break;
       case "select":
         if (repeat) break;
-        // The Sky's click steps the weather (Left and Right have the times of day); a way of looking has nothing to use.
+        // The Sky’s click steps the weather. Why? shows its readings on a second page.
         if (hands.current.id === "sky") this.#stepWeather();
         else if (this.#showWhy()) this.why.toggleDetails();
         else if (hands.current.id === "view" && this.#cameraFraming()) this.open("photo");
