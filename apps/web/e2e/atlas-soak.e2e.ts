@@ -12,14 +12,13 @@ import type { Page } from "playwright";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import {
   Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, holdSteady,
-  readState, startServer, stopServer, targetOf, waitFor, waitForGameTime, waitWithin,
+  readState, startServer, stopServer, targetOf, waitFor, waitForGameTime,
 } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import { SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import type { Game } from "../src/game.ts";
-import { LEVELS } from "../src/quality.ts";
 import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
 
 const profiles = [
@@ -34,17 +33,6 @@ type Profile = (typeof profiles)[number];
 const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
-const rewardImages = new Set([
-  "notebook-reward:paper",
-  "notebook-reward:postmark",
-  "notebook-reward:news",
-  "notebook-reward:flap-open",
-  "notebook-reward:envelope-back",
-  "notebook-reward:slip",
-  "notebook-reward:envelope-front",
-  "notebook-reward:flap-closed",
-  "notebook-reward-stamp:stamp:rim",
-]);
 
 const atlasState = (page: Page) => page.evaluate(async () => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -88,7 +76,7 @@ async function soak(page: Page, profile: Profile) {
   const keys = profile.input === "keys";
   const fingers = profile.input === "touch" ? await Fingers.on(page) : undefined;
   const press = (key: string) => page.keyboard.press(key);
-  const wait = (spec: string) => waitWithin(page, spec, 8);
+  const wait = (spec: string) => waitFor(page, spec, 8_000);
   const point = async (at: Pt) => {
     if (fingers) {
       // Input processes both edges of a quick tap even when they share a frame.
@@ -223,8 +211,6 @@ async function soak(page: Page, profile: Profile) {
       await back("back", "screen=home");
 
       if (round === 1) {
-        // Home publishes while its returning board is still coming back.
-        await waitForGameTime(page, 0.6);
         await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
         await activate("today");
         await wait(keys ? "screen=home,focus=try-0" : "screen=home");
@@ -261,15 +247,10 @@ async function soak(page: Page, profile: Profile) {
         } else await selectSlot(id, `screen=play,slot=${id}`);
       }
       const last = await check("Play after the tour");
-      const names = await imageNames(page);
-      // Rewards are built on first use, which can happen in any round. Each
-      // part has one card at most, and their sprites use the kit's shared icons.
-      const rewards = names.filter((name) => name.startsWith("notebook-reward"));
-      assert.ok(rewards.every((name) => rewardImages.has(name)) && rewards.length === new Set(rewards).size,
-        `round ${round}: unexpected reward images ${JSON.stringify(rewards)}`);
-      if (round === 1) first = names;
+      if (round === 1) first = await imageNames(page);
       completed = round;
       if (round === profile.rounds) {
+        const names = await imageNames(page);
         const remaining = new Map<string, number>();
         for (const name of first) remaining.set(name, (remaining.get(name) ?? 0) + 1);
         const added = names.filter((name) => {
@@ -278,13 +259,14 @@ async function soak(page: Page, profile: Profile) {
           remaining.set(name, count - 1);
           return false;
         });
-        // Allow the first copy of each shared image first used after round one.
-        const newShared = new Set(added.filter((name) => !remaining.has(name) && (name.startsWith("icon:") || rewardImages.has(name))));
+        // Live activity and journal rewards can introduce icons after round one.
+        // Only the single shared copy of a new icon can explain extra growth.
+        const newIcons = new Set(added.filter((name) => name.startsWith("icon:") && !remaining.has(name)));
         const growth = names.length - first.length;
-        assert.ok(growth <= newShared.size + imageGrowthAllowance,
+        assert.ok(growth <= newIcons.size + imageGrowthAllowance,
           `atlasImages grew from ${first.length} to ${names.length} (added ${JSON.stringify(added)})`);
         const { atlasEvicted, atlasRepacks, atlasBytes } = last.counters;
-        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new shared images=${newShared.size}, reward images=${rewards.length}`);
+        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new icons=${newIcons.size}`);
       }
     }
   } catch (error) {
@@ -311,13 +293,12 @@ try {
         console.log(`Atlas soak on ${profile.name}`);
         const context = await browser.newContext(contextFor({ ...profile, url: url.href, arrival: false }));
         try {
-          // Software rendering can use cheaper world graphics at the same atlas density.
-          await holdSteady(context, process.env.CI ? LEVELS.length - 1 : 0);
+          await holdSteady(context);
           const page = await context.newPage();
           const errors: string[] = [];
           page.on("pageerror", (error) => errors.push(error.message));
           await page.goto(url.href);
-          await gameUp(page, 120_000);
+          await gameUp(page);
           await soak(page, profile);
           assert.deepEqual(errors, [], `${profile.name} page errors`);
         } finally {
