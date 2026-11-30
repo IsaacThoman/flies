@@ -4,8 +4,11 @@
 // dopamine neurons that teach them, PAM and PPL1, glow at their true somata
 // with their own rates (packages/brain's display readouts, and
 // packages/fly's somata); the rest of the drawing glows at a third of what the
-// live display shows, so that these stand out. Under the picture, the three
+// live display shows, so that these stand out. Beside the picture, the three
 // rates as bars. Nothing is inferred: every glow is a rate the brain reported.
+// Under sugar the PAM cells fire from a labelled stand-in, sugar's taste
+// driving them as the wiring here doesn't (README, Reward and punishment);
+// PPL1 answers the ball's loom through the wiring.
 //
 // One draw, as the corner panel: the nervous system's geometry, whose first
 // two triangles carry the glass (drawn once per layout). The bars are the
@@ -18,7 +21,7 @@ import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
 import { glassPanel, roundedRect, text } from "@fly/ui";
 import { TV_FRAME, pixelsPerUnit } from "../display.ts";
 import type { Frame } from "../display.ts";
-import { safeRect } from "../ui/layout.ts";
+import { hudLayout, safeRect } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
 
 /** What the picture shows, in the fly's own units (body lengths): across the brain from x = -HALF to HALF, down from TOP to BOTTOM (its front at the top). */
@@ -119,7 +122,7 @@ export class BrainLens {
     z: Math.max(...g.points.map((p) => p[1])),
     low: Math.min(...g.points.map((p) => p[1])),
   }));
-  #layout: LensLayout = lensLayout(TV_FRAME, { topClear: 60, handZone: { y: 400 } } as HudLayout);
+  #layout: LensLayout = lensLayout(TV_FRAME, hudLayout(TV_FRAME));
   #alpha = 0;
   #wanted = false;
 
@@ -220,7 +223,6 @@ export class BrainLens {
     g.fill();
     text(g, "Mushroom body", p.x + p.w / 2, 16, { size: 14, color: "#e4eefb", align: "center", baseline: "middle" });
     // Each group's name at the picture's edge by its somata, with a tick toward them: PAM's in front of the lobes (the top), PPL1's behind the calyces (the bottom).
-    g.fillStyle = "#ffb08a";
     for (const n of this.#names) {
       const x = p.x + p.w / 2 - n.x * scale;
       const front = n.name === "PAM";

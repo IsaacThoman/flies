@@ -16,7 +16,7 @@ import type { LessonKind } from "./catalog.ts";
 import type { LessonMark } from "./mark.ts";
 import { LESSON } from "./objective.ts";
 import { LessonRun } from "./run.ts";
-import type { LessonHost } from "./run.ts";
+import type { LessonFly, LessonHost } from "./run.ts";
 
 const RATES = { kc: KENYON_CELLS_RATE, sweet: PAM_SWEET_RATE, fright: PPL1_FRIGHT_RATE } as const;
 
@@ -38,7 +38,7 @@ export class Lessons {
   readonly #bars: LensBars;
   #resultShown = false;
   /** The fly and the place the lesson began with: it is for them alone. */
-  #fly: unknown = null;
+  #fly: LessonFly | null = null;
   #place = "";
 
   constructor(game: LessonsGame, strip: LessonStrip, mark: LessonMark, lens: BrainLens, bars: LensBars) {
@@ -55,7 +55,7 @@ export class Lessons {
 
   /** At the top in the middle, level with the badge where there's room beside it, else under it; the lens beside the fly. */
   layout(frame: Frame, hud: HudLayout) {
-    const half = this.#strip.width / 2 || 150;
+    const half = this.#strip.widest / 2 || 160;
     const beside = hud.badge.x + hud.badge.w + 8 < hud.cx - half && hud.home.x - 8 > hud.cx + half;
     this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear, hud.width);
     // Under the strip and its hint, where the strip is under the badge.
@@ -104,7 +104,7 @@ export class Lessons {
    * close the strip. A lesson running when another fly is followed, the fly
    * is carried somewhere else or sits at a table with others is given up.
    */
-  update(dt: number, playing: boolean, pointing: boolean, fly: unknown, place: string, atTable: boolean) {
+  update(dt: number, playing: boolean, pointing: boolean, fly: LessonFly, place: string, atTable: boolean) {
     const live = this.run?.phase === "running" || this.run?.phase === "settling";
     if (live) {
       if (!this.#place) this.#place = place;
@@ -123,9 +123,10 @@ export class Lessons {
     this.#lens.show((running && playing) || run?.phase === "settling" || run?.phase === "reading");
     const rates = this.#game.rates();
     this.#lens.update(dt, rates);
-    if (this.#lens.alpha > 0) this.#bars.sync(kcGlow(rates?.[RATES.kc] ?? 0), (rates?.[RATES.sweet] ?? 0) / LESSON.danFull, (rates?.[RATES.fright] ?? 0) / LESSON.danFull, this.#lens.alpha);
-    else this.#bars.sync(0, 0, 0, 0);
-    this.#bars.update(dt);
+    if (this.#lens.alpha > 0) {
+      this.#bars.sync(kcGlow(rates?.[RATES.kc] ?? 0), (rates?.[RATES.sweet] ?? 0) / LESSON.danFull, (rates?.[RATES.fright] ?? 0) / LESSON.danFull, this.#lens.alpha);
+      this.#bars.update(dt);
+    } else this.#bars.sync(0, 0, 0, 0);
     if (run && run.phase !== "running" && !this.#resultShown) {
       this.#resultShown = true;
       this.#game.showResult();

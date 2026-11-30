@@ -3,7 +3,7 @@
 // how far the lesson has come, each an icon, lit by what really happens
 // (lessons/objective.ts):
 //
-//   (smell)  +  (sugar | ball)  ▸  [progress]
+//   (smell)  +  (sugar | ball)   [progress]
 //    ▔▔▔▔ the smell's Kenyon cells' eligibility, draining over τ
 //
 // The smell's bubble lights while the smell is at its antennae; the bar under
@@ -13,7 +13,7 @@
 // A pairing pops the progress bar. Only quads move: nothing here is drawn
 // again while a lesson runs.
 
-import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, Surface, TYPE, Widget, press, write } from "@fly/ui";
+import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, Sparkle, Surface, TYPE, Widget, press, write } from "@fly/ui";
 import type { Card, IconId, Kit, Quad, Sprite } from "@fly/ui";
 import type { LessonKind } from "../../lessons/catalog.ts";
 import type { Objective } from "../../lessons/objective.ts";
@@ -24,6 +24,7 @@ const BUBBLE = 40;
 const ICON = 30;
 const BAR = 88;
 const BAR_COMPACT = 52;
+const CLOSE = 34;
 const ELIGIBLE_H = 6;
 /** Seconds the hint under the strip shows at the start. */
 const HINT_FOR = 6;
@@ -43,7 +44,7 @@ export class LessonStrip extends Widget {
   readonly #plus: Card;
   readonly #stimulusGlow: Scrim;
   readonly #stimulus: Sprite;
-  readonly #arrow: Sprite;
+  readonly #sparkle: Sparkle;
   /** One bar for each kind, in its colour. */
   readonly #bars: Readonly<Record<LessonKind, Gauge>>;
   readonly #done: Sprite;
@@ -53,7 +54,7 @@ export class LessonStrip extends Widget {
   #progressShown = 0;
   #closable = false;
   #width = 0;
-  /** On a narrow screen: a shorter bar, and no arrow before it. */
+  /** On a narrow screen: a shorter bar, closer to the rest. */
   #compact = false;
 
   constructor(surface: Surface, parent: Quad | null) {
@@ -69,7 +70,6 @@ export class LessonStrip extends Widget {
     this.#plus.hittable = false;
     this.#stimulusGlow = layer.add(new Scrim(1, 1, 1, 0), this.root);
     this.#stimulus = layer.sprite(this.kit.icon("food-sugar"), this.root);
-    this.#arrow = layer.sprite(this.kit.icon("chevron-right"), this.root);
     this.#bars = {
       sweet: new Gauge(surface, "lesson-progress-sweet", { color: LESSON_COLOR.sweet, value: 0 }, this.root),
       fright: new Gauge(surface, "lesson-progress-fright", { color: LESSON_COLOR.fright, value: 0 }, this.root),
@@ -80,13 +80,17 @@ export class LessonStrip extends Widget {
     // For a pointer only: the remote, keys and a pad end a lesson with Back, and Select in Play is the hand's.
     surface.focus.remove(this.close);
     this.#hint = new LabelPill(this.kit, surface.owner, "lesson:hint", this.root);
+    this.#sparkle = new Sparkle(this.kit, this.root, 8);
     this.root.visible = false;
     this.root.motion().opacity.tune(MOTION.fade);
   }
 
-  /** Its width as laid out, design units. */
+  /** Its width as laid out, design units, and as wide as it gets, with the close button. */
   get width() {
     return this.#width;
+  }
+  get widest() {
+    return this.#width + (this.#closable ? 0 : CLOSE + SPACE.sm);
   }
 
   /** A lesson begins: its smell, sugar or the ball. */
@@ -136,9 +140,14 @@ export class LessonStrip extends Widget {
     const lit = o.stimulus ? 0.28 : 0;
     this.#stimulusGlow.opacity = Math.max(lit, 0.85 * o.dopamine);
     this.#stimulus.opacity = o.stimulus || o.dopamine > 0.05 ? 1 : 0.55;
-    // A swoop's pairing is one step; sugar's fills as it goes, popping at each whole step of the bar's ticks.
+    // A swoop's pairing is one step; sugar's fills as it goes, popping at each third: a pairing is seen where it lands, by the sugar or the ball.
     const share = o.share;
-    if (o.kind === "fright" ? share > this.#progressShown : Math.floor(share * 3) > Math.floor(this.#progressShown * 3)) press(this.#bars[o.kind].root, 2.5);
+    if (o.kind === "fright" ? share > this.#progressShown : Math.floor(share * 3) > Math.floor(this.#progressShown * 3)) {
+      press(this.#bars[o.kind].root, 2.5);
+      press(this.#stimulus, 3);
+      const s = this.#stimulus;
+      this.#sparkle.burst(s.x + s.w / 2, s.y + s.h / 2, s.w / 2);
+    }
     this.#progressShown = share;
     this.#bars[o.kind].value = share;
     if (share >= 1 && this.#done.opacity === 0) {
@@ -165,19 +174,15 @@ export class LessonStrip extends Widget {
     this.#stimulusGlow.radius = BUBBLE / 2;
     this.#stimulus.place(x + (BUBBLE - ICON) / 2, cy - ICON / 2, ICON, ICON);
     x += BUBBLE + SPACE.xs;
-    this.#arrow.visible = !this.#compact;
-    if (!this.#compact) {
-      this.#arrow.place(x, cy - 10, 20, 20);
-      x += 20 + SPACE.xs;
-    }
+    x += this.#compact ? SPACE.xs : SPACE.md;
     const bar = this.#compact ? BAR_COMPACT : BAR;
     for (const b of Object.values(this.#bars)) b.place(x, cy - 7, bar, 14);
     x += bar + SPACE.xs;
     this.#done.place(x, cy - 12, 24, 24);
     x += 24 + SPACE.sm;
     if (this.#closable) {
-      this.close.place(x, cy - 17, 34, 34);
-      x += 34 + SPACE.sm;
+      this.close.place(x, cy - CLOSE / 2, CLOSE, CLOSE);
+      x += CLOSE + SPACE.sm;
     }
     this.#width = x;
     this.#glass.place(0, 0, x, h);
@@ -218,7 +223,8 @@ export class LensBars {
 
   constructor(kit: Kit) {
     const surface = (this.surface = new Surface(kit, "lens"));
-    this.#kc = new Gauge(surface, "lens-kc", { color: COLOR.aqua, value: 0 }, null);
+    // The Kenyon cells' bar in the gold their mushroom bodies glow with in the picture; PAM's and PPL1's in their lessons' colours.
+    this.#kc = new Gauge(surface, "lens-kc", { color: COLOR.gold, value: 0 }, null);
     this.#pam = new Gauge(surface, "lens-pam", { color: LESSON_COLOR.sweet, value: 0 }, null);
     this.#ppl = new Gauge(surface, "lens-ppl1", { color: LESSON_COLOR.fright, value: 0 }, null);
     this.#all = [this.#kc, this.#pam, this.#ppl];

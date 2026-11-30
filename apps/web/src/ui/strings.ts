@@ -93,7 +93,10 @@ export const STRINGS = {
   lessons: {
     opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
     waking: "Waking up",
-    atHome: "At home only",
+    atHome: "Not at a table",
+    /** A lesson's name, under its button while it has focus. */
+    sweet: (smell: string) => `${smell} + sugar`,
+    fright: (smell: string) => `${smell} + ball`,
   },
   places: {
     home: "Home",
@@ -263,13 +266,12 @@ export const STRINGS = {
   sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
-    hintSweet: "Drop sugar on the ring",
-    hintFright: "Swoop the ball at the ring",
-    sugarLinked: "Sugar-linked",
-    frightLinked: "Fright-linked",
-    linked: "Shared cells",
+    hintSweet: "Drop sugar in the dotted ring",
+    hintFright: "Swoop the ball at the dotted ring",
+    linked: "Also moved",
     reading: "Reading its wiring",
     tiny: "A tiny change",
+    none: "No change",
     again: "Again",
     done: "Done",
   },

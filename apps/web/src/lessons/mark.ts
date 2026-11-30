@@ -1,14 +1,15 @@
 // Where a lesson's sugar goes or its ball will swoop: a ring of dashes on the
-// table round the scent drop, in the lesson's colour, breathing slowly so the
-// eye finds it. A hint drawn in the world where the action is (docs/design.md,
-// "Look", Teaching) rather than words. One mesh, shown only during a lesson.
+// table just ahead of the fly's mouth, in the lesson's colour, breathing slowly
+// so the eye finds it; the hand's own ring sits inside it when it follows. A
+// hint drawn in the world where the action is (docs/design.md, "Look",
+// Teaching) rather than words. One mesh, shown only during a lesson.
 
 import * as THREE from "three";
 import type { Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture } from "../scene/build.ts";
 
-/** Across, mm: wide enough to read round the drop, small beside the fly. */
-const SIZE = 4.2;
+/** Across, mm: a little wider than the hand's ring, so the two nest, and well inside the fly's reach. */
+const SIZE = 3;
 const DASHES = 14;
 
 function texture() {
@@ -37,6 +38,7 @@ export class LessonMark {
   #t = 0;
   #shown = 0;
   #wanted = false;
+  #colour = "";
 
   constructor(scene: THREE.Object3D) {
     this.#material = new THREE.MeshBasicMaterial({ map: texture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -52,6 +54,8 @@ export class LessonMark {
     this.#wanted = at !== null;
     if (!at) return;
     this.mesh.position.set(at.x, at.y + 0.04, at.z);
+    if (colour === this.#colour) return;
+    this.#colour = colour;
     this.#material.color.set(colour);
   }
 

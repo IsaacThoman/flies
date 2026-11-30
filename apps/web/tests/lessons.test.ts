@@ -39,26 +39,33 @@ test("sweet: the window closes about τ after the cells stop firing", () => {
 
 test("sweet: sugar's dopamine below the threshold is not a pairing, and the goal ends it", () => {
   const o = new Objective("sweet");
-  run(o, 1, { kc: 0.4, sugar: 1, dan: LESSON.danOn / 2 });
+  run(o, 1, { smell: 0.5, kc: 0.4, sugar: 1, dan: LESSON.danOn / 2 });
   assert.equal(o.progress, 0);
-  run(o, LESSON.sweet.goal + 1, { kc: 0.4, sugar: 1, dan: 20 });
+  run(o, LESSON.sweet.goal + 1, { smell: 0.5, kc: 0.4, sugar: 1, dan: 20 });
   assert.equal(o.ended, "done");
   assert.equal(o.progress, LESSON.sweet.goal);
 });
 
 test("fright: one pairing per swoop, its PPL1 answer counted during or just after it", () => {
   const o = new Objective("fright");
-  run(o, 0.5, { kc: 0.4 });
-  run(o, 1.6, { kc: 0.4, ball: true });
+  run(o, 0.5, { smell: 0.5, kc: 0.4 });
+  run(o, 1.6, { smell: 0.5, kc: 0.4, ball: true });
   // The burst comes as the ball leaves.
-  run(o, 0.5, { kc: 0.2, dan: 10 });
+  run(o, 0.5, { smell: 0.5, kc: 0.2, dan: 10 });
   assert.equal(o.progress, 1);
   assert.equal(o.swoops, 1);
-  run(o, 1, { kc: 0.2, dan: 10 });
+  run(o, 1, { smell: 0.5, kc: 0.2, dan: 10 });
   assert.equal(o.progress, 1, "one swoop is one pairing");
   // PPL1 firing with no ball (the smell going away) is not this lesson's pairing.
-  run(o, 3, { kc: 0.2, dan: 10 });
+  run(o, 3, { smell: 0.5, kc: 0.2, dan: 10 });
   assert.equal(o.progress, 1);
+});
+
+test("Kenyon cells firing without the lesson's smell at the antennae open no window", () => {
+  const o = new Objective("sweet");
+  run(o, 2, { kc: 0.9, sugar: 1, dan: 20 });
+  assert.equal(o.progress, 0);
+  assert.equal(o.eligible, false);
 });
 
 test("fright: a swoop while the smell's cells are quiet pairs nothing", () => {
@@ -76,6 +83,6 @@ test("a lesson ends when time runs out, or when stopped", () => {
   const p = new Objective("sweet");
   p.stop();
   assert.equal(p.ended, "stopped");
-  p.step({ ...quiet, kc: 1, sugar: 1, dan: 20 });
+  p.step({ ...quiet, smell: 1, kc: 1, sugar: 1, dan: 20 });
   assert.equal(p.progress, 0, "a stopped lesson counts nothing more");
 });

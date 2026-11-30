@@ -14,8 +14,9 @@ import { kitRig } from "./shell-rig.ts";
 
 test("smell memory percentages keep small readings visible", () => {
   assert.equal(smellPercent(null), "—");
-  assert.equal(smellPercent(0), "0.0%");
-  assert.equal(smellPercent(0.004), "0.4%");
+  assert.equal(smellPercent(0), "0%");
+  assert.equal(smellPercent(0.0004), "0.04%");
+  assert.equal(smellPercent(0.004), "0.40%");
   assert.equal(smellPercent(0.096), "9.6%");
   assert.equal(smellPercent(0.1), "10%");
   assert.equal(smellPercent(0.309), "31%");
@@ -95,8 +96,8 @@ test("the lessons sheet preserves readings through gates and activates the selec
   const button = screen.surface.widgets.get(`${first.smell}:sweet`)!;
   assert.equal(button.root.visible, true);
   assert.equal(button.enabled, false);
-  assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:0.4%/31%,`));
-  assert.match(access.read().body ?? "", /Sugar 0\.4%\. Fright 31%/);
+  assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:0.40%/31%,`));
+  assert.match(access.read().body ?? "", /Sugar 0\.40%\. Fright 31%/);
   assert.equal(access.read().items[0].disabled, true);
   button.select();
   assert.deepEqual(calls, []);

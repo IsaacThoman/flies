@@ -2,8 +2,9 @@
 // smell's scent drop down beside the fly's head, and marks the spot just ahead
 // of its mouth, where the sugar goes or the ball will swoop, following the fly
 // as it goes; the player does the rest with the hand. Should the fly walk off,
-// the drop is set down by it again. The objective follows what the fly's senses and brain really report
-// (objective.ts). At the start and the end the game asks the brain for what
+// the drop is set down by it again. The objective follows what the fly's
+// senses and brain really report (objective.ts). At the start and the end
+// the game asks the brain for what
 // its mushroom body holds, and the smell's reading before and after is what
 // the lesson shows: the brain's own synapses, read as the fly book reads them.
 
@@ -53,7 +54,7 @@ export type LessonHost = {
   ballActive(): boolean;
   /** Where the camera is. */
   eye(): Vec3;
-  /** Asks the brain for its memory now and scores it, resolving with the reading (null without one). */
+  /** Asks the brain for its memory now and scores it, resolving (never rejecting) with the reading, or null without one. */
   readMemory(): Promise<readonly SmellMemoryReading[] | null>;
 };
 
@@ -107,8 +108,6 @@ export class LessonRun {
     this.#place();
     void host.readMemory().then((reading) => {
       this.before = reading;
-    }, () => {
-      this.before = null;
     });
   }
 
@@ -168,9 +167,6 @@ export class LessonRun {
     this.phase = "reading";
     void this.#host.readMemory().then((reading) => {
       this.after = reading;
-    }, () => {
-      this.after = null;
-    }).then(() => {
       this.phase = "result";
     });
   }

@@ -10,13 +10,21 @@ const INSET = 8;
 export function smellPercent(value: number | null) {
   if (value === null) return WORDS.unavailable;
   const percent = value * 100;
-  return `${percent < 10 ? percent.toFixed(1) : percent.toFixed(0)}%`;
+  // Small readings keep their hundredths, so a small change still shows as one.
+  return `${percent === 0 ? "0" : percent < 1 ? percent.toFixed(2) : percent < 10 ? percent.toFixed(1) : percent.toFixed(0)}%`;
 }
 
 export function smellRowColumns(width: number) {
   const small = width < 180;
   const name = Math.min(144, Math.max(small ? 76 : 87, width * 0.33));
   return { name, gauge: Math.max(1, (width - name - (small ? 4 : INSET)) / 2) };
+}
+
+/** Where a row's gauges go: beside its name, or, comparing in a narrow row, under it across the whole row. */
+export function smellRowGauges(w: number, h: number, comparing: boolean) {
+  const columns = smellRowColumns(w);
+  const stacked = comparing && columns.gauge < 97 && h >= 38;
+  return { stacked, name: stacked ? INSET : columns.name, gauge: stacked ? (w - 2 * INSET) / 2 : columns.gauge };
 }
 
 export class SmellRow extends Widget {
@@ -40,9 +48,10 @@ export class SmellRow extends Widget {
     this.layer.add(this.#glass, this.root);
     this.#icon = this.layer.sprite(this.kit.icon(icon), this.root);
     this.layer.add(this.#badge, this.root);
-    this.#badge.radius = 6;
+    this.#badge.radius = 7;
     this.#badge.shadow = 0;
-    this.#badge.opacity = 0.5;
+    // Only a smell the fly has met is marked: a mark for one it hasn't would read as something to tick.
+    this.#badge.visible = false;
     this.#check = this.layer.sprite(this.kit.icon("check"), this.root);
     this.#check.visible = false;
     const title = WORDS.smells[smell as keyof typeof WORDS.smells] ?? smell;
@@ -55,8 +64,7 @@ export class SmellRow extends Widget {
   }
 
   set(reading: SmellMemoryReading | null, met: boolean) {
-    this.#check.visible = met;
-    this.#badge.opacity = met ? 1 : 0.5;
+    this.#check.visible = this.#badge.visible = met;
     this.#sweet.marker = this.#fright.marker = null;
     this.#show(reading, smellPercent(reading?.sweet ?? null), smellPercent(reading?.fright ?? null));
     this.#compareLayout(false);
@@ -95,10 +103,7 @@ export class SmellRow extends Widget {
   }
 
   protected layout(w: number, h: number) {
-    const columns = smellRowColumns(w);
-    const stacked = this.#comparing && columns.gauge < 97 && h >= 38;
-    const name = stacked ? INSET : columns.name;
-    const gauge = stacked ? (w - 2 * INSET) / 2 : columns.gauge;
+    const { stacked, name, gauge } = smellRowGauges(w, h, this.#comparing);
     const nameHeight = stacked ? Math.min(25, h - 20) : h;
     const compact = stacked || name < 110;
     const icon = stacked ? Math.min(21, nameHeight) : w < 180 ? 17 : compact ? 23 : 30;
@@ -107,8 +112,8 @@ export class SmellRow extends Widget {
     const titleX = iconX + icon + (compact ? 1 : 6);
     this.#glass.place(0, 0, w, h);
     this.#icon.place(iconX, iconY, icon, icon);
-    this.#badge.place(iconX + icon - 10, iconY + icon - 9, 12, 12);
-    this.#check.place(iconX + icon - 10, iconY + icon - 9, 12, 12);
+    this.#badge.place(iconX + icon - 11, iconY + icon - 10, 14, 14);
+    this.#check.place(iconX + icon - 11, iconY + icon - 10, 14, 14);
     this.#placeText(this.#title, titleX, 0, (stacked ? w - INSET : name) - titleX, nameHeight);
     const padding = w < 180 ? 1 : 3;
     const gaugeWidth = Math.max(1, gauge - 2 * padding);

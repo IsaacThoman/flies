@@ -81,7 +81,8 @@ export class LessonsScreen extends KitScreen {
     this.#rows = LESSON_SMELLS.map((scent) => ({
       row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent),
       buttons: LESSON_KINDS.map((kind) => {
-        const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true }, parent);
+        const name = MEMORY.smells[scent.smell as keyof typeof MEMORY.smells] ?? scent.smell;
+        const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true, label: WORDS[kind](name) }, parent);
         button.onActivate = () => {
           if (host.notebook.isUnlocked(LESSONS_UNLOCK) && host.lessonReady() === "ready") host.startLesson(scent.smell, kind);
         };

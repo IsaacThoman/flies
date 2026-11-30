@@ -1411,18 +1411,9 @@ export class Game implements Shell {
         room.low = 2 * ((sky + (layout.y - sky) * 0.68) / this.shape.design.height) - 1;
       }
     }
-    // A lesson's brain lens, and then its card, at the side: the fly a little the other way, clear of them.
+    // A lesson's card at the side, and while it settles its brain lens at the other: the fly between them.
     const lens = this.lessons.lens;
     const { width: W, height: H } = this.shape.design;
-    if (!this.#loading && this.nav.current === "play" && this.lessons.running) {
-      const at = lens.layoutNow;
-      // Beside it on a wide screen; under it, above what's in hand, on one held upright.
-      if (at.side) room.across = (at.x + at.w + W) / W - 1;
-      else {
-        room.across = 0;
-        room.low = (at.y + at.h + this.#hudLayout.handZone.y) / H - 1;
-      }
-    }
     if (!this.#loading && this.nav.current === "lesson") {
       const card = lessonResultLayout(this.shape);
       // Between the lens, while it settles, and the card.
@@ -1969,6 +1960,8 @@ export class Game implements Shell {
    */
   back() {
     if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
+    // A lesson's card stays until the brain has answered: what it waits for is the lesson's point.
+    if (this.nav.current === "lesson" && this.lessons.run?.after === undefined) return;
     if (this.ring.isOpen) this.ring.close();
     else if (this.nav.current === "play") this.#toHome();
     else if (this.nav.pop()) this.#entered();
@@ -2230,7 +2223,7 @@ export class Game implements Shell {
   #syncCamera() {
     // The fly stays in view beside sheets that reserve part of the frame for it.
     const current = this.nav.current;
-    const framed = this.#loading || current === "fly-book" || current === "notebook" || current === "lessons";
+    const framed = this.#loading || current === "fly-book" || current === "notebook" || current === "lessons" || current === "lesson";
     const playing = !framed;
     this.director.title = framed;
     if (!playing || this.wallpaper) {
@@ -2392,7 +2385,8 @@ export class Game implements Shell {
     this.fingerView.update(this.finger, this.#floorAt);
 
     if (this.#notebookRewards.pending) {
-      const show = playing && !this.#loading && !this.#showEyes() && !this.#showWhy();
+      // A lesson's strip and lens are where a new sighting's print would land on a small screen: it waits for the lesson.
+      const show = playing && !this.#loading && !this.#showEyes() && !this.#showWhy() && !this.lessons.running;
       if (show) {
         const camera = director.camera;
         camera.updateMatrixWorld();

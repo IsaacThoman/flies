@@ -8,8 +8,11 @@
 //
 // The rule: a Kenyon cell's eligibility is 1 as it fires and decays with
 // τ = 2 s; a dopamine neuron's spike weakens the synapses of the cells still
-// eligible. So a pairing is dopamine while the smell's cells have fired
-// within the last τ.
+// eligible. So a pairing is dopamine within τ of Kenyon cells firing. The
+// brain reports all the Kenyon cells' rate, not one smell's: they count as
+// this smell's only while this smell is at the antennae. Another smell there
+// at the same time fires its own cells too, and the reading after says which
+// moved.
 
 import type { LessonKind } from "./catalog.ts";
 
@@ -112,7 +115,7 @@ export class Objective {
     const counting = !this.ended;
     if (counting) this.elapsed += s.dt;
     this.smelling = s.smell > 0;
-    this.#sinceKc = s.kc > LESSON.kcOn ? 0 : this.#sinceKc + s.dt;
+    this.#sinceKc = s.kc > LESSON.kcOn && this.smelling ? 0 : this.#sinceKc + s.dt;
     this.eligibility = Math.exp(-this.#sinceKc / LESSON.tau);
     this.dopamine = Math.min(1, Math.max(0, s.dan / LESSON.danFull));
     const firing = s.dan > LESSON.danOn;

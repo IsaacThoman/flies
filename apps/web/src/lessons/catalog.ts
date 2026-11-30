@@ -21,7 +21,7 @@ export type LessonSmell = {
 const ICONS: Readonly<Record<ScentDropKind, IconId>> = {
   "scent-banana": "food-banana",
   "scent-fruit": "food-berry",
-  "scent-vinegar": "food-ketchup",
+  "scent-vinegar": "food-vinegar",
   "scent-fly-food": "food-scent-drops",
   "scent-soda": "food-soda",
 };
