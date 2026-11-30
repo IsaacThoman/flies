@@ -200,8 +200,8 @@ acted).
 
 ## The frame
 
-On the Apple TV the world renders at 640×480 by default, laid out for 16:9,
-with no antialiasing. The host stretches it into a 1280×720 drawable, where
+On the Apple TV the world renders at 640×480 by default, laid out for 16:9.
+The host scales it with linear filtering into a 1280×720 drawable, where
 the game composites the menus and HUD. Elsewhere (`apps/web/src/display.ts`) the frame takes the
 screen's shape with square pixels between aspect ratios 1:4 and 4:1
 (more extreme shapes stretch), with rounded dimensions near 640×480 =
@@ -218,8 +218,9 @@ The menus and HUD are composited at more pixels than the world: 1280×720 on
 the TV, and in a browser the window's own device pixels (at most 2 to a CSS
 pixel and 2560×1600 in all, `uiPixelsFor`). There the world is drawn into a
 target the frame's size, which photos and the touch loupe read back, and
-scaled up into the canvas with square, sharp pixels before the UI is drawn
-over it (`apps/web/src/stage.ts`, `beginUi`). The design units (854×480 on
+scaled up into the canvas with linear filtering before the UI is drawn over
+it (`apps/web/src/stage.ts`, `beginUi`). Chunky settings use nearest sampling
+at the world enlargement step to keep the blocks visible. The design units (854×480 on
 the TV) are the same at any number of pixels, and so is where a pointer lands.
 
 ## The UI layer

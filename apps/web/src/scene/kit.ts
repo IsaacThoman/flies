@@ -24,16 +24,57 @@ import { snowDust } from "./snow.ts";
 import type { Weather } from "./weather.ts";
 
 /** The colours the coloured pieces come in: bright, middling and dark to a fly's eyes (packages/body/src/vision.ts, FLY_RGB), as blue, yellow and red are to ours. */
-export const KIT_COLOURS = { blue: "#3d8ef0", yellow: "#f5c01a", red: "#d8342c" } as const;
+export const KIT_COLOURS = { blue: "#438fe5", yellow: "#ffbd25", red: "#cc3c2c" } as const;
 
 /** What a piece is made of, per vertex: how rough it is, and how much it darkens when wet (0 glaze, 1 bark or biscuit). */
-type Surface = { rough: number; porous: number };
-const GLAZE: Surface = { rough: 0.16, porous: 0 };
-const TILE_GLAZE: Surface = { rough: 0.3, porous: 0 };
-const WOOD: Surface = { rough: 0.72, porous: 0.8 };
-const BARK: Surface = { rough: 0.9, porous: 1 };
-const BISCUIT: Surface = { rough: 0.85, porous: 1 };
-const LEAF: Surface = { rough: 0.5, porous: 0.3 };
+type Surface = { rough: number; porous: number; pattern: number };
+const GLAZE: Surface = { rough: 0.18, porous: 0, pattern: 1 };
+const TILE_GLAZE: Surface = { rough: 0.23, porous: 0, pattern: 2 };
+const WOOD: Surface = { rough: 0.66, porous: 0.8, pattern: 3 };
+const BARK: Surface = { rough: 0.82, porous: 1, pattern: 4 };
+const BISCUIT: Surface = { rough: 0.85, porous: 1, pattern: 0 };
+const LEAF: Surface = { rough: 0.42, porous: 0.3, pattern: 5 };
+
+const SURFACES = /* glsl */ `
+float kitLine(float x, float width, float px) {
+  return (1.0 - smoothstep(width, width + max(px, 0.01), abs(x))) * (1.0 - smoothstep(width, 2.0 * width, px));
+}
+void kitFinish(inout vec3 colour, inout float rough, vec3 p, float pattern) {
+  if (pattern == 1.0) {
+    float r = length(p.xz);
+    // Cobalt or amber glaze gathered at the edges of two rings brushed on the wheel.
+    float px = fwidth(r);
+    float band = kitLine(r - 9.0, 0.37, px);
+    float line = kitLine(r - 8.2, 0.18, px);
+    colour = mix(colour, vec3(0.90, 0.79, 0.62), band * 0.52);
+    colour *= 1.0 - line * 0.27;
+    rough += band * 0.12;
+  } else if (pattern == 2.0) {
+    vec2 corner = abs(p.xz) - 6.15;
+    float distance = length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.0);
+    float rim = kitLine(distance, 0.22, fwidth(distance));
+    float edge = 1.0 - smoothstep(0.02, 0.23, 7.0 - max(abs(p.x), abs(p.z)));
+    float body = edge * (1.0 - smoothstep(0.16, 0.28, p.y));
+    colour = mix(colour, vec3(0.92, 0.8, 0.63), rim * smoothstep(0.28, 0.5, p.y) * 0.45);
+    colour = mix(colour, vec3(0.48, 0.31, 0.19), body);
+    rough += body * 0.46;
+  } else if (pattern == 3.0 || pattern == 4.0) {
+    bool twig = pattern == 4.0;
+    float w = twig ? atan(p.y - 1.1, p.z) * 3.0 : p.z + p.y;
+    float grain = w * (twig ? 0.55 : 1.0) + 0.18 * sin(p.x * 0.55 + w);
+    float line = kitLine(fract(grain) - 0.5, 0.19, fwidth(grain));
+    colour *= 1.0 - line * (twig ? 0.46 : 0.30);
+    rough += line * 0.12;
+  } else if (pattern == 5.0) {
+    float side = abs(p.z);
+    float rib = kitLine(p.z, 0.18, fwidth(p.z));
+    float pair = (p.x - side * (1.4 - side * 0.07)) * 0.37;
+    float veins = kitLine(fract(pair) - 0.5, 0.09, fwidth(pair)) * smoothstep(0.0, 0.9, side);
+    colour = mix(colour, vec3(0.46, 0.61, 0.19), max(rib * 0.82, veins * 0.54));
+    rough += rib * 0.2 + veins * 0.08;
+  }
+}
+`;
 
 /** Each piece's soft shadow: its outline (round or square) and how dark. */
 const SHADOWS: Readonly<Record<PieceKind, { square: boolean; strength: number }>> = {
@@ -68,13 +109,13 @@ function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
       const well = mix(glaze, "#ffffff", 0.12);
       const r = (solid.footprint as { r: number }).r;
       const profile: THREE.Vector2[] = [];
-      for (let i = 0; i <= 36; i++) {
-        const s = i / 36;
+      for (let i = 0; i <= 24; i++) {
+        const s = i / 24;
         profile.push(new THREE.Vector2(s * r, top(s * r * 0.9999, 0)));
       }
       // Up the inside of the foot ring, under it.
       profile.push(new THREE.Vector2(r * 0.92, 0.02));
-      geometry = paint(new THREE.LatheGeometry(profile.reverse(), 56), (p) => {
+      geometry = paint(new THREE.LatheGeometry(profile.reverse(), 36), (p) => {
         const d = Math.hypot(p.x, p.z) / r;
         // The glaze runs thin over the rim's crest, and pools deeper in the well.
         const crest = Math.max(0, 1 - Math.abs(d - 0.78) / 0.09);
@@ -90,7 +131,7 @@ function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
       const f = solid.footprint as { hx: number; hz: number };
       const h = PIECE_SHAPES[kind].height;
       const edge = mix(glaze, "#000000", 0.18);
-      geometry = paint(new RoundedBoxGeometry(f.hx * 2, h, f.hz * 2, 2, 0.12).translate(0, h / 2, 0), (p) => (p.y > h - 0.02 && Math.max(Math.abs(p.x), Math.abs(p.z)) < f.hx - 0.1 ? glaze : edge));
+      geometry = paint(new RoundedBoxGeometry(f.hx * 2, h, f.hz * 2, 2, 0.16).translate(0, h / 2, 0), (_p, n) => mix(edge, glaze, Math.max(0, n.y)));
       surface = TILE_GLAZE;
       break;
     }
@@ -132,7 +173,7 @@ function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
       // A round stick on the world's rail, its bark ridged along it, its cut ends pale.
       const f = solid.footprint as { hx: number; hz: number };
       const r = f.hz;
-      const stick = new THREE.CylinderGeometry(r, r, f.hx * 2, 12, 6).rotateZ(Math.PI / 2).translate(0, r, 0);
+      const stick = new THREE.CylinderGeometry(r * 0.82, r, f.hx * 2, 12, 6).rotateZ(Math.PI / 2).translate(0, r, 0);
       geometry = paint(stick, (p, n) => {
         if (Math.abs(n.x) > 0.9) return Math.hypot(p.y - r, p.z) < r * 0.55 ? "#e2c08e" : "#c49a62";
         const ridge = Math.sin(Math.atan2(p.y - r, p.z) * 9 + Math.sin(p.x * 0.6) * 1.3);
@@ -152,21 +193,22 @@ function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
         const c = Math.cos(a);
         const narrow = 1 - 0.45 * Math.max(0, c) ** 3 - 0.2 * Math.max(0, -c) ** 4;
         const x = c * f.rx * 0.98;
-        const y = Math.sin(a) * f.rz * 0.98 * narrow;
+        const serration = i % 2 === 0 ? 1 : 0.966;
+        const y = Math.sin(a) * f.rz * 0.98 * narrow * serration;
         if (i === 0) shape.moveTo(x, y);
         else shape.lineTo(x, y);
       }
-      const blade = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2);
+      const bevel = 0.09;
+      const blade = new THREE.ExtrudeGeometry(shape, { depth: h - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 1 })
+        .rotateX(-Math.PI / 2).translate(0, bevel, 0);
       // Its stalk, lying on the table, lower than anything a fly would feel.
-      const stalk = new THREE.CylinderGeometry(0.2, 0.25, 3.5, 6).rotateZ(Math.PI / 2).translate(-f.rx - 1.9, 0.21, 0);
+      const stalk = new THREE.CylinderGeometry(0.11, 0.17, 3.5, 6).rotateZ(Math.PI / 2).translate(-f.rx - 1.4, 0.16, 0);
       const green = (p: THREE.Vector3, n: THREE.Vector3) => {
         if (p.x < -f.rx) return "#6e8a3a";
         if (n.y < 0.5) return "#2f6a24";
         const along = (p.x + f.rx) / (2 * f.rx);
-        const rib = Math.exp(-((p.z / 0.35) ** 2));
-        const vein = Math.max(0, Math.sin((p.x - Math.abs(p.z) * 1.4) * 1.1)) ** 12;
         const edge = Math.abs(p.z) / (f.rz * Math.max(0.1, 1 - Math.abs(along - 0.45)));
-        return mix(mix("#4f9a34", "#2f7424", Math.min(1, edge * 0.8)), "#b6d77a", Math.max(rib * 0.85, vein * 0.5));
+        return mix("#54923f", "#377631", Math.min(1, edge * 0.8));
       };
       const parts = [paint(blade, green), paint(stalk, green)];
       geometry = mergeTwo(parts[0], parts[1]);
@@ -174,14 +216,14 @@ function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
       break;
     }
     case "ramp": {
-      // A wedge of pale wood: the world's slope on top, square sides, planks along it.
+      // Ease the edges while leaving the world's slope across the broad face.
       const f = solid.footprint as { hx: number; hz: number };
-      const box = new THREE.BoxGeometry(f.hx * 2, 1, f.hz * 2, 12, 1, 6);
+      const box = new RoundedBoxGeometry(f.hx * 2, 1, f.hz * 2, 2, 0.11);
       const pos = box.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
-        pos.setY(i, pos.getY(i) > 0 ? top(Math.min(f.hx * 0.9999, Math.max(-f.hx * 0.9999, x)), z) : 0);
+        pos.setY(i, (pos.getY(i) + 0.5) * top(x * 0.9999, z * 0.9999));
       }
       box.deleteAttribute("normal");
       geometry = paint(box, (p, n) => wood(p, n, f.hz));
@@ -197,12 +239,13 @@ function pieceGeometry(kind: PieceKind): THREE.BufferGeometry {
     }
   }
   const count = geometry.attributes.position.count;
-  const surfaces = new Float32Array(count * 2);
+  const surfaces = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
-    surfaces[i * 2] = surface.rough;
-    surfaces[i * 2 + 1] = surface.porous;
+    surfaces[i * 3] = surface.rough;
+    surfaces[i * 3 + 1] = surface.porous;
+    surfaces[i * 3 + 2] = surface.pattern;
   }
-  geometry.setAttribute("surface", new THREE.BufferAttribute(surfaces, 2));
+  geometry.setAttribute("surface", new THREE.BufferAttribute(surfaces, 3));
   return geometry;
 }
 
@@ -356,9 +399,10 @@ export class KitView {
       shader.uniforms.uKitWet = wet;
       shader.uniforms.uKitMotion = motion;
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec2 surface;\nattribute vec4 editOrigin;\nuniform float uKitMotion;\nvarying vec2 vSurface;")
+        .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nattribute vec3 kitLocal;\nattribute vec4 editOrigin;\nuniform float uKitMotion;\nvarying vec3 vSurface;\nvarying vec3 vKitLocal;")
         .replace("#include <begin_vertex>", `#include <begin_vertex>
           vSurface = surface;
+          vKitLocal = kitLocal;
           if (editOrigin.w != 0.0 && uKitMotion < 1.0) {
             float t = uKitMotion;
             if (editOrigin.w > 0.0) {
@@ -373,10 +417,18 @@ export class KitView {
             }
           }`);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float uKitWet;\nvarying vec2 vSurface;")
+        .replace("#include <common>", `#include <common>
+          uniform float uKitWet;
+          varying vec3 vSurface;
+          varying vec3 vKitLocal;
+          ${SURFACES}`)
         // Wet, everything shines more, and wood, bark and biscuit darken as they soak it up.
         .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.3 * uKitWet * vSurface.y;")
-        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurface.x * (1.0 - 0.45 * uKitWet);");
+        .replace("#include <roughnessmap_fragment>", `
+          float roughnessFactor = vSurface.x;
+          kitFinish(diffuseColor.rgb, roughnessFactor, vKitLocal, floor(vSurface.z + 0.5));
+          roughnessFactor *= 1.0 - 0.45 * uKitWet;
+        `);
     };
     material.customProgramCacheKey = () => "kit";
     shaded(material);
@@ -522,7 +574,8 @@ export class KitView {
     const position = new Float32Array(count * 3);
     const normal = new Float32Array(count * 3);
     const color = new Float32Array(count * 3);
-    const surface = new Float32Array(count * 2);
+    const surface = new Float32Array(count * 3);
+    const kitLocal = new Float32Array(count * 3);
     const editOrigin = new Float32Array(count * 4);
     let at = 0;
     for (const p of drawn) {
@@ -553,14 +606,16 @@ export class KitView {
         }
       }
       color.set(g.attributes.color.array as Float32Array, at * 3);
-      surface.set(g.attributes.surface.array as Float32Array, at * 2);
+      surface.set(g.attributes.surface.array as Float32Array, at * 3);
+      kitLocal.set(src, at * 3);
       at += n;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
     geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(color, 3));
-    geometry.setAttribute("surface", new THREE.BufferAttribute(surface, 2));
+    geometry.setAttribute("surface", new THREE.BufferAttribute(surface, 3));
+    geometry.setAttribute("kitLocal", new THREE.BufferAttribute(kitLocal, 3));
     geometry.setAttribute("editOrigin", new THREE.BufferAttribute(editOrigin, 4));
     geometry.computeBoundingSphere();
     if (this.#popped.length || this.#landed.length) geometry.boundingSphere!.radius += 7;

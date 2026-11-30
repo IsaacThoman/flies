@@ -320,7 +320,9 @@ export class Stage {
     }
     if (!this.#up.texture) {
       const texture = new THREE.FramebufferTexture(width, height);
-      texture.minFilter = texture.magFilter = THREE.NearestFilter;
+      // Reconstruct subpixel edges during the existing UI composite. The
+      // optional chunky modes still use nearest when enlarged to world pixels.
+      texture.minFilter = texture.magFilter = THREE.LinearFilter;
       this.#up.texture = texture;
       this.#up.uniforms.map.value = texture;
     }

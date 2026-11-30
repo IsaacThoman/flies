@@ -132,7 +132,7 @@ test("the X-ray: asked for by the setting or the View tool, and only where the f
   assert.equal(xrayForSize(170), 1);
   assert.equal(xrayForSize(57), 0);
   assert.equal(DEFAULT_SETTINGS.xray, "off");
-  assert.equal(DEFAULT_SETTINGS.nerves, "wallpaper");
+  assert.equal(DEFAULT_SETTINGS.nerves, "off");
 });
 
 // As the fly's own probe does: the game's part of drawing the nervous system

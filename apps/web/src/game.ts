@@ -34,6 +34,7 @@ import type { Transfer } from "./transfer.ts";
 import { smellLinks } from "./smell-memory-map.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
+import type { View } from "./camera.ts";
 import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
@@ -462,6 +463,8 @@ export class Game implements Shell {
   frameMsAverage = 0;
   /** The wallpaper: nobody has touched the remote for a while. */
   wallpaper = false;
+  #watchStarted = 0;
+  #watchAfterReward = 0;
   /** 0 to 1: how much of the menus and hints show (they fade for the wallpaper). */
   uiAlpha = 1;
   /** In a browser, what this device can afford to draw (quality.ts); null on the Apple TV, which is drawn as it is. */
@@ -663,7 +666,7 @@ export class Game implements Shell {
     this.prints = new Footprints(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     this.bubbles = new Bubbles(this.stage.scene, world);
-    this.handsView = new HandsView(this.stage.scene);
+    this.handsView = new HandsView(this.stage.scene, world);
     this.kit = new KitView(this.stage.scene);
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
@@ -811,6 +814,17 @@ export class Game implements Shell {
     };
     this.ring.onTake = (slot) => {
       this.#takeSlot(slot);
+      this.#offerTaken();
+    };
+    this.ring.onCamera = (kind) => {
+      this.#slot = SLOTS.findIndex((slot) => slot.id === "camera");
+      this.#offer();
+      const i = this.#kinds.findIndex((k) => kind === "photo" ? k.photo : TOOLS[k.tool].variants[k.variant].id === kind);
+      if (kind === "above") {
+        this.hands.chooseTool(this.#kinds[0].tool);
+        this.#chooseFraming("above");
+        this.#shown = -2;
+      } else this.#holdKind(i);
       this.#offerTaken();
     };
     this.ring.onClose = () => this.#arrival?.offered();
@@ -1727,6 +1741,8 @@ export class Game implements Shell {
       this.#hudLayout = hudLayout(this.display.frame, pointing);
       this.hud.layout(this.#hudLayout, this.display.frame.design.width, this.display.frame.design.height, this.display.frame.safe);
       this.lessons.layout(this.display.frame, this.#hudLayout, this.display.pixels);
+      this.eyes.layout(this.display.frame, this.#hudLayout);
+      this.overlay.dirty = true;
       now = true;
     }
     const laid = this.#laidOut;
@@ -2742,6 +2758,7 @@ export class Game implements Shell {
     this.buildPalette.away.close();
     this.#buildAfterGoingHome = false;
     this.wallpaper = true;
+    this.#watchStarted = this.time;
     this.hands.release();
     this.#controls.reset();
     this.director.startWallpaper();
@@ -2849,8 +2866,19 @@ export class Game implements Shell {
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
     }
     this.online?.send(this.#playerNow());
-    director.update(life.body, dt);
-    this.#xray(dt);
+    const eyes = this.#showEyes();
+    const replaying = this.#showWhy();
+    const inside = playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside";
+    const { width, height } = this.shape.design;
+    const picture = eyes ? this.#hudLayout.picture : null;
+    const replay = replaying && !this.why.details ? this.why.rect : null;
+    const side = picture?.x ?? replay?.x;
+    const docked = side !== undefined && width >= height * 1.25;
+    const foot = picture ? picture.y + picture.h : replay ? replay.y + replay.height : 0;
+    const below = !docked && foot > 0 ? (foot + this.#hudLayout.hand.y) / height - 1 : 0;
+    director.update(life.body, dt, inside,
+      docked ? side / width - 1 : 0, Math.max(0, below - director.room.lower), side === undefined ? 1 : 1.18);
+    this.#xray(dt, inside);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
     this.#clouds();
@@ -2867,7 +2895,8 @@ export class Game implements Shell {
     }
     this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
     if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
-    this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
+    if (this.wallpaper || eyes || replaying) this.handsView.opacity = 0;
+    else this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
     this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt, life.body.position);
     this.#buildAim = playing ? this.#pointBuild() : null;
     this.kit.update(this.builder, this.#buildAim, this.#removing, this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
@@ -2902,10 +2931,7 @@ export class Game implements Shell {
         }
       }
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
-      const showEyes = this.#showEyes();
-      const showWhy = this.#showWhy();
-      // Either fills the middle of the screen: the corner pictures make way.
-      const full = showEyes || showWhy || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
+      const full = eyes || replaying || inside || this.#building || this.ring.isOpen || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
       // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
       const screen = this.#loading || this.#arrival || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
@@ -2913,14 +2939,17 @@ export class Game implements Shell {
       const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
       const statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
       this.#layCorners();
-      this.corners.update(dt, eyesWanted === "show" || nervesNow === "show" || statsNow === "show", this.wallpaper, director.shotChanges);
+      const anyCorner = eyesWanted === "show" || nervesNow === "show" || statsNow === "show";
+      this.corners.update(dt, anyCorner, this.wallpaper, director.shotChanges);
+      const subject = anyCorner && this.wallpaper ? this.#rewardFly : undefined;
+      if (subject) this.#projectRewardFly(director.camera, true);
       // What it sees takes the corner itself; its nervous system is next to it, or there when it isn't; the stats across from them, or under them. None comes in where another still shows.
       const opacity = OVERLAY_OPACITIES[settings.overlayOpacity];
       const pictures = this.#pictures;
       const slot = nervesSlot(eyesWanted);
       const statsAt = statsSlot(this.statsPanel.layoutNow, eyesWanted, nervesNow);
-      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures), this.corners, opacity);
-      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures), this.corners, slot, opacity);
+      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures, subject), this.corners, opacity);
+      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures, subject), this.corners, slot, opacity);
       const stats = this.#statsState;
 
       stats.spikes = this.meter.spikesPerSecond;
@@ -2929,16 +2958,17 @@ export class Game implements Shell {
       stats.head = this.meter.head;
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
-      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
+      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures, subject), this.corners, statsAt, opacity, stats);
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
         const show = playing && !held && !this.#loading && !full && !this.#building && !this.ring.isOpen;
         if (show) this.#projectRewardFly(director.camera, true);
         this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
+        if (this.#notebookRewards.showing) this.#watchAfterReward = this.time + 6;
       }
-      this.why.update(dt, showWhy);
-      if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      this.why.update(dt, replaying);
+      if (living) this.eyes.render(dt, eyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
       this.ui.update(dt);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
@@ -2966,9 +2996,8 @@ export class Game implements Shell {
   }
 
   /** How far the fly is drawn as glass with its nervous system showing, for the next frame. */
-  #xray(dt: number) {
+  #xray(dt: number, inside: boolean) {
     const screen = this.#loading ? "loading" : this.nav.current;
-    const inside = this.hands.view === "inside";
     const rows = worldSize(this.display.frame, this.stage.pixels).height;
     const pixels = pixelsLong(this.director.camera, this.fly.root.position, FLY_LENGTH, rows);
     this.xray.update(dt, xrayWanted(this.settings.xray, screen, this.wallpaper, inside), pixels);
@@ -2990,12 +3019,12 @@ export class Game implements Shell {
 
   /** The player is watching its last seconds played back. */
   #showWhy() {
-    return !this.#building && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
+    return !this.#building && this.hands.current.id === "view" && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
   }
 
   /** The player is looking through the fly's eyes. */
   #showEyes() {
-    return !this.#building && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
+    return !this.#building && this.hands.current.id === "view" && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
   }
 
   #copyEye() {
@@ -3323,6 +3352,14 @@ export class Game implements Shell {
     this.#paddleIn = moving ? 0.45 : 1.4;
   }
 
+  #canWatch() {
+    const current = this.nav.current;
+    return (current === "play" || current === "home" || current === "photo") &&
+      !this.#cloudBlocked && !this.#transferPanel && !this.#loading && !this.#arrival && !this.nameCard.isOpen &&
+      !this.lessons.running && !this.ring.isOpen && !this.#building && !this.life.eating &&
+      this.time >= this.#watchAfterReward;
+  }
+
   #input(dt: number) {
     const { remote, devices } = this;
     const { pointers, keyboard, pads } = this.#inputs;
@@ -3352,9 +3389,10 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.lessons.running && !this.ring.isOpen && !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
-      // Not while a finger or a button is still down on something, however still.
+    } else if (after > 0 && idle > after && this.#canWatch() && !pressed &&
+      !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       if (current === "photo") this.back();
+      if (current === "home") this.play();
       this.#startWallpaper();
     }
     this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
@@ -3470,7 +3508,7 @@ export class Game implements Shell {
     }
     const turning = round !== 0 || up !== 0;
     // Watching Why?, round goes through what was recorded instead, later the way the keys and the stick point (E, right).
-    if (turning && !this.#building && this.hands.view === "why") this.why.scrub((round * dt) / DRAG_ROUND);
+    if (turning && this.#showWhy()) this.why.scrub((round * dt) / DRAG_ROUND);
     // Let go only when they are let go themselves: a finger or the mouse may be holding the camera too.
     else if (turning) {
       this.director.held = true;
@@ -3488,13 +3526,13 @@ export class Game implements Shell {
    */
   #turnCamera(yaw: number, pitch: number) {
     if (this.#building) this.director.turnBy(yaw, pitch);
-    else if (this.hands.view === "why") this.why.scrub(-yaw / DRAG_ROUND);
-    else if (this.hands.view !== "eyes") this.director.turnBy(yaw, pitch);
+    else if (this.#showWhy()) this.why.scrub(-yaw / DRAG_ROUND);
+    else if (!this.#showEyes()) this.director.turnBy(yaw, pitch);
   }
 
   /** The camera brought in or taken out by hand; the View tool shows the view it is nearest. */
   #zoomCamera(factor: number) {
-    if (!this.#building && this.hands.view === "eyes") return;
+    if (this.#showEyes()) return;
     const director = this.director;
     director.zoomBy(factor);
     if (!this.#building) this.#viewFollows();
@@ -3505,14 +3543,18 @@ export class Game implements Shell {
     const view = this.director.view;
     const hands = this.hands;
     if (hands.view === view || hands.view === "eyes" || !(VIEWS as readonly string[]).includes(hands.view)) return;
-    hands.chooseView(view);
+    this.#keepFraming(view);
+  }
+
+  #keepFraming(view: View) {
+    this.hands.chooseView(view);
     this.#shelf.view = { kind: view, at: Date.now() };
     saveShelf(this.#shelf, saveStore.legacy);
   }
 
   /** The camera back to Follow's distance and pitch, at the same yaw. */
   #home() {
-    if (this.hands.view === "eyes") return;
+    if (this.#showEyes()) return;
     this.director.home();
     this.#viewFollows();
   }
@@ -3578,6 +3620,7 @@ export class Game implements Shell {
       this.#refuse();
       return;
     }
+    const wasWhy = hands.current.id === "view" && hands.view === "why";
     hands.chooseTool(kind.tool);
     this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
     if (kind.photo) {
@@ -3588,7 +3631,10 @@ export class Game implements Shell {
       hands.variants[kind.tool] = kind.variant;
       hands.events.variantChanged = true;
       this.#variantChanged();
-    } else if (id === "view") this.#syncCamera();
+    } else if (id === "view") {
+      if (!wasWhy && hands.view === "why") this.why.open(this.recorder);
+      this.#syncCamera();
+    }
     this.#shown = -2;
   }
 
@@ -3614,14 +3660,16 @@ export class Game implements Shell {
     } else this.#refuse();
   }
 
-  /** Down: the next framing (close, follow, wide, the whole place). Looking through its eyes or inside it, back to the camera. */
+  /** Down cycles the framings, returning to Follow from a lens. */
   #nextFraming() {
     const hands = this.hands;
     const at = (FRAMINGS as readonly string[]).indexOf(hands.view);
     const view = at < 0 ? "follow" : FRAMINGS[(at + 1) % FRAMINGS.length];
-    hands.chooseView(view);
-    this.#shelf.view = { kind: view, at: Date.now() };
-    saveShelf(this.#shelf);
+    this.#chooseFraming(view);
+  }
+
+  #chooseFraming(view: View) {
+    this.#keepFraming(view);
     this.#syncCamera();
   }
 
@@ -3853,7 +3901,7 @@ export class Game implements Shell {
       const glyph = selectGlyph(this.devices.current);
       const { width, height } = this.shape.design;
       if (this.wallpaper) {
-        if (!this.#learned.watch) {
+        if (!this.#learned.watch && this.time - this.#watchStarted < 1.8) {
           icon = glyph;
           // Low in the middle: WorldHint sits up and to the right of the point it is given.
           at[0] = width / 2 - HINT_SIZE / 2 - SPACE.lg;
@@ -4435,8 +4483,9 @@ export class Game implements Shell {
         break;
       case "select":
         if (repeat) break;
-        // The Sky's click steps the weather (Left and Right have the times of day); a way of looking has nothing to use.
+        // The Sky’s click steps the weather. Why? shows its readings on a second page.
         if (hands.current.id === "sky") this.#stepWeather();
+        else if (this.#showWhy()) this.why.toggleDetails();
         else if (hands.current.id === "view" && this.#cameraFraming()) this.open("photo");
         else if (hands.current.id !== "view") {
           this.#useTool();
@@ -4527,7 +4576,7 @@ export class Game implements Shell {
 
   #overlay(dt: number) {
     const overlay = this.overlay;
-    this.ui.legacy.opacity = this.uiAlpha;
+    this.ui.legacy.opacity = this.wallpaper ? 0 : this.uiAlpha;
     const current = this.#loading ? "loading" : this.nav.current;
     if (current !== this.#lastScreen) {
       this.#lastScreen = current;
@@ -4550,7 +4599,7 @@ export class Game implements Shell {
       return;
     }
     // Nothing of it shows: nothing is drawn or uploaded.
-    if (this.uiAlpha < 0.01 || !this.ui.legacy.visible) return;
+    if (this.wallpaper || this.uiAlpha < 0.01 || !this.ui.legacy.visible) return;
     const stats = this.settings.stats;
     if (current === "play") {
       // Play's own things are cards (#interface); the overlay keeps the frame stats and the words in the picture through its eyes.
@@ -4598,7 +4647,7 @@ export class Game implements Shell {
    * rest; and the screens made of cards, which fade in and out themselves.
    */
   #interface(dt: number) {
-    const playing = !this.#loading && this.nav.current === "play" && !this.#building;
+    const playing = !this.wallpaper && !this.#loading && this.nav.current === "play" && !this.#building;
     const hud = this.hud;
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;
@@ -4947,6 +4996,7 @@ export class Game implements Shell {
     d.whyCommands = replaying ? why.commands.map((c) => COMMAND_ORDER[c]).join(",") : "";
     d.whySenses = replaying ? why.senses.map((s) => SENSES[s][0]).join(",") : "";
     d.whyRegions = replaying ? why.regions.map((r) => REGIONS[r].id).join(",") : "";
+    d.whyDetails = replaying ? String(this.why.details) : "";
     d.whyAt = replaying ? this.why.at.toFixed(2) : "";
     d.place = this.#here;
     // Where it lives, and the series of rooms open to everyone it is visiting (-1 at home).
