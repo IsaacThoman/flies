@@ -490,6 +490,7 @@ NATIVE(N_input) {
     _display = display;
     _wwwRoot = [[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"www"] stringByStandardizingPath];
     gHost = self;
+    // An unattended run (the launch config's "storage") keeps a profile of its own, leaving the player's untouched.
     NSString *storage = config[@"storage"];
     gStorageKey = [storage isKindOfClass:NSString.class] ? [@"flies.localStorage." stringByAppendingString:storage] : @"flies.localStorage";
     gPretendThermal = [config[@"thermal"] isKindOfClass:NSNumber.class] ? config[@"thermal"] : nil;
