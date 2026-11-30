@@ -1,0 +1,140 @@
+import { Glass, Target } from "../../cards/quad.ts";
+import type { Quad, Sprite } from "../../cards/quad.ts";
+import type { IconId } from "../../icons/index.ts";
+import { GLASS, MOTION, RADIUS, SPACE } from "../tokens.ts";
+import type { Rgb } from "../tokens.ts";
+import { KIT_HIT, Widget } from "../widget.ts";
+import type { Surface } from "../widget.ts";
+import { LabelPill } from "./pill.ts";
+
+export type TabItem = { id: string; icon: IconId; label: string; color?: Rgb | `#${string}` };
+export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean };
+
+function colorOf(color: TabItem["color"]): Rgb {
+  if (typeof color !== "string") return color ?? GLASS.chosen;
+  if (!/^#[\da-f]{6}$/i.test(color)) return GLASS.chosen;
+  const rgb = Number.parseInt(color.slice(1), 16);
+  return [(rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255];
+}
+
+class Tab extends Widget {
+  readonly #glass = new Glass();
+  readonly #icon: Sprite;
+  readonly #label: LabelPill;
+  readonly #target = new Target();
+  readonly color: Rgb;
+  onFocusStyle: (() => void) | null = null;
+
+  constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad) {
+    super(surface, id, parent);
+    this.group = group;
+    this.color = colorOf(item.color);
+    this.layer.add(this.#glass, this.root);
+    this.#icon = this.layer.sprite(this.kit.icon(item.icon), this.root);
+    this.#target.owner = surface.owner;
+    this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
+    this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
+    this.root.motion().dy.tune(MOTION.spring.response, MOTION.spring.damping);
+  }
+
+  choose(on: boolean) {
+    this.#glass.tint(...(on ? this.color : GLASS.body));
+    this.#glass.shadow = on ? 1 : 0.55;
+    this.root.motion().dy.to(on ? -SPACE.xs : 0);
+  }
+
+  protected layout(w: number, h: number) {
+    const r = Math.min(RADIUS.control, w / 3, h / 3);
+    this.ringRadius = r;
+    this.#glass.place(0, 0, w, h).radius = r;
+    const icon = Math.min(38, w * 0.8, h * 0.72);
+    this.#icon.place((w - icon) / 2, (h - icon) / 2, icon, icon);
+    this.#target.place(0, 0, w, h);
+    this.#label.placeAt(w / 2, h + SPACE.sm);
+  }
+
+  protected override restyle() {
+    this.#label.show(this.enabled && (this.focused || this.hovered));
+    this.onFocusStyle?.();
+  }
+}
+
+export class Tabs extends Widget {
+  readonly widgets: readonly Widget[];
+  readonly #tabs: readonly Tab[];
+  #selected: number;
+  #columns = Infinity;
+  onChange: ((index: number) => void) | null = null;
+
+  constructor(surface: Surface, id: string, options: TabsOptions, parent: Quad | null = null) {
+    super(surface, id, parent, false);
+    this.#tabs = options.tabs.map((item, index) => new Tab(surface, `${id}:${item.id}`, id, item, index, this.root));
+    this.widgets = this.#tabs;
+    this.#selected = this.#index(options.selected);
+    for (let index = 0; index < this.#tabs.length; index++) {
+      const tab = this.#tabs[index];
+      tab.onActivate = () => { this.selected = index; };
+      tab.onFocusStyle = () => {
+        const current = this.surface.focus.current;
+        if (current === tab && options.followFocus && tab.focused) this.selected = index;
+        else if (current?.group !== this.id) this.#rememberSelection();
+      };
+    }
+    this.#tabs[this.#selected]?.choose(true);
+    this.#rememberSelection();
+  }
+
+  get selected() {
+    return this.#selected;
+  }
+  set selected(value: number) {
+    const index = this.#index(value);
+    if (index === this.#selected) return;
+    this.#tabs[this.#selected]?.choose(false);
+    this.#selected = index;
+    this.#tabs[index]?.choose(true);
+    this.#rememberSelection();
+    this.onChange?.(index);
+  }
+
+  get selectedColor(): Rgb {
+    return this.#tabs[this.#selected]?.color ?? GLASS.chosen;
+  }
+
+  override place(x: number, y: number, w: number, h: number) {
+    return this.placeRows(x, y, w, h, Infinity);
+  }
+
+  /** Keeps chapters within reach on a narrow notebook. */
+  placeRows(x: number, y: number, w: number, h: number, columns: number) {
+    this.#columns = Math.max(1, columns);
+    return super.place(x, y, w, h);
+  }
+
+  protected layout(w: number, h: number) {
+    const count = this.#tabs.length;
+    if (!count) return;
+    const columns = Math.min(this.#columns, count);
+    const rows = Math.ceil(count / columns);
+    const gap = Math.min(SPACE.sm, w / (columns * 5));
+    const width = (w - (columns - 1) * gap) / columns;
+    const height = (h - (rows - 1) * gap) / rows;
+    for (let i = 0; i < count; i++) {
+      this.#tabs[i].place((i % columns) * (width + gap), Math.floor(i / columns) * (height + gap), width, height);
+    }
+  }
+
+  #index(index: number) {
+    return this.#tabs.length ? Math.max(0, Math.min(this.#tabs.length - 1, Math.trunc(index))) : -1;
+  }
+
+  #rememberSelection() {
+    const tab = this.#tabs[this.#selected];
+    const focus = this.surface.focus;
+    const current = focus.current;
+    if (!tab || current?.group === this.id) return;
+    // Entering the group should return to the chosen tab, even after browsing another tab.
+    focus.focus(tab);
+    focus.focus(current);
+  }
+}

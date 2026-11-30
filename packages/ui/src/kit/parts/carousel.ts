@@ -1,0 +1,154 @@
+import { Target } from "../../cards/quad.ts";
+import type { Quad } from "../../cards/quad.ts";
+import { press } from "../../cards/transitions.ts";
+import type { Hit } from "../../hits.ts";
+import type { IconId } from "../../icons/index.ts";
+import type { Direction } from "../focus.ts";
+import { GLASS, LIFT, MOTION, SIZE, SPACE } from "../tokens.ts";
+import type { Rgb } from "../tokens.ts";
+import { KIT_HIT, Widget } from "../widget.ts";
+import type { KitPoint, Surface } from "../widget.ts";
+import { IconBubble } from "./bubble.ts";
+import { LabelPill } from "./pill.ts";
+
+export type CarouselItem = { id: string; icon: IconId; label: string; tint?: Rgb };
+export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number };
+
+type Slot = { bubble: IconBubble; hit: Target; label: LabelPill };
+
+export class Carousel extends Widget {
+  readonly #slots: Slot[] = [];
+  readonly #neighbours: number;
+  #items: readonly CarouselItem[] = [];
+  #index = -1;
+  #pitch = 0;
+  #width = 0;
+  onChange: ((index: number) => void) | null = null;
+
+  constructor(surface: Surface, id: string, options: CarouselOptions, parent: Quad | null = null) {
+    super(surface, id, parent);
+    this.#neighbours = Math.max(0, Math.trunc(options.visible ?? 1));
+    this.setItems(options.items, options.index);
+  }
+
+  get items() {
+    return this.#items;
+  }
+
+  get index() {
+    return this.#index;
+  }
+
+  override get focusable() {
+    return this.#index >= 0 && super.focusable;
+  }
+
+  setItems(items: readonly CarouselItem[], index: number) {
+    this.#items = items;
+    this.#index = items.length ? Math.max(0, Math.min(items.length - 1, Math.trunc(index))) : -1;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const slot = this.#slots[i] ?? this.#makeSlot(i, item);
+      slot.bubble.root.visible = true;
+      slot.bubble.icon = item.icon;
+      slot.label.text = item.label;
+    }
+    for (let i = items.length; i < this.#slots.length; i++) {
+      this.#slots[i].bubble.root.visible = false;
+      this.#slots[i].label.show(false);
+    }
+    this.layout(this.root.w, this.root.h);
+  }
+
+  override place(x: number, y: number, w: number, h: number) {
+    this.#width = w;
+    const d = Math.min(w / (1 + 1.72 * this.#neighbours), h, SIZE.bubble);
+    return super.place(x + (w - d) / 2, y + (h - d) / 2, d, d);
+  }
+
+  override arrow(direction: Direction, repeat: boolean) {
+    if (!this.enabled || (direction !== "left" && direction !== "right")) return super.arrow(direction, repeat);
+    this.#choose(this.#index + (direction === "left" ? -1 : 1));
+    return true;
+  }
+
+  override select() {
+    if (!this.enabled || this.#index < 0) return;
+    press(this.root, LIFT.press);
+    this.onActivate?.(this.#index);
+  }
+
+  override pointUp(hit: Hit, p: KitPoint, use: boolean) {
+    super.pointUp(hit, p, false);
+    if (!use || !this.enabled) return;
+    if (hit.index === this.#index) this.select();
+    else this.#choose(hit.index);
+  }
+
+  protected layout(w: number, h: number) {
+    this.ringRadius = h / 2;
+    this.#pitch = Math.min(w + SPACE.xs, Math.max(0, (this.#width - w) / Math.max(1, 2 * this.#neighbours)));
+    for (let i = 0; i < this.#items.length; i++) {
+      const slot = this.#slots[i];
+      slot.bubble.place(0, 0, w, h);
+      slot.hit.place(0, 0, w, h);
+      if (w > 0) slot.label.placeAt(w / 2, h + SPACE.sm);
+    }
+    this.#position(true);
+    this.restyle();
+  }
+
+  protected override restyle() {
+    for (let i = 0; i < this.#items.length; i++) {
+      this.#slots[i].label.show(i === this.#index && this.enabled && (this.focused || this.hovered));
+    }
+  }
+
+  #makeSlot(index: number, item: CarouselItem) {
+    const id = `${this.id}:item:${index}`;
+    const bubble = new IconBubble(this.surface, id, { icon: item.icon }, this.root);
+    this.surface.focus.remove(bubble);
+    const hit = new Target();
+    hit.owner = this.surface.owner;
+    this.layer.add(hit, bubble.root).is(KIT_HIT, index, 0, this.id);
+    const label = new LabelPill(this.kit, this.surface.owner, `${id}:label`, this.root, item.label);
+    const m = bubble.root.motion();
+    m.dx.tune(MOTION.spring.response, MOTION.spring.damping);
+    m.scale.tune(MOTION.spring.response, MOTION.spring.damping);
+    m.opacity.tune(MOTION.fade);
+    const slot = { bubble, hit, label };
+    this.#slots.push(slot);
+    return slot;
+  }
+
+  #choose(index: number) {
+    if (index < 0 || index >= this.#items.length || index === this.#index) return;
+    this.#index = index;
+    this.#position(false);
+    this.restyle();
+    this.onChange?.(index);
+  }
+
+  #position(snap: boolean) {
+    for (let i = 0; i < this.#items.length; i++) {
+      const { bubble } = this.#slots[i];
+      const root = bubble.root;
+      const offset = i - this.#index;
+      const distance = Math.abs(offset);
+      const x = offset * this.#pitch;
+      const scale = distance === 0 ? 1 : distance === 1 ? 0.72 : 0.6;
+      const opacity = distance === 0 ? 1 : distance <= this.#neighbours && this.#pitch > 0 ? 0.55 / distance : 0;
+      bubble.glass.tint(...(this.#items[i].tint ?? (offset === 0 ? GLASS.chosen : GLASS.body)));
+      const m = root.motion();
+      if (snap) {
+        root.dx = m.dx.snap(x).value;
+        root.scale = m.scale.snap(scale).value;
+        root.opacity = m.opacity.snap(opacity).value;
+      } else {
+        m.dx.to(x);
+        m.scale.to(scale);
+        m.opacity.to(opacity);
+      }
+    }
+  }
+}
