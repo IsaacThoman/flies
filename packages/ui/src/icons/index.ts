@@ -39,7 +39,7 @@ export const ICON_IDS = Object.freeze([
   "slot-build", "slot-sky",
 
   "food-sugar", "food-honey", "food-water", "food-berry", "food-coffee", "food-laced", "food-jam",
-  "food-banana", "food-scent-drops", "food-ketchup", "food-soda", "food-clear",
+  "food-banana", "food-orange", "food-strawberry", "food-lemonade", "food-scent-drops", "food-ketchup", "food-soda", "food-clear",
 
   "breeze-gentle", "breeze-strong",
 

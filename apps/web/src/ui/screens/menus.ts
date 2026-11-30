@@ -4,7 +4,7 @@
 //         ├─ Watch
 //         ├─ Settings: Screensaver (and how many flies) | On screen | Picture, as tabs
 //         ├─ Online (where it can be): rooms with others (online.ts)
-//         ├─ Journal: the fly's firsts and the player's photos (journal.ts)
+//         ├─ Notebook: sightings, stamps and the way into the album
 //         └─ About
 //
 // The menu is the title, at launch and from play alike (Back, Play/Pause or
@@ -20,6 +20,7 @@ import type { EyesDetail, OverlayOpacity, OverlaySize, Settings, ShowWhen, Stats
 import { fitMenu, menuSpace, titleLayout } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
 import { drawWordmark } from "../wordmark.ts";
+import { openNotebook } from "./notebook.ts";
 import { MenuScreen } from "./menu-screen.ts";
 import type { SettingsPage, Shell } from "./types.ts";
 
@@ -30,7 +31,7 @@ export function titleScreen(shell: Shell) {
     { kind: "action", id: "settings", label: "Settings" },
     // With others, where there is a way to reach them.
     ...(shell.canPlayOnline ? [{ kind: "action" as const, id: "online", label: "Online" }] : []),
-    { kind: "action", id: "journal", label: "Journal" },
+    { kind: "action", id: "notebook", label: STRINGS.home.notebook },
     ...(shell.openFlyBook ? [{ kind: "action" as const, id: "fly-book", label: STRINGS.flyBook.title }] : []),
     { kind: "action", id: "about", label: "About" },
   ];
@@ -48,8 +49,9 @@ export function titleScreen(shell: Shell) {
       if (shell.titleAction?.(item.id)) return;
       if (item.id === "play") shell.play();
       else if (item.id === "watch") shell.watch();
+      else if (item.id === "notebook") openNotebook(shell);
       else if (item.id === "fly-book") shell.openFlyBook?.();
-      else shell.open(item.id as "about" | "settings" | "online" | "journal");
+      else shell.open(item.id as "about" | "settings" | "online");
     },
     // The world behind the menu is the game: tapping it plays.
     onOutside: () => shell.play(),

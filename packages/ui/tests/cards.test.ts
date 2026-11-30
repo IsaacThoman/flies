@@ -10,6 +10,16 @@ const DT = 1 / 60;
 const makeCanvas = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
 const noPaint = () => {};
 
+test("the atlas repacks fragmented rows before dropping a picture", () => {
+  const atlas = new Atlas(makeCanvas, 64, 65);
+  for (let i = 0; i < 3; i++) atlas.add(new AtlasImage(`label-${i}`, 13, 7, noPaint));
+  for (let i = 0; i < 3; i++) atlas.add(new AtlasImage(`sheet-${i}`, 45, 48, noPaint));
+  assert.ok(atlas.images.some((image) => image.page < 0), "a label row blocks the third sheet");
+  assert.equal(atlas.draw(), 6);
+  assert.ok(atlas.images.every((image) => image.page >= 0));
+  assert.equal(atlas.draw(), 0, "the atlas stays clean after the content settles");
+});
+
 function close(actual: number, expected: number, tolerance = 1e-9) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `expected ${actual} within ${tolerance} of ${expected}`);
 }
@@ -188,9 +198,9 @@ test("atlas images have a filtering gutter and spill to new pages only up to the
   assert.equal(atlas.add(new AtlasImage("overflow", 30, 30, noPaint)).page, -1);
   assert.equal(atlas.add(new AtlasImage("more overflow", 30, 30, noPaint)).page, -1);
   assert.equal(atlas.pages.length, MAX_PAGES);
+  assert.equal(atlas.draw(), MAX_PAGES);
   assert.equal(warn.mock.callCount(), 1);
   assert.match(String(warn.mock.calls[0].arguments[0]), /atlas is full.*overflow/);
-  assert.equal(atlas.draw(), MAX_PAGES);
 });
 
 test("rescaling places every image at the new density and requests full uploads", () => {

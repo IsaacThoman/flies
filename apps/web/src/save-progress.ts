@@ -1,6 +1,6 @@
 import { MAX_OWN } from "@fly/net";
 import { flySlotKey } from "./fly-record.ts";
-import { LARGE, SMALL, journalShelf, legacyAlbum, legacyJournalShelves } from "./journal/store.ts";
+import { LARGE, SMALL, journalShelf, legacyAlbum, legacyJournalShelves, readJournalPicture } from "./journal/store.ts";
 import type { Entry, JournalAlbum, JournalStorage, Shelf } from "./journal/store.ts";
 import { entryForMoment } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
@@ -157,6 +157,35 @@ export class SaveProgress {
     if (!this.synced || !FLY_ID.test(fly)) return journalShelf();
     const tv = !!(globalThis as { __native?: unknown }).__native;
     return Promise.resolve({ album: this.#album(fly), keeping: tv ? SMALL : LARGE });
+  }
+
+  async notebookPicture(fly: string, id: string, otherAlbums: readonly string[]) {
+    if (!this.synced) {
+      const { shelf } = await journalShelf();
+      try {
+        for (const album of new Set([fly, ...otherAlbums])) {
+          const picture = await readJournalPicture(shelf, album, id);
+          if (picture) return picture;
+        }
+        return null;
+      } finally {
+        shelf.close?.();
+      }
+    }
+    const albums = new Set([fly, ...otherAlbums]);
+    if (otherAlbums.length) {
+      const { documents, pending } = this.#store.snapshot;
+      for (const key of [...Object.keys(documents), ...Object.keys(pending ?? {})]) {
+        if (key.startsWith("AlbumEntry:") && key.endsWith(`:${id}`)) albums.add(key.split(":")[1]);
+      }
+    }
+    for (const album of albums) {
+      const kept = readAlbum(this.#document(albumKey(album, id)), id);
+      if (!kept || !("entry" in kept)) continue;
+      const url = await this.#album(album).picture(kept.entry);
+      if (url) return { album, entry: kept.entry, url };
+    }
+    return null;
   }
 
   onChanged(listener: (event: ProgressChange) => void) {

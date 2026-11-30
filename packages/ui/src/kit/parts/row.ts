@@ -33,6 +33,7 @@ abstract class Row extends Widget {
   readonly glass = new Glass();
   readonly #label: Card;
   readonly #icon: Sprite | null;
+  #iconId?: IconId;
   readonly #target = new Target();
   #text: string;
   #placedHeight?: number;
@@ -47,9 +48,16 @@ abstract class Row extends Widget {
     this.layer.add(this.glass, this.root);
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, 0, 0, id);
+    this.#iconId = icon;
     this.#icon = icon ? this.layer.sprite(this.kit.icon(icon), this.root) : null;
     this.#label = this.card("label", 1, 1, (g, w, h) => write(g, this.#text, 0, h / 2, { size: TYPE.body, width: w }));
     this.#label.hittable = false;
+  }
+
+  set icon(id: IconId) {
+    if (!this.#icon || this.#iconId === id) return;
+    this.#iconId = id;
+    this.#icon.image = this.kit.icon(id);
   }
 
   get label() {
