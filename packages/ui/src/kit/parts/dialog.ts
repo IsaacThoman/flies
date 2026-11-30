@@ -2,11 +2,11 @@ import type { SafeArea } from "@fly/contracts";
 import { Glass, Group, Scrim, Sprite, Target } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { DIM, GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
-import { lines, paragraph } from "../type.ts";
+import { DIM, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { lines, measure, paragraph } from "../type.ts";
 import { Surface } from "../widget.ts";
 import type { Kit, KitButton, KitOutcome, KitPoint } from "../widget.ts";
-import { IconBubble } from "./bubble.ts";
+import { Button } from "./button.ts";
 
 export type DialogOptions = { text: string; icon?: IconId; action?: IconId };
 
@@ -14,12 +14,13 @@ const NO_INSETS: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
 const CANCEL: KitPoint = { type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
 const LEAVE: KitPoint = { ...CANCEL, type: "leave" };
 const PICTURE = 64;
+const ACTION_WIDTH = 96;
 const LEADING = 1.3;
 const TRAVEL = 2 * SPACE.xxl;
 
 export class Dialog {
   readonly root: Group;
-  readonly action: IconBubble;
+  readonly action: Button;
   readonly #surface: Surface;
   readonly #scrim = new Scrim(...DIM.color, 0);
   readonly #shield = new Target();
@@ -48,13 +49,13 @@ export class Dialog {
     layer.add(this.#glass, this.#panel);
     this.#glass.radius = RADIUS.sheet;
     this.#glass.solid = true;
-    this.#icon = layer.sprite(kit.icon("chevron-down"), this.#panel);
+    this.#icon = layer.sprite(kit.icon("chevron-right"), this.#panel);
     this.#icon.visible = false;
     this.#card = layer.card(`${owner}:dialog:text`, 1, 1, (g, w, h) => {
       paragraph(g, this.#text, w / 2, h / 2, w, { size: TYPE.body, align: "center", leading: LEADING, lines: 3 });
     }, this.#panel);
     this.#card.hittable = false;
-    this.action = new IconBubble(this.#surface, "dialog-action", { icon: "chevron-down", jelly: true, tint: GLASS.jelly }, this.#panel);
+    this.action = new Button(this.#surface, "dialog-action", { icon: "chevron-right", primary: true }, this.#panel);
     this.action.onActivate = () => this.close();
     this.layout(layer.width, layer.height, NO_INSETS);
   }
@@ -64,7 +65,7 @@ export class Dialog {
     return this.root.visible;
   }
 
-  open({ text, icon, action = "chevron-down" }: DialogOptions) {
+  open({ text, icon, action = "chevron-right" }: DialogOptions) {
     if (this.#text !== text) {
       this.#text = text;
       this.#card.invalidate();
@@ -137,13 +138,14 @@ export class Dialog {
   #layoutPanel() {
     const { top, right, bottom, left } = this.#safe;
     const safeWidth = Math.max(0, this.#width - left - right);
-    const w = Math.min(520, Math.round(safeWidth * 0.86));
-    const padding = Math.min(SPACE.xl, Math.floor(w / 6));
+    const sentence = Math.ceil(measure(this.#surface.kit.g, this.#text, TYPE.body));
+    const w = Math.min(424, Math.round(safeWidth * 0.9), Math.max(ACTION_WIDTH, sentence) + 2 * SPACE.lg);
+    const padding = Math.min(SPACE.lg, Math.floor(w / 6));
     const textWidth = Math.max(1, w - 2 * padding);
     const rows = lines(this.#surface.kit.g, this.#text, textWidth, TYPE.body, 3).length;
     const textHeight = Math.max(1, Math.ceil(rows * LEADING * TYPE.body));
     const textY = padding + (this.#icon.visible ? PICTURE + SPACE.md : 0);
-    const actionY = textY + textHeight + SPACE.lg;
+    const actionY = textY + textHeight + SPACE.md;
     const h = actionY + SIZE.pill + padding;
     const safeHeight = this.#height - top - bottom;
     const portrait = this.#height > this.#width;
@@ -153,6 +155,7 @@ export class Dialog {
     this.#icon.place((w - PICTURE) / 2, padding, PICTURE, PICTURE);
     this.#surface.kit.layer.resizeCard(this.#card, textWidth, textHeight);
     this.#card.place(padding, textY, textWidth, textHeight);
-    this.action.place((w - SIZE.pill) / 2, actionY, SIZE.pill, SIZE.pill);
+    const actionWidth = Math.min(ACTION_WIDTH, textWidth);
+    this.action.place((w - actionWidth) / 2, actionY, actionWidth, SIZE.pill);
   }
 }

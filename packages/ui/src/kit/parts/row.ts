@@ -54,6 +54,7 @@ abstract class Row extends Widget {
     const width = Math.max(1, w - SPACE.lg - x - controlWidth - (controlWidth ? SPACE.md : 0));
     this.resize(this.#label, width, h);
     this.#label.place(x, 0, width, h);
+    return w - SPACE.lg - controlWidth;
   }
 
   protected part(index: number) {
@@ -92,8 +93,7 @@ export class ListRow extends Row {
 
   protected layout(w: number, h: number) {
     const width = this.#value ? Math.max(1, Math.round(w * 0.4)) : this.#chevron ? 24 : 0;
-    this.layoutRow(w, h, width);
-    const x = w - SPACE.lg - width;
+    const x = this.layoutRow(w, h, width);
     this.#secondary.visible = this.#value.length > 0;
     if (this.#value) {
       this.resize(this.#secondary, width, h);
@@ -147,10 +147,9 @@ export class Toggle extends Row {
   protected layout(w: number, h: number) {
     const width = 60;
     const height = Math.min(32, h);
-    const x = w - SPACE.lg - width;
+    const x = this.layoutRow(w, h, width);
     const y = (h - height) / 2;
     const diameter = Math.max(0, height - 2 * SPACE.xs);
-    this.layoutRow(w, h, width);
     this.#track.place(x, y, width, height).radius = height / 2;
     this.#knob.place(x + SPACE.xs, y + SPACE.xs, diameter, diameter).radius = diameter / 2;
     this.#travel = width - height;
@@ -159,8 +158,7 @@ export class Toggle extends Row {
   }
 
   #style() {
-    this.#track.jelly = this.#value;
-    this.#track.tint(...(this.#value ? GLASS.jelly : GLASS.body));
+    this.#track.tint(...(this.#value ? GLASS.chosen : GLASS.body));
     this.#knob.motion().dx.to(this.#value ? this.#travel : 0);
   }
 }
@@ -185,7 +183,7 @@ export class Stepper extends Row {
     this.layer.add(this.#choiceClip, this.root);
     this.#choice = this.card("choice", 1, 1, (g, w, h) => {
       const text = this.#choices[this.#index];
-      if (text) write(g, text, w / 2, h / 2, { size: TYPE.label, align: "center", width: w });
+      if (text) write(g, text, w / 2, h / 2, { size: TYPE.label, ink: "soft", align: "center", width: w });
     }, this.#choiceClip);
     this.#choice.hittable = false;
     this.#buttons = ([-1, 1] as const).map((direction) => {
@@ -211,8 +209,7 @@ export class Stepper extends Row {
   protected layout(w: number, h: number) {
     const diameter = Math.min(32, h);
     const width = Math.min(208, Math.max(2 * diameter + 2 * SPACE.xs + 1, Math.round(w * 0.52)));
-    const x = w - SPACE.lg - width;
-    this.layoutRow(w, h, width);
+    const x = this.layoutRow(w, h, width);
     const text = width - 2 * (diameter + SPACE.xs);
     this.#choiceClip.place(x + diameter + SPACE.xs, 0, text, h);
     this.resize(this.#choice, text, h);
@@ -246,7 +243,7 @@ const TRACK = 1;
 
 export class Slider extends Row {
   readonly #track = new Glass();
-  readonly #fill = new Scrim(...GLASS.jelly, 0.9);
+  readonly #fill = new Scrim(...GLASS.chosen, 0.9);
   readonly #thumb = new Glass();
   readonly #trackTarget: Target;
   readonly #min: number;
@@ -264,8 +261,7 @@ export class Slider extends Row {
     this.#track.shadow = 0.4;
     this.layer.add(this.#track, this.root);
     this.layer.add(this.#fill, this.root);
-    this.#thumb.tint(...GLASS.chosen);
-    this.#thumb.jelly = true;
+    this.#thumb.tint(...GLASS.body);
     this.#thumb.shadow = 0.65;
     this.layer.add(this.#thumb, this.root);
     this.#trackTarget = this.part(TRACK);
@@ -298,7 +294,8 @@ export class Slider extends Row {
 
   override pointDrag(hit: Hit, p: KitPoint) {
     if (this.enabled && hit.index === TRACK && hit.w > 0) {
-      const fraction = Math.max(0, Math.min(1, (p.x - hit.x) / hit.w));
+      const inset = hit.w * this.#thumb.w / (2 * this.#track.w);
+      const fraction = Math.max(0, Math.min(1, (p.x - hit.x - inset) / (hit.w - 2 * inset)));
       this.value = this.#min + fraction * (this.#max - this.#min);
     }
   }
@@ -311,21 +308,20 @@ export class Slider extends Row {
   protected layout(w: number, h: number) {
     const diameter = Math.min(24, h);
     const width = Math.max(1, Math.min(208, Math.round(w * 0.44)) - diameter);
-    const x = w - SPACE.lg - width - diameter / 2;
+    const x = this.layoutRow(w, h, width + diameter);
     const height = Math.min(12, h);
     const y = (h - height) / 2;
-    this.layoutRow(w, h, width + diameter);
-    this.#track.place(x, y, width, height).radius = height / 2;
-    this.#thumb.place(x - diameter / 2, (h - diameter) / 2, diameter, diameter).radius = diameter / 2;
-    this.#trackTarget.place(x, 0, width, h);
+    this.#track.place(x, y, width + diameter, height).radius = height / 2;
+    this.#thumb.place(x, (h - diameter) / 2, diameter, diameter).radius = diameter / 2;
+    this.#trackTarget.place(x, 0, width + diameter, h);
     this.#position();
   }
 
   #position() {
     const range = this.#max - this.#min;
-    const width = range > 0 ? this.#track.w * ((this.#value - this.#min) / range) : 0;
+    const width = range > 0 ? (this.#track.w - this.#thumb.w) * ((this.#value - this.#min) / range) : 0;
     const h = this.#track.h;
-    this.#fill.place(this.#track.x, this.#track.y, width, h).radius = Math.min(width, h) / 2;
+    this.#fill.place(this.#track.x, this.#track.y, width + this.#thumb.w / 2, h).radius = h / 2;
     this.#fill.visible = width > 0;
     this.#thumb.dx = width;
   }

@@ -90,7 +90,7 @@ export const STRINGS = {
     toast: "Welcome",
     print: "Drop print",
     printCaption: "In the air",
-    dialogText: "The notebook keeps what you see your fly do.",
+    dialogText: "The notebook keeps your sightings.",
   },
   soon: "Coming soon",
 } as const;

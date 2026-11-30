@@ -2,11 +2,11 @@ import { curvedSteps, fly, groom, perch, steps, wings } from "./activity.ts";
 import { arrow, star } from "./actions.ts";
 import { berry } from "./food.ts";
 import { leaf } from "./kit.ts";
-import { AQUA, BERRY, INK, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
+import { AQUA, BERRY, GOLDEN, HONEY, INK, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
 import { fingertip } from "./ring.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
-import { clock, eye, partlySunny, sparkle } from "./sky.ts";
+import { clock, eye, partlySunny } from "./sky.ts";
 import { postcard } from "./places.ts";
 
 export function book(g: Ctx) {
@@ -21,10 +21,11 @@ export function book(g: Ctx) {
   g.closePath();
   paint(g, SUGAR);
   line(g, SKY.edge, 4, [50, 27, 50, 77]);
-  line(g, SKY.edge, 3.5, [27, 39, 40, 43]);
-  line(g, SKY.edge, 3.5, [27, 51, 40, 54]);
-  poly(g, BERRY, [63, 19, 74, 16, 74, 47, 68, 42, 63, 47]);
-  gloss(g, 30, 25);
+  line(g, SKY.edge, 3.5, [26, 51, 41, 54]);
+  line(g, SKY.edge, 3.5, [26, 61, 41, 64]);
+  poly(g, BERRY, [26, 16, 38, 18, 38, 43, 32, 38, 26, 42]);
+  inset(g, 47, 25, 0.4, fly);
+  gloss(g, 31, 22, 3, 1.6);
 }
 
 export function twoFlies(g: Ctx) {
@@ -151,8 +152,30 @@ export const entries = {
   },
 } as const;
 
+function firstStamp(g: Ctx) {
+  poly(g, BERRY, [30, 52, 51, 57, 38, 90, 30, 81, 19, 84]);
+  poly(g, BERRY, [70, 52, 49, 57, 62, 90, 70, 81, 81, 84]);
+
+  g.beginPath();
+  g.moveTo(50, 15);
+  for (let i = 0; i < 10; i++) {
+    const petal = (i + 0.5) * Math.PI / 5 - Math.PI / 2;
+    const valley = (i + 1) * Math.PI / 5 - Math.PI / 2;
+    g.quadraticCurveTo(
+      50 + 42 * Math.cos(petal), 42 + 42 * Math.sin(petal),
+      50 + 27 * Math.cos(valley), 42 + 27 * Math.sin(valley),
+    );
+  }
+  g.closePath();
+  paint(g, GOLDEN);
+  oval(g, HONEY, 50, 42, 22);
+  line(g, HONEY.edge, 6, [43, 38, 51, 32, 51, 53]);
+  line(g, HONEY.edge, 6, [44, 53, 58, 53]);
+  gloss(g, 42, 26, 5, 2, -0.43);
+}
+
 export const stamps = {
-  "stamp-first": sparkle,
+  "stamp-first": firstStamp,
   "stamp-ten": (g: Ctx) => {
     poly(g, BERRY, [33, 53, 53, 58, 43, 86, 35, 78, 24, 80]);
     poly(g, BERRY, [67, 53, 47, 58, 57, 86, 65, 78, 76, 80]);

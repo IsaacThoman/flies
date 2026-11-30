@@ -1,5 +1,5 @@
 import {
-  BookSpread, Button, Carousel, CHAPTER_COLOR, COLOR, CounterChip, Dialog, drawIcon, Gauge, GLASS, Grid, Group, ICON_GROUPS,
+  BookSpread, Button, Carousel, CHAPTER_COLOR, COLOR, CounterChip, Dialog, drawIcon, Gauge, Grid, Group, ICON_GROUPS,
   IconBubble, Kit, ListRow, Panel, PrintDrop, SIZE, SPACE, StampEmblem, StarRow, Stepper, Surface, Tabs, Tile,
   Toast, Toggle, Tooltip, Slider, slideIn,
 } from "@fly/ui";
@@ -16,7 +16,7 @@ const TABS: readonly TabItem[] = [
   { id: "grid", icon: "slot-build", label: WORDS.grid },
   { id: "book", icon: "home-notebook", label: STRINGS.home.notebook },
   { id: "rewards", icon: "star", label: WORDS.rewards },
-  { id: "icons", icon: "sparkle", label: WORDS.icons },
+  { id: "icons", icon: "pencil", label: WORDS.icons },
 ];
 const CHAPTERS: TabItem[] = (["meals", "feet", "air", "resting", "places"] as const).map((id) => ({
   id, icon: `chapter-${id}`, label: STRINGS.chapters[id], color: CHAPTER_COLOR[id],
@@ -35,7 +35,8 @@ const NEEDS = [
 ] as const;
 const OWNER = "gallery";
 const MODAL = "gallery-dialog";
-const HEADER = SIZE.pill + SIZE.labelPill + 2 * SPACE.sm;
+const HEADER = SIZE.pill + SPACE.sm + SIZE.labelPill + SPACE.lg;
+const GRID_RAIL = SIZE.target + 2 * SPACE.xs;
 
 type Page = {
   root: Group;
@@ -61,6 +62,7 @@ export class Gallery {
   #version = -1;
   #width = 0;
   #bodyHeight = 0;
+  #iconCaptionY = 0;
   #page = 0;
 
   constructor(ui: UiLayer, display: Display, canvas: HTMLCanvasElement, pointing: boolean) {
@@ -171,18 +173,23 @@ export class Gallery {
 
   #layout() {
     const { design: { width, height }, safe } = this.#display.frame;
-    const availableW = Math.max(1, width - safe.left - safe.right);
-    const availableH = Math.max(1, height - safe.top - safe.bottom);
+    const landscape = width >= height;
+    const top = Math.max(safe.top, landscape ? height * 0.05 : 0);
+    const bottom = Math.max(safe.bottom, landscape ? height * 0.05 : 0);
+    const left = Math.max(safe.left, landscape ? width * 0.05 : 0);
+    const right = Math.max(safe.right, landscape ? width * 0.05 : 0);
+    const availableW = Math.max(1, width - left - right);
+    const availableH = Math.max(1, height - top - bottom);
     // The stacked layout needs room for the controls above their examples.
-    const minHeight = availableW < availableH * 1.65 ? 540 : 406;
+    const minHeight = availableW < availableH * 1.65 ? 540 : 432;
     const scale = Math.min(1, availableW / 380, availableH / minHeight);
-    const w = this.#width = Math.min(920, availableW / scale - 2 * SPACE.lg);
-    const h = availableH / scale - 2 * SPACE.lg;
+    const w = this.#width = Math.min(920, availableW / scale - 2 * SPACE.sm);
+    const h = availableH / scale - 2 * SPACE.md;
     this.#bodyHeight = h - HEADER;
-    const x = safe.left + (availableW - w * scale) / 2;
-    const y = safe.top + SPACE.lg * scale;
+    const x = left + (availableW - w * scale) / 2;
+    const y = top + SPACE.md * scale;
     this.#surface.root.place(x, y, w, h).scale = scale;
-    const tabW = Math.min(w - 2 * SPACE.xl, 528);
+    const tabW = Math.min(w - 2 * SPACE.xxl, 528);
     this.#tabs.place((w - tabW) / 2, 0, tabW, SIZE.pill);
     for (const page of this.#pages) {
       if (!page) continue;
@@ -215,7 +222,7 @@ export class Gallery {
       const label = this.#tooltip.label;
       label.text = value;
       label.maxWidth = this.#width - 2 * SPACE.lg;
-      label.placeAt(this.#width / 2, HEADER + this.#bodyHeight - SIZE.labelPill).show(true);
+      label.placeAt(this.#width / 2, this.#iconCaptionY).show(true);
     } else this.#tooltip.showFor(target.bounds(this.#box), value);
   }
 
@@ -228,7 +235,7 @@ export class Gallery {
     const widths = options.map((option) => option.label ? Button.widthFor(surface.kit, option) - SPACE.sm : SIZE.pill);
     const bubbles = [
       new IconBubble(surface, "sample-bubble:water", { icon: "food-water" }, root),
-      new IconBubble(surface, "sample-bubble:sparkle", { icon: "sparkle", jelly: true, tint: GLASS.jelly }, root),
+      new IconBubble(surface, "sample-bubble:sparkle", { icon: "sparkle" }, root),
       new IconBubble(surface, "sample-help", { icon: "settings-about" }, root),
     ];
     const tiles = [
@@ -259,10 +266,11 @@ export class Gallery {
         const bx = wide ? start + buttonW + 2 * SPACE.xxl : (w - bubbleW) / 2;
         placeRow(bubbles, [SIZE.bubble, SIZE.bubble, SIZE.bubble], bx, top + (wide ? 0 : 74), SIZE.bubble, SPACE.lg);
         const side = Math.min(100, (w - 2 * SPACE.lg) / 3);
-        const ty = top + (wide ? 112 : 184);
+        const ty = top + (wide ? 100 : 184);
         placeRow(tiles, [side, side, side], (w - 3 * side - 2 * SPACE.lg) / 2, ty, side, SPACE.lg);
-        chip.place(w / 2 - 102, ty + side + 50, 86, SIZE.labelPill);
-        stars.place(w / 2, ty + side + 50, 102, SIZE.labelPill);
+        const scoreY = ty + side + SPACE.sm + SIZE.labelPill + SPACE.xl;
+        chip.place(w / 2 - 102, scoreY, 86, SIZE.labelPill);
+        stars.place(w / 2, scoreY, 102, SIZE.labelPill);
       },
     };
   }
@@ -318,14 +326,12 @@ export class Gallery {
 
   #makeGrid(root: Group, id: string, icons: readonly IconId[], rows: number) {
     return new Grid(this.#surface, id, {
-      count: icons.length, columns: 5, rows, gap: SPACE.md,
+      count: icons.length, columns: 5, rows, gap: SPACE.md, peek: false,
       cell: (index, parent) => {
-        const column = index % 5;
-        const edge = column === 0 ? 1 : column === 4 ? -1 : 0;
         const icon = icons[index];
         return id === "icons"
-          ? new CatalogCell(this.#surface, icon, edge, parent)
-          : new PaletteCell(this.#surface, `palette:${index}`, icon, edge, parent);
+          ? new CatalogCell(this.#surface, icon, parent)
+          : new PaletteCell(this.#surface, `palette:${index}`, icon, parent);
       },
     }, root);
   }
@@ -336,7 +342,7 @@ export class Gallery {
     return {
       root,
       layout(w, h) {
-        const width = Math.min(624, w);
+        const width = Math.min(624, w - 2 * GRID_RAIL);
         const gridH = Math.min(234, h - 118);
         const y = Math.max(0, (h - gridH - 118) / 2);
         grid.place((w - width) / 2, y, width, gridH);
@@ -350,7 +356,7 @@ export class Gallery {
     const entries: BookEntry[] = [
       { id: "sugar", icon: "food-sugar", label: STRINGS.food.sugar, state: "photographed", stars: 3 },
       { id: "honey", icon: "food-honey", label: STRINGS.food.honey, state: "seen" },
-      { id: "hidden", icon: "entry-unseen", label: STRINGS.notebook.unseen, state: "unseen" },
+      { id: "tasting", icon: "act-tasting", label: STRINGS.notebook.unseen, state: "unseen" },
       { id: "berry", icon: "food-berry", label: STRINGS.food.berry, state: "seen" },
       { id: "coffee", icon: "food-coffee", label: STRINGS.food.coffee, state: "photographed", stars: 2 },
       { id: "banana", icon: "food-banana", label: STRINGS.food.banana, state: "seen" },
@@ -359,9 +365,9 @@ export class Gallery {
       { id: "jam", icon: "food-jam", label: STRINGS.food.jam, state: "seen" },
       { id: "water", icon: "food-water", label: STRINGS.food.water, state: "photographed", stars: 1 },
       { id: "laced", icon: "food-laced", label: STRINGS.food.laced, state: "seen" },
-      { id: "hidden-2", icon: "entry-unseen", label: STRINGS.notebook.unseen, state: "unseen" },
+      { id: "feeding", icon: "act-feeding", label: STRINGS.notebook.unseen, state: "unseen" },
       { id: "scent", icon: "food-scent-drops", label: STRINGS.food["scent-drops"], state: "seen" },
-      { id: "hidden-3", icon: "entry-unseen", label: STRINGS.notebook.unseen, state: "unseen" },
+      { id: "clear", icon: "food-clear", label: STRINGS.notebook.unseen, state: "unseen" },
     ]);
     const narrowCount = STRINGS.notebook.count(5, 6);
     const wideCount = STRINGS.notebook.count(9, 12);
@@ -413,7 +419,7 @@ export class Gallery {
     const surface = this.#surface;
     const kit = surface.kit;
     const actions = [
-      ["reward-dialog", { icon: "chevron-down", label: WORDS.dialog, primary: true }],
+      ["reward-dialog", { icon: "home-notebook", label: WORDS.dialog }],
       ["reward-toast", { icon: "clock-away", label: WORDS.toast }],
       ["reward-print", { icon: "home-album", label: WORDS.print }],
     ] as const;
@@ -461,10 +467,13 @@ export class Gallery {
     const grid = this.#makeGrid(root, "icons", ICONS, 3);
     return {
       root,
-      layout(w, h) {
-        const width = Math.min(w, 624);
-        const height = Math.min(310, h - 46);
-        grid.place((w - width) / 2, (h - height - 46) / 2, width, height);
+      layout: (w, h) => {
+        const width = Math.min(w - 2 * GRID_RAIL, 624);
+        const caption = SIZE.labelPill + SPACE.md;
+        const height = Math.min(310, h - caption);
+        const y = (h - height - caption) / 2;
+        grid.place((w - width) / 2, y, width, height);
+        this.#iconCaptionY = HEADER + y + height + SPACE.md;
       },
     };
   }
@@ -485,43 +494,33 @@ class GalleryKit extends Kit {
   }
 }
 
-type GridEdge = -1 | 0 | 1;
-
-function gridCell(w: number, h: number, edge: GridEdge) {
-  // At the sides of the grid, leave space for the paging chevrons.
-  const rail = Math.max(0, (84 - w) / 2) * edge;
-  const d = Math.min(72, w - SPACE.sm - Math.abs(rail) / 2, h - SPACE.sm);
-  return { dx: (w - d) / 2 + rail, dy: (h - d) / 2, d };
+function gridCell(w: number, h: number) {
+  const d = Math.min(72, w, h - SPACE.sm);
+  return { dx: (w - d) / 2, dy: (h - d) / 2, d };
 }
 
 class PaletteCell extends Tile {
-  readonly #edge: GridEdge;
-
-  constructor(surface: Surface, id: string, icon: IconId, edge: GridEdge, parent: Group) {
+  constructor(surface: Surface, id: string, icon: IconId, parent: Group) {
     super(surface, id, { icon, label: "" }, parent);
-    this.#edge = edge;
     this.label.root.visible = false;
     this.onActivate = () => this.glow();
     this.ringInset = 4;
   }
 
   override place(x: number, y: number, w: number, h: number) {
-    const { dx, dy, d } = gridCell(w, h, this.#edge);
+    const { dx, dy, d } = gridCell(w, h);
     return super.place(x + dx, y + dy, d, d);
   }
 }
 
 class CatalogCell extends IconBubble {
-  readonly #edge: GridEdge;
-
-  constructor(surface: Surface, icon: IconId, edge: GridEdge, parent: Group) {
+  constructor(surface: Surface, icon: IconId, parent: Group) {
     super(surface, `icon:${icon}`, { icon }, parent);
-    this.#edge = edge;
     this.ringInset = 4;
   }
 
   override place(x: number, y: number, w: number, h: number) {
-    const { dx, dy, d } = gridCell(w, h, this.#edge);
+    const { dx, dy, d } = gridCell(w, h);
     return super.place(x + dx, y + dy, d, d);
   }
 }

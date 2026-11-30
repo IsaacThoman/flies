@@ -17,7 +17,8 @@ const ICON = 28;
 export class Button extends Widget {
   readonly glass = new Glass();
   readonly #card: Card;
-  readonly #icon: Sprite | null;
+  #icon: Sprite | null = null;
+  #iconId: IconId | undefined;
   #label: string;
   readonly primary: boolean;
 
@@ -35,10 +36,11 @@ export class Button extends Widget {
     this.glass.jelly = this.primary;
     if (this.primary) this.glass.tint(...GLASS.jelly);
     this.layer.add(this.glass, this.root);
+    this.#iconId = options.icon;
     this.#icon = options.icon ? this.layer.sprite(this.kit.icon(options.icon), this.root) : null;
     this.#card = this.card("label", 1, 1, (g, w, h, hits) => {
       if (this.#label) {
-        const x = this.#icon ? ICON + SPACE.sm : 0;
+        const x = this.#iconId ? ICON + SPACE.sm : 0;
         write(g, this.#label, (w + x) / 2, h / 2 + 1, { size: TYPE.emphasis, ink: this.primary ? "onJelly" : "ink", align: "center", width: w - x - 2 * SPACE.lg });
       }
       this.target(hits, 0, 0, w, h);
@@ -52,6 +54,22 @@ export class Button extends Widget {
     if (value === this.#label) return;
     this.#label = value;
     this.#card.invalidate();
+  }
+
+  get icon() {
+    return this.#iconId;
+  }
+  set icon(value: IconId | undefined) {
+    if (value === this.#iconId) return;
+    this.#iconId = value;
+    if (value) {
+      const image = this.kit.icon(value);
+      this.#icon ??= this.layer.sprite(image, this.root);
+      this.#icon.image = image;
+    }
+    if (this.#icon) this.#icon.visible = value !== undefined;
+    this.#card.invalidate();
+    if (this.root.w > 0) this.layout(this.root.w, this.root.h);
   }
 
   protected layout(w: number, h: number) {

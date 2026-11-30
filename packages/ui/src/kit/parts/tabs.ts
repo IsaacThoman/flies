@@ -1,7 +1,7 @@
-import { Glass, Target } from "../../cards/quad.ts";
+import { Glass, Scrim, Target } from "../../cards/quad.ts";
 import type { Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { GLASS, MOTION, RADIUS, SPACE } from "../tokens.ts";
+import { COLOR, GLASS, MOTION, RADIUS, SPACE } from "../tokens.ts";
 import type { Rgb } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
@@ -19,6 +19,8 @@ function colorOf(color: TabItem["color"]): Rgb {
 
 class Tab extends Widget {
   readonly #glass = new Glass();
+  readonly #rim: Scrim;
+  readonly #underline: Scrim;
   readonly #icon: Sprite;
   readonly #label: LabelPill;
   readonly #target = new Target();
@@ -29,8 +31,14 @@ class Tab extends Widget {
     super(surface, id, parent);
     this.group = group;
     this.color = colorOf(item.color);
+    const accent = item.color ? this.color : colorOf(COLOR.inkSoft);
+    this.#rim = this.layer.add(new Scrim(...accent, 0.5), this.root);
+    this.#rim.visible = false;
     this.layer.add(this.#glass, this.root);
     this.#icon = this.layer.sprite(this.kit.icon(item.icon), this.root);
+    this.#underline = this.layer.add(new Scrim(...accent), this.root);
+    this.#underline.visible = false;
+    this.#glass.shadow = 0.55;
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
@@ -38,17 +46,21 @@ class Tab extends Widget {
   }
 
   choose(on: boolean) {
-    this.#glass.tint(...(on ? this.color : GLASS.body));
-    this.#glass.shadow = on ? 1 : 0.55;
+    this.#rim.visible = this.#underline.visible = on;
+    this.#glass.shadow = on ? 1.2 : 0.55;
     this.root.motion().dy.to(on ? -SPACE.xs : 0);
   }
 
   protected layout(w: number, h: number) {
     const r = Math.min(RADIUS.control, w / 3, h / 3);
     this.ringRadius = r;
+    const rim = 1.5;
+    this.#rim.place(-rim, -rim, w + 2 * rim, h + 2 * rim).radius = r + rim;
     this.#glass.place(0, 0, w, h).radius = r;
     const icon = Math.min(38, w * 0.8, h * 0.72);
-    this.#icon.place((w - icon) / 2, (h - icon) / 2, icon, icon);
+    this.#icon.place((w - icon) / 2, (h - icon) / 2 - SPACE.xs / 2, icon, icon);
+    const mark = Math.min(2 * SPACE.sm, w / 3);
+    this.#underline.place((w - mark) / 2, h - SPACE.xs - 2, mark, 2).radius = 1;
     this.#target.place(0, 0, w, h);
     this.#label.placeAt(w / 2, h + SPACE.sm);
   }

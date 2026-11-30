@@ -2,7 +2,7 @@ import { Group, Scrim, Target } from "../../cards/quad.ts";
 import type { Quad } from "../../cards/quad.ts";
 import type { Hit } from "../../hits.ts";
 import type { Direction } from "../focus.ts";
-import { GLASS, MOTION, SIZE, SPACE } from "../tokens.ts";
+import { MOTION, SIZE, SPACE } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { KitPoint, Surface } from "../widget.ts";
 import { IconBubble } from "./bubble.ts";
@@ -15,12 +15,17 @@ export type GridOptions = {
   cell: (index: number, parent: Group) => Widget;
   /** Extra space between the two halves of a spread. */
   gutter?: number;
+  /** Whether the neighbouring page shows along the viewport edge. */
+  peek?: boolean;
+  /** Places the paging dots this far below the grid, without shortening its rows. */
+  dotsBelow?: number;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
 type Chevron = { bubble: IconBubble; hit: Target };
 const SWIPE = 40;
 const DOT_MUTED = [0.55, 0.65, 0.73] as const;
+const DOT_ACTIVE = [0.24, 0.38, 0.52] as const;
 
 export class Grid extends Widget {
   readonly #cells: Widget[] = [];
@@ -91,7 +96,7 @@ export class Grid extends Widget {
       const root = this.layer.add(new Group(), this.#strip);
       const content = this.layer.add(new Group(), root);
       const shield = this.#gestureTarget(root);
-      const dot = this.layer.add(new Scrim(...GLASS.chosen), this.#dots);
+      const dot = this.layer.add(new Scrim(...DOT_MUTED), this.#dots);
       this.#pages.push({ root, content, shield, dot });
     }
     for (let i = this.#cells.length; i < count; i++) {
@@ -178,31 +183,31 @@ export class Grid extends Widget {
 
   protected layout(w: number, h: number) {
     this.#laidOut = true;
-    const { columns, rows, gap, gutter = 0 } = this.#options;
+    const { columns, rows, gap, gutter = 0, peek: showPeek = true, dotsBelow } = this.#options;
     const dotsHeight = this.pages > 1 ? SPACE.xl : 0;
-    const bodyHeight = Math.max(1, h - dotsHeight);
-    const peek = this.pages > 1 ? Math.min(SPACE.md, w / 18) : 0;
+    const bodyHeight = Math.max(1, h - (dotsBelow === undefined ? dotsHeight : 0));
+    const peek = showPeek && this.pages > 1 ? Math.min(SPACE.md, w / 18) : 0;
     const inset = Math.min(SPACE.sm, w / 12, bodyHeight / 12);
     const width = Math.max(1, (w - 2 * inset - 2 * peek - (columns - 1) * gap - gutter) / columns);
     const height = Math.max(1, (bodyHeight - 2 * inset - (rows - 1) * gap) / rows);
     this.#stride = w - 2 * peek;
     this.#viewport.place(0, 0, w, bodyHeight);
     this.#background.place(0, 0, w, bodyHeight);
-    this.#dots.place(0, bodyHeight, w, dotsHeight);
+    this.#dots.place(0, bodyHeight + (dotsBelow ?? 0), w, dotsHeight);
     this.#dots.visible = this.pages > 1;
     for (let p = 0; p < this.pages; p++) {
       const page = this.#pages[p];
       page.root.place(p * this.#stride, 0, this.#stride, bodyHeight);
       page.shield.place(peek, 0, this.#stride - peek, bodyHeight);
-      const gap = Math.min(12, (w - SPACE.sm) / this.pages);
-      const dotSize = Math.min(6, gap * 0.6);
+      const gap = Math.min(SPACE.lg, (w - SPACE.sm) / this.pages);
+      const dotSize = Math.min(SPACE.sm, gap * 0.6);
       const x = (w - (this.pages - 1) * gap - dotSize) / 2 + p * gap;
       page.dot.place(x, (dotsHeight - dotSize) / 2, dotSize, dotSize).radius = dotSize / 2;
     }
     for (let i = 0; i < this.#cells.length; i++) {
       const slot = i % this.#perPage;
       const column = slot % columns;
-      const x = inset / 2 + peek + column * (width + gap) + (column >= Math.ceil(columns / 2) ? gutter : 0);
+      const x = inset + peek + column * (width + gap) + (column >= Math.ceil(columns / 2) ? gutter : 0);
       const y = inset + Math.floor(slot / columns) * (height + gap);
       this.#cells[i].place(x, y, width, height);
     }
@@ -252,7 +257,8 @@ export class Grid extends Widget {
       const page = this.#pages[i];
       page.root.visible = i >= first && i <= last;
       page.shield.visible = i !== this.#page;
-      page.dot.tint(...(i === this.#page ? GLASS.jelly : DOT_MUTED));
+      const tint = i === this.#page ? DOT_ACTIVE : DOT_MUTED;
+      page.dot.tint(tint[0], tint[1], tint[2]);
       page.dot.opacity = i === this.#page ? 1 : 0.65;
     }
     this.#previous.bubble.root.visible = this.#page > 0;

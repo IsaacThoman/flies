@@ -13,6 +13,7 @@ const unit = (value: number) => Math.min(1, Math.max(0, value));
 export class Gauge extends Widget {
   readonly #track = new Glass();
   readonly #fill: Scrim;
+  readonly #gloss = new Scrim(1, 1, 1, 0.32);
   readonly #bubble = new Glass();
   readonly #icon: Sprite;
   readonly #target: Target | null;
@@ -31,6 +32,8 @@ export class Gauge extends Widget {
     this.#bubble.shadow = 0.35;
     this.layer.add(this.#track, this.root);
     this.layer.add(this.#fill, this.root);
+    this.#gloss.feather = 2;
+    this.layer.add(this.#gloss, this.root);
     this.layer.add(this.#bubble, this.root);
     this.#icon = this.layer.sprite(this.kit.icon(icon), this.root);
     this.#target = focusable ? this.layer.add(new Target(), this.root) : null;
@@ -65,18 +68,24 @@ export class Gauge extends Widget {
     this.#track.place(d / 2, trackY, w - d / 2, trackHeight);
     this.#track.radius = trackHeight / 2;
     this.#fill.place(d + SPACE.xs, trackY + SPACE.xs, 0, Math.max(0, trackHeight - 2 * SPACE.xs));
-    this.#fill.radius = this.#fill.h / 2;
     this.#fillWidth = Math.max(0, w - d - 2 * SPACE.xs);
     this.#sizeFill();
     this.#bubble.place(0, (h - d) / 2, d, d);
     this.#bubble.radius = d / 2;
-    const picture = Math.round(d * SIZE.bubbleIcon / SIZE.bubble);
+    const picture = Math.round(d * 1.5 * SIZE.bubbleIcon / SIZE.bubble);
     this.#icon.place((d - picture) / 2, (h - picture) / 2, picture, picture);
     this.#target?.place(0, 0, w, h);
   }
 
   #sizeFill() {
     this.#fill.w = this.#fillWidth * unit(this.#amount.value);
-    this.#fill.visible = this.#fill.w > 0;
+    this.#fill.radius = Math.min(this.#fill.w, this.#fill.h) / 2;
+    this.#fill.visible = this.#fill.w > 0 && this.#fill.h > 0;
+    const inset = 2;
+    const width = Math.max(0, this.#fill.w - 2 * inset);
+    const height = Math.max(0, this.#fill.h / 2 - inset);
+    this.#gloss.place(this.#fill.x + inset, this.#fill.y + inset, width, height);
+    this.#gloss.radius = Math.min(width, height) / 2;
+    this.#gloss.visible = this.#fill.visible && width > 0 && height > 0;
   }
 }

@@ -134,7 +134,7 @@ vec4 ring(vec2 p, vec2 hb, float r, float aa) {
   vec2 dir = vec2(cos(a) * b.x, sin(a) * b.y);
   float u = 0.5 + 0.5 * dot(p, dir) / max(1e-3, dot(dir, dir));
   c = over(c, pm(film(u), band(d, 3.5, aa)));
-  c = over(c, pm(vec3(1.0), clamp(1.0 - length(p - vGlint) / 9.0, 0.0, 1.0)));
+  c = over(c, pm(vec3(1.0), 0.6 * clamp(1.0 - length(p - vGlint) / 6.0, 0.0, 1.0)));
   return c * vColor.a;
 }
 
