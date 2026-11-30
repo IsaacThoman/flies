@@ -124,7 +124,7 @@ import type { NotebookPicture } from "./ui/screens/notebook.ts";
 import { JournalScreen } from "./ui/screens/journal.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
-import { PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
+import { HINT_SIZE, PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
 import { NameCard } from "./ui/shell/name-card.ts";
 import type { BadgeState } from "./ui/shell/hud.ts";
 import { Ring } from "./ui/shell/ring.ts";
@@ -423,11 +423,11 @@ export class Game implements Shell {
   #ready = false;
   /** The first launch, while it lasts (arrival.ts); null for every other. */
   #arrival: Arrival | null = null;
-  /** The notebook's latest entry as the Ring was offered: a meal after it is the arrival's first. */
+  /** The notebook's latest entry as the arrival began: a meal after it is its first. */
   #latestBefore: string | null = null;
   /** The arrival opened the Ring by itself, on sugar. */
   #offered = false;
-  /** The arrival's first meal's entry, once eaten. */
+  /** The arrival's first meal's entry, once granted (the fly may find spilt food before it is offered any). */
   #firstMeal = "";
   /** The place's own entry waits for the first meal's, so the first entry a new player sees is the fly eating. */
   #placeEntryWaits = false;
@@ -637,6 +637,7 @@ export class Game implements Shell {
     // A new fly arrives (arrival.ts); a fly met before has its place's entry at once, as on any launch.
     if (!this.#learned.arrival && this.#freshFly()) {
       this.#arrival = new Arrival();
+      this.#latestBefore = this.notebook.latest;
       this.#placeEntryWaits = true;
       this.stage.veil = 1;
     } else {
@@ -3142,14 +3143,14 @@ export class Game implements Shell {
     this.director.launch = a.wide ? "wide" : this.#loading ? "near" : null;
     if (this.#loading && !a.filming && brain.status !== "failed") this.#enterPlay();
     if (this.hands.events.dropped) a.dropped();
+    const latest = this.notebook.latest;
+    if (!this.#firstMeal && latest !== this.#latestBefore && latest?.startsWith("meal:")) this.#firstMeal = latest;
     if (a.step === "offer" || a.step === "meal") {
       if (!this.#offered && a.inStep > OFFER_AFTER && !this.#loading && this.nav.current === "play") this.#offerSugar();
-      // Its first meal, as the notebook saw it: a real bite, whenever the brain takes one.
-      const latest = this.notebook.latest;
-      if (this.#offered && latest !== this.#latestBefore && latest?.startsWith("meal:")) {
+      // Its first meal, as the notebook saw it: a real bite, whenever the brain takes one (and, if it found food before it was offered any, the next).
+      if (this.#offered && this.#firstMeal && this.#primary.life.eating) {
         a.ate();
-        this.#notebookRewards.lead(latest);
-        this.#firstMeal = latest;
+        this.#notebookRewards.lead(this.#firstMeal);
       }
     } else if (a.step === "fed" && a.inStep > 0.6 && !this.#notebookRewards.awaits(this.#firstMeal)) {
       // The entry has been shown: the way to it glows once, and the arrival is over.
@@ -3224,7 +3225,6 @@ export class Game implements Shell {
   /** The arrival's offer: sugar in hand, the hand at the fly's mouth, and the Ring open round it on the food. */
   #offerSugar() {
     this.#offered = true;
-    this.#latestBefore = this.notebook.latest;
     this.#takeSlot(FOOD_SLOT);
     const sugar = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === "sugar");
     this.#holdKind(Math.max(0, sugar));
@@ -3280,14 +3280,15 @@ export class Game implements Shell {
         if (!this.#learned.watch) {
           icon = glyph;
           // Low in the middle: WorldHint sits up and to the right of the point it is given.
-          at[0] = width / 2 - 39;
+          at[0] = width / 2 - HINT_SIZE / 2 - SPACE.lg;
           at[1] = height - this.shape.safe.bottom - SPACE.lg;
         }
       } else if (a?.step === "offer" && this.ring.isOpen) {
+        // Over the sugar, outside the Ring (food is its top slot), clear of the other slots' icons.
         const b = this.ring.bubbles[FOOD_SLOT].root;
         icon = glyph;
-        at[0] = b.x + b.w * 0.7;
-        at[1] = b.y + b.h * 0.35;
+        at[0] = b.x + b.w / 2 - HINT_SIZE / 2 - SPACE.lg;
+        at[1] = b.y - SPACE.xs;
       } else if (this.ring.isOpen) {
         // Nothing over the Ring.
       } else if (a?.remind && hands.current.id === "feed") {

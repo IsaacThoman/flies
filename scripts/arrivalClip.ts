@@ -36,6 +36,9 @@ try {
   });
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: viewport.width * (options.deviceScaleFactor ?? 1), maxHeight: viewport.height * (options.deviceScaleFactor ?? 1), everyNthFrame: 1 });
   const began = Date.now();
+  page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) console.error(`${((Date.now() - began) / 1000).toFixed(1)}s navigated ${frame.url()}`); });
+  page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") console.error(`console ${m.type()}: ${m.text()}`); });
+  page.on("pageerror", (e) => console.error(`pageerror: ${e.message}`));
   await page.goto(url);
   await gameUp(page);
   const fingers = await Fingers.on(page);
