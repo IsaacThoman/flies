@@ -5,8 +5,8 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
-import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
+import { BALL_RADIUS, FOODS, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
+import type { Food, FoodKind, Pantry, ScentDropKind, Vec3, World } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
@@ -449,6 +449,9 @@ export class HandsView {
   #s = new THREE.Vector3();
   #p = new THREE.Vector3();
   #n = new THREE.Vector3();
+  #world?: World;
+  #surface = createSurface();
+  #sugarUp = new WeakMap<Food, THREE.Quaternion>();
   #right = new THREE.Vector3();
   #iconSide = 1;
   #rnd = random(9);
@@ -463,7 +466,8 @@ export class HandsView {
     return [this.#ball, this.#ballShadow, this.#feather, ...this.#foods.values()];
   }
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, world?: World) {
+    this.#world = world;
     parent.add(this.group);
     const shared = sharedTextures();
     this.#icons = shared.icons;
@@ -585,7 +589,7 @@ export class HandsView {
     (this.#ripple.material as THREE.MeshBasicMaterial).color.set(colour);
   }
 
-  #place(kind: FoodKind, x: number, y: number, z: number, scale: number, spin: number) {
+  #place(kind: FoodKind, x: number, y: number, z: number, scale: number, spin: number, settled?: Food) {
     const scent = isScentDrop(kind);
     const batch = scent ? "scent" : kind;
     const i = this.#counts[batch];
@@ -596,7 +600,19 @@ export class HandsView {
     // Sugar dissolves across the tasted patch: keeping the grains spread leaves
     // them at the tarsi and mouth as the layer gets thinner.
     this.#s.setScalar(scale);
-    if (kind === "sugar" || kind === "laced") this.#s.set(1, scale, 1);
+    if (kind === "sugar" || kind === "laced") {
+      this.#s.set(1, scale, 1);
+      if (settled && this.#world) {
+        let up = this.#sugarUp.get(settled);
+        if (!up) {
+          // A shallow layer hugs its support instead of hanging off the side of a ramp.
+          const n = this.#world.surface(x, z, this.#surface, y).normal;
+          up = new THREE.Quaternion().setFromUnitVectors(UP, this.#n.set(n.x, n.y, n.z));
+          this.#sugarUp.set(settled, up);
+        }
+        this.#q.premultiply(up);
+      }
+    }
     mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s));
     if (scent) mesh.setColorAt(i, SCENT_TINTS[kind]);
   }
@@ -672,7 +688,7 @@ export class HandsView {
     const counts = this.#counts;
     for (const kind of KINDS) counts[kind] = 0;
     for (const f of hands.falling) this.#place(f.kind, f.x, f.y, f.z, 1, f.y * 0.3);
-    for (const food of pantry.foods) if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, 0.35 + 0.65 * Math.cbrt(food.amount), food.id * 1.7);
+    for (const food of pantry.foods) if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, 0.35 + 0.65 * Math.cbrt(food.amount), food.id * 1.7, food);
     for (const kind of KINDS) {
       const mesh = this.#foods.get(kind)!;
       const n = counts[kind];
