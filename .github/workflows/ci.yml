@@ -57,6 +57,8 @@ jobs:
       - run: npm test
 
   e2e-matrix:
+    # The separate web soak checks render-resource growth with hardware acceleration
+    # (docs/web-soak.md). The atlas soak below runs headless with the other suites.
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.suites.outputs.matrix }}
