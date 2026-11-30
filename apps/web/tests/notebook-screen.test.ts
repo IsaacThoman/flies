@@ -54,6 +54,8 @@ test("notebook entries distinguish silhouette, witness picture, and starred phot
   notebook.forgetPhoto("own");
   assert.equal(row().state, "seen");
   assert.equal(notebookStamps(notebook.state).find((stamp) => stamp.id === "first")?.earned, true);
+  const meals = CATALOG.filter((entry) => entry.chapter === "Meals");
+  assert.equal(new Set(meals.map(entryIcon)).size, meals.length);
   for (const entry of CATALOG) {
     const icon = entryIcon(entry);
     assert.notEqual(icon, "entry-unseen", entry.id);
@@ -114,6 +116,9 @@ test("page focus is remembered and a detail returns to the same entry", () => {
   assert.equal(screen.accessSurface.access({ id: nextPage.id, action: "activate" }), true);
   settle();
   assert.equal(data.notebookPage, "1");
+  const focused = screen.surface.focus.current!;
+  assert.equal(focused.drawsFocus, true);
+  assert.equal(screen.surface.ring.visible, false, "the page draws focus inside its own clip");
   assert.ok(entries().every((item) => !firstPage.some((first) => first.id === item.id)));
   screen.swipe(-1);
   settle();

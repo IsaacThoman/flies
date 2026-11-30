@@ -68,6 +68,8 @@ export class Remote {
   /** Presses since the last frame, oldest first. */
   readonly presses: Press[] = [];
   readonly held = new Set<RemoteButton>();
+  /** Actual button lifts since the last frame. Input resets only clear held state. */
+  readonly released = new Set<RemoteButton>();
   readonly #sources = new Map<RemoteButton, Map<string, Device>>();
   /** Where the finger is, -1 to 1 with y up, and whether it's down. */
   readonly touch: RemoteTouch = { x: 0, y: 0, touching: false };
@@ -95,6 +97,7 @@ export class Remote {
     target.addEventListener(REMOTE_TOUCH_EVENT, (event) => this.receiveTouch((event as CustomEvent<RemoteTouch>).detail));
     onInputLost(target, () => {
       this.release();
+      this.released.clear();
       this.presses.length = 0;
       this.touch.touching = false;
       this.#last = null;
@@ -125,7 +128,7 @@ export class Remote {
     if (!down) {
       const sources = this.#sources.get(button);
       sources?.delete(source);
-      if (!sources?.size) this.held.delete(button);
+      if (!sources?.size && this.held.delete(button)) this.released.add(button);
       return;
     }
     const arrow = button === "up" || button === "down" || button === "left" || button === "right";
@@ -133,6 +136,7 @@ export class Remote {
     let sources = this.#sources.get(button);
     if (!sources) this.#sources.set(button, sources = new Map());
     sources.set(source, device);
+    this.released.delete(button);
     this.held.add(button);
     this.presses.push({ button, repeat });
   }
@@ -166,6 +170,7 @@ export class Remote {
 
   /** Called once a frame, after the frame has read the input. */
   endFrame() {
+    this.released.clear();
     this.presses.length = 0;
     this.dx = 0;
     this.dy = 0;

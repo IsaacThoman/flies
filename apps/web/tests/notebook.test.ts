@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATALOG, ENTRY_BY_ID } from "../src/notebook/catalog.ts";
-import { merge, NOTEBOOK_KEY, Notebook, pickSightings, STARTER_UNLOCKS, UNLOCKS } from "../src/notebook/notebook.ts";
+import { merge, NOTEBOOK_KEY, Notebook, observationSlots, pickSightings, STARTER_UNLOCKS, UNLOCKS } from "../src/notebook/notebook.ts";
 import type { NotebookDocument } from "../src/notebook/notebook.ts";
 
 const id = "0".repeat(32);
@@ -264,4 +264,32 @@ test("loading keeps readable facts and preserves future versions in storage", ()
   old.watchDay(day, picnic, 50);
   old.grant(entry, 51, id, "picnic");
   assert.equal(store.getItem(NOTEBOOK_KEY), future);
+});
+
+
+test("observation slots merge distinct visits and keep the three-star evidence when a representative changes", async () => {
+  const store = storage();
+  const book = new Notebook(store, id);
+  const entry = "rest";
+  book.observe(entry, "kitchen", true);
+  assert.deepEqual(observationSlots(book.state, entry), [false, false, false]);
+  book.grant(entry, 20, id, "picnic");
+  book.observe(entry, "picnic", false);
+  assert.deepEqual(observationSlots(book.state, entry), [true, false, false]);
+  book.observe(entry, "picnic", true);
+  assert.deepEqual(observationSlots(book.state, entry), [true, true, false]);
+  assert.equal(book.photograph(entry, "three", 3), true);
+  assert.equal(await book.photographKept(entry, "favourite", 2, true), true);
+  const restored = new Notebook(store, id);
+  assert.deepEqual(restored.state.grants[entry][4], ["favourite", 2]);
+  assert.deepEqual(observationSlots(restored.state, entry), [true, true, true]);
+  const across = new Notebook(null, other);
+  across.grant(entry, 40, other, "kitchen");
+  assert.deepEqual(merge(restored.state, across.state), merge(across.state, restored.state));
+  assert.deepEqual(merge(restored.state, across.state).grants[entry][4], ["favourite", 2]);
+  assert.deepEqual(observationSlots(merge(restored.state, across.state), entry), [true, true, true]);
+  restored.forgetPhoto("favourite");
+  assert.deepEqual(restored.state.grants[entry][4], ["three", 3]);
+  restored.forgetPhoto("three");
+  assert.deepEqual(observationSlots(restored.state, entry), [true, true, false]);
 });

@@ -75,6 +75,14 @@ export class Photographer {
    */
   take(renderer: THREE.WebGLRenderer, frameW: number, frameH: number, w: number, h: number, done: (picture: Picture | null) => void) {
     if (this.#done) return done(null);
+    // A separately framed first is already at print size and has display-encoded
+    // pixels. Reading it directly also avoids copying between different GL formats.
+    const bound = renderer.getRenderTarget();
+    if (bound?.width === w && bound.height === h) {
+      this.shots++;
+      this.#read(renderer, bound, done);
+      return;
+    }
     // A manual shutter can interrupt the search without replacing its best frame.
     const target = this.#ownTarget = this.#sized(this.#ownTarget, w, h);
     this.#draw(renderer, frameW, frameH, target);
@@ -181,6 +189,7 @@ export class Photographer {
     this.#renderer = null;
     if (this.#reading) {
       this.#reading = null;
+      this.#pixels = new Uint8Array(0);
       this.#finish(null);
     }
   }

@@ -33,6 +33,27 @@ export function pictureName(at: number) {
   return `flies-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}.jpg`;
 }
 
+/** Gives a shared print a paper border and its original caption. */
+export function postcard(image: HTMLImageElement, title: string, facts: string) {
+  const card = document.createElement("canvas");
+  const rim = Math.max(12, Math.round(Math.max(image.naturalWidth, image.naturalHeight) / 25));
+  const width = card.width = image.naturalWidth + 2 * rim;
+  const height = card.height = image.naturalHeight + 5 * rim;
+  const g = card.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#f8fcfd";
+  g.fillRect(0, 0, width, height);
+  g.drawImage(image, rim, rim);
+  g.textBaseline = "middle";
+  g.fillStyle = "#173953";
+  g.font = `bold ${rim}px system-ui`;
+  g.fillText(title, rim, height - 2.85 * rim, image.naturalWidth);
+  g.fillStyle = "#526e82";
+  g.font = `${Math.max(10, rim * 0.75)}px system-ui`;
+  g.fillText(facts, rim, height - 1.4 * rim, image.naturalWidth);
+  return card.toDataURL("image/jpeg", 0.92);
+}
+
 /** Hands a picture on: the share sheet with `share` (a phone), else a download. Called from a press. */
 export async function handOn(url: string, at: number, share: boolean): Promise<HandedOn> {
   if (!canHandOn()) return "failed";

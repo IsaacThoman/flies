@@ -55,7 +55,7 @@ function piece(id: string, pieces: readonly PieceKind[], name: string, hint: str
 }
 
 function spot(place: PlaceId, solid: string, name: string, hint: string, rarity: Rarity): NotebookEntry {
-  return { id: `spot:${place}`, chapter: "Places", icon: `spot:${place}`, name, hint, rarity, places: [place], detector: { kind: "support", place, solid, source: `Life support transition · ${place} solid: ${solid}` } };
+  return { id: `spot:${place}`, chapter: "Places", icon: place, name, hint, rarity, places: [place], detector: { kind: "support", place, solid, source: `Life support transition · ${place} solid: ${solid}` } };
 }
 
 export const CATALOG: readonly NotebookEntry[] = [
@@ -102,7 +102,7 @@ export const CATALOG: readonly NotebookEntry[] = [
   entry("land:high", "In the air", "perch", "High landing", "Watch for it to land above where it took off.", "rare", "Body landed · rise from launch to support"),
   entry("ledge", "In the air", "ledge", "Off a ledge", "Watch it walk off a raised surface.", "uncommon", "Body tookOff without jumped", NEVER_DAILY),
   entry("groom", "Resting", "groom", "Grooming", "Try a puff or a touch near its face.", "common", "journal/moments.ts · Life grooming dwell", QUIET, "moment"),
-  entry("rest", "Resting", "rest", "A pause", "Leave it undisturbed for a moment.", "common", "Life resting · stillness dwell", QUIET),
+  entry("rest", "Resting", "rest", "Resting still", "Leave it undisturbed for a moment.", "common", "Life resting · stillness dwell", QUIET),
   entry("sleep", "Resting", "sleep", "Asleep", "Leave it undisturbed at night.", "uncommon", "journal/moments.ts · Life sleeping", { day: "night" }, "moment"),
   entry("wake", "Resting", "wake", "Waking up", "Watch a sleeping fly until it moves again.", "uncommon", "Rhythm asleep · waking transition", { day: "night" }),
   entry("sleep:rain", "Resting", "rain", "Asleep in rain", "Watch a sleeping fly out in the picnic rain.", "rare", "Rhythm asleep across an actual rain contact", { places: PICNIC, day: "night" }),

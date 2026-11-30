@@ -4,7 +4,7 @@ import { REGIONS } from "@fly/brain";
 import type { BrainState } from "@fly/brain";
 import type { BrainDriver } from "@fly/contracts";
 import { World } from "@fly/world";
-import { pictureSize } from "../src/journal/capture.ts";
+import { Photographer, pictureSize } from "../src/journal/capture.ts";
 import type { Picture } from "../src/journal/capture.ts";
 import { FLIGHT_SECONDS, GROOM_SECONDS, Moments } from "../src/journal/moments.ts";
 import type { Lived, Moment } from "../src/journal/moments.ts";
@@ -322,6 +322,21 @@ function countingRenderer() {
   };
   return { gpu, renderer: renderer as unknown as Parameters<Photos["shoot"]>[0] };
 }
+
+test("an offscreen follow-camera print reads the print-sized target directly", async () => {
+  const { gpu, renderer } = countingRenderer();
+  const photographer = new Photographer(SMALL.quality);
+  const { w, h } = pictureSize(16 / 9, SMALL.auto);
+  const source = { width: w, height: h } as ReturnType<typeof renderer.getRenderTarget>;
+  renderer.setRenderTarget(source);
+  let saved = false;
+  photographer.take(renderer, w, h, w, h, (picture) => { saved = !!picture; });
+  await Promise.resolve();
+  for (let i = 0; i < 200 && photographer.busy; i++) photographer.update();
+  assert.equal(saved, true);
+  assert.equal(renderer.getRenderTarget(), source);
+  assert.deepEqual(gpu, { copies: 0, draws: 0, reads: 1 });
+});
 
 test("a first waiting for a frame that shows the fly costs the GPU nothing; it is taken once, one copy and one draw, on that frame alone", async () => {
   const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");

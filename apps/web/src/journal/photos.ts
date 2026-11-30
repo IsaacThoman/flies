@@ -84,12 +84,12 @@ export class Photos {
   }
 
   /** Only an offered entry in a photo still in the album can be upgraded. */
-  async attach(entryId: string, photoId: string): Promise<boolean> {
+  async attach(entryId: string, photoId: string, choose = false): Promise<boolean> {
     const { journal } = this;
     const notebook = this.#notebook;
     if (!journal || !notebook) return false;
     return journal.withPhoto(photoId, ({ assessment }) =>
-      !!assessment?.matches.includes(entryId) && notebook.photographKept(entryId, photoId, assessment.score.stars));
+      !!assessment?.matches.includes(entryId) && notebook.photographKept(entryId, photoId, assessment.score.stars, choose));
   }
 
   /** A sighting is already kept by its observer. Only the picture waits for a frame. */

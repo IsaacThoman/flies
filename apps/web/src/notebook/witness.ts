@@ -25,6 +25,15 @@ export class Witness {
   #at = 0;
   #time = 0;
   #place: PlaceId = "picnic";
+  #night = false;
+  readonly #observed = new Set<string>();
+  readonly #observeMoment = (key: string) => {
+    if (this.#observed.has(key)) return;
+    const entry = entryForMoment(key);
+    if (!entry || !this.#notebook.state.grants[entry.id]) return;
+    this.#observed.add(key);
+    this.#notebook.observe(entry.id, this.#place, this.#night);
+  };
   readonly #emit = (entry: NotebookEntry) => this.note(entry, this.#at, this.#time, this.#place);
 
   /** `pictured` hears of each new sighting's snapshot, once it is kept (null: it was kept without one). */
@@ -39,11 +48,14 @@ export class Witness {
   }
 
   watch(context: NotebookContext, dt: number, at: number, time: number) {
-    this.#moments.watch(this.#life, dt, this.#found);
-    this.#keepMoments(at, time, context.place);
+    const night = !!context.night;
+    if (this.#place !== context.place || this.#night !== night) this.#observed.clear();
     this.#at = at;
     this.#time = time;
     this.#place = context.place;
+    this.#night = night;
+    this.#moments.watch(this.#life, dt, this.#found, this.#observeMoment);
+    this.#keepMoments(at, time, context.place);
     this.#observer.watch(this.#life, context, dt, this.#emit);
   }
 
@@ -62,9 +74,10 @@ export class Witness {
     return ids;
   }
 
-  arrived(place: PlaceId, at: number, time: number) {
+  arrived(place: PlaceId, at: number, time: number, night = false) {
     this.#moments.arrived(place, placeInfo(place).name, this.#found);
     this.#keepMoments(at, time, place);
+    if (night) this.#notebook.observe(`place:${place}`, place, true);
   }
 
   note(entry: NotebookEntry, at: number, time: number, place: PlaceId) {
@@ -83,6 +96,7 @@ export class Witness {
     const fly = this.#fly;
     const notebook = this.#notebook;
     const granted = entry && notebook.grant(entry.id, at, fly, place);
+    if (entry && place === this.#place) notebook.observe(entry.id, place, this.#night);
     const photos = this.#photos;
     const pictured = this.#pictured;
     const onPicture = entry && granted ? (id: string, picture: Picture) => {

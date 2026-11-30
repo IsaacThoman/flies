@@ -41,10 +41,10 @@ export function notebookLayout(frame: Frame) {
 const MEAL_ICONS: Readonly<Record<string, IconId>> = {
   sugar: "food-sugar", honey: "food-honey", raspberry: "food-berry", jam: "food-jam",
   "strawberry-juice": "food-strawberry", lemonade: "food-lemonade", orange: "food-orange", banana: "food-banana",
-  "peach-juice": "food-jam", "grape-juice": "food-berry", "orange-juice": "food-jam", crumbs: "piece-crumb",
-  "plum-juice": "food-berry", "fig-flesh": "food-jam", "tomato-juice": "food-jam", "grape-agar": "piece-dish-blue",
-  "fly-food": "food-sugar", ketchup: "food-ketchup", bar: "food-coffee", dessert: "piece-crumb",
-  syrup: "food-honey", mints: "food-sugar", floor: "piece-crumb",
+  "peach-juice": "entry-peach", "grape-juice": "entry-grapes", "orange-juice": "entry-juice-ring", crumbs: "piece-crumb",
+  "plum-juice": "entry-plum", "fig-flesh": "entry-fig", "tomato-juice": "entry-tomato", "grape-agar": "entry-agar",
+  "fly-food": "entry-grains", ketchup: "food-ketchup", bar: "entry-bar", dessert: "entry-tart",
+  syrup: "entry-syrup", mints: "entry-mints", floor: "entry-spill",
 };
 const ENTRY_ICONS: Readonly<Record<string, IconId>> = {
   steps: "entry-steps", backing: "act-backing", climb: "entry-climb", edge: "entry-edge",
@@ -57,11 +57,18 @@ const ENTRY_ICONS: Readonly<Record<string, IconId>> = {
   "kit:twig": "piece-twig", "kit:leaf": "piece-leaf", "kit:ramp": "piece-ramp", "kit:wall": "piece-wall",
 };
 
-/** A spot is the thing it stood on, where one reads at icon size; else its place's postcard icon. */
-const SPOT_ICONS: Readonly<Record<string, IconId>> = { "spot:picnic": "piece-dish-yellow", "spot:kitchen": "food-orange" };
+const SIGHTING_ICONS: Readonly<Record<string, IconId>> = {
+  "walk:metre": "act-walking", "takeoff:forward": "entry-forward", "takeoff:backward": "entry-backward",
+  "flight:crossing": "act-flying", "sleep:rain": "entry-sleep-rain",
+  "finger:ride": "entry-ride", "company:meal": "entry-meal-together", "company:bump": "entry-bump",
+  "spot:picnic": "entry-saucer", "spot:kitchen": "entry-peach-perch", "spot:windowsill": "entry-glass",
+  "spot:greenhouse": "entry-trowel", "spot:lab": "entry-forceps", "spot:restaurant": "entry-menu",
+};
 
 export function entryIcon(entry: NotebookEntry): IconId {
-  if (entry.chapter === "Places") return SPOT_ICONS[entry.icon] ?? `place-${entry.icon.replace("spot:", "")}` as IconId;
+  const specific = SIGHTING_ICONS[entry.id];
+  if (specific) return specific;
+  if (entry.chapter === "Places") return `place-${entry.icon}` as IconId;
   return (entry.chapter === "Meals" ? MEAL_ICONS : ENTRY_ICONS)[entry.icon] ?? "entry-unseen";
 }
 
