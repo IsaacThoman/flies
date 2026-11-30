@@ -63,7 +63,7 @@ const missing = {
  * A brain for the first fly, a way to make another for each fly after it where this device can
  * (null: one fly only), and how many flies it lives at most.
  */
-export type Brains = { first: BrainDriver; another: (() => BrainDriver) | null; most: number };
+export type Brains = { first: BrainDriver; another: (() => BrainDriver) | null; most: number; restart?: () => BrainDriver };
 
 /**
  * The most flies an Apple TV lives. Measured on an Apple TV 4K (A15): with three, its
@@ -79,11 +79,9 @@ export function createBrains(): Brains {
   if (bridge) {
     // An Apple TV host from before it could run more than one brain runs one fly.
     const spawn = bridge.spawn?.bind(bridge);
-    return {
-      first: new NativeBrainDriver(bridge, { seed: seed() }),
-      another: spawn ? () => new NativeBrainDriver(spawn(), { seed: seed() }) : null,
-      most: spawn ? NATIVE_MOST : 1,
-    };
+    const another = spawn ? () => new NativeBrainDriver(spawn(), { seed: seed() }) : null;
+    const restart = typeof (globalThis as { __fliesSave?: unknown }).__fliesSave === "function" ? another ?? undefined : undefined;
+    return { first: restart ? restart() : new NativeBrainDriver(bridge, { seed: seed() }), another, most: spawn ? NATIVE_MOST : 1, restart };
   }
   const env = {
     fetch: (...args: Parameters<typeof fetch>) => fetch(...args),
@@ -94,7 +92,7 @@ export function createBrains(): Brains {
   const module = BRAIN_MODULE && workerEngine(location.search) === "wasm" ? new BrainDownload(BRAIN_MODULE, document.baseURI, env, BRAIN_MODULE_CACHE) : null;
   const source = BRAIN_FILE ? new InTurn(new BrainFiles(new BrainDownload(BRAIN_FILE, document.baseURI, env), module)) : missing;
   const worker = () => new WorkerBrainDriver({ createWorker, source });
-  return { first: worker(), another: worker, most: MAX_OWN };
+  return { first: worker(), another: worker, most: MAX_OWN, restart: worker };
 }
 
 /**

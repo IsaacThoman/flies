@@ -88,6 +88,13 @@ export class Company {
     }
   }
 
+  /** Remove slots whose confirmed lease ended while waiting for a new room seating. */
+  restrict(slots: number) {
+    const before = this.list.length;
+    for (let i = before - 1; i >= 0; i--) if (this.list[i].slot >= slots) this.#remove(i);
+    return this.list.length !== before;
+  }
+
   #remove(i: number) {
     const c = this.list[i];
     this.#leave(c);

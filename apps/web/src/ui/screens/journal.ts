@@ -207,6 +207,7 @@ export class JournalScreen implements Screen {
   #grid: JournalGrid;
   /** Newest first, as last seen in the journal. */
   #entries: Entry[] = [];
+  #seenJournal: Journal | null = null;
   #seen = -1;
   #focus = 0;
   /** The first row shown. */
@@ -255,11 +256,22 @@ export class JournalScreen implements Screen {
   #refresh(force = false) {
     const journal = this.#journal;
     const changes = journal?.changes ?? -1;
-    if (!force && changes === this.#seen) return;
+    const switched = journal !== this.#seenJournal;
+    if (!force && !switched && changes === this.#seen) return;
     this.#seen = changes;
+    this.#seenJournal = journal;
     const focused = this.#entries[this.#focus];
     const open = this.#entries[this.#open];
+    const previous = this.#entries;
     this.#entries = journal ? journal.entries.slice().reverse() : [];
+    if (switched) this.#images.clear();
+    else if (this.#images.size) {
+      const current = new Map(this.#entries.map((entry) => [entry.id, entry]));
+      for (const entry of previous) {
+        const image = this.#images.get(entry.id);
+        if (image && (current.get(entry.id) !== entry || force && !image.ready)) this.#images.delete(entry.id);
+      }
+    }
     const count = this.#entries.length;
     const at = focused ? this.#entries.indexOf(focused) : -1;
     this.#focus = force ? 0 : at >= 0 ? at : Math.min(this.#focus, Math.max(0, count - 1));

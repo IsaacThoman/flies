@@ -48,7 +48,7 @@ export { fromBase64, toBase64 } from "./base64.ts";
 export const FLY_VERSION = 1;
 /** The most one fly's record may take, characters of JSON: a record any larger isn't saved, and the one before it stays. */
 export const FLY_LIMIT = 96 * 1024;
-const KEY = "flies.fly.";
+export const flySlotKey = (slot: number) => "flies.fly." + slot;
 
 /**
  * What makes its body this fly's: hunger (0 fed to 1 starved), how full its crop, thirst (0 just drunk to 1 thirsty;
@@ -124,14 +124,16 @@ export function loadFly(slot: number, now: number, make: () => string, store: St
 
 /** A slot that has lived here before, without creating a record for an empty slot. */
 export function readFly(slot: number, now: number, store: Storage | null = storage()): FlyRecord | null {
-  const saved = read(store, KEY + slot);
+  return parseFly(read(store, flySlotKey(slot)), now);
+}
+
+export function parseFly(saved: Record<string, unknown> | null, now: number): FlyRecord | null {
   const v = saved?.v;
   const id = saved?.id;
   if (!saved || typeof v !== "number" || !Number.isInteger(v) || v < 1 || typeof id !== "string" || !/^[0-9a-f]{8,64}$/.test(id)) {
     return null;
   }
-  const others: Record<string, unknown> = {};
-  for (const key of Object.keys(saved)) if (!KNOWN.includes(key)) others[key] = saved[key];
+  const others = Object.fromEntries(Object.entries(saved).filter(([key]) => !KNOWN.includes(key)));
   const ours = v === FLY_VERSION;
   const learned = ours ? readLearned(saved.learned) : null;
   // A memory this build can't read is carried as it was, until the brain gives it another.
@@ -150,10 +152,14 @@ export function readFly(slot: number, now: number, store: Storage | null = stora
 
 /** Saves it, unless it has grown past FLY_LIMIT: whether it was saved. */
 export function saveFly(slot: number, fly: FlyRecord, store: Storage | null = storage()) {
-  const text = JSON.stringify({ ...fly.others, v: FLY_VERSION, id: fly.id, born: fly.born, at: fly.at, body: fly.body, where: fly.where, ...(fly.learned ? { learned: fly.learned } : {}) });
+  const text = JSON.stringify(flyPayload(fly));
   if (text.length > FLY_LIMIT) return false;
-  writeText(store, KEY + slot, text);
+  writeText(store, flySlotKey(slot), text);
   return true;
+}
+
+export function flyPayload(fly: FlyRecord) {
+  return { ...fly.others, v: FLY_VERSION, id: fly.id, born: fly.born, at: fly.at, body: fly.body, where: fly.where, ...(fly.learned ? { learned: fly.learned } : {}) };
 }
 
 /** Takes down what its life is now, in `place`, at `now` (ms since 1970). */
@@ -189,7 +195,7 @@ export function liveAway(life: Life, seconds: number, from: number, sun: Sun) {
 export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
   const body = fly.body;
   if (body) {
-    const seconds = (now - fly.at) / 1000;
+    const seconds = Math.max(0, now - fly.at) / 1000;
     life.hunger.level = body.hunger;
     life.hunger.fullness = body.fullness;
     life.hunger.away(seconds);
@@ -212,10 +218,16 @@ export const KEEP_EVERY = 30;
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
   onMemory?: (life: Life, place: PlaceId, at: number, bytes: Uint8Array) => void;
+  sync?: {
+    record(slot: number): FlyRecord | null;
+    epoch(slot: number): number | null;
+    checkpoint(slot: number, fly: FlyRecord): void;
+  };
   readonly #flies = new Map<number, FlyRecord>();
   readonly #smells = new WeakMap<FlyRecord, readonly SmellMemoryReading[] | null>();
   readonly #make: () => string;
   readonly #store: Storage | null;
+  readonly #exports = new Map<number, object>();
   #sinceSave = 0;
 
   /** `make`: a new fly's id. */
@@ -226,7 +238,9 @@ export class Remembered {
 
   /** The fly in `slot` arrives in `life`, mirrored or not as it is, given the body it had (`restore`). */
   arrive(slot: number, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
-    const fly = loadFly(slot, now, this.#make, this.#store);
+    const fly = this.sync
+      ? this.sync.record(slot) ?? { id: this.#make(), born: now, at: now, body: null, where: null, learned: null, others: {} }
+      : loadFly(slot, now, this.#make, this.#store);
     life.mirror(mirroredFly(fly.id));
     const memory = restore(fly, life, now, sun, here, alone);
     if (memory) this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
@@ -252,20 +266,28 @@ export class Remembered {
    */
   save(slot: number, life: Life, here: PlaceId, now: number) {
     const fly = this.#flies.get(slot);
-    if (!fly) return;
+    const epoch = this.sync?.epoch(slot);
+    if (!fly || (this.sync && epoch === null)) return;
     note(fly, life, here, now);
-    saveFly(slot, fly, this.#store);
+    this.#save(slot, fly);
+    const exported = {};
+    this.#exports.set(slot, exported);
     void life.brain.exportMemory?.().then((memory) => {
       // Not if another fly, or this one come again, has the slot by now: its record is newer.
       const current = this.#flies.get(slot);
-      if (!memory || (current && current !== fly)) return;
+      if (!memory || this.#exports.get(slot) !== exported || (current && current !== fly) || this.sync?.epoch(slot) !== epoch) return;
       const data = toBase64(memory);
       const changed = fly.learned?.data !== data;
       fly.learned = { v: LEARNED_VERSION, data };
       this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
-      saveFly(slot, fly, this.#store);
+      this.#save(slot, fly);
       if (changed) this.onMemory?.(life, here, now, memory);
-    });
+    }).catch(() => {});
+  }
+
+  #save(slot: number, fly: FlyRecord) {
+    if (this.sync) this.sync.checkpoint(slot, fly);
+    else saveFly(slot, fly, this.#store);
   }
 
   /** It goes (fewer flies, or a brain that wouldn't run): saved, to come back as it was when there are more again. */

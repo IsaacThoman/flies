@@ -4,7 +4,7 @@ import type { LobbyStatus } from "../../online/lobby.ts";
 import type { RemoteButton, TextEntry } from "@fly/contracts";
 import type { BrainDriver, WeatherAttribution } from "@fly/contracts";
 import type { RoomWire } from "@fly/net";
-import type { GlyphSet, Hit, HitMap } from "@fly/ui";
+import type { GlyphSet, Hit, HitMap, MenuItem } from "@fly/ui";
 import type { BrainMeter } from "../../brain/meter.ts";
 import type { Frame } from "../../display.ts";
 import type { HandedOn } from "../../journal/hand-on.ts";
@@ -48,6 +48,9 @@ export interface Shell {
   /** Optional host semantics; called only when menu state changes. */
   menuChanged?(): void;
   readonly settings: Settings;
+  titleActions?(): MenuItem[];
+  titleExtra?(): MenuItem[] | null;
+  titleAction?(id: string): boolean;
   readonly brain: BrainDriver;
   readonly meter: BrainMeter;
   readonly life: Life;

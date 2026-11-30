@@ -131,6 +131,9 @@ replace('reportError', web.reportError);
 replace('fetch', web.fetchShim);
 replace('localStorage', new web.StorageShim());
 replace('sessionStorage', new web.MemoryStorageShim());
+const save = N.save;
+if (save) replace('__fliesSave', (json: string) => new Promise<string>((resolve) => save(json, resolve)));
+if (N.saveNow) replace('__fliesSaveNow', N.saveNow);
 replace('crypto', web.cryptoShim);
 define('structuredClone', web.structuredCloneShim);
 define('atob', web.atobShim);
@@ -215,6 +218,7 @@ const host = {
     dom.documentShim.visibilityState = hidden ? 'hidden' : 'visible';
     dom.documentShim.dispatchEvent(new dom.EventShim('visibilitychange'));
   },
+  saveChanged() { dom.windowTarget.dispatchEvent(new dom.EventShim('flies-save-changed')); },
   error: web.reportError,
   frames: () => frameCount,
   commands: gl.commands,

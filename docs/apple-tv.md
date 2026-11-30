@@ -975,6 +975,26 @@ The recorded investigation found no clean workaround in the simulator: the rende
 capture date or independent verification here. Judge the look of anything near the camera
 in a browser.
 
+## Enable iCloud saves
+
+The Apple TV builds local-only unless `FLIES_ICLOUD=1`. The existing Apple
+Developer team must enable **iCloud with CloudKit** and **Push Notifications**
+on App ID `com.isaacthoman.flies`, then associate
+`iCloud.com.isaacthoman.flies` and refresh the provisioning profiles.
+The phone and tablet app use the same App ID, container and resolved KVS
+identifier. Follow the shared portal, schema deployment and TestFlight steps
+before shipping. [Enable iCloud saves on both targets](ios.md#enable-icloud-saves).
+
+Build for a device with `FLIES_ICLOUD=1 npm run tvos -- build`, or compile
+without signing using `FLIES_ICLOUD=1 npm run tvos -- build --sim`.
+Use the signed development build on the Apple TV's default user, with the
+same test Apple Account as the iPhone or iPad. Choose **Use iCloud** inside
+Flies. Verify pull and handoff after foregrounding the TV, operation through
+network loss, and photo upload and download. The TV can live up to three
+flies and keeps the fourth slot in the cloud roster. TV's cached iCloud
+snapshots and pending photos are purgeable. The original local saves remain
+available through **Play locally**.
+
 ## What isn't verified
 
 The original simulator-only notes predate the hardware observations above. Remaining limits

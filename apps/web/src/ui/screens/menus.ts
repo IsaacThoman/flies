@@ -23,7 +23,7 @@ import { MenuScreen } from "./menu-screen.ts";
 import type { SettingsPage, Shell } from "./types.ts";
 
 export function titleScreen(shell: Shell) {
-  const menu = new Menu([
+  const items: MenuItem[] = [
     { kind: "action", id: "play", label: "Play" },
     { kind: "action", id: "watch", label: "Watch" },
     { kind: "action", id: "settings", label: "Settings" },
@@ -31,7 +31,9 @@ export function titleScreen(shell: Shell) {
     ...(shell.canPlayOnline ? [{ kind: "action" as const, id: "online", label: "Online" }] : []),
     { kind: "action", id: "journal", label: "Journal" },
     { kind: "action", id: "about", label: "About" },
-  ], { wrap: true });
+  ];
+  const rows = () => shell.titleExtra?.() ?? [...items, ...(shell.titleActions?.() ?? [])];
+  const menu = new Menu(rows(), { wrap: true });
   // Laid out with the menu, for the backdrop to draw from.
   let title = titleLayout(shell.shape, menu.items.length);
   return new MenuScreen(shell, {
@@ -39,7 +41,9 @@ export function titleScreen(shell: Shell) {
     menu,
     root: true,
     place: (frame) => (title = titleLayout(frame, menu.items.length)).menu,
+    onEnter: () => menu.replaceFrom(0, rows()),
     onActivate(item) {
+      if (shell.titleAction?.(item.id)) return;
       if (item.id === "play") shell.play();
       else if (item.id === "watch") shell.watch();
       else shell.open(item.id as "about" | "settings" | "online" | "journal");
