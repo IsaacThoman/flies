@@ -300,16 +300,17 @@ try {
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock("blueprint-path"));
   await waitFor(page, "buildItems~(?:^| )blueprint-path(?: |$)");
   await choose(page, "blueprint-path");
+  await setDown(page, 210, -210, 0);
   await pointAt(page, -70, -185);
-  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.pantry.drop("sugar", -70, -185));
-  await waitFor(page, "buildAim~^blueprint-path blocked");
-  await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.aim.reason === "food");
+  const obstruction = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.pantry.drop("sugar", -70, -185).id);
+  await waitFor(page, "buildAim~^blueprint-path blocked,buildReason=food");
   await press(page, "Enter");
   assert.equal((await readState(page)).built, "2", "a refused blueprint sets down none of its pieces");
-  await page.evaluate(() => {
+  await page.evaluate((id) => {
     const { pantry } = (globalThis as unknown as { __fly: Game }).__fly.life;
-    pantry.remove(pantry.foods[0]);
-  });
+    const food = pantry.foods.find((food) => food.id === id);
+    if (food) pantry.remove(food);
+  }, obstruction);
   await waitFor(page, "buildAim~^blueprint-path ok");
   await page.waitForFunction(() => {
     const { aim } = (globalThis as unknown as { __fly: Game }).__fly.builder;
@@ -350,6 +351,7 @@ try {
       await pointingPage.goto(url);
       await gameUp(pointingPage);
       await buildByDragging(pointingPage, options.device ? await Fingers.on(pointingPage) : undefined);
+      console.log(`build gestures passed on ${options.device ?? "desktop"}${options.landscape ? " landscape" : ""}`);
     } finally {
       await context.close();
     }
