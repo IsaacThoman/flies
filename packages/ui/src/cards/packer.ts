@@ -1,8 +1,11 @@
 // Where on an atlas page each card's pixels go: shelves across the page, each
 // as tall as the first thing put on it (rounded up, so similar heights share),
 // filled left to right. A freed place is kept on its shelf for the next thing
-// that fits, and neighbouring free places join, so cards that come and go
-// (a menu opened and closed all evening) don't use the page up.
+// that fits, and neighbouring free places join. A shelf left empty joins the
+// empty shelves beside it, and an empty shelf taller than what comes next is
+// split, so rows freed by a closed screen take cards of any height again.
+// Without that, cards that come and go (a menu opened and closed all evening)
+// would use the page up.
 
 const ROUND = 8;
 
@@ -14,6 +17,7 @@ export type Place = { x: number; y: number };
 export class ShelfPacker {
   readonly width: number;
   readonly height: number;
+  /** Top to bottom. */
   #shelves: Shelf[] = [];
   #top = 0;
 
@@ -29,12 +33,26 @@ export class ShelfPacker {
     if (w <= 0 || h <= 0 || w > this.width || h > this.height) return null;
     const rows = Math.ceil(h / ROUND) * ROUND;
     let best: Shelf | null = null;
+    let empty: Shelf | null = null;
     for (const s of this.#shelves) {
-      // An empty shelf takes anything as tall; one in use only what wastes under half of it.
-      if (s.h < h || (s.used > 0 && s.h > rows * 1.5 + ROUND)) continue;
+      if (s.h < h) continue;
+      if (s.used === 0) {
+        if (!empty || s.h < empty.h) empty = s;
+        continue;
+      }
+      // A shelf in use takes only what wastes under half of it.
+      if (s.h > rows * 1.5 + ROUND) continue;
       if (this.#fits(s, w) && (!best || s.h < best.h)) best = s;
     }
     if (best) return this.#take(best, w, out);
+    if (empty) {
+      if (empty.h - rows >= ROUND) {
+        const i = this.#shelves.indexOf(empty);
+        this.#shelves.splice(i + 1, 0, { y: empty.y + rows, h: empty.h - rows, end: 0, gaps: [], used: 0 });
+        empty.h = rows;
+      }
+      return this.#take(empty, w, out);
+    }
     const sh = Math.min(rows, this.height - this.#top);
     if (sh < h) return null;
     const shelf: Shelf = { y: this.#top, h: sh, end: 0, gaps: [], used: 0 };
@@ -67,14 +85,24 @@ export class ShelfPacker {
       s.end = last.x;
       s.gaps.pop();
     }
-    if (s.used === 0) {
-      s.gaps.length = 0;
-      s.end = 0;
-      // Empty shelves above this one can return their rows once nothing below holds them in place.
-      for (let last = this.#shelves.at(-1); last?.used === 0; last = this.#shelves.at(-1)) {
-        this.#shelves.pop();
-        this.#top = last.y;
-      }
+    if (s.used > 0) return;
+    s.gaps.length = 0;
+    s.end = 0;
+    const next = this.#shelves[i + 1];
+    if (next?.used === 0) {
+      s.h += next.h;
+      this.#shelves.splice(i + 1, 1);
+    }
+    const before = this.#shelves[i - 1];
+    if (before?.used === 0) {
+      before.h += s.h;
+      this.#shelves.splice(i, 1);
+    }
+    // An empty last shelf gives its rows back to the page.
+    const tail = this.#shelves.at(-1);
+    if (tail?.used === 0) {
+      this.#shelves.pop();
+      this.#top = tail.y;
     }
   }
 

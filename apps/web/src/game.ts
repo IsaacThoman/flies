@@ -4773,7 +4773,17 @@ export class Game implements Shell {
     const ui = this.stage.uiPixels;
     d.ui = `${ui.width}x${ui.height}`;
     d.uiQuads = String(this.ui.count);
-    d.uiDraws = String(this.ui.atlas.draws);
+    const atlas = this.ui.atlas;
+    d.uiDraws = String(atlas.draws);
+    // A long session's atlas health: whatever is on screen always has its place at full density (failed and lowered stay 0).
+    d.atlasImages = String(atlas.images.length);
+    d.atlasPages = String(atlas.pages.length);
+    d.atlasBytes = String(atlas.bytes);
+    d.atlasEvicted = String(atlas.stats.evicted);
+    d.atlasRepacks = String(atlas.stats.repacks);
+    d.atlasReduced = String(atlas.stats.reduced);
+    d.atlasLowered = String(atlas.stats.lowered);
+    d.atlasFailed = String(atlas.stats.failed);
     d.uiUploads = String(this.#uiRenderer.uploads);
     d.uiUploadedPixels = String(this.#uiRenderer.uploadedPixels);
     d.uiPages = String(this.#uiRenderer.fullUploads);
