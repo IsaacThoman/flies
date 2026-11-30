@@ -14,7 +14,7 @@ import { Life } from "../src/life.ts";
 import { CATALOG, entryForMemory, entryForMoment } from "../src/notebook/catalog.ts";
 import type { NotebookEntry } from "../src/notebook/catalog.ts";
 import { NotebookObserver } from "../src/notebook/observer.ts";
-import type { NotebookContext } from "../src/notebook/observer.ts";
+import type { NotebookContext, WalkedOntoPiece } from "../src/notebook/observer.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { PlaceId } from "../src/places/catalog.ts";
 
@@ -32,7 +32,7 @@ function setup(place: PlaceId = "picnic", kit: readonly Piece[] = []) {
   const found: string[] = [];
   const observer = new NotebookObserver();
   const emit = (entry: NotebookEntry) => found.push(entry.id);
-  const step = (dt = 0.1) => observer.watch(life, context, dt, emit);
+  const step = (dt = 0.1, onto?: WalkedOntoPiece) => observer.watch(life, context, dt, emit, onto);
   const seen = (id: string) => found.includes(id);
   return { life, body: life.body, context, step, found, seen };
 }
@@ -137,6 +137,28 @@ test("the table edge is reached on foot, not by placement", () => {
   life.walkedStep = 0.5;
   step();
   assert.equal(seen("edge"), true);
+});
+
+test("the build-use witness listens only to walking and can hear repeat transitions", () => {
+  const { life, body, step, found } = setup("picnic", [{ x: 0, z: 150, turns: 0, y: 0, kind: "tile-yellow" }]);
+  const index = life.world.place.solids.length - 1;
+  const walked: string[] = [];
+  const onto: WalkedOntoPiece = (kind, entry) => walked.push(`${kind}/${entry?.id}`);
+  body.surface.solid = index;
+  step(0.1, onto);
+  body.events.landed = true;
+  step(0.1, onto);
+  assert.deepEqual(walked, []);
+  assert.deepEqual(found, ["kit:tile"]);
+  body.events.landed = false;
+  life.walkedOnto = index;
+  step(0.1, onto);
+  life.walkedOnto = -1;
+  step(0.1, onto);
+  life.walkedOnto = index;
+  step(0.1, onto);
+  assert.deepEqual(walked, ["tile-yellow/kit:tile", "tile-yellow/kit:tile"]);
+  assert.deepEqual(found, ["kit:tile"]);
 });
 
 for (const entry of CATALOG) {

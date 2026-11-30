@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { gameUp, openGame, readState, startServer, waitFor } from "../../../scripts/play.ts";
+import { gameUp, openGame, readState, startServer, stopServer, waitFor } from "../../../scripts/play.ts";
 import { MEMORY } from "../../../packages/brain/src/learning.ts";
 import type { Game } from "../src/game.ts";
 import { smellMemoryMap } from "../src/smell-memory-map.ts";
@@ -146,6 +146,31 @@ try {
   await chooseFlies(page, 1);
   await waitFor(page, "flies=1,company=");
 
+  step("a day away gets a short story, then the Stats corner comes back");
+  await page.addInitScript(() => {
+    const key = "flies.fly.0";
+    const record = JSON.parse(localStorage.getItem(key)!);
+    record.at = Date.now() - 24 * 3600_000;
+    localStorage.setItem(key, JSON.stringify(record));
+    const settings = JSON.parse(localStorage.getItem("flies.settings") ?? "{}");
+    localStorage.setItem("flies.settings", JSON.stringify({ ...settings, statsPanel: "always" }));
+  });
+  await page.reload();
+  await waitFor(page, "brain=running", 90_000);
+  const recap = await page.waitForFunction(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const text = game.hud.returning.announcement;
+    return text && { text, stats: game.statsPanel.placement.alpha };
+  });
+  const { text, stats } = await recap.jsonValue() as { text: string; stats: number };
+  assert.match(text, /^24 h away\. Slept /);
+  assert.doesNotMatch(text, /Got hungry|Got thirsty/);
+  assert.equal(stats, 0);
+  await page.waitForFunction(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    return !game.hud.returning.announcement && game.statsPanel.placement.alpha === 1;
+  });
+
   assert.deepEqual(errors, [], "page errors");
   console.log("passed");
 } catch (error) {
@@ -155,6 +180,6 @@ try {
   if (errors.length) console.error("page errors:\n" + errors.join("\n"));
 } finally {
   await browser.close();
-  server?.kill();
+  if (server) await stopServer(server);
 }
 process.exit(failed ? 1 : 0);

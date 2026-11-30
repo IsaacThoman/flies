@@ -374,6 +374,17 @@ export const STRINGS = {
     const days = Math.round(hours / 24);
     return `${days} ${days === 1 ? "day" : "days"}`;
   },
+  returning: {
+    away: (duration: string) => `${duration} away`,
+    slept: (duration: string) => `Slept ${duration}`,
+    nights: "Slept each night",
+    hungry: "Got hungry",
+    thirsty: "Got thirsty",
+    inReach: "In reach",
+    almost: "Almost open",
+    today: "Today’s three",
+    onPiece: (name: string) => `On your ${name.toLowerCase()}`,
+  },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
     /** What assistive technology says of a lesson in Play. */
