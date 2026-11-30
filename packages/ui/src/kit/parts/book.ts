@@ -18,6 +18,7 @@ export type BookEntry = {
   state: "unseen" | "seen" | "photographed";
   stars?: number;
   label: string;
+  metadata?: string;
   /** An atlas picture from the notebook. Entries can show their icon while it loads. */
   photo?: AtlasImage;
 };
@@ -30,14 +31,22 @@ export class EntryCell extends Widget {
   readonly #picture: Sprite;
   readonly #stars: readonly Sprite[];
   readonly #caption: Card;
+  readonly #paperShadow: Scrim | null;
+  readonly #paperMount: Scrim | null;
+  readonly #mounted: boolean;
   readonly #target = new Target();
   #entry: BookEntry;
   #starCount = 0;
 
-  constructor(surface: Surface, id: string, entry: BookEntry, parent: Quad | null = null, index = 0, color = GLASS.chosen) {
+  constructor(surface: Surface, id: string, entry: BookEntry, parent: Quad | null = null, index = 0, color = GLASS.chosen, mountOnPaper = false) {
     super(surface, id, parent);
     this.#entry = entry;
-    this.#frame.shadow = 0.6;
+    this.#mounted = mountOnPaper;
+    this.#paperShadow = mountOnPaper ? this.layer.add(new Scrim(0.19, 0.16, 0.12, 0.18), this.root) : null;
+    this.#paperMount = mountOnPaper ? this.layer.add(new Scrim(1, 0.998, 0.97), this.root) : null;
+    if (this.#paperShadow) this.#paperShadow.feather = 5;
+    this.#frame.visible = !mountOnPaper;
+    this.#frame.shadow = 0.42;
     this.layer.add(this.#frame, this.root);
     this.layer.add(this.#mat, this.root);
     this.#picture = this.layer.sprite(this.kit.icon(entry.icon), this.root);
@@ -45,7 +54,9 @@ export class EntryCell extends Widget {
     this.#mark = this.layer.sprite(this.kit.icon("check"), this.root);
     this.#stars = Array.from({ length: 3 }, () => this.layer.sprite(this.kit.icon("star"), this.root));
     this.#caption = this.card("caption", 1, 1, (g, w, h) => {
-      write(g, this.#entry.label, w / 2, h / 2, { size: TYPE.min, align: "center", width: w, ink: "soft" });
+      const { label, metadata } = this.#entry;
+      write(g, label, w / 2, metadata ? 9 : h / 2, { size: TYPE.min, align: "center", width: w });
+      if (metadata) write(g, metadata, w / 2, 26, { size: TYPE.min, align: "center", width: w, ink: "soft", weight: 400 });
     });
     this.#caption.hittable = false;
     this.#caption.opacity = 0;
@@ -56,35 +67,39 @@ export class EntryCell extends Widget {
   }
 
   setEntry(entry: BookEntry, color: Rgb = GLASS.chosen) {
-    if (entry.label !== this.#entry.label) this.#caption.invalidate();
+    if (entry.label !== this.#entry.label || entry.metadata !== this.#entry.metadata) this.#caption.invalidate();
     this.#entry = entry;
     const unseen = entry.state === "unseen";
     const photo = entry.state === "photographed";
-    this.#mat.visible = photo;
+    if (this.#paperShadow) this.#paperShadow.visible = !unseen;
+    if (this.#paperMount) this.#paperMount.visible = !unseen;
+    this.#mat.visible = this.#mounted ? !unseen : photo;
     this.#mat.tint(...color);
     this.#badge.visible = this.#mark.visible = photo;
-    this.#picture.image = (photo && entry.photo) || this.kit.icon(entry.icon);
-    this.#picture.tint(unseen ? 0.06 : 1, unseen ? 0.09 : 1, unseen ? 0.14 : 1);
-    this.#picture.opacity = unseen ? 0.36 : 1;
+    this.#picture.image = (!unseen && entry.photo) || this.kit.icon(entry.icon);
+    this.#picture.tint(unseen ? 0.035 : 1, unseen ? 0.07 : 1, unseen ? 0.13 : 1);
+    this.#picture.opacity = unseen ? (this.#mounted ? 0.64 : 0.36) : 1;
     this.#starCount = photo ? Math.max(1, Math.min(3, Math.trunc(entry.stars ?? 1))) : 0;
     for (let i = 0; i < this.#stars.length; i++) this.#stars[i].visible = i < this.#starCount;
-    this.#caption.visible = !photo;
+    this.#caption.visible = !photo || !!entry.metadata;
     this.restyle();
     if (this.root.w > 0) this.layout(this.root.w, this.root.h);
   }
 
   protected layout(w: number, h: number) {
-    const labelHeight = Math.min(22, h / 3);
+    const labelHeight = this.#mounted || this.#entry.metadata ? 35 : Math.min(22, h / 3);
     const tileH = Math.max(1, h - labelHeight);
-    const tileW = Math.min(w, 1.4 * tileH);
+    const tileW = this.#mounted ? Math.min(w - 6, 1.7 * tileH) : Math.min(w, 1.4 * tileH);
     const x = (w - tileW) / 2;
     this.ringRadius = Math.min(RADIUS.control, tileW / 4, tileH / 4);
     this.#frame.place(x, 0, tileW, tileH).radius = this.ringRadius;
+    if (this.#paperShadow) this.#paperShadow.place(x + 1, 3, tileW, tileH).radius = 4;
+    if (this.#paperMount) this.#paperMount.place(x, 0, tileW, tileH).radius = 4;
     const inset = Math.min(SPACE.xs, tileW / 8, tileH / 8);
     this.#mat.place(x + inset, inset, tileW - 2 * inset, tileH - 2 * inset).radius = this.ringRadius / 2;
-    const photo = this.#entry.state === "photographed" && this.#entry.photo;
+    const photo = this.#entry.state !== "unseen" && this.#entry.photo;
     const image = this.#picture.image;
-    const scale = (photo ? 0.9 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
+    const scale = (photo ? 0.9 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
     const pw = image.w * scale;
     const ph = image.h * scale;
     this.#picture.place(x + (tileW - pw) / 2, (tileH - ph) / 2, pw, ph);
@@ -96,19 +111,24 @@ export class EntryCell extends Widget {
     this.#caption.place(0, tileH, w, labelHeight);
     const star = Math.min(TYPE.body, labelHeight, w / 4);
     for (let i = 0; i < this.#starCount; i++) {
-      this.#stars[i].place((w - this.#starCount * star) / 2 + i * star, tileH + (labelHeight - star) / 2, star, star);
+      const y = this.#entry.metadata ? tileH - star : tileH + (labelHeight - star) / 2;
+      this.#stars[i].place((w - this.#starCount * star) / 2 + i * star, y, star, star);
     }
     this.#target.place(0, 0, w, h);
   }
 
   protected override restyle() {
-    const show = this.#entry.state === "unseen" || this.focused || this.hovered;
+    const show = !!this.#entry.metadata || this.#entry.state === "unseen" || this.focused || this.hovered;
     this.#caption.motion().opacity.to(show ? 1 : 0);
   }
 }
 
 export type BookSpreadOptions = {
   chapters: readonly TabItem[];
+  /** Show the chapter name and count on the paper, leaving the full rail for tabs. */
+  paperHeading?: boolean;
+  firstHeading?: string;
+  columns?: number;
   count: string;
   entries: readonly BookEntry[];
 };
@@ -118,8 +138,17 @@ function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 |
   g.beginPath();
   g.roundRect(0, 0, w, h, [edge > 0 ? 2 : r, edge < 0 ? 2 : r, edge < 0 ? 2 : r, edge > 0 ? 2 : r]);
   g.clip();
-  g.fillStyle = "#fffaf0";
+  const paper = g.createLinearGradient(0, 0, 0, h);
+  paper.addColorStop(0, "#fffdf6");
+  paper.addColorStop(1, "#fbf5e7");
+  g.fillStyle = paper;
   g.fillRect(0, 0, w, h);
+  if (edge !== 0) {
+    const outer = edge < 0 ? 0 : w - 5;
+    g.fillStyle = "rgba(149, 123, 91, 0.12)";
+    g.fillRect(outer + 1, 0, 1, h);
+    g.fillRect(outer + 4, 0, 1, h);
+  }
   g.strokeStyle = COLOR.hairline;
   g.lineWidth = 0.75;
   g.beginPath();
@@ -147,31 +176,47 @@ export class BookSpread extends Widget {
   readonly #right: Card;
   readonly #entriesLayer = new Group();
   readonly #count: LabelPill;
+  readonly #heading: Card | null;
+  readonly #wideColumns: number;
+  readonly #chapters: readonly TabItem[];
+  /** Contents of a spread whose pages are supplied by the screen. */
+  readonly paper = new Group();
   #entries: readonly BookEntry[];
   #grid: Grid;
   #wide: boolean;
+  #rows = 2;
   onEntry: ((index: number) => void) | null = null;
   onChapter: ((index: number) => void) | null = null;
 
   constructor(surface: Surface, id: string, options: BookSpreadOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
     this.#entries = options.entries;
+    this.#chapters = options.chapters;
+    this.#wideColumns = options.columns ?? 6;
     this.#wide = this.layer.width >= 540;
+    this.#rows = this.#wide ? 2 : 3;
     this.#backing.radius = RADIUS.panel;
     this.layer.add(this.#backing, this.root);
     this.#left = this.card("left", 1, 1, (g, w, h) => this.#paintPaper(g, w, h, this.#wide ? -1 : 0));
     this.#right = this.card("right", 1, 1, (g, w, h) => this.#paintPaper(g, w, h, 1));
     this.#left.hittable = this.#right.hittable = false;
     this.layer.add(this.#entriesLayer, this.root);
-    this.tabs = new Tabs(surface, `${id}:chapters`, { tabs: options.chapters, selected: 0 }, this.root);
+    this.layer.add(this.paper, this.root);
+    this.tabs = new Tabs(surface, `${id}:chapters`, { tabs: options.chapters, selected: 0, labelAbove: options.paperHeading }, this.root);
+    this.#heading = options.paperHeading ? this.card("heading", 1, 1, (g, w, h) => {
+      const chapter = this.#chapters[this.tabs.selected];
+      write(g, (this.tabs.selected === 0 && options.firstHeading) || chapter.label, SPACE.lg, h / 2, { size: w < 320 ? TYPE.label : TYPE.emphasis, width: w - 2 * SPACE.md - 70 });
+    }) : null;
+    if (this.#heading) this.#heading.hittable = false;
     this.#count = new LabelPill(this.kit, surface.owner, `${id}:count`, this.root, options.count);
     this.#count.maxWidth = 104;
     this.#count.show(true);
     this.#grid = this.#makeGrid();
     this.tabs.onChange = (index) => {
       this.#grid.turn(-this.#grid.page);
-      this.#updateEntries();
-      this.onChapter?.(index);
+      this.#heading?.invalidate();
+      if (this.onChapter) this.onChapter(index);
+      else this.#updateEntries();
     };
   }
 
@@ -201,26 +246,28 @@ export class BookSpread extends Widget {
 
   protected layout(w: number, h: number) {
     const wide = w >= 540;
+    const rows = this.#heading && h < 320 ? 1 : wide ? 2 : 3;
     let focused = -1;
-    if (wide !== this.#wide) {
+    if (wide !== this.#wide || rows !== this.#rows) {
       const current = this.surface.focus.current;
       if (current) focused = this.#grid.cells.indexOf(current);
       this.#grid.dispose();
       this.#wide = wide;
+      this.#rows = rows;
       this.#left.invalidate();
       this.#grid = this.#makeGrid();
     }
     const inset = SPACE.md;
-    const tabsWidth = Math.max(1, w - 2 * inset - this.#count.maxWidth - SPACE.sm);
+    const tabsWidth = Math.max(1, w - 2 * inset - (this.#heading ? 0 : this.#count.maxWidth + SPACE.sm));
     const columns = Math.max(1, Math.floor((tabsWidth + SPACE.sm) / (SIZE.target + SPACE.sm)));
     const tabRows = Math.max(1, Math.ceil(this.tabs.widgets.length / columns));
     const tabHeight = (wide ? SIZE.pill : SIZE.target) * tabRows + (tabRows - 1) * SPACE.sm;
     const paged = this.#grid.pages > 1;
     const bookH = Math.max(1, h - (paged ? SPACE.xl : 0));
-    const paperY = inset + tabHeight - SPACE.xs;
+    const paperY = inset + tabHeight + (this.#heading ? SPACE.xs : -SPACE.xs);
     const paperW = Math.max(1, w - 2 * inset);
     const paperH = Math.max(1, bookH - paperY - inset);
-    const gridY = paperY + SIZE.labelPill + SPACE.sm;
+    const gridY = paperY + SIZE.labelPill + (this.#heading ? SPACE.xs : SPACE.sm);
     const gridH = Math.max(1, bookH - gridY - 2 * inset);
     const rail = paged ? SIZE.target + SPACE.xs : 0;
     this.#backing.place(0, 0, w, bookH);
@@ -229,6 +276,11 @@ export class BookSpread extends Widget {
     this.#placePaper(this.#left, inset, paperY, pageW, paperH);
     if (wide) this.#placePaper(this.#right, inset + pageW, paperY, pageW, paperH);
     this.#grid.place(inset + rail, gridY, Math.max(1, paperW - 2 * rail), gridH);
+    this.paper.place(inset, gridY, paperW, gridH);
+    if (this.#heading) {
+      this.resize(this.#heading, paperW, SIZE.labelPill);
+      this.#heading.place(inset, paperY + SPACE.xs, paperW, SIZE.labelPill);
+    }
     this.tabs.placeRows(inset, inset, tabsWidth, tabHeight, columns);
     this.#placeCount(w);
     if (focused >= 0) this.#grid.focusIndex(focused);
@@ -237,14 +289,15 @@ export class BookSpread extends Widget {
   #makeGrid() {
     return new Grid(this.surface, `${this.id}:entries`, {
       count: this.#entries.length,
-      columns: this.#wide ? 6 : 2,
-      rows: this.#wide ? 2 : 3,
+      columns: this.#wide ? this.#wideColumns : 2,
+      rows: this.#rows,
       gap: SPACE.md,
       gutter: this.#wide ? SPACE.xl : 0,
       peek: false,
+      rememberFocus: !!this.#heading,
       dotsBelow: 2 * SPACE.md,
       cell: (index, parent) => {
-        const cell = new EntryCell(this.surface, `${this.id}:entry:${index}`, this.#entries[index], parent, index, this.tabs.selectedColor);
+        const cell = new EntryCell(this.surface, `${this.id}:entry:${index}`, this.#entries[index], parent, index, this.tabs.selectedColor, !!this.#heading);
         cell.onActivate = () => this.onEntry?.(index);
         return cell;
       },
@@ -267,10 +320,10 @@ export class BookSpread extends Widget {
     const cell = this.#grid.cells[0]?.root;
     const rowStride = (cell?.h ?? 0) + SPACE.md;
     const firstRule = this.#grid.root.y - this.#left.y + (cell?.y ?? 0) + rowStride - SPACE.md / 2;
-    paintPage(g, w, h, edge, firstRule, rowStride, cell ? (this.#wide ? 2 : 3) : 1);
+    paintPage(g, w, h, edge, firstRule, rowStride, cell ? this.#rows : 1);
   }
 
   #placeCount(w: number) {
-    this.#count.placeAt(w - SPACE.md - this.#count.width / 2, SPACE.md);
+    this.#count.placeAt(w - SPACE.md - this.#count.width / 2 - (this.#heading ? SPACE.sm : 0), this.#heading?.y ?? SPACE.md);
   }
 }

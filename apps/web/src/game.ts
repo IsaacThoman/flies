@@ -15,7 +15,7 @@ import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
-import { Navigator, UiLayer, sameTarget } from "@fly/ui";
+import { Kit, Navigator, UiLayer, sameTarget } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap } from "@fly/ui";
 import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
@@ -53,7 +53,7 @@ import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
 import { NOTEBOOK_KEY, merge, readNotebook } from "./notebook/notebook.ts";
 import type { Notebook } from "./notebook/notebook.ts";
-import type { SightingContext } from "./notebook/notebook.ts";
+import type { PictureRef, SightingContext } from "./notebook/notebook.ts";
 import { Witness } from "./notebook/witness.ts";
 import { inApp, inviteLink, invitedTo, newDeviceKey, newTableCode, roomsUrl, share, showInAddress, tableStart, tryProtocolReload } from "./online/invite.ts";
 import type { Shared } from "./online/invite.ts";
@@ -111,6 +111,11 @@ import { Overlay } from "./ui/overlay.ts";
 import { UiRenderer, pageCanvas } from "./ui/cards.ts";
 import { Settle } from "./ui/settle.ts";
 import { AboutScreen } from "./ui/screens/about.ts";
+import { NotebookRewards } from "./ui/notebook-rewards.ts";
+import { notebookLayout } from "./ui/screens/notebook-model.ts";
+import { NotebookScreen } from "./ui/screens/notebook.ts";
+import type { NotebookPicture } from "./ui/screens/notebook.ts";
+import { STRINGS } from "./ui/strings.ts";
 import { JournalScreen } from "./ui/screens/journal.ts";
 import { settingsScreen, settingsTab, titleScreen } from "./ui/screens/menus.ts";
 import type { MenuScreen } from "./ui/screens/menu-screen.ts";
@@ -214,6 +219,13 @@ export class Game implements Shell {
   readonly overlay = new Overlay();
   /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
   readonly ui = new UiLayer(pageCanvas);
+  readonly #uiKit = new Kit(this.ui, pageCanvas);
+  readonly #notebookRewards = new NotebookRewards(this.#uiKit);
+  readonly #rewardFly = { x: 0, y: 0, radius: 0 };
+  #notebookScreen: NotebookScreen | null = null;
+  #notebookSwipe = 0;
+  #notebookSwipeY = 0;
+  #notebookSwiped = false;
   readonly #uiRenderer = new UiRenderer(this.ui, this.overlay.texture);
   readonly #composite = uiComposite() ?? null;
   /** Something that builds its own cards and moves them each frame, before the layer's update (the dev gallery). */
@@ -512,6 +524,7 @@ export class Game implements Shell {
     // The followed fly's journal: its firsts are its own, by its record's id.
     const fly = this.remembered.get(0)!;
     this.notebook = this.#progress.notebook(fly.id);
+    this.#notebookRewards.watch(this.notebook);
     this.builder.isUnlocked = (id) => this.notebook.isUnlocked(id);
     this.photos = this.#photosFor(fly.id);
     this.#progressChanges();
@@ -729,12 +742,71 @@ export class Game implements Shell {
     if (current === "title" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
       this.titleAction(id);
       this.#transferTap = id;
-    } else (this.screens[current] as Screen).typeNow?.(hit.index, id);
+    } else if (current !== "notebook") (this.screens[current] as Screen).typeNow?.(hit.index, id);
   }
 
   /** The link to the table this device is at. */
   get tableLink(): string | null {
     return this.online && typeof location !== "undefined" ? inviteLink(location.href, this.online.code, this.#app) : null;
+  }
+
+  get notebookAlbum() { return this.photos.album; }
+  get notebookAlbumChanges() { return this.photos.journal?.changes ?? -1; }
+
+  notebookFlyName(id: string) {
+    for (let i = 0; i < MAX_OWN; i++) {
+      const fly = this.remembered.get(i);
+      if (fly?.id !== id) continue;
+      const name = fly.others.name;
+      return typeof name === "string" && name.trim() ? name : STRINGS.notebook.fly(i + 1);
+    }
+    return STRINGS.notebook.otherFly(id);
+  }
+
+  async notebookPicture(ref: PictureRef, findAlbum: boolean): Promise<NotebookPicture | null> {
+    const [album, id] = ref;
+    const progress = this.#progress;
+    if (album === this.notebookAlbum) {
+      const journal = this.journal;
+      const entry = journal?.entries.find((item) => item.id === id);
+      if (entry?.size) {
+        const url = await journal!.picture(entry);
+        if (url && progress === this.#progress) return { album, entry, url };
+      }
+    }
+    const candidates: string[] = [];
+    if (findAlbum) {
+      candidates.push(this.notebookAlbum);
+      for (let i = 0; i < MAX_OWN; i++) {
+        const fly = this.remembered.get(i);
+        if (fly) candidates.push(fly.id);
+      }
+    }
+    const picture = await progress.notebookPicture(album, id, candidates);
+    return progress === this.#progress ? picture : null;
+  }
+
+  openAlbum(picture?: NotebookPicture) {
+    this.open("journal");
+    if (picture) this.screens.journal.showReference(picture, this.notebookAlbum);
+  }
+
+  canAttachPicture(entry: Entry) {
+    const score = entry.assessment?.score.stars ?? 0;
+    return entry.kind === "photo" && entry.size > 0 && entry.assessment?.matches.some((id) => {
+      const grant = this.notebook.state.grants[id];
+      return grant && score > (grant[4]?.[1] ?? 0);
+    }) === true;
+  }
+
+  async attachPicture(entry: Entry) {
+    const photos = this.photos;
+    let kept = false;
+    for (const id of entry.assessment?.matches ?? []) {
+      if (photos !== this.photos) break;
+      if (await photos.attach(id, entry.id)) kept = true;
+    }
+    return kept;
   }
 
   /** The fly's journal, once it is open. */
@@ -1096,6 +1168,7 @@ export class Game implements Shell {
     this.eyes.layout(frame, this.#hudLayout);
     this.#layCorners(true);
     if (!first) for (const screen of Object.values(this.screens)) screen.layout(frame);
+    this.#notebookScreen?.layout(frame);
     this.#frameRoom();
     this.overlay.dirty = true;
   }
@@ -1127,6 +1200,14 @@ export class Game implements Shell {
     const fly = this.#loading ? this.#loadingLayout.fly : titleLayout(this.shape, this.#titleItems).fly;
     room.across = fly.across;
     room.low = fly.low;
+    if (!this.#loading && this.nav.current === "notebook") {
+      const layout = notebookLayout(this.shape);
+      if (layout.side) room.across = 2 * (layout.x * 0.52 / this.shape.design.width) - 1;
+      else if (!layout.wide && layout.y > 90) {
+        room.across = 0;
+        room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
+      }
+    }
     const play = playRoom(this.shape);
     room.lower = play.lower;
     room.wider = play.wider;
@@ -1273,6 +1354,7 @@ export class Game implements Shell {
       this.#witnesses.clear();
       this.#visits.length = 0;
       this.notebook = this.#progress.notebook(id);
+      this.#notebookRewards.watch(this.notebook);
       this.photos = this.#photosFor(id);
       this.#notebookArrival(this.#here);
     }
@@ -1766,7 +1848,17 @@ export class Game implements Shell {
   #entered() {
     const current = this.nav.current;
     if (current !== "online" && !this.#transferPanel) this.typing?.end();
-    if (current !== "play") this.screens[current].enter();
+    if (current === "notebook") {
+      this.#notebookScreen ??= new NotebookScreen(this.#uiKit, this);
+      this.#notebookScreen.enter();
+    } else {
+      if (current === "journal") this.#notebookScreen?.leave();
+      else if (this.#notebookScreen) {
+        this.#notebookScreen.dispose();
+        this.#notebookScreen = null;
+      }
+      if (current !== "play") this.screens[current].enter();
+    }
     this.#frameRoom();
     this.#syncCamera();
     this.#grip = this.#grip && { kind: "spent" };
@@ -1932,6 +2024,20 @@ export class Game implements Shell {
     this.kit.update(this.builder, this.#buildAim, this.hands.variant.id === "remove", this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
     this.fingerView.update(this.finger, this.#floorAt);
 
+    if (this.#notebookRewards.pending) {
+      const show = playing && !this.#loading && !this.#showEyes() && !this.#showWhy();
+      if (show) {
+        const camera = director.camera;
+        camera.updateMatrixWorld();
+        const pos = this.fly.root.position;
+        const ndc = this.#ndc.set(pos.x, pos.y, pos.z).project(camera);
+        const design = this.shape.design;
+        this.#rewardFly.x = (ndc.x + 1) * design.width / 2;
+        this.#rewardFly.y = (1 - ndc.y) * design.height / 2;
+        this.#rewardFly.radius = pixelsLong(camera, pos, FLY_LENGTH, design.height) / 2 + 12;
+      }
+      this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly);
+    }
     this.#overlay(dt);
     this.cards?.update(dt, this.time);
     this.ui.update(dt);
@@ -2412,13 +2518,25 @@ export class Game implements Shell {
     for (const press of remote.presses) {
       const screen = this.nav.current;
       if (screen === "play") this.#playPress(press.button, press.repeat);
+      else if (screen === "notebook" && press.button !== "playPause") this.#notebookScreen?.press(press.button, press.repeat);
       else if (isArrow(press.button) && !this.#ringShown) {
         // After a mouse or a finger the menus show no focus: the first arrow shows where it is, on what was last pressed.
         this.#ringShown = true;
       } else if (press.button === "playPause" && !press.repeat) {
         // Play/Pause plays, or carries on, from anywhere in the menus, as on any TV.
         this.play();
-      } else this.screens[screen].press(press.button, press.repeat);
+      } else if (screen !== "notebook") this.screens[screen].press(press.button, press.repeat);
+    }
+    if (this.nav.current === "notebook" && remote.touch.touching) {
+      this.#notebookSwipe += remote.dx;
+      this.#notebookSwipeY += remote.dy;
+      if (!this.#notebookSwiped && Math.abs(this.#notebookSwipe) > 0.4 && Math.abs(this.#notebookSwipe) > Math.abs(this.#notebookSwipeY)) {
+        this.#notebookSwiped = true;
+        this.#notebookScreen?.swipe(this.#notebookSwipe);
+      }
+    } else {
+      this.#notebookSwipe = this.#notebookSwipeY = 0;
+      this.#notebookSwiped = false;
     }
     const playing = this.nav.current === "play" && !this.wallpaper;
     if (keyboard && playing) {
@@ -2716,7 +2834,9 @@ export class Game implements Shell {
 
   /** A pointer on a menu or the About page: told in design units, with what was drawn under it. A right click is Back, anywhere. */
   #screenGesture(g: Gesture) {
-    const screen = this.screens[this.nav.current as MenuScreenId];
+    const current = this.nav.current as MenuScreenId;
+    const screen = current === "notebook" ? this.#notebookScreen : this.screens[current];
+    if (!screen) return;
     const { width, height } = this.shape.design;
     const p = this.#point;
     p.tap = false;
@@ -2736,7 +2856,7 @@ export class Game implements Shell {
       case "down":
         if (g.button === 2) {
           this.#grip = { kind: "spent" };
-          this.back();
+          if (!this.#notebookScreen?.closeDetail()) this.back();
           return;
         }
         p.hit = this.#hitAt(g.x, g.y);
@@ -3001,7 +3121,8 @@ export class Game implements Shell {
 
       return;
     }
-    const screen = this.screens[current];
+    const screen = current === "notebook" ? this.#notebookScreen : this.screens[current];
+    if (!screen) return;
     if (screen.update(dt)) overlay.dirty = true;
     overlay.redraw(dt, current, (g, hits) => {
       screen.draw(g, this.time, hits);
@@ -3039,7 +3160,7 @@ export class Game implements Shell {
     d.screen = this.#loading ? "loading" : this.nav.current;
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
-    const menu = shown === "play" ? null : (this.screens[shown] as { menu?: { focused?: { id: string } } }).menu;
+    const menu = shown === "play" || shown === "notebook" ? null : (this.screens[shown] as { menu?: { focused?: { id: string } } }).menu;
     d.focus = menu?.focused?.id ?? "";
     // Whether the menus show their focus (the remote's, the keys', a pad's): hidden while a pointer is in use.
     const semanticRing = (shown === "title" || shown === "settings" || shown === "online") && this.screens[shown].semanticFocus;
@@ -3048,6 +3169,9 @@ export class Game implements Shell {
     if (shown === "online") this.screens.online.publish(d);
     if (shown === "about") this.screens.about.publish(d);
     if (shown === "journal") this.screens.journal.publish(d);
+    if (shown === "notebook") this.#notebookScreen?.publish(d);
+    const reward = this.#notebookRewards.showing;
+    if (d.notebookReward !== reward) d.notebookReward = reward;
     // The journal: whether it is open and taking a picture, and its entries, oldest first, each a first's key (or "photo"), "+" with a picture.
     d.photos = this.photos.state;
     d.photosMs = this.photos.costMs.toFixed(1);

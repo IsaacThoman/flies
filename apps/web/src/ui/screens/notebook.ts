@@ -1,0 +1,493 @@
+import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, SIZE, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
+import type { BookEntry, Card, HitMap, Kit } from "@fly/ui";
+import type { RemoteButton } from "@fly/contracts";
+import type { Frame } from "../../display.ts";
+import type { Entry } from "../../journal/store.ts";
+import { CATALOG } from "../../notebook/catalog.ts";
+import type { NotebookEntry } from "../../notebook/catalog.ts";
+import type { Notebook, PictureRef } from "../../notebook/notebook.ts";
+import { placeInfo } from "../../places/catalog.ts";
+import { STRINGS } from "../strings.ts";
+import { NotebookDetail } from "./notebook-detail.ts";
+import { CHAPTER_ENTRIES, NOTEBOOK_TABS, bookEntry, dailyRows, entryIcon, entryPictures, notebookDate, notebookLayout, notebookStamps } from "./notebook-model.ts";
+import type { Stamp } from "./notebook-model.ts";
+import type { Point, Screen, ScreenId } from "./types.ts";
+
+const WORDS = STRINGS.notebook;
+
+export function openNotebook(shell: { open(screen: ScreenId): void }) {
+  shell.open("notebook");
+}
+
+export type NotebookPicture = { album: string; entry: Entry; url: string };
+
+export interface NotebookHost {
+  readonly shape: Frame;
+  readonly notebook: Notebook;
+  readonly notebookAlbum: string;
+  readonly notebookAlbumChanges: number;
+  readonly glyphs: unknown;
+  notebookFlyName(id: string): string;
+  notebookPicture(ref: PictureRef, findAlbum: boolean): Promise<NotebookPicture | null>;
+  openAlbum(picture?: NotebookPicture): void;
+  back(): void;
+}
+
+class StampRow extends Widget {
+  readonly #glass: Glass;
+  readonly #rule: Scrim;
+  readonly #stamp: StampEmblem;
+  readonly #label: Card;
+  readonly #target: Target;
+  #model: Stamp;
+
+  constructor(surface: Surface, parent: Group, stamp: Stamp) {
+    super(surface, `stamp:${stamp.id}`, parent);
+    this.#model = stamp;
+    this.#glass = this.layer.add(new Glass(), this.root);
+    this.#glass.radius = RADIUS.control;
+    this.#glass.shadow = 0.32;
+    this.#rule = this.layer.add(new Scrim(0.23, 0.33, 0.44, 0.16), this.root);
+    this.restyle();
+    this.#stamp = new StampEmblem(surface, `${this.id}:emblem`, { icon: stamp.icon, earned: stamp.earned, focusable: false }, this.root);
+    this.#label = this.card("name", 1, 1, (g, w, h) => {
+      write(g, this.#model.name, 0, h / 2, { size: w < 130 ? TYPE.caption : TYPE.label, width: w, ink: this.#model.earned ? "ink" : "soft" });
+    });
+    this.#label.hittable = false;
+    this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, this.id);
+    this.#target.owner = surface.owner;
+  }
+
+  set stamp(stamp: Stamp) {
+    if (this.#model.earned !== stamp.earned) {
+      this.#stamp.earned = stamp.earned;
+      this.#label.invalidate();
+    }
+    this.#model = stamp;
+  }
+
+  get stamp() { return this.#model; }
+
+  protected override restyle() {
+    if (this.#glass) this.#glass.opacity = this.hovered || this.focused ? 0.95 : 0.24;
+  }
+
+  protected layout(w: number, h: number) {
+    const d = Math.max(1, Math.min(h - 6, 48));
+    this.#glass.place(0, 0, w, h);
+    this.#rule.place(10, h + 2, w - 20, 1);
+    this.#target.place(0, 0, w, h);
+    this.#stamp.place(10, (h - d) / 2, d, d);
+    const x = d + 22;
+    const width = Math.max(1, w - x - 10);
+    this.resize(this.#label, width, h);
+    this.#label.place(x, 0, width, h);
+  }
+}
+
+type Loaded = { picture: NotebookPicture; card: Card };
+type ChapterFocus = { page: number; cell: number };
+
+export class NotebookScreen implements Screen {
+  readonly id = "notebook" as const;
+  readonly surface: Surface;
+  readonly #host: NotebookHost;
+  readonly #detail: NotebookDetail;
+  readonly #scrim: Scrim;
+  readonly #sheet: Group;
+  readonly #book: BookSpread;
+  readonly #today: Group;
+  readonly #title: Card;
+  readonly #titleGlass: Glass;
+  readonly #stampsTitle: Card;
+  readonly #emptyToday: Card;
+  #stamps: Grid;
+  #stampRows = 0;
+  readonly #back: IconBubble;
+  readonly #album: Button;
+  readonly #daily: ListRow[] = [];
+  readonly #memory = new Map<number, ChapterFocus>();
+  readonly #pictures = new Map<string, Loaded | null>();
+  #notebook: Notebook | null = null;
+  #revision = -1;
+  #albumChanges = -1;
+  #epoch = 0;
+  #tab = 0;
+  #detailId = "";
+  #detailKey = "";
+  #rows: ReturnType<typeof dailyRows> = [];
+  #entries: readonly NotebookEntry[] = [];
+  #entriesLabel = "";
+  #layout;
+  #dirty = true;
+
+  constructor(kit: Kit, host: NotebookHost) {
+    this.#host = host;
+    this.#layout = notebookLayout(host.shape);
+    this.surface = new Surface(kit, this.id);
+    this.surface.root.visible = false;
+    this.#scrim = kit.layer.add(new Scrim(0.04, 0.12, 0.19, 0.28), this.surface.content);
+    this.#sheet = kit.layer.add(new Group(), this.surface.content);
+    this.#sheet.originX = 0.5;
+    this.#titleGlass = kit.layer.add(new Glass(), this.#sheet);
+    this.#titleGlass.radius = 18;
+    this.#titleGlass.shadow = 0.4;
+    this.#title = kit.layer.card("notebook:title", 142, 36,
+      (g, w, h) => write(g, STRINGS.home.notebook, w / 2, h / 2, { size: TYPE.emphasis, width: w - 12, align: "center" }), this.#titleGlass);
+    this.#title.hittable = false;
+    this.#title.place(0, 0, 142, 36);
+    this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
+    this.#back.onActivate = () => this.#host.back();
+    this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, columns: 4 }, this.#sheet);
+    this.#book.onChapter = (tab) => this.#chapter(tab);
+    this.#book.onEntry = (index) => this.#showEntry(this.#entries[index]);
+    this.#today = kit.layer.add(new Group(), this.#book.paper);
+    this.#stampsTitle = this.#heading("stamps", WORDS.stamps);
+    this.#emptyToday = this.#heading("empty", WORDS.emptyToday, TYPE.min);
+    this.#stamps = this.#makeStamps(2);
+    this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album }, this.#sheet);
+    this.#album.onActivate = () => host.openAlbum();
+    for (let i = 0; i < 3; i++) {
+      const row = new ListRow(this.surface, `today:${i}`, { label: "", icon: "entry-unseen" }, this.#today);
+      row.group = "daily";
+      row.glass.opacity = 0.6;
+      row.onActivate = () => this.#showEntry(this.#rows[i]?.entry);
+      this.#daily.push(row);
+    }
+    this.#detail = new NotebookDetail(kit, host.shape, () => this.closeDetail());
+  }
+
+  enter() {
+    this.surface.root.visible = true;
+    this.#dirty = true;
+    this.#refresh();
+    this.layout(this.#host.shape);
+    if (!this.surface.focus.current?.focusable) {
+      const saved = this.#memory.get(this.#tab);
+      if (saved) {
+        this.#book.grid.turn(saved.page - this.#book.grid.page);
+        this.#book.grid.focusIndex(saved.cell);
+      }
+      if (!this.surface.focus.current?.focusable) this.surface.focusOn(this.#book.tabs.widgets[this.#tab]);
+    }
+    this.surface.showFocus(!!this.#host.glyphs);
+    slideIn(this.#sheet, 0, 24);
+  }
+
+  leave() {
+    if (!this.surface.root.visible) return;
+    this.#remember();
+    this.closeDetail();
+    this.surface.root.visible = false;
+    this.#epoch++;
+    this.#book.setEntries([]);
+    const layer = this.surface.kit.layer;
+    for (const loaded of this.#pictures.values()) if (loaded) layer.remove(loaded.card);
+    this.#pictures.clear();
+    this.#revision = -1;
+  }
+
+  dispose() {
+    this.leave();
+    this.surface.dispose();
+    this.#detail.surface.dispose();
+  }
+
+  closeDetail() {
+    if (!this.#detail.open) return false;
+    this.#detailId = this.#detailKey = "";
+    this.#detail.hide();
+    this.surface.showFocus(!!this.#host.glyphs);
+    return true;
+  }
+
+  layout(frame: Frame) {
+    this.#layout = notebookLayout(frame);
+    this.#detail.layout(frame);
+    if (!this.surface.root.visible) return;
+    const { x, y, w, h, header, side } = this.#layout;
+    this.#scrim.place(0, 0, frame.design.width, frame.design.height);
+    this.#scrim.opacity = side ? 0.18 : 0.34;
+    this.#sheet.place(x, y, w, h + header);
+    this.#back.place(0, 0, 36, 36);
+    const albumWidth = w < 320 ? 44 : 146;
+    this.#album.icon = "home-album";
+    this.#album.label = w < 320 ? "" : STRINGS.home.album;
+    this.#album.place(w - albumWidth, 0, albumWidth, SIZE.target);
+    this.#titleGlass.place(44, 0, 142, 36);
+    this.#book.place(0, header, w, h);
+    this.#layoutToday();
+    this.#book.grid.onPage = () => this.#loadPage();
+    this.#loadPage();
+  }
+
+  press(button: RemoteButton, repeat: boolean) {
+    if (this.#detail.open) {
+      this.#detail.press(button, repeat);
+      return;
+    }
+    if (this.surface.press(button, repeat) === "back") this.#host.back();
+    this.#remember();
+  }
+
+  point(point: Point) {
+    if (this.#detail.open) {
+      this.#detail.point(point);
+      return;
+    }
+    if (point.type === "hover") this.surface.showFocus(false);
+    if (point.type === "down" && point.hit?.id) {
+      const widget = this.surface.widgets.get(point.hit.id);
+      if (widget?.focusable && this.surface.focus.items.includes(widget)) this.surface.focusOn(widget);
+    }
+    this.surface.point(point);
+    this.#remember();
+  }
+
+  swipe(dx: number) {
+    if (this.#detail.open) return;
+    const grid = this.#tab === 0 ? this.#stamps : this.#book.grid;
+    if (grid.turn(dx > 0 ? 1 : -1)) this.#remember();
+  }
+
+  update(dt: number) {
+    if (!this.surface.root.visible) return false;
+    this.#refresh();
+    this.surface.update(dt);
+    if (this.#detail.open) this.#detail.surface.update(dt);
+    const dirty = this.#dirty;
+    this.#dirty = false;
+    return dirty;
+  }
+
+  draw(_g: CanvasRenderingContext2D, _t: number, _hits: HitMap) {}
+
+  publish(data: DOMStringMap) {
+    data.notebookChapter = NOTEBOOK_TABS[this.#tab].id;
+    data.notebookPage = String((this.#tab === 0 ? this.#stamps : this.#book.grid).page);
+    data.notebookFocus = (this.#detail.open ? this.#detail.surface : this.surface).focus.current?.id ?? "";
+    data.notebookDetail = this.#detailId;
+    data.notebookDetailState = this.#detailKey;
+    if (data.notebookEntries !== this.#entriesLabel) data.notebookEntries = this.#entriesLabel;
+  }
+
+  #heading(id: string, text: string, size: number = TYPE.label) {
+    const card = this.surface.kit.layer.card(`notebook:${id}`, 1, 1, (g, w, h) =>
+      write(g, text, 0, h / 2, { size, width: w }), this.#today);
+    card.hittable = false;
+    return card;
+  }
+
+  #makeStamps(rows: number) {
+    const stamps = notebookStamps(this.#host.notebook.state);
+    this.#stampRows = rows;
+    return new Grid(this.surface, "stamps", {
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true,
+      cell: (index, parent) => {
+        const row = new StampRow(this.surface, parent, stamps[index]);
+        row.onActivate = () => this.#showStamp(row.stamp);
+        return row;
+      },
+    }, this.#today);
+  }
+
+  #layoutToday() {
+    const layer = this.surface.kit.layer;
+    const { w, h } = this.#book.paper;
+    const wide = this.#layout.wide || w >= h * 1.45 && w >= 360;
+    const half = wide ? w / 2 : w;
+    const rowH = h < 300 ? 36 : 44;
+    const step = rowH + (h < 260 ? 4 : 6);
+    const titleH = h < 260 ? 22 : 29;
+    const stampY = wide ? 0 : 3 * step + 6;
+    const stampX = wide ? half + 10 : 0;
+    const stampTop = stampY + (wide ? 0 : titleH);
+    const available = h - stampTop - 14;
+    const rows = available >= 206 ? 4 : 2;
+    if (rows !== this.#stampRows) {
+      const current = this.surface.focus.current;
+      const index = current ? this.#stamps.cells.indexOf(current) : -1;
+      this.#stamps.dispose();
+      this.#stamps = this.#makeStamps(rows);
+      this.#stamps.focusIndex(index);
+    }
+    const place = (card: Card, x: number, y: number, width: number, height: number) => {
+      layer.resizeCard(card, width, height);
+      card.place(x, y, width, height);
+    };
+    place(this.#stampsTitle, stampX + 16, stampY - (wide ? titleH : 0), half - 40, titleH);
+    place(this.#emptyToday, 16, 8, half - 32, rowH);
+    for (let i = 0; i < this.#daily.length; i++) {
+      this.#daily[i].place(16, i * step, half - 32, rowH);
+    }
+    const stampH = Math.min(rows * step + 15, Math.max(52, available));
+    this.#stamps.place(stampX + 40, stampTop, Math.max(1, half - 82), stampH);
+  }
+
+  #remember() {
+    if (this.#tab === 0) return;
+    const grid = this.#book.grid;
+    const focus = this.surface.focus.current;
+    const last = this.#memory.get(this.#tab);
+    const cell = focus ? grid.cells.indexOf(focus) : -1;
+    if (cell >= 0 || !last || last.page !== grid.page) this.#memory.set(this.#tab, { page: grid.page, cell });
+  }
+
+  #chapter(tab: number) {
+    this.#tab = tab;
+    this.#entries = CHAPTER_ENTRIES[tab];
+    this.#today.visible = tab === 0;
+    this.#book.grid.root.visible = tab !== 0;
+    this.#setEntries();
+    const saved = this.#memory.get(tab);
+    if (saved) this.#book.grid.turn(saved.page - this.#book.grid.page);
+    if (saved && saved.cell >= 0) {
+      const focus = this.surface.focus.current;
+      this.#book.grid.focusIndex(saved.cell);
+      if (focus?.focusable) this.surface.focusOn(focus);
+    }
+    if (!tab) this.#layoutToday();
+    this.#loadPage();
+  }
+
+  #refresh() {
+    const notebook = this.#host.notebook;
+    const album = this.#host.notebookAlbumChanges;
+    if (notebook === this.#notebook && notebook.revision === this.#revision && album === this.#albumChanges) return;
+    if (this.#notebook && this.#notebook !== notebook) {
+      this.leave();
+      this.surface.root.visible = true;
+      this.#memory.clear();
+      this.#book.tabs.selected = 0;
+    }
+    if (album !== this.#albumChanges) {
+      for (const [key, value] of this.#pictures) if (!value) this.#pictures.delete(key);
+    }
+    this.#notebook = notebook;
+    this.#revision = notebook.revision;
+    this.#albumChanges = album;
+    this.#rows = dailyRows(notebook.state);
+    this.#emptyToday.visible = this.#rows.length === 0;
+    for (let i = 0; i < this.#daily.length; i++) {
+      const row = this.#daily[i];
+      const today = this.#rows[i];
+      row.root.visible = !!today;
+      if (!today) continue;
+      row.label = today.entry.name;
+      row.value = today.checked ? "✓" : "";
+      row.icon = entryIcon(today.entry);
+    }
+    const stamps = notebookStamps(notebook.state);
+    for (let i = 0; i < stamps.length; i++) (this.#stamps.cells[i] as StampRow).stamp = stamps[i];
+    this.#setEntries();
+    this.#loadPage();
+  }
+
+  #setEntries() {
+    const notebook = this.#host.notebook;
+    this.#entriesLabel = this.#entries.map(({ id }) => `${id}=${bookEntryState(notebook, id)}`).join(" ");
+    this.#book.setEntries(this.#entries.map((entry): BookEntry => {
+      const grant = notebook.state.grants[entry.id];
+      const row = bookEntry(entry, grant, (id) => this.#host.notebookFlyName(id));
+      const picture = grant && this.#kept(entry.id);
+      if (picture) row.photo = picture.card.image;
+      return row;
+    }), WORDS.count(notebook.count, CATALOG.length));
+    this.#book.grid.root.visible = this.#tab > 0;
+    this.#book.grid.onPage = () => this.#loadPage();
+  }
+
+  #key(ref: PictureRef, search: boolean) { return `${search ? "*" : ref[0]}/${ref[1]}`; }
+
+  #kept(entry: string) {
+    const grant = this.#host.notebook.state.grants[entry];
+    if (!grant) return null;
+    const refs = entryPictures(grant, this.#host.notebookAlbum);
+    for (const ref of refs) {
+      const loaded = this.#pictures.get(this.#key(ref, grant[4]?.[0] === ref[1]));
+      if (loaded) return loaded;
+    }
+    return null;
+  }
+
+  #loadPage() {
+    const { grid } = this.#book;
+    for (let i = grid.page * grid.perPage; i < Math.min(this.#entries.length, (grid.page + 1) * grid.perPage); i++) {
+      const id = this.#entries[i].id;
+      const grant = this.#host.notebook.state.grants[id];
+      if (!grant) continue;
+      for (const ref of entryPictures(grant, this.#host.notebookAlbum)) this.#request(ref, grant[4]?.[0] === ref[1]);
+    }
+  }
+
+  #request(ref: PictureRef, search: boolean) {
+    const key = this.#key(ref, search);
+    if (this.#pictures.has(key)) return;
+    this.#pictures.set(key, null);
+    const epoch = this.#epoch;
+    void this.#host.notebookPicture(ref, search).then((picture) => {
+      if (!picture || epoch !== this.#epoch) return;
+      const image = new Image();
+      image.onload = () => {
+        if (epoch !== this.#epoch || this.#pictures.get(key)) return;
+        const scale = Math.min(1, 224 / Math.max(picture.entry.w, picture.entry.h));
+        const card = this.surface.kit.layer.card(`notebook:picture:${key}`, picture.entry.w * scale, picture.entry.h * scale,
+          (g, w, h) => g.drawImage(image, 0, 0, w, h), this.surface.root);
+        card.visible = false;
+        this.#pictures.delete(key);
+        this.#pictures.set(key, { picture, card });
+        this.#trimPictures();
+        this.#setEntries();
+        if (this.#detailKey === "seen" || this.#detailKey === "photographed") this.#detailPicture(this.#detailId);
+      };
+      image.src = picture.url;
+    }).catch(() => {});
+  }
+
+  #trimPictures() {
+    let count = 0;
+    for (const loaded of this.#pictures.values()) if (loaded) count++;
+    if (count <= 20) return;
+    for (const [key, loaded] of this.#pictures) {
+      if (!loaded || loaded === this.#kept(this.#detailId)) continue;
+      this.surface.kit.layer.remove(loaded.card);
+      this.#pictures.delete(key);
+      break;
+    }
+  }
+
+  #showEntry(entry?: NotebookEntry) {
+    if (!entry) return;
+    this.#detailId = entry.id;
+    const grant = this.#host.notebook.state.grants[entry.id];
+    this.#detailKey = bookEntryState(this.#host.notebook, entry.id);
+    this.#detail.show(grant ? {
+      title: entry.name, icon: entryIcon(entry), stars: grant[4]?.[1],
+      facts: [notebookDate(grant[0]), placeInfo(grant[2]).name, this.#host.notebookFlyName(grant[1])],
+    } : {
+      title: WORDS.unseen, icon: entryIcon(entry), silhouette: true, note: entry.hint,
+    }, this.surface.showingFocus);
+    if (!grant) return;
+    this.#detailPicture(entry.id);
+    for (const ref of entryPictures(grant, this.#host.notebookAlbum)) this.#request(ref, grant[4]?.[0] === ref[1]);
+  }
+
+  #detailPicture(id: string) {
+    const loaded = this.#kept(id);
+    if (loaded) this.#detail.picture(loaded.card.image, () => this.#host.openAlbum(loaded.picture));
+  }
+
+  #showStamp(stamp: Stamp) {
+    this.#detailId = stamp.id;
+    this.#detailKey = stamp.earned ? "earned" : "unearned";
+    this.#detail.show({
+      title: stamp.name, icon: stamp.icon, stamp: stamp.earned,
+      note: stamp.rule,
+    }, this.surface.showingFocus);
+  }
+}
+
+function bookEntryState(notebook: Notebook, id: string) {
+  const grant = notebook.state.grants[id];
+  return grant?.[4] ? "photographed" : grant ? "seen" : "unseen";
+}

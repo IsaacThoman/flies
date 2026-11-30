@@ -19,6 +19,8 @@ export type GridOptions = {
   peek?: boolean;
   /** Places the paging dots this far below the grid, without shortening its rows. */
   dotsBelow?: number;
+  /** Remembers the last focused cell on each page independently. */
+  rememberFocus?: boolean;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
@@ -65,6 +67,8 @@ export class Grid extends Widget {
     this.#next = this.#chevron(1);
     this.setCount(options.count);
   }
+
+  get perPage() { return this.#perPage; }
 
   get page() {
     return this.#page;
@@ -119,7 +123,7 @@ export class Grid extends Widget {
     if (!this.#turnTo(this.#page + delta)) return false;
     if (index >= 0) {
       const last = Math.min(this.#perPage - 1, this.#cells.length - 1 - this.#page * this.#perPage);
-      this.surface.focusOn(this.#nearest(Math.min(index % this.#perPage, last)));
+      this.surface.focusOn(this.#remembered() ?? this.#nearest(Math.min(index % this.#perPage, last)));
     }
     this.onPage?.(this.#page);
     return true;
@@ -143,7 +147,7 @@ export class Grid extends Widget {
     if (slot % columns !== (right ? columns - 1 : 0)) return null;
     if (!this.#turnTo(this.#page + (right ? 1 : -1))) return null;
     const row = Math.floor(slot / columns);
-    const next = this.#nearest(row * columns + (right ? 0 : columns - 1));
+    const next = this.#remembered() ?? this.#nearest(row * columns + (right ? 0 : columns - 1));
     this.onPage?.(this.#page);
     return next;
   }
@@ -285,8 +289,14 @@ export class Grid extends Widget {
     return nearest;
   }
 
+  #remembered() {
+    if (!this.#options.rememberFocus) return undefined;
+    const widget = this.surface.focus.remembered(`${this.id}:${this.#page}`);
+    return widget?.focusable ? widget : undefined;
+  }
+
   #wire(cell: Widget, page: number) {
-    cell.group = this.id;
+    cell.group = this.#options.rememberFocus ? `${this.id}:${page}` : this.id;
     const prototype: object = Object.getPrototypeOf(cell);
     Object.defineProperty(cell, "focusable", {
       get: () => page === this.#page && Reflect.get(prototype, "focusable", cell) === true,

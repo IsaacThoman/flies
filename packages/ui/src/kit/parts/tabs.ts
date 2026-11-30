@@ -8,7 +8,7 @@ import type { Surface } from "../widget.ts";
 import { LabelPill } from "./pill.ts";
 
 export type TabItem = { id: string; icon: IconId; label: string; color?: Rgb | `#${string}` };
-export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean };
+export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelAbove?: boolean };
 
 function colorOf(color: TabItem["color"]): Rgb {
   if (typeof color !== "string") return color ?? GLASS.chosen;
@@ -25,11 +25,14 @@ class Tab extends Widget {
   readonly #label: LabelPill;
   readonly #target = new Target();
   readonly color: Rgb;
+  #chosen = false;
+  readonly #labelAbove: boolean;
   onFocusStyle: (() => void) | null = null;
 
-  constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad) {
+  constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad, labelAbove = false) {
     super(surface, id, parent);
     this.group = group;
+    this.#labelAbove = labelAbove;
     this.color = colorOf(item.color);
     const accent = item.color ? this.color : colorOf(COLOR.inkSoft);
     this.#rim = this.layer.add(new Scrim(...accent, 0.5), this.root);
@@ -46,6 +49,8 @@ class Tab extends Widget {
   }
 
   choose(on: boolean) {
+    this.#chosen = on;
+    this.#showLabel();
     this.#rim.visible = this.#underline.visible = on;
     this.#glass.shadow = on ? 1.2 : 0.55;
     this.root.motion().dy.to(on ? -SPACE.xs : 0);
@@ -62,12 +67,15 @@ class Tab extends Widget {
     const mark = Math.min(2 * SPACE.sm, w / 3);
     this.#underline.place((w - mark) / 2, h - SPACE.xs - 2, mark, 2).radius = 1;
     this.#target.place(0, 0, w, h);
-    this.#label.placeAt(w / 2, h + SPACE.sm);
+    this.#label.placeAt(w / 2, this.#labelAbove ? -32 : h + SPACE.sm);
   }
 
   protected override restyle() {
-    this.#label.show(this.enabled && (this.focused || this.hovered));
+    this.#showLabel();
     this.onFocusStyle?.();
+  }
+  #showLabel() {
+    this.#label.show(this.enabled && (!this.#labelAbove || !this.#chosen) && (this.focused || this.hovered));
   }
 }
 
@@ -80,7 +88,7 @@ export class Tabs extends Widget {
 
   constructor(surface: Surface, id: string, options: TabsOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
-    this.#tabs = options.tabs.map((item, index) => new Tab(surface, `${id}:${item.id}`, id, item, index, this.root));
+    this.#tabs = options.tabs.map((item, index) => new Tab(surface, `${id}:${item.id}`, id, item, index, this.root, options.labelAbove));
     this.widgets = this.#tabs;
     this.#selected = this.#index(options.selected);
     for (let index = 0; index < this.#tabs.length; index++) {

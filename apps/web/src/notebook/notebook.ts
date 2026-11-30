@@ -146,7 +146,7 @@ function load(saved: Record<string, unknown> | null, seed: string): MutableDocum
     for (const key of Object.keys(saved.dailyProgress).sort()) {
       const mask = (saved.dailyProgress as Record<string, unknown>)[key];
       const [date, ...entries] = key.split("/");
-      if (DATE.test(date) && entries.length === 3 && entries.every(isID) && typeof mask === "number" && Number.isInteger(mask) && mask >= 1 && mask <= ALL_SIGHTINGS) {
+      if (DATE.test(date) && entries.length > 0 && entries.length <= 3 && entries.every(isID) && typeof mask === "number" && Number.isInteger(mask) && mask >= 1 && mask < (1 << entries.length)) {
         doc.dailyProgress[key] = mask;
       }
     }
@@ -294,11 +294,28 @@ export function pickSightings(doc: NotebookDocument, date: string, context: Sigh
   ).map(({ id }) => ({ id, rank: rank(key + id) })).sort((a, b) => a.rank - b.rank || compare(a.id, b.id)).slice(0, 3).map(({ id }) => id);
 }
 
+/** The assignment's bits are independent of a merged grant's earliest timestamp. */
+export function sightedToday(doc: NotebookDocument, id: string) {
+  const today = doc.today;
+  if (!today?.entries.includes(id)) return false;
+  if (doc.stamps.includes(`day:${today.date}`)) {
+    const at = doc.grants[id]?.[0];
+    return at !== undefined && at >= today.at && at < today.endsAt;
+  }
+  const entries = [...today.entries].sort();
+  const progress = doc.dailyProgress[`${today.date}/${entries.join("/")}`] ?? 0;
+  return (progress & (1 << entries.indexOf(id))) !== 0;
+}
+
+export type NotebookReward = { kind: "sighting" | "stamp" | "unlock"; id: string };
+
 export class Notebook {
   readonly #store: Storage | null;
   readonly #onSave: ((document: string) => boolean | Promise<boolean>) | undefined;
   readonly #doc: MutableDocument;
   readonly #listeners = new Set<(id: string) => void>();
+  readonly #rewards = new Set<(reward: NotebookReward) => void>();
+  #revision = 0;
   readonly #photographs = new Set<(change: PhotographChange) => void>();
   readonly #unlocked = new Set<string>();
   #count = 0;
@@ -328,6 +345,7 @@ export class Notebook {
     previous.clear();
     for (const id of this.#doc.unlocks) previous.add(id);
     this.#trackLatest();
+    this.#revision++;
     for (const id of unlocked) for (const listener of this.#listeners) listener(id);
   }
 
@@ -342,6 +360,7 @@ export class Notebook {
   }
 
   get state(): NotebookDocument { return this.#doc; }
+  get revision() { return this.#revision; }
   get count() { return this.#count; }
   get latest() { return this.#latest; }
   get todayText() { return this.#todayText; }
@@ -352,6 +371,12 @@ export class Notebook {
   onUnlock(listener: (id: string) => void) {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
+  }
+
+  /** Only live witnesses earn a celebration on this device. */
+  onReward(listener: (reward: NotebookReward) => void) {
+    this.#rewards.add(listener);
+    return () => this.#rewards.delete(listener);
   }
 
   /** Only the first selection each local date is kept, including across launches and place changes. */
@@ -369,10 +394,16 @@ export class Notebook {
 
   grant(id: string, at: number, fly: string, place: PlaceId, picture?: PictureRef): boolean {
     if (this.#doc.grants[id] || !ENTRY_BY_ID[id]) return false;
+    const { stamps, unlocks } = this.#doc;
     this.#doc.grants[id] = makeGrant(at, fly, place, picture);
     this.#markSighting(id, at);
     this.#noteLatest(id, at);
     this.#derive();
+    if (this.#rewards.size) {
+      this.#reward("sighting", id);
+      for (const stamp of this.#doc.stamps) if (!stamps.includes(stamp)) this.#reward("stamp", stamp);
+      for (const unlock of this.#doc.unlocks) if (!unlocks.includes(unlock)) this.#reward("unlock", unlock);
+    }
     return true;
   }
 
@@ -456,7 +487,10 @@ export class Notebook {
     this.#doc.grants[id] = next;
     const finish = (kept: boolean) => {
       if (!kept) {
-        if (this.#doc.grants[id] === next) this.#doc.grants[id] = grant;
+        if (this.#doc.grants[id] === next) {
+          this.#doc.grants[id] = grant;
+          this.#revision++;
+        }
         return false;
       }
       if (this.#doc.grants[id][4]?.[0] !== picture) return false;
@@ -489,7 +523,7 @@ export class Notebook {
 
   #markSighting(id: string, at: number) {
     const today = this.#doc.today;
-    if (today?.entries.length !== 3 || at < today.at || at >= today.endsAt || !today.entries.includes(id)) return;
+    if (!today || at < today.at || at >= today.endsAt || !today.entries.includes(id)) return;
     const entries = [...today.entries].sort();
     const key = `${today.date}/${entries.join("/")}`;
     this.#doc.dailyProgress[key] = (this.#doc.dailyProgress[key] ?? 0) | (1 << entries.indexOf(id));
@@ -511,7 +545,12 @@ export class Notebook {
     for (const id of unlocked) for (const listener of this.#listeners) listener(id);
   }
 
+  #reward(kind: NotebookReward["kind"], id: string) {
+    for (const listener of this.#rewards) listener({ kind, id });
+  }
+
   #save() {
+    this.#revision++;
     if (!this.#store && !this.#onSave) return true;
     // An ID alone refers to that fly's album. A companion's picture taken for
     // the followed fly's journal also needs the album's record ID.

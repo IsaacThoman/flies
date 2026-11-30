@@ -1,0 +1,180 @@
+import { Button, COLOR, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, paragraph, slideIn, write } from "@fly/ui";
+import type { AtlasImage, Kit, KitPoint, IconId, Sprite } from "@fly/ui";
+import type { RemoteButton } from "@fly/contracts";
+import type { Frame } from "../../display.ts";
+import { safeRect } from "../layout.ts";
+import { STRINGS } from "../strings.ts";
+
+export type Detail = {
+  title: string;
+  icon: IconId;
+  silhouette?: boolean;
+  stamp?: boolean;
+  note?: string;
+  facts?: readonly string[];
+  stars?: number;
+};
+
+export class NotebookDetail {
+  readonly surface: Surface;
+  readonly #scrim: Scrim;
+  readonly #sheet: Group;
+  readonly #picture: Sprite;
+  readonly #print: Group;
+  readonly #mat: Scrim;
+  readonly #shadow: Scrim;
+  readonly #stars: Sprite[];
+  readonly #paper;
+  readonly #close: Button;
+  readonly #album: Button;
+  #frame: Frame;
+  #detail: Detail | null = null;
+  #openPhoto: (() => void) | null = null;
+  #stamp: StampEmblem | null = null;
+
+  constructor(kit: Kit, frame: Frame, close: () => void) {
+    this.#frame = frame;
+    this.surface = new Surface(kit, "notebook");
+    this.surface.root.visible = false;
+    this.#scrim = kit.layer.add(new Scrim(0.04, 0.12, 0.19, 0.38), this.surface.content);
+    this.#sheet = kit.layer.add(new Group(), this.surface.content);
+    this.#sheet.originX = 0.5;
+    const backing = kit.layer.add(new Glass(), this.#sheet);
+    backing.radius = RADIUS.panel;
+    backing.shadow = 1.2;
+    this.#paper = kit.layer.card("notebook:detail", 1, 1, (g, w, h) => this.#paint(g, w, h), backing);
+    this.#paper.hittable = false;
+    this.#print = kit.layer.add(new Group(), this.#sheet);
+    this.#shadow = kit.layer.add(new Scrim(0.24, 0.22, 0.18, 0.29), this.#print);
+    this.#shadow.feather = 5;
+    this.#mat = kit.layer.add(new Scrim(1, 1, 0.977), this.#print);
+    this.#picture = kit.layer.sprite(kit.icon("entry-unseen"), this.#print);
+    this.#stars = Array.from({ length: 3 }, () => kit.layer.sprite(kit.icon("star"), this.#sheet));
+    this.#close = new Button(this.surface, "detail:close", { icon: "close" }, this.#sheet);
+    this.#close.onActivate = close;
+    this.#album = new Button(this.surface, "detail:album", {
+      label: STRINGS.home.album, icon: "home-album", primary: true,
+    }, this.#sheet);
+    this.#album.onActivate = () => this.#openPhoto?.();
+  }
+
+  get open() { return this.#detail !== null; }
+
+  show(detail: Detail, showFocus: boolean) {
+    this.#detail = detail;
+    this.#openPhoto = null;
+    this.#album.root.visible = false;
+    this.#picture.image = this.surface.kit.icon(detail.icon);
+    this.#shadow.visible = this.#mat.visible = false;
+    const shade = detail.silhouette ? 0.1 : 1;
+    this.#picture.tint(shade, shade, shade);
+    this.#picture.opacity = detail.silhouette ? 0.65 : 1;
+    this.#picture.visible = detail.stamp === undefined;
+    if (this.#stamp) this.surface.drop(this.#stamp);
+    this.#stamp = detail.stamp === undefined ? null : new StampEmblem(this.surface, "detail:stamp",
+      { icon: detail.icon, earned: detail.stamp, focusable: false }, this.#print);
+    this.#paper.invalidate();
+    this.surface.root.visible = true;
+    this.surface.kit.layer.raise(this.surface.root);
+    this.layout(this.#frame);
+    this.surface.focusOn(this.#close);
+    this.surface.showFocus(showFocus);
+    slideIn(this.#sheet, 0, 36);
+  }
+
+  picture(image: AtlasImage, openPhoto: () => void) {
+    this.#picture.image = image;
+    this.#shadow.visible = this.#mat.visible = true;
+    this.#picture.tint(1, 1, 1);
+    this.#picture.opacity = 1;
+    this.#openPhoto = openPhoto;
+    this.#album.root.visible = true;
+    this.layout(this.#frame);
+  }
+
+  hide() {
+    this.#detail = null;
+    this.#openPhoto = null;
+    this.surface.root.visible = false;
+    if (this.#stamp) this.surface.drop(this.#stamp);
+    this.#stamp = null;
+  }
+
+  press(button: RemoteButton, repeat: boolean) {
+    if (this.surface.press(button, repeat) === "back") this.#close.onActivate?.(0);
+  }
+
+  point(point: KitPoint) {
+    this.surface.point(point);
+  }
+
+  layout(frame: Frame) {
+    this.#frame = frame;
+    if (!this.open) return;
+    const safe = safeRect(frame);
+    const layer = this.surface.kit.layer;
+    const wide = safe.w >= 510;
+    const w = Math.max(1, Math.min(wide ? 550 : 360, safe.w - 24));
+    const h = Math.max(1, Math.min(wide ? 308 : 420, safe.h - 20));
+    this.#scrim.place(0, 0, frame.design.width, frame.design.height);
+    this.#sheet.place(safe.x + (safe.w - w) / 2, safe.y + (safe.h - h) * (wide ? 0.5 : 0.78), w, h);
+    const backing = this.#paper.parent!;
+    backing.place(0, 0, w, h);
+    layer.resizeCard(this.#paper, w - 4, h - 4);
+    this.#paper.place(2, 2, w - 4, h - 4);
+    const width = wide ? w * 0.45 : w - 52;
+    const height = wide ? h - 100 : h * 0.41;
+    const image = this.#picture.image;
+    const scale = Math.min(width / image.w, height / image.h, this.#openPhoto ? Infinity : 1.75);
+    const cx = wide ? w * 0.257 : w / 2;
+    const cy = wide ? (h - 63) / 2 : height / 2 + 20;
+    const pw = image.w * scale;
+    const ph = image.h * scale;
+    this.#print.place(cx - pw / 2, cy - ph / 2, pw, ph);
+    this.#print.rotation = this.#openPhoto ? -0.035 : 0;
+    this.#picture.place(0, 0, pw, ph);
+    this.#stamp?.place(0, 0, pw, ph);
+    this.#mat.place(-7, -7, pw + 14, ph + 19).radius = 2;
+    this.#shadow.place(-7, -4, pw + 14, ph + 19).radius = 2;
+    const stars = this.#detail?.stars ?? 0;
+    for (let i = 0; i < this.#stars.length; i++) {
+      this.#stars[i].visible = i < stars;
+      this.#stars[i].place(cx + 19 * (i - stars / 2), cy + height / 2 + 2, 19, 19);
+    }
+    const y = h - SIZE.pill - SPACE.lg;
+    const two = this.#album.root.visible;
+    const closeW = SIZE.pill;
+    const albumW = Math.min(154, w - closeW - 3 * SPACE.sm);
+    const gap = SPACE.lg;
+    const x = two ? (w - closeW - gap - albumW) / 2 : (w - closeW) / 2;
+    this.#close.place(x, y, closeW, SIZE.pill);
+    if (two) this.#album.place(x + closeW + gap, y, albumW, SIZE.pill);
+  }
+
+  #paint(g: CanvasRenderingContext2D, w: number, h: number) {
+    const detail = this.#detail;
+    if (!detail) return;
+    g.beginPath();
+    g.roundRect(0, 0, w, h, RADIUS.panel - 2);
+    g.clip();
+    g.fillStyle = COLOR.paper;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = COLOR.hairline;
+    g.beginPath();
+    for (let y = 24; y < h - 64; y += 22) {
+      g.moveTo(16, y + 0.5);
+      g.lineTo(w - 16, y + 0.5);
+    }
+    g.stroke();
+    const wide = this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
+    const x = wide ? w * 0.73 : w / 2;
+    const y = wide ? (detail.facts ? 65 : h * 0.32) : h * 0.53;
+    const width = wide ? w * 0.46 : w - 36;
+    const size = wide ? TYPE.heading : TYPE.emphasis;
+    const titleH = paragraph(g, detail.title, x, y, width, { size, align: "center", lines: 2, leading: 1.1 });
+    if (detail.note) paragraph(g, detail.note, x, y + titleH / 2 + 34, width,
+      { size: TYPE.label, align: "center", lines: 4, ink: "soft", weight: 400 });
+    detail.facts?.forEach((fact, i) => write(g, fact, x, y + titleH / 2 + 18 + i * 26,
+      { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 }));
+  }
+}

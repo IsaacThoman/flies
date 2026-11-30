@@ -10,6 +10,7 @@ import type { RemoteButton } from "@fly/contracts";
 import { INK, INK_SOFT, bubbleRing, drawGlyph, font, glassPanel, iconButton, orb, pill, roundedRect, text } from "@fly/ui";
 import type { Glyph, HitMap } from "@fly/ui";
 import type { Frame } from "../../display.ts";
+import type { NotebookPicture } from "./notebook.ts";
 import type { Entry, Journal } from "../../journal/store.ts";
 import { PLACES } from "../../places/catalog.ts";
 import { drawToolIcon } from "../../tools/view.ts";
@@ -17,8 +18,9 @@ import { backButton, fitPane } from "../layout.ts";
 import type { Rect } from "../layout.ts";
 import { SCREEN_HITS } from "./types.ts";
 import type { Point, Screen, Shell } from "./types.ts";
+import { STRINGS } from "../strings.ts";
 
-export const JOURNAL_HITS = { cell: "cell", prev: "prev", next: "next", save: "save", remove: "remove" } as const;
+export const JOURNAL_HITS = { cell: "cell", prev: "prev", next: "next", save: "save", attach: "attach", remove: "remove" } as const;
 
 /** Where the grid's pictures go in the pane: how many across, each picture's size, and a row's height with its caption. */
 export type JournalGrid = { x: number; y: number; w: number; h: number; columns: number; rows: number; cellW: number; cellH: number; rowH: number; gap: number };
@@ -198,6 +200,8 @@ const OPEN_BARE_HINTS: readonly Glyph[] = ["leftRight", "back"];
 /** Pictures decoded and kept for drawing, at most: the rest are decoded again when they come into view. */
 const DECODED = 48;
 
+type PictureAction = "attach" | "save" | "remove";
+
 type Loaded = { image: HTMLImageElement | null; ready: boolean; used: number };
 
 export class JournalScreen implements Screen {
@@ -210,6 +214,7 @@ export class JournalScreen implements Screen {
   #seenJournal: Journal | null = null;
   #seen = -1;
   #focus = 0;
+  #reference: NotebookPicture | null = null;
   /** The first row shown. */
   #top = 0;
   /** The picture open big, by its place in the list, or -1 for the grid. */
@@ -235,9 +240,24 @@ export class JournalScreen implements Screen {
   }
 
   enter() {
+    this.#reference = null;
     this.#open = -1;
     this.#action = -1;
     this.#refresh(true);
+    this.#dirty = true;
+  }
+
+  showReference(picture: NotebookPicture, currentAlbum: string) {
+    const index = picture.album === currentAlbum ? this.#entries.findIndex((entry) => entry.id === picture.entry.id) : -1;
+    if (index >= 0) this.#show(index);
+    else {
+      this.#reference = picture;
+      this.#entries = [picture.entry];
+      this.#images.clear();
+      this.#seen = -1;
+      this.#top = 0;
+      this.#show(0);
+    }
     this.#dirty = true;
   }
 
@@ -254,6 +274,7 @@ export class JournalScreen implements Screen {
 
   /** The entries as the journal has them now, newest first, keeping the focus on the same one where it can. */
   #refresh(force = false) {
+    if (this.#reference) return;
     const journal = this.#journal;
     const changes = journal?.changes ?? -1;
     const switched = journal !== this.#seenJournal;
@@ -295,10 +316,11 @@ export class JournalScreen implements Screen {
     this.#top = Math.max(0, Math.min(last, this.#top));
   }
 
-  #actions(): ("save" | "remove")[] {
+  #actions(): PictureAction[] {
     const entry = this.#entries[this.#open];
-    if (!entry) return [];
-    const actions: ("save" | "remove")[] = [];
+    if (!entry || this.#reference) return [];
+    const actions: PictureAction[] = [];
+    if (this.#shell.canAttachPicture?.(entry) || this.#handed === "attached" || this.#handed === "attachFailed") actions.push("attach");
     if (this.#shell.canSavePictures && entry.size) actions.push("save");
     if (entry.kind === "photo") actions.push("remove");
     return actions;
@@ -352,7 +374,7 @@ export class JournalScreen implements Screen {
         this.#focus = hit.index;
         this.#show(hit.index);
       } else if (hit?.kind === JOURNAL_HITS.prev || hit?.kind === JOURNAL_HITS.next) this.#show(this.#open + (hit.kind === JOURNAL_HITS.prev ? -1 : 1));
-      else if (hit?.kind === JOURNAL_HITS.save || hit?.kind === JOURNAL_HITS.remove) this.#act(hit.kind);
+      else if (hit?.kind === JOURNAL_HITS.save || hit?.kind === JOURNAL_HITS.remove || hit?.kind === JOURNAL_HITS.attach) this.#act(hit.kind);
       else if (!hit || hit.kind === SCREEN_HITS.back) {
         if (this.#open >= 0) this.#close();
         else this.#shell.back();
@@ -369,12 +391,16 @@ export class JournalScreen implements Screen {
   }
 
   #close() {
+    if (this.#reference) {
+      this.#reference = null;
+      this.#shell.back();
+    }
     this.#open = -1;
     this.#action = -1;
     this.#handed = "";
   }
 
-  #act(action: "save" | "remove") {
+  #act(action: PictureAction) {
     const entry = this.#entries[this.#open];
     const journal = this.#journal;
     if (!entry || !journal) return;
@@ -383,6 +409,16 @@ export class JournalScreen implements Screen {
         this.#images.delete(entry.id);
         this.#action = -1;
         if (!this.#entries.length) this.#close();
+      });
+      return;
+    }
+    if (action === "attach") {
+      if (!this.#shell.canAttachPicture?.(entry)) return;
+      void this.#shell.attachPicture?.(entry).then((kept) => {
+        if (entry !== this.#entries[this.#open]) return;
+        this.#handed = kept ? "attached" : "attachFailed";
+        this.#handedAt = this.#time;
+        this.#dirty = true;
       });
       return;
     }
@@ -418,7 +454,8 @@ export class JournalScreen implements Screen {
     const loaded: Loaded = { image: null, ready: false, used: this.#time };
     this.#images.set(entry.id, loaded);
     if (this.#images.size > DECODED) this.#forget();
-    void this.#journal?.picture(entry).then((url) => {
+    const source = this.#reference ? Promise.resolve(this.#reference.url) : this.#journal?.picture(entry);
+    void source?.then((url) => {
       if (!url || this.#images.get(entry.id) !== loaded) return;
       const image = new Image();
       image.onload = () => {
@@ -508,16 +545,21 @@ export class JournalScreen implements Screen {
     hits.add(JOURNAL_HITS.next, x + w - pad - 48, mid - 7, 48, 48);
     const actions = this.#actions();
     const coarse = this.#shell.shape.coarse;
-    const labels = { save: coarse ? "Share" : "Save", remove: "Remove" };
-    const bw = 120;
+    const labels = { attach: STRINGS.notebook.attach, save: coarse ? "Share" : "Save", remove: "Remove" };
+    const gap = w < 400 ? 8 : 16;
+    const bw = Math.min(120, (w - 2 * pad - (actions.length - 1) * gap) / Math.max(1, actions.length));
     const foot = y + h - 52;
-    let bx = x + (w - (actions.length * bw + (actions.length - 1) * 16)) / 2;
+    let bx = x + (w - (actions.length * bw + (actions.length - 1) * gap)) / 2;
     actions.forEach((action, i) => {
-      const done = action === "save" && this.#handed && this.#time - this.#handedAt < 2.5;
-      const label = done ? (this.#handed === "failed" ? "Couldn't" : this.#handed === "shared" ? "Shared" : "Saved") : labels[action];
+      const result = this.#handed;
+      let label = labels[action];
+      if (action === "attach" && (result === "attached" || result === "attachFailed")) label = STRINGS.notebook[result];
+      else if (action === "save" && result && result !== "attached" && result !== "attachFailed" && this.#time - this.#handedAt < 2.5) {
+        label = result === "failed" ? "Couldn't" : result === "shared" ? "Shared" : "Saved";
+      }
       pill(g, bx, foot, bw, 34, label, { focused: this.#shell.glyphs !== null && this.#action === i, color: action === "remove" && this.#action === i ? "pink" : undefined, size: 15 });
-      hits.add(action === "save" ? JOURNAL_HITS.save : JOURNAL_HITS.remove, bx, foot - 7, bw, 48);
-      bx += bw + 16;
+      hits.add(JOURNAL_HITS[action], bx, foot - 7, bw, 48);
+      bx += bw + gap;
     });
     if (this.#shell.glyphs && this.#action < 0) bubbleRing(g, px, py, pw, ph, 10, t, 0.6);
     this.#drawHints(g, actions.length ? OPEN_HINTS : OPEN_BARE_HINTS);
