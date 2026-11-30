@@ -1,7 +1,9 @@
 # Places
 
 Open Home → Places to see the postcards. A locked envelope shows how many
-Notebook sightings it takes to open. Select an unlocked postcard to preview
+Notebook sightings it takes to open; finding the last place's own food or
+thing to stand on opens it sooner. Arriving, the place is shown whole for a
+moment before the camera eases in to the fly, and its postcard comes first. Select an unlocked postcard to preview
 the destination. Travel takes the fly there and returns to Play. Make home
 sets the fly's home for future launches. To return there from another place,
 select Go home.

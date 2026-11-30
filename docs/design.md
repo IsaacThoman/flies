@@ -170,10 +170,18 @@ It is a book: a two-page spread, entries as pictures in a grid, the count
   a whole place, a day's three sightings). They're round emblems in a list,
   grey until earned; choosing one shows how it was earned.
 - **Today's sightings**: three entries a day, chosen to be likely at the
-  time and place, on the first page. Never punished if missed.
-- **Unlocks** come from the count of sightings: new foods, kit pieces,
-  blueprints and places, each announced once with a small moment of its
-  own. They are things to use, never decoration.
+  time and place, from different chapters, on the first page. Never the
+  quiet ones, never punished if missed.
+- **Quiet sightings**: what every fly does by itself in its first minutes
+  (steps, a pause, grooming, a takeoff, flight, a changed connection) goes
+  into the book without a print, and counts towards no unlock.
+- **Unlocks** each follow a moment that leads to it: the next food after
+  the fly eats one you gave it (honey opens jam), the kitchen after it eats
+  the jam, a first lesson on arriving at the kitchen, the next piece after it
+  walks on one you built, the next place after it finds the last place's own
+  food or thing to stand on. A count of sightings (not the quiet ones) is the
+  way there for a player who only watches. Each is announced once, and handed
+  over ready to use. They are things to use, never decoration.
 
 ## Your fly
 
@@ -204,7 +212,7 @@ The memory is the reward. No lesson says what the fly will do next.
 ## Places
 
 Six places as postcards. A locked place is a sealed envelope with the count
-of sightings it needs. Choosing one carries the fly there. One of them is
+of sightings it needs (or the moment that opens it sooner). Choosing one carries the fly there. One of them is
 home.
 
 ## Visit, Watch, Settings
@@ -223,9 +231,12 @@ home.
 2. A name card: a suggested name, kept with one press or typed.
 3. A sugar bubble appears beside the fly with the one button shown. Press
    it to drop sugar by the fly’s mouth.
-4. When it eats, the first notebook entry arrives and the notebook's tile
-   glows once. That's all. Later things are taught when first met (the first
-   Build, the first lesson).
+4. When it eats, the first notebook entry arrives, the first stamp pressed
+   onto it, and the notebook's tile glows once. That's all: what the fly did
+   meanwhile is in the book as new, not printed. A fly that only tastes or
+   wanders off doesn't keep the player: after a while the arrival steps
+   aside, and the print comes whenever it does eat. Later things are taught
+   when first met (the first Build, the first lesson).
 
 ## One fly on every screen
 
@@ -271,9 +282,18 @@ so that the world, not the interface, is the colour.
 - **Teaching.** One idea per card: a dimmed world still moving behind it,
   one sentence, a single button. Or better, a hint drawn in the world
   where the action is. Never a wall of text.
-- **Rewards.** A new sighting drops in as a print with a burst of
-  sparkle; a stamp lands with a press; an unlock slides out of its
-  envelope. Short, bright, and never in the way of the fly.
+- **Rewards.** A new sighting's print is the moment's own snapshot: it
+  grows out of the fly with a burst of sparkle, lands beside it, and flies
+  into the notebook's stack of new pages (a small pill at the top corner,
+  with the count). A stamp is pressed onto the print that earned it. An
+  unlock's envelope opens, a slip slides out, and the new thing flies to
+  where it is used: a food into the hand, a piece into Build, a place or a
+  lesson to its tile on Home, which glows. Short, bright, and never in the
+  way of the fly. A reward plays only in Play with the fly in view and
+  nothing over it, and only while its moment is fresh (about 20 seconds):
+  otherwise the page waits in the notebook as new, and is never played
+  late. Arriving at a place, the place is seen whole first, then its
+  postcard comes, postmarked.
 - **Layout.** On a television, everything sits inside the title-safe area,
   with large targets and generous gaps. On a phone, controls sit in the
   bottom third within thumb reach, inside the safe areas. On a tablet and
