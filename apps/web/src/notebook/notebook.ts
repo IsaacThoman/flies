@@ -261,7 +261,7 @@ function keepPhotos(doc: MutableDocument, id: string, available: readonly PhotoU
   let chosen: PhotoUpgrade | undefined;
   for (const candidate of ordered) chosen = bestPhoto(chosen, candidate);
   if (ordered.length > 1) {
-    doc.photoCandidates ??= {};
+    doc.photoCandidates ??= Object.create(null) as Record<string, PhotoUpgrade[]>;
     doc.photoCandidates[id] = ordered;
   } else if (doc.photoCandidates) {
     delete doc.photoCandidates[id];

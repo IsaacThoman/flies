@@ -140,6 +140,7 @@ export class SaveProgress {
         return !!accepted && mergeDocument(key, accepted, local) === accepted;
       });
     });
+    this.#forgetRemovedPhotos([...Object.keys(this.#store.snapshot.documents), ...Object.keys(this.#store.snapshot.pending ?? {})]);
     return this.#notebook;
   }
 
@@ -230,9 +231,35 @@ export class SaveProgress {
       const doc = readNotebook(parseDocument(this.#document("Notebook:main")));
       if (doc) this.#notebook?.apply(doc);
     }
+    const albumKeys = event.keys.includes("Notebook:main")
+      ? [...Object.keys(event.current.documents), ...Object.keys(event.current.pending ?? {})]
+      : event.keys;
+    this.#forgetRemovedPhotos(albumKeys);
     if (changed.settings || changed.builds) for (const listener of this.#listeners) listener(changed);
     for (const [fly, listeners] of this.#albums) {
       if (event.keys.some((key) => key.startsWith(`AlbumEntry:${fly}:`))) for (const listener of listeners) listener();
+    }
+  }
+
+  /** Repair a photo's notebook references if removal outlived the web process. */
+  #forgetRemovedPhotos(keys: readonly string[]) {
+    const notebook = this.#notebook;
+    if (!notebook || !keys.some((key) => key.startsWith("AlbumEntry:"))) return;
+    const references = new Set<string>();
+    for (const grant of Object.values(notebook.state.grants)) if (grant[4]) references.add(grant[4][0]);
+    for (const photos of Object.values(notebook.state.photoCandidates ?? {})) {
+      for (const [photo] of photos) references.add(photo);
+    }
+    if (!references.size) return;
+    for (const key of keys) {
+      if (!key.startsWith("AlbumEntry:")) continue;
+      const id = key.slice(key.lastIndexOf(":") + 1);
+      if (!references.has(id)) continue;
+      const entry = readAlbum(this.#document(key as DocumentKey), id);
+      if (entry && "deleted" in entry) {
+        references.delete(id);
+        notebook.forgetPhoto(id);
+      }
     }
   }
 

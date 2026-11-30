@@ -246,6 +246,21 @@ test("attaching a synced photo waits for durable notebook storage", async () => 
   assert.deepEqual(readNotebook(JSON.parse(pending["Notebook:main"]!))?.grants["meal:sugar"][4], [saved.id, 3]);
 });
 
+test("a durable album removal clears a leftover notebook link when the web game reopens", async () => {
+  const { store, documents, pending } = host();
+  const original = new Notebook(null, fly);
+  original.grant("meal:sugar", 1, fly, "picnic");
+  assert.ok(original.photograph("meal:sugar", "oldphoto", 3));
+  documents["Notebook:main"] = JSON.stringify(original.state);
+  pending[`AlbumEntry:${fly}:oldphoto`] = JSON.stringify(PHOTO_DELETED);
+  await store.open();
+  const progress = new SaveProgress(store);
+  const notebook = progress.notebook(fly);
+  assert.equal(notebook.hasPhoto("oldphoto"), false);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(pending["Notebook:main"]!).removedPhotos, ["oldphoto"]);
+});
+
 test("refreshes apply pending merge results at a frame boundary and keep original device progress private", async () => {
   const { store, documents, pending, conflicts, local, remote } = host();
   documents["Pref:hints"] = pref(false, 2);
