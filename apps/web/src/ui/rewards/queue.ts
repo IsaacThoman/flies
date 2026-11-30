@@ -5,6 +5,7 @@
 // so it always comes, in turn, whenever the lane is free.
 
 import type { Picture } from "../../journal/capture.ts";
+import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { NotebookReward } from "../../notebook/notebook.ts";
 
 /** Seconds after its moment that a print may still start: later, it is news in the notebook instead. */
@@ -18,6 +19,8 @@ export type PrintItem = {
   readonly kind: "print";
   readonly sighting: string;
   readonly at: number;
+  readonly day?: NotebookReward["day"];
+  readonly rare?: true;
   /** The snapshot: undefined while it is being taken, null when there is none. */
   picture: Picture | null | undefined;
   stamp: string | null;
@@ -29,6 +32,10 @@ export type StampItem = { readonly kind: "stamp"; readonly stamp: string; readon
 export type UnlockItem = { readonly kind: "unlock"; ids: readonly string[]; readonly at: number };
 export type RewardItem = PrintItem | StampItem | UnlockItem;
 
+function keepsPrint(item: PrintItem) {
+  return !!item.day || item.rare;
+}
+
 export class RewardQueue {
   readonly #items: (PrintItem | UnlockItem)[] = [];
   readonly #stamps: { stamp: string; at: number }[] = [];
@@ -39,9 +46,13 @@ export class RewardQueue {
 
   /** A grant as it happened. `quiet` sightings are kept in the book without a print. */
   add(reward: NotebookReward, quiet: boolean, now: number) {
-    if (!quiet) this.#items.push({ kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0 });
+    if (!quiet || reward.day) this.#items.push({
+      kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0,
+      ...(reward.day ? { day: reward.day } : {}),
+      ...(ENTRY_BY_ID[reward.sighting]?.rarity === "rare" ? { rare: true } : {}),
+    });
     // A quiet sighting can complete a chapter of quiet things: that stamp is kept in the book. Count milestones still get their press.
-    for (const stamp of reward.stamps) if (!quiet || stamp === "first" || stamp.startsWith("entries:")) this.#stamps.push({ stamp, at: now });
+    for (const stamp of reward.stamps) if (!stamp.startsWith("day:") && (!quiet || stamp === "first" || stamp.startsWith("entries:"))) this.#stamps.push({ stamp, at: now });
     if (reward.unlocks.length) this.#items.push({ kind: "unlock", ids: [...reward.unlocks], at: now });
   }
 
@@ -64,7 +75,10 @@ export class RewardQueue {
   lead(sighting: string) {
     const i = this.#items.findIndex((item) => item.kind === "print" && item.sighting === sighting);
     const first = i >= 0 ? this.#items.splice(i, 1)[0] : null;
-    for (let j = this.#items.length - 1; j >= 0; j--) if (this.#items[j].kind === "print") this.#items.splice(j, 1);
+    for (let j = this.#items.length - 1; j >= 0; j--) {
+      const item = this.#items[j];
+      if (item.kind === "print" && !keepsPrint(item)) this.#items.splice(j, 1);
+    }
     if (first) this.#items.unshift(first);
   }
 
@@ -119,11 +133,12 @@ export class RewardQueue {
       first.picture ??= null;
       // Prints from the same few seconds collapse into one stack, its top the latest the player saw.
       for (let j = items.length - 1; j >= 0; j--) {
-        if (items[j].kind !== "print") continue;
+        const item = items[j];
+        if (item.kind !== "print" || keepsPrint(item)) continue;
         items.splice(j, 1);
         first.more++;
       }
-      first.stamp = this.#stamps.shift()?.stamp ?? null;
+      if (!first.day) first.stamp = this.#stamps.shift()?.stamp ?? null;
       return first;
     }
     // A stamp earned by a quiet sighting waits a while for a print to be pressed onto, then lands alone.

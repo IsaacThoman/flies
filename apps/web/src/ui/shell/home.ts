@@ -4,13 +4,14 @@
 // the Apple TV, Back here leaves for the system, as tvOS expects: the host
 // takes it before the game sees it).
 
-import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, Target, Tile, Tween, TYPE, easeInOut, measure, paragraph, uiPreferences, write } from "@fly/ui";
+import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, StampEmblem, Target, Tile, Tween, TYPE, easeInOut, measure, paragraph, uiPreferences, write } from "@fly/ui";
 import type { ButtonOptions, Card, IconId, Kit, Quad, Sprite, Surface } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import type { Entry, Journal } from "../../journal/store.ts";
 import { LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
 import { PLACES, placeInfo } from "../../places/catalog.ts";
@@ -109,7 +110,10 @@ export class HomeScreen extends KitScreen {
   readonly #play: HomeButton;
   readonly #footer: Card;
   readonly #dailyHeading: Card;
-  readonly #daily: { card: Card; button: HomeButton }[] = [];
+  readonly #daily: { card: Card; button: HomeButton; silhouette: Sprite }[] = [];
+  readonly #dayStamp: StampEmblem;
+  #upcoming: Notebook["upcoming"];
+  #day = "";
   readonly #previews = new Map<HomeTileId, Card>();
   readonly #ribbons = new Set<ViewKey>();
   #rows: ReturnType<typeof dailyRows> = [];
@@ -169,13 +173,22 @@ export class HomeScreen extends KitScreen {
       }
     });
     this.#dailyHeading = this.#card("today-title", this.#chrome, (g, w, h) => {
-      write(g, w < 155 ? WORDS.todayShort : WORDS.today, 0, h / 2, { size: w < 180 ? TYPE.caption : TYPE.label, width: w - 26 });
-      if (this.#rows.length) {
+      const heading = this.#upcoming ? WORDS.tomorrow : w < 155 ? WORDS.todayShort : WORDS.today;
+      write(g, heading, 0, h / 2, { size: w < 180 ? TYPE.caption : TYPE.label, width: w - (this.#day ? 36 : 26) });
+      if (!this.#day && this.#rows.length) {
         write(g, `${this.#rows.filter((row) => row.checked).length}/${this.#rows.length}`, w, h / 2, { size: TYPE.min, align: "right", ink: "soft" });
       }
     });
+    this.#dayStamp = new StampEmblem(this.surface, "today-stamp", {
+      icon: "stamp-today", earned: true, focusable: false,
+    }, this.#chrome);
+    this.#dayStamp.root.visible = false;
     for (let i = 0; i < 3; i++) {
       const card = this.#card(`today-${i}`, this.#chrome, (g, w, h) => {
+        if (this.#upcoming) {
+          if (this.#upcoming.entries[i]) write(g, STRINGS.notebook.unseen, 29, h / 2, { size: TYPE.caption, ink: "soft" });
+          return;
+        }
         const row = this.#rows[i];
         if (!row && i > 0) return;
         const hasIcon = !!row && w >= 75;
@@ -189,12 +202,17 @@ export class HomeScreen extends KitScreen {
           size: w < 120 ? TYPE.min : TYPE.caption, lines: 2, leading: 1.1,
         });
       });
+      const silhouette = layer.sprite(kit.icon("entry-unseen"), this.#chrome);
+      silhouette.silhouette = true;
+      silhouette.tint(0.21, 0.31, 0.35);
+      silhouette.opacity = 0.67;
+      silhouette.visible = false;
       const button = new HomeButton(this.surface, `try-${i}`, { label: WORDS.try, labelSize: TYPE.caption }, this.#chrome);
       button.onActivate = () => {
         const row = this.#rows[i];
         if (!this.#opening && row && !row.checked) this.#host.trySighting(row.entry);
       };
-      this.#daily.push({ card, button });
+      this.#daily.push({ card, button, silhouette });
     }
     this.#footer = this.#card("footer", this.#chrome, (g, w, h) => {
       const half = Math.min(142, w * 0.50);
@@ -285,10 +303,12 @@ export class HomeScreen extends KitScreen {
     const inset = dailyW < 145 ? 6 : 9;
     const tryWidth = dailyW < 145 ? 44 : 52;
     this.#placeCard(this.#dailyHeading, dailyX + inset, dailyY, dailyW - 2 * inset, 31);
-    for (const [i, { card, button }] of this.#daily.entries()) {
+    this.#dayStamp.place(dailyX + dailyW - inset - 32, dailyY + 1, 32, 32);
+    for (const [i, { card, button, silhouette }] of this.#daily.entries()) {
       const y = dailyY + 31 + i * row;
       this.#placeCard(card, dailyX + inset, y, Math.max(1, dailyW - tryWidth - 2 * inset - 4), row - 2);
       button.place(dailyX + dailyW - tryWidth - inset, y, tryWidth, 36);
+      silhouette.place(dailyX + inset, y + 6, 24, 24);
     }
     this.#footerGlass.place(0, footerY, w, footer);
     this.#placeCard(this.#footer, pad, footerY, w - 2 * pad - 79, footer);
@@ -366,15 +386,29 @@ export class HomeScreen extends KitScreen {
       this.tile("notebook").semantic = { name: STRINGS.home.notebook, value: WORDS.count(this.#count), description: this.#ribbons.has("notebook") ? WORDS.fresh : undefined };
       const previous = this.#rows;
       this.#rows = dailyRows(notebook.state);
-      let dayChanged = false;
-      for (const [i, { card, button }] of this.#daily.entries()) {
+      const date = notebook.state.today?.date;
+      const day = date && notebook.state.stamps.includes(`day:${date}`) ? `day:${date}` : "";
+      const upcoming = day ? notebook.upcoming : undefined;
+      const modeChanged = day !== this.#day || upcoming !== this.#upcoming;
+      this.#day = day;
+      this.#upcoming = upcoming;
+      this.#dayStamp.root.visible = !!day;
+      if (modeChanged) this.#dayStamp.semantic = {
+        name: STRINGS.notebook.dailyStamp,
+        description: upcoming && WORDS.tomorrowSummary(upcoming.entries.length),
+      };
+      let dayChanged = modeChanged;
+      for (const [i, { card, button, silhouette }] of this.#daily.entries()) {
         const row = this.#rows[i];
         const was = previous[i];
-        if (!ownerChanged && row?.entry === was?.entry && row?.checked === was?.checked) continue;
+        if (!ownerChanged && !modeChanged && row?.entry === was?.entry && row?.checked === was?.checked) continue;
         dayChanged = true;
-        card.visible = !!row || i === 0;
+        const hidden = upcoming && ENTRY_BY_ID[upcoming.entries[i]];
+        silhouette.visible = !!hidden;
+        if (hidden) silhouette.image = this.kit.icon(entryIcon(hidden));
+        card.visible = upcoming ? !!hidden : !!row || i === 0;
         card.invalidate();
-        button.root.visible = !!row;
+        button.root.visible = !upcoming && !!row;
         button.enabled = !!row && !row.checked;
         button.label = row?.checked ? "✓" : WORDS.try;
         button.semantic = row && {
@@ -576,7 +610,14 @@ export class HomeScreen extends KitScreen {
   }
 
   override update(dt: number): boolean {
-    if (this.shown) this.#refresh();
+    if (this.shown) {
+      this.#refresh();
+      if (this.#day && !this.#seen[this.#day]) {
+        this.#seen[this.#day] = true;
+        save(this.#store, this.#seenKey, this.#seen);
+        this.#dayStamp.land();
+      }
+    }
     const g = this.#grow;
     if (!g.settled) {
       if (uiPreferences.reduceMotion) g.snap(g.target);

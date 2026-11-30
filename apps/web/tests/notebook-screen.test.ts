@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Group, ICON_IDS, Kit, UiLayer } from "@fly/ui";
+import { Group, ICON_IDS, Kit, UiLayer, uiPreferences } from "@fly/ui";
 import { frameFor, TV_FRAME } from "../src/display.ts";
 import { insetLayout } from "../src/eyes/inset.ts";
 import { nervesLayout } from "../src/nerves/panel.ts";
@@ -10,11 +10,12 @@ import { statsLayout } from "../src/stats/panel.ts";
 import { CornerPlacement } from "../src/ui/corners.ts";
 import { hudLayout } from "../src/ui/layout.ts";
 import { NotebookRewards } from "../src/ui/notebook-rewards.ts";
-import { PRINT_H, PRINT_W } from "../src/ui/rewards/print.ts";
+import { PRINT_H, PRINT_W, RARE_SCALE, RewardPrint } from "../src/ui/rewards/print.ts";
 import { bookEntry, dailyRows, entryIcon, entryPictures, notebookLayout, notebookStamps } from "../src/ui/screens/notebook-model.ts";
 import { NotebookScreen } from "../src/ui/screens/notebook.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
 import { blankCanvas } from "./canvas.ts";
+import { quadOverflows } from "./tv-safe-bounds.ts";
 
 function notebookCanvas(width: number, height: number) {
   return { width, height, getContext: blankCanvas };
@@ -75,6 +76,62 @@ test("today checks actual sightings, including after the daily stamp is earned",
   for (const { entry } of rows) notebook.grant(entry.id, now + 2, "fly", "picnic");
   assert.ok(dailyRows(notebook.state).every((row) => row.checked));
   assert.equal(notebookStamps(notebook.state).find((stamp) => stamp.id === "day")?.earned, true);
+});
+
+test("the strip and stamp list fit on the paper and the week card fits the safe area", () => {
+  const frames = [
+    TV_FRAME,
+    frameFor(393, 659, undefined, true),
+    frameFor(659, 393, undefined, true),
+    frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true),
+    frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true),
+    frameFor(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, true),
+    frameFor(1440, 900),
+  ];
+  const notebook = new Notebook(null, "seed");
+  notebook.watchDay("2026-11-30", { place: "picnic", period: "day" }, new Date(2026, 10, 30, 9).getTime());
+  notebook.grant("meal:sugar", Date.now() - 14 * 86_400_000, "fly", "picnic");
+  for (const frame of frames) {
+    const layer = new UiLayer(notebookCanvas);
+    const { width, height } = frame.design;
+    layer.resize(width, height, frame.width, frame.height);
+    const screen = new NotebookScreen(new Kit(layer, notebookCanvas), {
+      shape: frame, notebook, notebookAlbum: "fly", notebookAlbumChanges: 0, glyphs: "remote",
+      notebookFlyName: () => "Fly 1", notebookPicture: async () => null, openAlbum() {}, back() {},
+    });
+    const state: DOMStringMap = {};
+    const settle = () => {
+      for (let i = 0; i < 60; i++) {
+        screen.update(1 / 60);
+        layer.update(1 / 60);
+      }
+      screen.publish(state);
+    };
+    screen.enter();
+    settle();
+    const visibleCard = (name: string) => layer.quads.find((q) =>
+      !q.culled && q.wOpacity > 0.05 && "image" in q && (q.image as { name?: string }).name === name);
+    const paper = visibleCard("notebook:book:left");
+    assert.ok(paper);
+    for (const name of ["notebook:notebook:week:days", "notebook:stamp:first:name"]) {
+      const card = visibleCard(name);
+      assert.ok(card && card.wy >= paper.wy && card.wy + card.h <= paper.wy + paper.h, `${name} fits on the paper at ${frame.width}×${frame.height}`);
+    }
+    assert.equal(screen.accessSurface.access({ id: "notebook:week", action: "activate" }), true);
+    settle();
+    assert.equal(state.notebookDetail, "week");
+    const current = state.notebookWeek;
+    assert.match(current ?? "", /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(quadOverflows(layer.quads.map((quad) => ({ ...quad, name: quad === layer.legacy ? "legacy overlay" : quad.constructor.name })), frame).failures, []);
+    screen.press("left", false);
+    screen.publish(state);
+    assert.notEqual(state.notebookWeek, current);
+    assert.equal(screen.accessSurface.access({ id: "week:next", action: "activate" }), true);
+    screen.publish(state);
+    assert.equal(state.notebookWeek, current);
+    assert.equal(screen.closeDetail(), true);
+    screen.dispose();
+  }
 });
 
 test("page focus is remembered and a detail returns to the same entry", () => {
@@ -163,15 +220,15 @@ test("a moment's print, then its unlock; quiet pages and stale ones only count a
   // Seen behind a menu, and too long ago by the time Play shows: news, not a late print.
   notebook.grant("meal:sugar", 2, "fly", "picnic");
   rewards.update(1, stage(fly, hud, { show: false, now: 31 }));
-  rewards.update(25, stage(fly, hud, { show: false, now: 56 }));
-  rewards.update(1 / 60, stage(fly, hud, { now: 56 }));
+  rewards.update(21, stage(fly, hud, { show: false, now: 52 }));
+  rewards.update(1 / 60, stage(fly, hud, { now: 52 }));
   assert.equal(rewards.showing, "");
   assert.equal(rewards.news, 2);
   // Seen in Play: its print (with the first stamp pressed onto it), then the jam it unlocked.
   notebook.grant("meal:honey", 3, "fly", "picnic");
   rewards.picture("meal:honey", null);
   const seen: string[] = [];
-  let now = 56;
+  let now = 52;
   while (rewards.pending && now < 120) {
     now += 1 / 4;
     rewards.update(1 / 4, stage(fly, hud, { now }));
@@ -328,4 +385,72 @@ test("an earned postcard waits for its first reveal across launches", () => {
   const again = new NotebookRewards(kit, store);
   again.watch(new Notebook(store, "seed"));
   assert.equal(again.takePlaceReveal("kitchen"), false);
+});
+
+test("the day press holds longer and reduced motion still shows the stamp at a steady size", () => {
+  const print = new RewardPrint(new Kit(new UiLayer(notebookCanvas), notebookCanvas));
+  const from = { x: 20, y: 40 };
+  print.play("Feather touch", "slot-feather", null, "stamp-first", null, 0, from, 180, 30);
+  const ordinary = print.stayEnd;
+  const previous = uiPreferences.reduceMotion;
+  try {
+    uiPreferences.reduceMotion = true;
+    print.play("Feather touch", "slot-feather", null, "stamp-today", null, 0, from, 180, 30,
+      { day: ["piece-dish-blue", "food-sugar", "slot-feather"] });
+    assert.ok(print.stayEnd > ordinary + 1);
+    print.update(0.6);
+    assert.equal(print.stamped, false);
+    assert.equal(print.root.scale, 1);
+    print.update(0.6);
+    assert.equal(print.stamped, true);
+    assert.equal(print.root.scale, 1);
+    assert.equal(print.root.dx, 0);
+  } finally {
+    uiPreferences.reduceMotion = previous;
+  }
+});
+
+test("the incoming day emblem stays below the fly badge", () => {
+  const notebook = new Notebook(null, "seed");
+  const date = "2026-11-30";
+  const at = new Date(2026, 10, 30, 9).getTime();
+  notebook.watchDay(date, { place: "picnic", period: "day" }, at);
+  const [first, second, last] = notebook.state.today!.entries;
+  notebook.grant(first, at + 1, "fly", "picnic");
+  notebook.grant(second, at + 2, "fly", "picnic");
+  const layer = new UiLayer(notebookCanvas);
+  const { width, height } = TV_FRAME.design;
+  layer.resize(width, height, TV_FRAME.width, TV_FRAME.height);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  rewards.watch(notebook);
+  notebook.grant(last, at + 3, "fly", "picnic");
+  rewards.picture(last, null);
+  const hud = hudLayout(TV_FRAME);
+  const fly = { x: 680, y: 100, radius: 40 };
+  let pressed = false;
+  for (let now = 0; now <= 2; now += 1 / 60) {
+    rewards.update(1 / 60, stage(fly, hud, { now }));
+    layer.update(1 / 60);
+    if (rewards.dayStamp !== `day:${date}`) continue;
+    const rim = layer.quads.find((q) => "image" in q && (q.image as { name?: string }).name === "notebook-reward-stamp:stamp:rim");
+    assert.ok(rim && !rim.culled);
+    const top = rim.wy + Math.min(0, rim.wb * rim.w) + Math.min(0, rim.wd * rim.h);
+    assert.ok(top >= hud.topClear, `the stamp's top ${top} crossed the lane boundary ${hud.topClear}`);
+    pressed = true;
+  }
+  assert.ok(pressed, "the completing print received the day stamp");
+});
+
+test("a rare print uses the larger size when the reward lane can fit it", () => {
+  const notebook = new Notebook(null, "seed");
+  const layer = new UiLayer(notebookCanvas);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  rewards.watch(notebook);
+  notebook.grant("finger:board", 1, "fly", "picnic");
+  rewards.picture("finger:board", null);
+  const fly = { x: 680, y: 100, radius: 40 };
+  const hud = hudLayout(TV_FRAME);
+  for (let now = 0; now <= 2; now += 1 / 60) rewards.update(1 / 60, stage(fly, hud, { now }));
+  assert.equal(rewards.showing, "sighting");
+  assert.ok(Math.abs(landed(layer, PRINT_W, PRINT_H)!.scale - RARE_SCALE) < 0.001);
 });

@@ -92,3 +92,40 @@ test("a chapter finished by a quiet sighting is kept in the book, not pressed", 
   queue.add(moment("memory:changed", ["chapter:Memories"]), true, 0);
   assert.equal(queue.pending, false);
 });
+
+test("only the completing sighting carries the day stamp, including after a lane retry", () => {
+  const queue = new RewardQueue();
+  const day = { stamp: "day:2026-11-30", entries: ["rain", "meal:honey", "feather:face"] };
+  queue.add(moment("meal:honey", ["first"]), false, 0);
+  queue.add({ ...moment("feather:face", [day.stamp]), day }, false, 1);
+  queue.picture("meal:honey", null);
+  queue.picture("feather:face", null);
+  const earlier = queue.next(2);
+  assert.equal(earlier?.kind === "print" && earlier.stamp, "first");
+  assert.equal(earlier?.kind === "print" && earlier.day, undefined);
+  const completing = queue.next(2);
+  assert.equal(completing?.kind === "print" && completing.sighting, "feather:face");
+  assert.equal(completing?.kind === "print" && completing.day, day);
+  queue.putBack(completing!);
+  assert.equal(queue.next(3), completing);
+  assert.equal(queue.pending, false);
+
+  queue.add({ ...moment("feather:face", [day.stamp]), day }, false, 4);
+  queue.add(moment("meal:honey"), false, 4 + FRESH);
+  queue.picture("meal:honey", null);
+  const later = queue.next(5 + FRESH);
+  assert.equal(later?.kind === "print" && later.stamp, null);
+  assert.equal(later?.kind === "print" && later.day, undefined);
+});
+
+test("a rare print keeps its own frame when other sightings share a stack", () => {
+  const queue = new RewardQueue();
+  for (const sighting of ["feather:face", "finger:board", "rain"]) {
+    queue.add(moment(sighting), false, 0);
+    queue.picture(sighting, null);
+  }
+  const stacked = queue.next(1);
+  assert.equal(stacked?.kind === "print" && stacked.more, 1);
+  const rare = queue.next(2);
+  assert.equal(rare?.kind === "print" && rare.sighting, "finger:board");
+});

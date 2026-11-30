@@ -91,7 +91,10 @@ test("sightings are deterministic, local and plausible, and completing three ear
   loaded.watchDay(day, { place: "lab", period: "night" }, 103);
   assert.deepEqual(loaded.state.today?.entries, selected);
   assert.equal(loaded.todayText, selected.join(","));
+  let press;
+  loaded.onReward(({ day }) => { press = day; });
   loaded.grant(selected[2], 104, id, "picnic");
+  assert.deepEqual(press, { stamp: `day:${day}`, entries: selected });
   assert.ok(loaded.state.stamps.includes(`day:${day}`));
   loaded.watchDay(later, { place: "lab", period: "night" }, 200);
   assert.equal(loaded.state.today?.date, later);

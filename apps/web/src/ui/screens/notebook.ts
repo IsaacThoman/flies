@@ -1,5 +1,5 @@
-import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
-import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
+import { BookSpread, Button, Glass, Grid, Group, IconBubble, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, paragraph, slideIn, write } from "@fly/ui";
+import type { BookEntry, Card, HitMap, Kit, KitPoint, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
@@ -11,6 +11,8 @@ import { STRINGS } from "../strings.ts";
 import { NotebookDetail } from "./notebook-detail.ts";
 import { CHAPTER_ENTRIES, NOTEBOOK_TABS, bookEntry, dailyRows, entryIcon, entryPictures, notebookDate, notebookLayout, notebookStamps } from "./notebook-model.ts";
 import type { Stamp } from "./notebook-model.ts";
+import { notebookWeek } from "./notebook-week-model.ts";
+import { WeekPage, WeekStrip } from "./notebook-week.ts";
 import type { Point, Screen, ScreenId } from "./types.ts";
 
 const WORDS = STRINGS.notebook;
@@ -54,7 +56,8 @@ class StampRow extends Widget {
     this.#stamp = new StampEmblem(surface, `${this.id}:emblem`, { icon: stamp.icon, earned: stamp.earned, focusable: false }, this.root);
     this.#stamp.semanticVisible = () => false;
     this.#label = this.card("name", 1, 1, (g, w, h) => {
-      write(g, this.#model.name, 0, h / 2, { size: w < 130 ? TYPE.caption : TYPE.label, width: w, ink: this.#model.earned ? "ink" : "soft" });
+      const size = w < 95 ? TYPE.min : w < 130 ? TYPE.caption : TYPE.label;
+      write(g, this.#model.name, 0, h / 2, { size, width: w, ink: this.#model.earned ? "ink" : "soft" });
     });
     this.#label.hittable = false;
     this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, this.id);
@@ -85,33 +88,75 @@ class StampRow extends Widget {
 
   protected layout(w: number, h: number) {
     const d = Math.max(1, Math.min(h - 6, 48));
+    const inset = w < 150 ? 6 : 10;
     this.#glass.place(0, 0, w, h);
     this.#rule.place(10, h + 2, w - 20, 1);
     this.#target.place(0, 0, w, h);
-    this.#stamp.place(10, (h - d) / 2, d, d);
-    const x = d + 22;
-    const width = Math.max(1, w - x - 10);
+    this.#stamp.place(inset, (h - d) / 2, d, d);
+    const x = d + 2 * inset + 2;
+    const width = Math.max(1, w - x - inset);
     this.resize(this.#label, width, h);
     this.#label.place(x, 0, width, h);
   }
 }
 
-class SightingLine extends ListRow {
+class SightingLine extends Widget {
+  readonly #glass: Glass;
+  readonly #face: Card;
+  readonly #icon: Sprite;
   readonly #rule: Scrim;
+  readonly #target: Target;
+  #row?: ReturnType<typeof dailyRows>[number];
 
   constructor(surface: Surface, id: string, parent: Group) {
-    super(surface, id, { label: "", icon: "entry-unseen" }, parent);
+    super(surface, id, parent);
+    this.#glass = this.layer.add(new Glass(), this.root);
+    this.#glass.radius = this.ringRadius = RADIUS.control;
     this.#rule = this.layer.add(new Scrim(0.40, 0.46, 0.48, 0.22), this.root);
+    this.#icon = this.layer.sprite(this.kit.icon("entry-unseen"), this.root);
+    this.#face = this.card("label", 1, 1, (g, w, h) => {
+      if (!this.#row) return;
+      const compact = w < 170;
+      const inset = compact ? 7 : 14;
+      const x = compact ? 31 : 53;
+      const size = compact ? TYPE.min : TYPE.body;
+      paragraph(g, this.#row.entry.name, x, h / 2, w - x - inset - 19,
+        { size, lines: compact && h >= 29 ? 2 : 1, leading: 1.05 });
+      if (this.#row.checked) write(g, "✓", w - inset, h / 2, { size, align: "right", ink: "soft" });
+    });
+    this.#face.hittable = false;
+    this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, id);
+    this.#target.owner = surface.owner;
     this.restyle();
   }
 
+  show(row?: ReturnType<typeof dailyRows>[number]) {
+    this.root.visible = !!row;
+    if (this.#row?.entry === row?.entry && this.#row?.checked === row?.checked) return;
+    this.#row = row;
+    if (row) this.#icon.image = this.kit.icon(entryIcon(row.entry));
+    this.semantic = row && {
+      name: row.entry.name,
+      value: row.checked ? WORDS.seen : WORDS.unseenSighting,
+      description: row.checked ? undefined : row.entry.hint,
+    };
+    this.#face.invalidate();
+  }
+
   protected override restyle() {
-    this.glass.visible = this.hovered || this.focused;
+    this.#glass.visible = this.hovered || this.focused;
   }
 
   protected override layout(w: number, h: number) {
-    super.layout(w, h);
-    this.#rule.place(14, h + 1, Math.max(1, w - 28), 1);
+    const compact = w < 170;
+    const inset = compact ? 7 : 14;
+    const d = Math.max(1, Math.min(h - 4, compact ? 18 : 28));
+    this.#glass.place(0, 0, w, h);
+    this.#target.place(0, 0, w, h);
+    this.#icon.place(inset, (h - d) / 2, d, d);
+    this.resize(this.#face, w, h);
+    this.#face.place(0, 0, w, h);
+    this.#rule.place(inset, h + 1, Math.max(1, w - 2 * inset), 1);
   }
 }
 
@@ -123,6 +168,8 @@ export class NotebookScreen implements Screen {
   readonly surface: Surface;
   readonly #host: NotebookHost;
   readonly #detail: NotebookDetail;
+  readonly #weekPage: WeekPage;
+  readonly #weekStrip: WeekStrip;
   readonly #scrim: Scrim;
   readonly #sheet: Group;
   readonly #header: Glass;
@@ -136,7 +183,7 @@ export class NotebookScreen implements Screen {
   #stampRows = 0;
   readonly #back: IconBubble;
   readonly #album: Button;
-  readonly #daily: ListRow[] = [];
+  readonly #daily: SightingLine[] = [];
   readonly #memory = new Map<number, ChapterFocus>();
   readonly #pictures = new Map<string, Loaded | null>();
   #notebook: Notebook | null = null;
@@ -153,7 +200,7 @@ export class NotebookScreen implements Screen {
   #layout;
   #dirty = true;
 
-  get modalPane() { return this.#detail.pane; }
+  get modalPane() { return this.#weekPage.pane ?? this.#detail.pane; }
 
   get pane() { return this.#sheet; }
 
@@ -187,6 +234,8 @@ export class NotebookScreen implements Screen {
     this.#today = kit.layer.add(new Group(), this.#book.paper);
     this.#stampsTitle = this.#heading("stamps", WORDS.stamps);
     this.#emptyToday = this.#heading("empty", WORDS.emptyToday, TYPE.min);
+    this.#weekStrip = new WeekStrip(this.surface, "notebook:week", this.#today);
+    this.#weekStrip.onActivate = () => this.#showWeek();
     this.#stamps = this.#makeStamps(2);
     this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album, labelSize: TYPE.caption }, this.#sheet);
     this.#album.semantic = { name: STRINGS.home.album };
@@ -198,11 +247,13 @@ export class NotebookScreen implements Screen {
       this.#daily.push(row);
     }
     this.#detail = new NotebookDetail(kit, host.shape, () => this.closeDetail());
+    this.#weekPage = new WeekPage(kit, () => this.closeDetail());
   }
 
-  get accessSurface() { return this.#detail.open ? this.#detail.surface : this.surface; }
+  get accessSurface() { return this.#weekPage.open ? this.#weekPage.surface : this.#detail.open ? this.#detail.surface : this.surface; }
 
   get accessBody() {
+    if (this.#weekPage.open) return this.#weekPage.accessBody;
     if (this.#detail.open) return this.#detail.accessBody;
     const sections = this.#tab === 0
       ? [WORDS.sightings, this.#rows.length ? "" : WORDS.emptyToday, WORDS.stamps]
@@ -244,12 +295,14 @@ export class NotebookScreen implements Screen {
     this.leave();
     this.surface.dispose();
     this.#detail.surface.dispose();
+    this.#weekPage.surface.dispose();
   }
 
   closeDetail() {
-    if (!this.#detail.open) return false;
+    if (!this.#detail.open && !this.#weekPage.open) return false;
     this.#detailId = this.#detailKey = "";
     this.#detail.hide();
+    this.#weekPage.hide();
     this.#sheet.motion().opacity.to(1);
     this.surface.showFocus(!!this.#host.glyphs);
     return true;
@@ -258,6 +311,7 @@ export class NotebookScreen implements Screen {
   layout(frame: Frame) {
     this.#layout = notebookLayout(frame);
     this.#detail.layout(frame);
+    this.#weekPage.layout(frame);
     if (!this.surface.root.visible) return;
     const { x, y, w, h, header, side } = this.#layout;
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
@@ -282,6 +336,11 @@ export class NotebookScreen implements Screen {
   }
 
   press(button: RemoteButton, repeat: boolean) {
+    if (this.#weekPage.open) {
+      this.#weekPage.point(LEAVE);
+      this.#weekPage.press(button, repeat);
+      return;
+    }
     if (this.#detail.open) {
       this.#detail.point(LEAVE);
       this.#detail.press(button, repeat);
@@ -293,6 +352,10 @@ export class NotebookScreen implements Screen {
   }
 
   point(point: Point) {
+    if (this.#weekPage.open) {
+      this.#weekPage.point(point);
+      return;
+    }
     if (this.#detail.open) {
       this.#detail.point(point);
       return;
@@ -309,7 +372,7 @@ export class NotebookScreen implements Screen {
   }
 
   swipe(dx: number) {
-    if (this.#detail.open) return;
+    if (this.#weekPage.open || this.#detail.open) return;
     const grid = this.#tab === 0 ? this.#stamps : this.#book.grid;
     if (grid.turn(dx > 0 ? 1 : -1)) this.#remember();
   }
@@ -319,6 +382,7 @@ export class NotebookScreen implements Screen {
     this.#refresh();
     this.surface.update(dt);
     if (this.#detail.open) this.#detail.surface.update(dt);
+    if (this.#weekPage.open) this.#weekPage.surface.update(dt);
     const dirty = this.#dirty;
     this.#dirty = false;
     return dirty;
@@ -329,9 +393,10 @@ export class NotebookScreen implements Screen {
   publish(data: DOMStringMap) {
     data.notebookChapter = NOTEBOOK_TABS[this.#tab].id;
     data.notebookPage = String((this.#tab === 0 ? this.#stamps : this.#book.grid).page);
-    data.notebookFocus = (this.#detail.open ? this.#detail.surface : this.surface).focus.current?.id ?? "";
+    data.notebookFocus = this.accessSurface.focus.current?.id ?? "";
     data.notebookDetail = this.#detailId;
     data.notebookDetailState = this.#detailKey;
+    data.notebookWeek = this.#weekPage.date;
     if (data.notebookEntries !== this.#entriesLabel) data.notebookEntries = this.#entriesLabel;
   }
 
@@ -346,7 +411,8 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false,
+      pagingAtFoot: true, pagingTarget: rows === 1 ? 24 : undefined,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);
@@ -358,16 +424,21 @@ export class NotebookScreen implements Screen {
   #layoutToday() {
     const layer = this.surface.kit.layer;
     const { w, h } = this.#book.paper;
-    const wide = this.#layout.wide || w >= h * 1.45 && w >= 360;
+    const wide = this.#layout.wide || this.#layout.side && w >= 300 && w >= h * 1.45;
     const half = wide ? w / 2 : w;
-    const rowH = wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? 36 : 44;
-    const step = rowH + (h < 260 ? 4 : 6);
-    const titleH = h < 260 ? 22 : 29;
-    const stampY = wide ? 0 : 3 * step + 6;
+    const short = wide && h < 135;
+    const compact = !wide && h < 220;
+    const rowH = compact ? 25 : short ? Math.max(26, Math.floor(h / 3) - 2)
+      : wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? 36 : 44;
+    const step = rowH + (short || compact ? 2 : h < 260 ? 4 : 6);
+    const titleH = compact ? 18 : h < 260 ? 22 : 29;
+    const stampY = wide ? 0 : 3 * step + (compact ? 0 : 6);
     const stampX = wide ? half + 10 : 0;
-    const stampTop = stampY + (wide ? 0 : titleH);
-    const available = h - stampTop - (wide ? 26 : 38);
-    const rows = available >= 206 ? 4 : available >= 151 ? 3 : 2;
+    const stripY = stampY + (wide ? 0 : titleH);
+    const stripH = compact ? 38 : short ? 40 : h < 250 ? 46 : 57;
+    const stampTop = stripY + stripH + (compact ? 4 : 6);
+    const available = h - stampTop - (wide || compact ? 26 : 38);
+    const rows = available >= 182 ? 4 : available >= 132 ? 3 : available >= 79 ? 2 : 1;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
       const index = current ? this.#stamps.cells.indexOf(current) : -1;
@@ -380,11 +451,13 @@ export class NotebookScreen implements Screen {
       card.place(x, y, width, height);
     };
     place(this.#stampsTitle, stampX + 16, stampY - (wide ? titleH : 0), half - 40, titleH);
+    this.#weekStrip.place(stampX + 16, stripY, Math.max(1, half - 44), stripH);
     place(this.#emptyToday, 16, 8, half - 32, rowH);
     for (let i = 0; i < this.#daily.length; i++) {
       this.#daily[i].place(16, i * step, half - 32, rowH);
     }
-    const stampH = Math.min(rows * step + 15, Math.max(52, available));
+    const minStampH = short || compact ? 24 : 52;
+    const stampH = Math.min(rows * step + 15, Math.max(minStampH, available));
     this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
   }
 
@@ -431,17 +504,10 @@ export class NotebookScreen implements Screen {
     this.#revision = notebook.revision;
     this.#albumChanges = album;
     this.#rows = dailyRows(notebook.state);
+    this.#weekStrip.show(notebookWeek(notebook.state));
+    if (this.#weekPage.open) this.#weekPage.refresh(notebook.state);
     this.#emptyToday.visible = this.#rows.length === 0;
-    for (let i = 0; i < this.#daily.length; i++) {
-      const row = this.#daily[i];
-      const today = this.#rows[i];
-      row.root.visible = !!today;
-      if (!today) continue;
-      row.label = today.entry.name;
-      row.value = today.checked ? "✓" : "";
-      row.semantic = { value: today.checked ? WORDS.seen : WORDS.unseenSighting, description: today.checked ? undefined : today.entry.hint };
-      row.icon = entryIcon(today.entry);
-    }
+    for (let i = 0; i < this.#daily.length; i++) this.#daily[i].show(this.#rows[i]);
     const stamps = notebookStamps(notebook.state);
     for (let i = 0; i < stamps.length; i++) (this.#stamps.cells[i] as StampRow).stamp = stamps[i];
     this.#setEntries();
@@ -559,7 +625,19 @@ export class NotebookScreen implements Screen {
     if (loaded) this.#detail.picture(loaded.card.image, () => this.#host.openAlbum(loaded.picture.entry.id, loaded.picture));
   }
 
+  #showWeek() {
+    this.#detailId = "week";
+    this.#detailKey = "";
+    if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
+    this.#weekPage.show(this.#host.notebook.state, this.surface.showingFocus);
+    this.surface.showFocus(false);
+  }
+
   #showStamp(stamp: Stamp) {
+    if (stamp.id === "day") {
+      this.#showWeek();
+      return;
+    }
     this.#detailId = stamp.id;
     this.#detailKey = stamp.earned ? "earned" : "unearned";
     if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
