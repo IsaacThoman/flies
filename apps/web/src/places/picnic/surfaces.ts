@@ -44,8 +44,9 @@ export const GINGHAM = /* glsl */ `
 float band(float x, float check) {
   float t = x / check;
   float tri = abs(fract(t) - 0.5) * 2.0;
-  float w = fwidth(t) * 1.5 + 0.004;
-  return smoothstep(0.5 - w, 0.5 + w, tri);
+  float footprint = fwidth(t);
+  float w = min(0.5, footprint * 1.5) + 0.025;
+  return mix(smoothstep(0.5 - w, 0.5 + w, tri), 0.5, smoothstep(0.22, 0.7, footprint));
 }
 vec3 gingham(vec2 uv, float check, vec3 dye) {
   const vec3 WHITE = vec3(0.96);
@@ -53,7 +54,9 @@ vec3 gingham(vec2 uv, float check, vec3 dye) {
   float detail = 1.0 - smoothstep(0.18, 0.42, max(fwidth(th.x), fwidth(th.y)));
   vec3 warp = mix(WHITE, dye, band(uv.y, check));
   vec3 weft = mix(WHITE, dye, band(uv.x, check));
+  // Undyed fibres show even in a dyed square once the weave is resolved.
   vec3 cloth = (warp + weft) * 0.5 * 0.95;
+  cloth = mix(cloth, WHITE * 0.95, 0.18 * detail);
   if (detail > 0.0) {
     // Warp and weft take turns on top at each crossing; each thread is round, with a dark gap beside it.
     vec2 f = fract(th);
@@ -62,7 +65,8 @@ vec3 gingham(vec2 uv, float check, vec3 dye) {
     float along = warpOnTop ? f.x : f.y;
     float bulge = pow(sin(3.14159 * across), 0.55) * (0.88 + 0.12 * sin(3.14159 * along));
     // A thread's own colour shows a little through the one over it, as in real cloth seen close.
-    vec3 thread = mix(warpOnTop ? warp : weft, (warp + weft) * 0.5, 0.82) * (0.9 + 0.1 * bulge);
+    vec3 thread = mix(warpOnTop ? warp : weft, (warp + weft) * 0.5, 0.7) * (0.88 + 0.14 * bulge);
+    thread = mix(thread, WHITE * 0.95, 0.18);
     cloth = mix(cloth, thread, detail);
   }
   return cloth;

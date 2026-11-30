@@ -242,7 +242,8 @@ void Executor::beginOverlay() {
   glBindFramebuffer(GL_READ_FRAMEBUFFER, worldFBO_);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, displayFBO_);
   if (defaultReadBuffer_ != GL_COLOR_ATTACHMENT0) glReadBuffer(GL_COLOR_ATTACHMENT0);
-  glBlitFramebuffer(0, 0, width_, height_, 0, 0, drawableWidth_, drawableHeight_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  // Smooth the world pixel edges in the existing blit, before drawing the crisp UI.
+  glBlitFramebuffer(0, 0, width_, height_, 0, 0, drawableWidth_, drawableHeight_, GL_COLOR_BUFFER_BIT, GL_LINEAR);
   if (defaultReadBuffer_ != GL_COLOR_ATTACHMENT0) glReadBuffer(defaultReadBuffer_);
   if (defaultDepthRB_) {
     const GLenum discard[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };

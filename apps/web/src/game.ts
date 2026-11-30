@@ -660,7 +660,7 @@ export class Game implements Shell {
     this.prints = new Footprints(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     this.bubbles = new Bubbles(this.stage.scene, world);
-    this.handsView = new HandsView(this.stage.scene);
+    this.handsView = new HandsView(this.stage.scene, world);
     this.kit = new KitView(this.stage.scene);
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
