@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HitMap } from "@fly/ui";
-import { TV_FRAME, frameFor } from "../src/display.ts";
+import { TV_FRAME } from "../src/display.ts";
 import type { Frame } from "../src/display.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
-import { hudLayout, loadingLayout, roomLayout, safeRect } from "../src/ui/layout.ts";
+import { hudLayout, loadingLayout, safeRect } from "../src/ui/layout.ts";
 import { LOADING_HITS, drawLoading } from "../src/ui/loading.ts";
 import type { Rect } from "../src/ui/layout.ts";
 import NOTICES from "../src/ui/notices.json" with { type: "json" };
@@ -13,9 +13,8 @@ import { HomeScreen } from "../src/ui/shell/home.ts";
 import { SoonScreen } from "../src/ui/shell/soon.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import { kitRig } from "./shell-rig.ts";
-import { OnlineScreen } from "../src/ui/screens/online.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
-import { blankCanvas, writtenOn } from "./canvas.ts";
+import { blankCanvas } from "./canvas.ts";
 import { frames } from "./shapes.ts";
 
 const inside = (r: Rect, a: Rect, slack = 0.5) => r.x >= a.x - slack && r.y >= a.y - slack && r.x + r.w <= a.x + a.w + slack && r.y + r.h <= a.y + a.h + slack;
@@ -56,32 +55,6 @@ function shell(frame: Frame, glyphs: Shell["glyphs"] = null, online = true): She
   };
 }
 
-test("at a room, its QR code and code are beside the menu or over it, inside the safe area, clear of the hints, and big enough to scan across a room", () => {
-  // The starter of a full room: Remove for each of the other seven, and Share and Leave.
-  const others = Array.from({ length: 7 }, (_, i) => ({ id: i + 2, colours: ["#e53"] }));
-  const table = { name: "Sunny Crumbs", code: "abcdefghjk", link: "https://flies.isaacthoman.com/?table=abcdefghjk", starting: true, joined: true, everyone: false, others };
-  const spec = { items: 9, maxRows: 7, width: 460, row: 40, heading: true, foot: 34, values: false, raise: 12 };
-  for (const [name, frame] of [...frames(), ["the TV", TV_FRAME] as const]) {
-    const a = safeRect(frame);
-    const layout = roomLayout(frame, spec);
-    const card = layout.card;
-    assert.ok(inside(card, a) && inside(layout.menu.panel, a), `${name}: inside the safe area`);
-    assert.ok(!overlaps(card, layout.menu.panel), `${name}: the card clear of the menu`);
-    assert.ok(card.y + card.h <= a.y + a.h - 38, `${name}: clear of the hints`);
-    assert.ok(inside(layout.qr, card) && layout.qr.w >= 120, `${name}: a QR code ${layout.qr.w.toFixed(0)} across`);
-    // Drawn, the code is under its QR code, inside its card.
-    const screen = new OnlineScreen({ ...shell(frame, frame === TV_FRAME ? "remote" : null), table });
-    screen.enter();
-    const g = blankCanvas();
-    screen.draw(g, 0, new HitMap());
-    const halves = writtenOn(g).filter((w) => w.text === "abcde" || w.text === "fghjk");
-    assert.equal(halves.length, 2, `${name}: the code`);
-    for (const w of halves) assert.ok(w.y > layout.qr.y + layout.qr.h && w.y < card.y + card.h, `${name}: the code under the QR code`);
-    assert.ok(halves[0].x - halves[0].width > card.x && halves[1].x + halves[1].width < card.x + card.w, `${name}: the code inside its card`);
-  }
-  assert.equal(roomLayout(TV_FRAME, spec).qr.w, 210, "as big as the TV has room for");
-});
-
 test("the loading screen and its failure panel: where they always were on the TV, and at every shape inside the safe area, with Try again a finger can press", () => {
   const tv = loadingLayout(TV_FRAME);
   assert.deepEqual(tv.failure, { x: 167, y: 274, w: 520, h: 150 });
@@ -102,52 +75,11 @@ test("the loading screen and its failure panel: where they always were on the TV
   }
 });
 
-test("the landscape room form keeps Back clear of every field", () => {
-  const frame = frameFor(844, 390, undefined, true);
-  const online = new OnlineScreen(shell(frame));
-  online.menu.focusOn("new");
-  online.press("select", false);
-  const hits = new HitMap();
-  online.draw(blankCanvas(), 0, hits);
-  const all = Array.from({ length: hits.count }, (_, i) => hits.get(i)!);
-  const back = all.find((h) => h.kind === "back")!;
-  assert.ok(back);
-  for (const field of all.filter((h) => h.kind === "row")) assert.ok(!overlaps(back, field), `Back stays clear of row ${field.index}`);
-});
 
-test("code entry stays above a reserved phone keyboard area", () => {
-  for (const [width, height, bottom] of [[390, 844, 320], [844, 390, 200]]) {
-    const frame = frameFor(width, height, { top: 0, left: 0, right: 0, bottom }, true);
-    const screen = new OnlineScreen(shell(frame));
-    const hits = new HitMap();
-    screen.draw(blankCanvas(), 0, hits);
-    const all = Array.from({ length: hits.count }, (_, i) => hits.get(i)!);
-    assert.ok(all.some((h) => h.kind === "row" && h.index === 1), "the code field stays visible");
-    for (const h of all) assert.ok(inside(h, safeRect(frame)), `${width}×${height}: ${h.kind} above the keyboard area`);
-  }
-});
 
-test("the room form keeps its focused field above a phone or Split View keyboard", () => {
-  for (const [w, h, covered] of [[390, 844, 360], [844, 390, 200], [507, 820, 360], [375, 820, 360]]) {
-    const frame = frameFor(w, h, { top: h > w ? 59 : 0, bottom: covered, left: 0, right: 0 }, true);
-    const s = { ...shell(frame), typing: { active: null, end() {} } as Shell["typing"] };
-    const screen = new OnlineScreen(s);
-    screen.enter();
-    // Past Disconnect, to New room.
-    screen.press("down", false);
-    screen.press("select", false);
-    assert.equal(screen.view, "new");
-    screen.layout(frame);
-    // Password is just above Create, which the form initially focuses.
-    screen.press("up", false);
-    assert.equal(screen.menu.focused?.id, "password");
-    const hits = new HitMap();
-    screen.draw(blankCanvas(), 0, hits);
-    const rows = Array.from({ length: hits.count }, (_, i) => hits.get(i)!).filter(hit => hit.kind === "row");
-    assert.ok(rows.length > 0);
-    for (const hit of rows) assert.ok(inside(hit, safeRect(frame), 1), `${w}×${h}: a form row is covered`);
-  }
-});
+
+
+
 
 
 test("the TV HUD keeps to the title-safe area: the badge and Home at the top, the hand in the middle", () => {

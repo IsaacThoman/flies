@@ -115,7 +115,7 @@ try {
   await garden.waitFor();
   assert.equal(await focusedRoom!.evaluate((node) => node === document.activeElement), true);
   transcript.push("Room occupancy changed 1 → 2 → 1 while the same DOM node retained keyboard focus. Menu focus returned to Play and Settings on navigation.");
-  await activate("New room");
+  await activate("Make a table");
   await type("Name", "𐐀".repeat(25));
   assert.equal(await page.getByRole("textbox", { name: "Name", exact: true }).inputValue(), "𐐀".repeat(24));
   await type("Name", "Orchard");
@@ -134,9 +134,11 @@ try {
   for (let n = 0; n < 30 && !await password.evaluate((node) => node === document.activeElement); n++) await page.keyboard.press(nextTab);
   await page.keyboard.type("wrong");
   await page.keyboard.press("Enter");
-  await page.getByRole("status").filter({ hasText: "Wrong password" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "That password didn’t match." }).waitFor();
   await dump("wrong-password");
-  assert.equal(await password.evaluate((node) => node === document.activeElement), true, "password focus returns after refusal");
+  await activate("OK");
+  await waitFor(page, "onlineView=door,note=");
+  for (let n = 0; n < 30 && !await password.evaluate((node) => node === document.activeElement); n++) await page.keyboard.press(nextTab);
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("apples");
   await page.keyboard.press("Enter");

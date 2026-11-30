@@ -26,6 +26,9 @@ export type TableNow = {
   readonly starting: boolean;
   readonly joined: boolean;
   readonly everyone: boolean;
+  readonly place: PlaceId;
+  readonly flies: number;
+  readonly disconnect: "offline" | "";
   /** The other devices at the table, each by its player's id, with its flies' colours. */
   readonly others: readonly { readonly id: number; readonly colours: readonly string[] }[];
 };
@@ -81,7 +84,7 @@ export interface Shell {
   readonly canPlayOnline: boolean;
   readonly table: TableNow | null;
   /** How the last room this device was at, or tried to sit at, ended: it left, or was turned away (full, gone, removed, too many tries). */
-  readonly tableEnded: Ended | null;
+  readonly tableEnded: Ended | "offline" | null;
   /** A locked room's door, waiting for its password, or null; `door` comes to one (from the list), or goes away from it. */
   readonly knock: Knock | null;
   door(room: { code: string; name: string } | null): void;
