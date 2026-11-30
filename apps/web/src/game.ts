@@ -142,7 +142,7 @@ import { PhotoMode } from "./ui/screens/photo.ts";
 import { FRAMING_INTERVAL, framingHint } from "./ui/screens/photo-model.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
-import { HINT_SIZE, PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
+import { PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
 import { NameCard } from "./ui/shell/name-card.ts";
 import type { BadgeState } from "./ui/shell/hud.ts";
 import { BuildPalette } from "./ui/shell/build.ts";
