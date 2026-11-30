@@ -134,8 +134,8 @@ function pageButton(shape: CardShape) {
 
 const STORY: CardShape = {
   width: 340, height: 244,
-  picture: { ...pictureOf(108), x: (340 - pictureOf(108).w) / 2, y: 43 },
-  scale: 108 / (NERVES_VIEW.top - NERVES_VIEW.bottom),
+  picture: { ...pictureOf(93), x: (340 - pictureOf(93).w) / 2, y: 48 },
+  scale: 93 / (NERVES_VIEW.top - NERVES_VIEW.bottom),
   inputs: [], out: { x: 0, y: 0, w: 1, h: 1 },
   line: { x: 20, y: 152, w: 300, h: 43 },
 };
@@ -501,11 +501,13 @@ export class ReplayView {
     ui.resizeCard(this.#still, shape.width * k, shape.height * k);
     this.#still.place(0, 0, shape.width, shape.height);
     this.#still.invalidate();
-    ui.resizeCard(this.#ratesCard, RATE_WIDTH * k, (oh - HEAD) * k);
-    this.#ratesCard.place(ox + ow - RATE_WIDTH, oy + HEAD, RATE_WIDTH, oh - HEAD);
-    ui.resizeCard(this.#clockCard, 104 * k, HEAD * k);
-    this.#clockCard.place(line.x + line.w - 104, line.y, 104, HEAD);
     this.#ratesCard.visible = this.#clockCard.visible = this.#details;
+    if (this.#details) {
+      ui.resizeCard(this.#ratesCard, RATE_WIDTH * k, (oh - HEAD) * k);
+      this.#ratesCard.place(ox + ow - RATE_WIDTH, oy + HEAD, RATE_WIDTH, oh - HEAD);
+      ui.resizeCard(this.#clockCard, 104 * k, HEAD * k);
+      this.#clockCard.place(line.x + line.w - 104, line.y, 104, HEAD);
+    }
     for (const bar of this.#senses) bar.visible = this.#details;
     for (const bar of this.#commands) bar.visible = this.#details;
     this.#playhead?.place(line.x, line.y + (this.#details ? HEAD + 1 : 4), 1.2, line.h - (this.#details ? HEAD + 1 : 4) - TRACK_PAD);
@@ -622,7 +624,7 @@ export class ReplayView {
     const align = { size: TYPE.caption, align: "center" } as const;
     write(g, "Recorded replay", width / 2, 23, { size: TYPE.label, align: "center" });
     write(g, "Senses", 66, 135, align);
-    write(g, "Brain", width / 2, 157, align);
+    write(g, "Brain", width / 2, 154, align);
     write(g, why.action ? ACTION_LABEL[why.action] : "No action", width - 66, 135, align);
     this.#inputIcons.forEach((icon, i, all) => {
       g.save();
@@ -633,6 +635,10 @@ export class ReplayView {
     if (!this.#inputIcons.length) write(g, "—", 66, 101, align);
     g.save();
     g.translate(width - 89, 76);
+    if (why.action === "turnLeft") {
+      g.translate(46, 0);
+      g.scale(-1, 1);
+    }
     drawIcon(g, why.action ? ACTION_ICONS[why.action] : "act-resting", 46);
     g.restore();
     for (const x of [picture.x - 12, picture.x + picture.w + 12]) {

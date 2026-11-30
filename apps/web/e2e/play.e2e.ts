@@ -134,8 +134,11 @@ try {
       game.settings.wallpaperAfter = 2;
       key();
       draw(0);
-      return [key, tap].map((wake) => {
-        const asleep = draw(2001);
+      game.life.eating = true;
+      const whileEating = draw(2001);
+      game.life.eating = false;
+      const cycles = [key, tap].map((wake) => {
+        const asleep = draw(1);
         const tool = game.hands.tool;
         wake();
         const awake = draw(0);
@@ -144,12 +147,14 @@ try {
         const afterDeadline = draw(2);
         return { asleep, awake, consumed, beforeDeadline, afterDeadline };
       });
+      return { whileEating, cycles };
     } finally {
       if (clock) Object.defineProperty(performance, "now", clock);
       else Reflect.deleteProperty(performance, "now");
     }
   });
-  assert.deepEqual(wakes, Array.from({ length: 2 }, () => ({ asleep: "true", awake: "false", consumed: true, beforeDeadline: "false", afterDeadline: "true" })));
+  assert.equal(wakes.whileEating, "false", "automatic Watch waits while the fly is eating");
+  assert.deepEqual(wakes.cycles, Array.from({ length: 2 }, () => ({ asleep: "true", awake: "false", consumed: true, beforeDeadline: "false", afterDeadline: "true" })));
   await startup.close();
   step("the brain wakes and opens Play");
   const awake = await waitFor(page, "brain=running,screen=play,stack=home>play", 90_000);

@@ -522,7 +522,8 @@ On a new shot and at least once a minute, Watch fades any active corner
 pictures and brings them back in another corner. The movement reduces
 how long bright glass edges and lettering stay in one place on an OLED
 screen. Burn-in remains possible. Corner size and Corner opacity adjust
-how much space and brightness the pictures use.
+how much space and brightness the pictures use. A picture fades when the
+fly needs that part of the screen.
 
 ## Stats
 

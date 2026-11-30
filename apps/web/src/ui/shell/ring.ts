@@ -20,14 +20,14 @@ const STAGGER = 0.025;
 
 const CAMERA_SLOT = SLOTS.findIndex((slot) => slot.id === "camera");
 const CAMERA_KINDS = [
-  { id: "photo", icon: "slot-camera", label: STRINGS.photo.mode },
+  { id: "photo", icon: "frame-close", label: STRINGS.photo.mode },
   { id: "above", icon: "frame-whole", label: "From above" },
   { id: "eyes", icon: "view-eyes", label: "Fly’s eyes" },
   { id: "inside", icon: "view-inside", label: "Inside it" },
   { id: "why", icon: "view-why", label: "Why?" },
 ] as const;
 export type CameraKind = typeof CAMERA_KINDS[number]["id"];
-const CAMERA_BUBBLE = 41;
+const CAMERA_BUBBLE = 38;
 
 export class Ring {
   readonly surface: Surface;
@@ -136,7 +136,7 @@ export class Ring {
     for (let i = 0; i < this.#cameraKinds.length; i++) {
       const a = (i - 2) * 0.81;
       this.#cameraKinds[i].place(this.#cx + Math.sin(a) * 60 - CAMERA_BUBBLE / 2,
-        this.#cy + 16 - Math.cos(a) * 49 - CAMERA_BUBBLE / 2, CAMERA_BUBBLE, CAMERA_BUBBLE);
+        this.#cy + 8 - Math.cos(a) * 49 - CAMERA_BUBBLE / 2, CAMERA_BUBBLE, CAMERA_BUBBLE);
     }
     s.focusOn(this.bubbles[current]);
     s.showFocus(focus);
@@ -245,14 +245,16 @@ export class Ring {
         if (named < 0) named = this.pointed;
         if (kind < 0) kind = this.#cameraKinds.findIndex((b) => b === this.surface.focus.current);
       }
+      if (this.surface.showingFocus || (named >= 0 && named !== CAMERA_SLOT)) this.#cameraExpanded = false;
+      else if (named === CAMERA_SLOT) this.#cameraExpanded = true;
       const camera = this.#cameraExpanded || named === CAMERA_SLOT || kind >= 0;
       this.#showCamera(camera);
       const key = kind >= 0 ? SLOTS.length + kind : camera ? CAMERA_SLOT : named;
       if (key !== this.#named) {
         this.#named = key;
         if (key >= 0) {
-          this.#name.text = kind >= 0 ? CAMERA_KINDS[kind].label : camera && this.surface.showingFocus ? "↑ Camera views" : STRINGS.ring[SLOTS[key].id];
-          this.#name.placeAt(this.#cx, this.#cy + (camera ? 59 : -15));
+          this.#name.text = kind >= 0 ? CAMERA_KINDS[kind].label : camera && this.surface.showingFocus ? "↑ Views" : STRINGS.ring[SLOTS[key].id];
+          this.#name.placeAt(this.#cx, this.#cy + (camera ? 33 : -15));
         }
         this.#name.show(key >= 0);
       }

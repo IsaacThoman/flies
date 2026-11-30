@@ -63,7 +63,7 @@ const HINT = 44;
  * design units), and how much wider a radian of azimuth is drawn than one of
  * elevation.
  */
-const PICTURE = { width: 0.92, sides: 0.04, heading: 57.6, under: 24, stretch: (0.76 * 427) / (0.45 * 480), wrapsUnder: 480 };
+const PICTURE = { width: 0.92, sides: 0.04, heading: 46, under: 30, stretch: (0.76 * 427) / (0.45 * 480), wrapsUnder: 480 };
 
 export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const a = safeRect(frame);
@@ -98,7 +98,7 @@ export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const sides = room.w * PICTURE.sides;
   // Narrow, what it is says it in two lines; short, in small type.
   const pictureText = room.h < 220 ? "small" : room.w < PICTURE.wrapsUnder ? "wrapped" : "full";
-  const heading = pictureText === "small" ? 38 : pictureText === "wrapped" ? PICTURE.heading + 13 : PICTURE.heading;
+  const heading = pictureText === "small" ? 38 : pictureText === "wrapped" ? PICTURE.heading + 10 : PICTURE.heading;
   const scale = Math.max(1, Math.min((room.w - 2 * sides) / (2 * Math.PI), ((room.h - heading - PICTURE.under) * PICTURE.stretch) / Math.PI));
   // Short, the panel is wider than its dots, for the line saying what they are.
   const pw = Math.max(2 * Math.PI * scale + 2 * sides, pictureText === "small" ? Math.min(room.w, 400) : 0);

@@ -2754,16 +2754,16 @@ export class Game implements Shell {
     }
     this.online?.send(this.#playerNow());
     const eyes = this.#showEyes();
-    const story = this.#showWhy() && !this.why.details;
+    const replaying = this.#showWhy();
     const { width, height } = this.shape.design;
     const picture = eyes ? this.#hudLayout.picture : null;
-    const replay = story ? this.why.rect : null;
+    const replay = replaying && !this.why.details ? this.why.rect : null;
     const side = picture?.x ?? replay?.x;
     const docked = side !== undefined && width >= height * 1.25;
     const foot = picture ? picture.y + picture.h : replay ? replay.y + replay.height : 0;
+    const below = !docked && foot > 0 ? (foot + this.#hudLayout.hand.y) / height - 1 : 0;
     director.update(life.body, dt, playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside",
-      docked ? side / width - 1 : 0,
-      !docked && foot > 0 ? foot / height - 0.21 : 0);
+      docked ? side / width - 1 : 0, Math.max(0, below - director.room.lower), side === undefined ? 1 : 1.18);
     this.#xray(dt);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
@@ -2781,7 +2781,7 @@ export class Game implements Shell {
     }
     this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
     if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
-    if (this.wallpaper) this.handsView.opacity = 0;
+    if (this.wallpaper || eyes || replaying) this.handsView.opacity = 0;
     else this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
     this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt, life.body.position);
     this.#buildAim = playing ? this.#pointBuild() : null;
@@ -2825,14 +2825,17 @@ export class Game implements Shell {
       const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
       const statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
       this.#layCorners();
-      this.corners.update(dt, eyesWanted === "show" || nervesNow === "show" || statsNow === "show", this.wallpaper, director.shotChanges);
+      const anyCorner = eyesWanted === "show" || nervesNow === "show" || statsNow === "show";
+      this.corners.update(dt, anyCorner, this.wallpaper, director.shotChanges);
+      const subject = anyCorner && this.wallpaper ? this.#rewardFly : undefined;
+      if (subject) this.#projectRewardFly(director.camera, true);
       // What it sees takes the corner itself; its nervous system is next to it, or there when it isn't; the stats across from them, or under them. None comes in where another still shows.
       const opacity = OVERLAY_OPACITIES[settings.overlayOpacity];
       const pictures = this.#pictures;
       const slot = nervesSlot(eyesWanted);
       const statsAt = statsSlot(this.statsPanel.layoutNow, eyesWanted, nervesNow);
-      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures), this.corners, opacity);
-      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures), this.corners, slot, opacity);
+      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures, subject), this.corners, opacity);
+      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures, subject), this.corners, slot, opacity);
       const stats = this.#statsState;
 
       stats.spikes = this.meter.spikesPerSecond;
@@ -2841,7 +2844,7 @@ export class Game implements Shell {
       stats.head = this.meter.head;
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
-      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
+      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures, subject), this.corners, statsAt, opacity, stats);
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;

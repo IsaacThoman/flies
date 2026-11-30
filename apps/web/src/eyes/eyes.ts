@@ -228,7 +228,7 @@ export class Eyes {
     g.setTransform(width / w, 0, 0, height / h, 0, 0);
     g.clearRect(0, 0, w, h);
     frostedPane(g, 1, 1, w - 2, h - 2, RADIUS.control);
-    roundedRect(g, 8, heading - 2, w - 16, h - heading - 20, RADIUS.chip);
+    roundedRect(g, 8, heading - 2, w - 16, h - heading - 27, RADIUS.chip);
     g.fillStyle = "#27393c";
     g.fill();
     texture.needsUpdate = true;

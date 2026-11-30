@@ -46,6 +46,7 @@ export class CameraDirector {
   readonly #hit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, solid: -1, t: 0 };
   #side = 0;
   #low = 0;
+  #wider = 1;
   readonly #rig: OrbitRig;
   readonly #cameraman: Cameraman;
   /** Who takes the camera from the other on the next frame, if anyone. */
@@ -184,7 +185,7 @@ export class CameraDirector {
   }
 
   /** Moves the camera on by `dt` seconds. */
-  update(body: FlyBody, dt: number, inside = false, side = 0, low = 0) {
+  update(body: FlyBody, dt: number, inside = false, side = 0, low = 0, wider = 1) {
     const cam = this.camera;
     if (this.pinned) {
       cam.position.copy(this.pinned.eye);
@@ -204,7 +205,8 @@ export class CameraDirector {
       const ease = 1 - Math.exp(-dt / LOOK_EASE);
       this.#side += (side - this.#side) * ease;
       this.#low += (low - this.#low) * ease;
-      this.#rig.update(body, dt, this.room.lower + this.#low, this.room.wider, this.#side);
+      this.#wider += (wider - this.#wider) * ease;
+      this.#rig.update(body, dt, this.room.lower + this.#low, this.room.wider * this.#wider, this.#side);
       if (inside) this.#clearInside(body);
     }
     this.#handing = null;
