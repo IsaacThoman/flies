@@ -86,6 +86,7 @@ export class HomeScreen extends KitScreen {
   #from = -1;
   #opening: ScreenId | null = null;
   #destination: ScreenId | null = null;
+  #growTile = -1;
   #growArtW = 0;
   #growArtH = 0;
   #x0 = 0;
@@ -246,17 +247,19 @@ export class HomeScreen extends KitScreen {
     const footer = 51;
     const row = 39;
     const dailyH = 31 + 3 * row + 4;
-    const gridW = short ? Math.floor(w * 0.56) - pad : w - 2 * pad;
-    const tileW = Math.floor((gridW - 3 * gap) / 4);
+    const gridW = short ? Math.floor(w * 0.64) - pad : w - 2 * pad;
+    const columns = !short && gridW < 265 ? 3 : 4;
+    const rows = Math.ceil(this.tiles.length / columns);
+    const tileW = Math.floor((gridW - (columns - 1) * gap) / columns);
     const gridHeight = short
       ? Math.min(160, usableH - footer - 3 * pad)
       : usableH - dailyH - footer - 4 * pad;
-    const pitch = Math.min(short ? 77 : portrait ? 81 : 96, Math.max(72, Math.floor(gridHeight / 2)));
-    const tileH = pitch - (frame.coarse ? 34 : 40);
-    const dailyY = short ? pad : 2 * pitch + pad;
+    const pitch = Math.min(short ? 77 : portrait ? 81 : 96, Math.max(72, Math.floor(gridHeight / rows)));
+    const tileH = pitch - (frame.coarse ? 35 : 41);
+    const dailyY = short ? pad : rows * pitch + pad - (frame.coarse ? 0 : 4);
     const dailyX = short ? gridW + 2 * pad : pad;
     const dailyW = w - dailyX - pad;
-    const footerY = short ? Math.max(dailyH, 2 * pitch) + 2 * pad : dailyY + dailyH + pad;
+    const footerY = short ? Math.max(dailyH, rows * pitch) + 2 * pad : dailyY + dailyH + pad;
     const h = footerY + footer;
     const x = flyAbove ? (left + right - w) / 2 : right - w;
     const y = flyAbove ? bottom - h : top + (usableH - h) / 2;
@@ -271,11 +274,17 @@ export class HomeScreen extends KitScreen {
     this.#whole.w = w;
     this.#whole.h = h;
     this.tiles.forEach((tile, i) => {
-      tile.label.size = frame.coarse ? TYPE.min : TYPE.label;
-      tile.label.padding = frame.coarse ? 2 : 12;
-      tile.label.height = frame.coarse ? 22 : 30;
-      tile.label.maxWidth = frame.coarse ? tileW + gap : 220;
-      tile.place(pad + (i % 4) * (tileW + gap), pad + Math.floor(i / 4) * pitch, tileW, tileH);
+      tile.label.size = frame.coarse ? TYPE.min : TYPE.caption;
+      tile.label.padding = frame.coarse ? 2 : 7;
+      tile.label.height = frame.coarse ? 22 : 26;
+      tile.label.maxWidth = tileW + gap - 4;
+      const id = TILES[i].id;
+      const label = STRINGS.home[id];
+      const short = id === "notebook" ? STRINGS.homeDaily.notes : id === "settings" ? STRINGS.homeDaily.setup : label;
+      tile.label.text = measure(this.kit.g, label, tile.label.size) + 2 * tile.label.padding > tile.label.maxWidth ? short : label;
+      if (short !== label) tile.semantic = { ...tile.semantic, name: label };
+
+      tile.place(pad + (i % columns) * (tileW + gap), pad + Math.floor(i / columns) * pitch, tileW, tileH);
       const preview = this.#previews.get(TILES[i].id);
       if (preview) {
         const ribbonRoom = TILES[i].id === "notebook" ? NOTEBOOK_FLAG_ROOM : 0;
@@ -550,7 +559,7 @@ export class HomeScreen extends KitScreen {
     if (this.#opening) this.#from = -1;
     this.#opening = null;
     this.#grow.snap(0);
-    this.#grower.visible = false;
+    this.#finishGrow();
     this.#scrim.motion().opacity.to(0);
   }
 
@@ -600,7 +609,7 @@ export class HomeScreen extends KitScreen {
       if (g.settled) {
         if (opening) this.#open(this.#opening!);
         else {
-          grower.visible = false;
+          this.#finishGrow();
           this.#chrome.motion().opacity.snap(1);
         }
       }
@@ -654,7 +663,10 @@ export class HomeScreen extends KitScreen {
       if (opening && this.#opening) this.#open(this.#opening);
       return;
     }
+    this.#finishGrow();
     const preview = this.#previews.get(TILES[i].id);
+    (preview ?? this.tiles[i].sprite).visible = false;
+    this.#growTile = i;
     this.#growingArt.image = preview?.image ?? this.kit.icon(TILES[i].icon);
     const tile = this.tiles[i].root;
     this.#x0 = this.#chrome.x + tile.x;
@@ -667,6 +679,15 @@ export class HomeScreen extends KitScreen {
     grower.visible = true;
     const g = this.#grow;
     g.snap(opening ? 0 : 1).to(opening ? 1 : 0, MOTION.grow, easeInOut);
+  }
+
+  #finishGrow() {
+    const i = this.#growTile;
+    if (i >= 0) {
+      (this.#previews.get(TILES[i].id) ?? this.tiles[i].sprite).visible = true;
+      this.#growTile = -1;
+    }
+    this.#grower.visible = false;
   }
 
   /** Grown: the screen takes over, and Home, glass and all, fades under it. The album is opened by the game's one way into it. */

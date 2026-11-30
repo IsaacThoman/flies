@@ -72,7 +72,7 @@ export class LessonsScreen extends KitScreen {
     layer.add(this.#lockGlass, parent);
     this.#lockIcon = layer.sprite(kit.icon("lock"), parent);
     this.#lockText = layer.card("lessons:locked", 1, 1, (g, w, h) => {
-      write(g, WORDS.opensAt(LESSONS_SIGHTINGS), 0, h / 2, { size: w < 180 ? TYPE.min : TYPE.caption, width: w });
+      write(g, w < 160 ? WORDS.sightings : WORDS.opensAt(LESSONS_SIGHTINGS), 0, h / 2, { size: w < 180 ? TYPE.min : TYPE.caption, width: w });
     }, parent);
     this.#lockText.hittable = false;
     this.#count = new CounterChip(surface, "sightings", { text: `0/${LESSONS_SIGHTINGS}` }, parent);
@@ -83,7 +83,7 @@ export class LessonsScreen extends KitScreen {
       this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
       this.#text(`fright-heading-${i}`, WORDS.ball, TYPE.min, true),
     ]);
-    this.#note = this.#text("note", STRINGS.memoryWiring, TYPE.min, true);
+    this.#note = this.#text("note", STRINGS.memoryWiringShort, TYPE.min, true);
     this.#rows = LESSON_SMELLS.map((scent) => ({
       row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent, WORDS.ball),
       buttons: LESSON_KINDS.map((kind) => {
@@ -170,7 +170,7 @@ export class LessonsScreen extends KitScreen {
     }
     const { name, gauge } = smellRowColumns(rowWidth);
     for (const [i, [sugar, fright]] of this.#legends.entries()) {
-      sugar.visible = fright.visible = i < columns;
+      sugar.visible = fright.visible = i < columns && gauge >= 39;
       const left = inset + i * (columnWidth + columnGap) + name;
       if (sugar.visible) {
         this.#placeText(sugar, left, header + banner, gauge, legend);
@@ -188,6 +188,7 @@ export class LessonsScreen extends KitScreen {
       }
     }
     const valuesW = 96;
+    this.#note.visible = body - valuesW - 6 >= 160;
     this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
     this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, footer - 5);
   }
