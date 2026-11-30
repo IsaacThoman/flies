@@ -86,9 +86,13 @@ export class Photos {
     });
   }
 
+  get canSnap() {
+    return !!this.journal && !!this.#photographer && !this.#photographer.busy && this.#own === 0;
+  }
+
   /** Accept a shutter only when the next frame can be read. */
   snap(): boolean {
-    if (!this.journal || !this.#photographer || this.#photographer.busy || this.#own) return false;
+    if (!this.canSnap) return false;
     this.#own = 1;
     return true;
   }

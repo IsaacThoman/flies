@@ -62,6 +62,7 @@ export class PhotoMode {
   #offer: ReturnType<typeof photoOffer> = null;
   #journalVersion = -1;
   #attaching = false;
+  #shutterReady = true;
   #focus: PhotoFocus = "shutter";
   #zoom = 0;
   #glyphs: GlyphSet | null = null;
@@ -137,6 +138,7 @@ export class PhotoMode {
   enter(pointing: boolean) {
     const root = this.surface.root;
     root.visible = true;
+    this.#buttonReady();
     this.#checkPrint();
     slideIn(this.#finder, 0, 0, 0.36).motion().scale.tune(0.36).snap(1.035).to(1);
     this.#select("shutter", !pointing);
@@ -274,6 +276,7 @@ export class PhotoMode {
 
   update(dt: number, zoom: number, x: number, y: number, glyphs: GlyphSet | null) {
     this.#checkPrint();
+    this.#buttonReady();
     const key = (this.#print.entry ? 1 : 0) + (this.#offer ? 2 : 0) + (this.#focus === "offer" ? 4 : this.#focus === "print" ? 8 : 0);
     if (this.#glyphs !== glyphs || this.#controlsKey !== key) {
       this.#glyphs = glyphs;
@@ -309,7 +312,7 @@ export class PhotoMode {
 
   accessItems(): AccessibleItem[] {
     const items: AccessibleItem[] = [
-      { id: this.#shutter.id, kind: "action", name: WORDS.shutter },
+      { id: this.#shutter.id, kind: "action", name: WORDS.shutter, disabled: !this.#shutterReady },
       { id: "photo-near", kind: "action", name: WORDS.near },
       { id: "photo-far", kind: "action", name: WORDS.far },
     ];
@@ -339,6 +342,14 @@ export class PhotoMode {
     data.photoFocus = this.#focus;
     data.photoHint = this.#hint;
     data.photoZoom = this.#zoom.toFixed(3);
+  }
+
+  #buttonReady() {
+    const ready = this.#photos?.canSnap ?? false;
+    if (ready === this.#shutterReady) return;
+    this.#shutterReady = ready;
+    this.#shutter.root.motion().opacity.tune(0.14).to(ready ? 1 : 0.45);
+    this.#actions.changed();
   }
 
   #placeControls() {
