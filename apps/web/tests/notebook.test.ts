@@ -9,8 +9,10 @@ const other = "1".repeat(32);
 const picnic = { place: "picnic", period: "day" } as const;
 const day = "2026-11-30";
 const later = "2026-12-01";
-const ordinary = CATALOG.filter((entry) => entry.rarity !== "rare");
-const rare = CATALOG.find((entry) => entry.rarity === "rare")!;
+const tied = new Set(UNLOCKS.flatMap((rule) => rule.after ?? []));
+/** Sightings that count towards unlocks and open none by themselves. */
+const ordinary = CATALOG.filter((entry) => entry.rarity !== "rare" && !entry.quiet && !tied.has(entry.id));
+const rare = CATALOG.find((entry) => entry.rarity === "rare" && !tied.has(entry.id))!;
 
 function storage() {
   const values = new Map<string, string>();
@@ -95,19 +97,49 @@ test("sightings are deterministic, local and plausible, and completing three ear
   assert.ok(loaded.state.stamps.includes(`day:${day}`));
 });
 
+test("an unlock follows the moment that leads to it; quiet sightings count for nothing", () => {
+  for (const rule of UNLOCKS) for (const after of rule.after ?? []) assert.ok(ENTRY_BY_ID[after], after);
+  const book = new Notebook(null, id);
+  for (const entry of CATALOG.filter((e) => e.quiet)) book.grant(entry.id, 1, id, "picnic");
+  assert.equal(book.toward, 0);
+  assert.equal(book.isUnlocked("jam"), false);
+  // Honey you gave it: the next food. Jam it ate: the kitchen. Arriving there: a first lesson.
+  book.grant("meal:honey", 2, id, "picnic");
+  assert.ok(book.isUnlocked("jam"));
+  assert.equal(book.isUnlocked("kitchen"), false);
+  book.grant("meal:jam", 3, id, "picnic");
+  assert.ok(book.isUnlocked("kitchen"));
+  book.grant("place:kitchen", 4, id, "kitchen");
+  assert.ok(book.isUnlocked("scent-drops"));
+  // A piece it walked over: the next piece.
+  book.grant("kit:tile", 5, id, "picnic");
+  assert.ok(book.isUnlocked("dish-blue"));
+  assert.equal(book.isUnlocked("leaf"), false);
+});
+
+test("a day's three come from different chapters and never from what every fly does by itself", () => {
+  const book = new Notebook(null, id);
+  for (const date of ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"]) {
+    const picks = pickSightings(book.state, date, { ...picnic, building: true, company: false });
+    assert.equal(picks.length, 3);
+    assert.equal(new Set(picks.map((pick) => ENTRY_BY_ID[pick]!.chapter)).size, 3, picks.join());
+    for (const pick of picks) assert.ok(!ENTRY_BY_ID[pick]!.quiet && !ENTRY_BY_ID[pick]!.name.startsWith("First"), pick);
+  }
+});
+
 test("no missing daily slots are filled from another place, time or rarity", () => {
   const book = new Notebook(null, id);
-  const remaining = new Set(["meal:fig flesh", "sleep", "walk", "kit:tile", rare.id]);
+  const remaining = new Set(["meal:fig flesh", "sleep", "backing", "kit:tile", rare.id]);
   for (const entry of CATALOG) if (!remaining.has(entry.id)) book.grant(entry.id, 50, id, "picnic");
   const dayWithoutKit = { ...picnic, building: false };
   const nightWithoutKit = { place: "picnic", period: "night", building: false } as const;
-  assert.deepEqual(pickSightings(book.state, day, dayWithoutKit), ["walk"]);
+  assert.deepEqual(pickSightings(book.state, day, dayWithoutKit), ["backing"]);
   assert.deepEqual(pickSightings(book.state, day, nightWithoutKit), ["sleep"]);
   const greenhouse = { ...nightWithoutKit, place: "greenhouse" } as const;
   assert.deepEqual(new Set(pickSightings(book.state, day, greenhouse)), new Set(["meal:fig flesh", "sleep"]));
   assert.deepEqual(pickSightings(book.state, day, { ...greenhouse, meals: false }), ["sleep"]);
   book.watchDay(day, dayWithoutKit, 100);
-  book.grant("walk", 101, id, "picnic");
+  book.grant("backing", 101, id, "picnic");
   assert.ok(!book.state.stamps.includes(`day:${day}`));
 });
 

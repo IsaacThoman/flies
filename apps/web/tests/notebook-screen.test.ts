@@ -10,6 +10,7 @@ import { statsLayout } from "../src/stats/panel.ts";
 import { CornerPlacement } from "../src/ui/corners.ts";
 import { hudLayout } from "../src/ui/layout.ts";
 import { NotebookRewards } from "../src/ui/notebook-rewards.ts";
+import { PRINT_H, PRINT_W } from "../src/ui/rewards/print.ts";
 import { bookEntry, dailyRows, entryIcon, entryPictures, notebookLayout, notebookStamps } from "../src/ui/screens/notebook-model.ts";
 import { NotebookScreen } from "../src/ui/screens/notebook.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
@@ -130,7 +131,17 @@ test("page focus is remembered and a detail returns to the same entry", () => {
   assert.equal(data.notebookFocus, "book:entry:1");
 });
 
-test("live grants queue a print, stamp and unlock once and wait through Watch", () => {
+type Stage = Parameters<NotebookRewards["update"]>[1];
+function stage(fly: Stage["fly"], hud: Stage["hud"], { show = true, now = 0, frame = TV_FRAME, pictures = [], controls }: Partial<Stage> = {}): Stage {
+  return { show, now, frame, fly, hud, pictures, controls, pointing: false };
+}
+
+/** The print's or envelope's own quad, once it has landed in its lane. */
+function landed(layer: UiLayer, w: number, h: number) {
+  return layer.quads.find((q) => q.parent === null && q.visible && q.w === w && q.h === h);
+}
+
+test("a moment's print, then its unlock; quiet pages and stale ones only count as new", () => {
   const notebook = new Notebook(null, "seed");
   const layer = new UiLayer(notebookCanvas);
   const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
@@ -139,27 +150,57 @@ test("live grants queue a print, stamp and unlock once and wait through Watch", 
   const hud = hudLayout(TV_FRAME);
   notebook.importGrant("rest", 1, "fly", "picnic");
   assert.equal(rewards.pending, false);
+  // Every fly walks by itself: kept, counted as new, never printed.
+  notebook.grant("walk", 1, "fly", "picnic");
+  rewards.update(30, stage(fly, hud, { now: 30 }));
+  assert.equal(rewards.showing, "");
+  assert.equal(rewards.news, 1);
+  // Seen behind a menu, and too long ago by the time Play shows: news, not a late print.
   notebook.grant("meal:sugar", 2, "fly", "picnic");
+  rewards.update(1, stage(fly, hud, { show: false, now: 31 }));
+  rewards.update(25, stage(fly, hud, { show: false, now: 56 }));
+  rewards.update(1 / 60, stage(fly, hud, { now: 56 }));
+  assert.equal(rewards.showing, "");
+  assert.equal(rewards.news, 2);
+  // Seen in Play: its print (with the first stamp pressed onto it), then the jam it unlocked.
   notebook.grant("meal:honey", 3, "fly", "picnic");
-  notebook.grant("meal:honey", 4, "fly", "picnic");
-  rewards.update(8, false, TV_FRAME, fly, hud, []);
-  assert.equal(rewards.showing, "");
-  rewards.update(8, true, TV_FRAME, { ...fly, radius: 900 }, hud, []);
-  assert.ok(rewards.pending);
-  assert.equal(rewards.showing, "");
-  const seen = [];
-  while (rewards.pending) {
-    rewards.update(1 / 60, true, TV_FRAME, fly, hud, []);
-    seen.push(rewards.showing);
-    rewards.update(4, true, TV_FRAME, fly, hud, []);
+  rewards.picture("meal:honey", null);
+  const seen: string[] = [];
+  let now = 56;
+  while (rewards.pending && now < 120) {
+    now += 1 / 4;
+    rewards.update(1 / 4, stage(fly, hud, { now }));
+    if (seen.at(-1) !== rewards.showing) seen.push(rewards.showing);
   }
-  assert.deepEqual(seen, ["sighting", "sighting", "unlock"]);
-  const fresh = new Notebook(null, "new");
-  rewards.watch(fresh);
-  fresh.grant("walk", 5, "fly", "picnic");
-  rewards.update(4, true, TV_FRAME, fly, hud, []);
-  rewards.update(1 / 60, true, TV_FRAME, fly, hud, []);
-  assert.equal(rewards.showing, "stamp");
+  assert.deepEqual(seen.filter(Boolean), ["sighting", "unlock"]);
+  assert.ok(notebook.isUnlocked("jam"));
+  assert.equal(rewards.news, 3);
+  rewards.seen();
+  assert.equal(rewards.news, 0);
+});
+
+test("an unlock cut short by a menu comes again, whole, and hands its thing over", () => {
+  const notebook = new Notebook(null, "seed");
+  const layer = new UiLayer(notebookCanvas);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  const handed: string[] = [];
+  rewards.onHandOver = (id) => handed.push(id);
+  rewards.watch(notebook);
+  const fly = { x: 680, y: 100, radius: 40 };
+  const hud = hudLayout(TV_FRAME);
+  notebook.grant("meal:honey", 1, "fly", "picnic");
+  rewards.seen();
+  assert.equal(rewards.showing, "");
+  rewards.update(1 / 60, stage(fly, hud, { now: 1 }));
+  assert.equal(rewards.showing, "unlock");
+  rewards.update(1, stage(fly, hud, { show: false, now: 2 }));
+  assert.equal(rewards.showing, "");
+  let now = 2;
+  while (rewards.pending && now < 30) {
+    now += 1 / 10;
+    rewards.update(1 / 10, stage(fly, hud, { now }));
+  }
+  assert.deepEqual(handed, ["jam"]);
 });
 
 test("the entire animated notebook reward keeps clear of a fading lens", () => {
@@ -169,23 +210,21 @@ test("the entire animated notebook reward keeps clear of a fading lens", () => {
   const notebook = new Notebook(null, "seed");
   rewards.watch(notebook);
   notebook.grant("meal:sugar", 2, "fly", "picnic");
+  rewards.picture("meal:sugar", null);
   const hud = hudLayout(TV_FRAME);
   const fly = { x: 700, y: 210, radius: 45 };
   const placement = new CornerPlacement();
   const rect = { x: 24, y: hud.topClear, width: 200, height: 180 };
   placement.alpha = 0.1;
   const pictures = [{ placement, at: () => rect }];
-  rewards.update(0.5, true, TV_FRAME, fly, hud, pictures);
-  layer.update(0.5);
-  const lane = layer.quads.find((q) => q.parent === null && q.clipChildren);
-  assert.ok(lane);
+  rewards.update(1 / 60, stage(fly, hud, { pictures }));
+  rewards.update(0.8, stage(fly, hud, { pictures, now: 0.8 }));
+  layer.update(0.8);
   assert.equal(rewards.showing, "sighting");
-  assert.ok(lane.y >= rect.y + rect.height);
-  for (const q of layer.quads) {
-    if (q === lane || q === layer.legacy || q.culled) continue;
-    assert.ok(q.cy0 >= lane.wy);
-    assert.ok(q.cy1 <= lane.wy + lane.h * lane.wd);
-  }
+  const print = landed(layer, PRINT_W, PRINT_H);
+  assert.ok(print);
+  assert.ok(print.y >= rect.y + rect.height);
+  assert.ok(print.x + PRINT_W <= fly.x - fly.radius || print.x >= fly.x + fly.radius || print.y >= fly.y + fly.radius || print.y + PRINT_H <= fly.y - fly.radius);
 });
 
 test("a portrait phone can show a readable print beside its controls and all three science views", () => {
@@ -204,6 +243,7 @@ test("a portrait phone can show a readable print beside its controls and all thr
   const rewards = new NotebookRewards(kit);
   rewards.watch(notebook);
   notebook.grant("meal:sugar", 2, "fly", "picnic");
+  rewards.picture("meal:sugar", null);
   const placement = new CornerPlacement();
   placement.alpha = 1;
   const pictures = [
@@ -212,13 +252,15 @@ test("a portrait phone can show a readable print beside its controls and all thr
     statsLayout(frame, hud).rects["top-right"][0],
   ].map((rect) => ({ placement, at: () => rect }));
   const fly = { x: hud.cx, y: 285, radius: 105 };
-  rewards.update(0.5, true, frame, fly, hud, pictures, controls);
-  layer.update(0.5);
-  const lane = layer.quads.find((q) => q.parent === null && q.clipChildren);
-  assert.ok(lane);
+  rewards.update(1 / 60, stage(fly, hud, { frame, pictures, controls }));
+  rewards.update(0.8, stage(fly, hud, { frame, pictures, controls, now: 0.8 }));
+  layer.update(0.8);
   assert.equal(rewards.showing, "sighting");
-  assert.ok(lane.y >= fly.y + fly.radius);
-  assert.ok(lane.x + lane.w * lane.scale < controls.inHand.root.x);
+  const print = landed(layer, PRINT_W, PRINT_H);
+  assert.ok(print);
+  const half = PRINT_H * print.scale / 2;
+  assert.ok(print.y + PRINT_H / 2 - half >= fly.y + fly.radius);
+  assert.ok(print.x + PRINT_W / 2 + PRINT_W * print.scale / 2 < controls.inHand.root.x);
 });
 
 test("an earned postcard waits for its first reveal across launches", () => {

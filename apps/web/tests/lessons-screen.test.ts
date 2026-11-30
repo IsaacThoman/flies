@@ -27,7 +27,7 @@ test("smell memory percentages keep small readings visible", () => {
 });
 
 test("lessons require both the notebook unlock and a ready brain at home", () => {
-  assert.deepEqual(lessonsState(false, "ready"), { locked: "29", ready: "ready", canStart: false });
+  assert.deepEqual(lessonsState(false, "ready"), { locked: "8", ready: "ready", canStart: false });
   assert.deepEqual(lessonsState(true, "brain"), { locked: "", ready: "brain", canStart: false });
   assert.deepEqual(lessonsState(true, "table"), { locked: "", ready: "table", canStart: false });
   assert.deepEqual(lessonsState(true, "ready"), { locked: "", ready: "ready", canStart: true });
@@ -67,7 +67,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   const met = [second.smell];
   const calls: string[] = [];
   const screen = new LessonsScreen(shell, kit, {
-    notebook: { isUnlocked: () => unlocked, count: 12, revision: 3 },
+    notebook: { isUnlocked: () => unlocked, toward: 5, revision: 3 },
     smellMemory: () => readings,
     metSmells: () => met,
     lessonReady: () => readiness,
@@ -85,10 +85,10 @@ test("the lessons sheet preserves readings through gates and activates the selec
     nameCard: { isOpen: false }, screen: "lessons", screens: { lessons: screen, online: { view: "" } }, brain: { status: "running" }, accessInput() {}, menuChanged() {},
   } as unknown as Game);
   assert.equal(d.lessonsFocus, "back");
-  assert.equal(d.lessonsLocked, "29");
+  assert.equal(d.lessonsLocked, "8");
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:—/—,`));
   assert.equal(access.read().name, "Lessons");
-  assert.match(access.read().body ?? "", /Opens at 29 sightings\. 12\/29/);
+  assert.match(access.read().body ?? "", /Opens at 8 sightings\. 5\/8/);
   const locked = access.read().items.map(({ id }) => id);
   assert.ok(locked.includes("back"));
   const lessonIds = LESSON_SMELLS.flatMap(({ smell }) => [`${smell}:sweet`, `${smell}:fright`]);

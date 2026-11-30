@@ -1,15 +1,28 @@
-import { COLOR, Glass, Group, MOTION, PrintDrop, RADIUS, Sparkle, StampEmblem, Surface, slideIn, slideOut, write } from "@fly/ui";
-import type { IconId, Kit, Sprite } from "@fly/ui";
+// The notebook's rewards in Play (docs/design.md, "Rewards"): what the
+// player just saw comes back as a print of that moment, a stamp is pressed
+// onto it, and an unlock slides out of its envelope and is handed over ready
+// to use. Only while Play shows the fly and nothing is over it, and only while
+// the moment is fresh (ui/rewards/queue.ts): otherwise the pages wait in the
+// notebook as new, counted on the stack the prints fly into.
+
+import { Sparkle } from "@fly/ui";
+import type { IconId, Kit } from "@fly/ui";
 import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
+import type { Picture } from "../journal/capture.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
-import type { Notebook, NotebookReward } from "../notebook/notebook.ts";
+import type { Notebook } from "../notebook/notebook.ts";
 import type { PlaceId } from "../places/catalog.ts";
 import { isPlaceId, placeInfo } from "../places/catalog.ts";
 import { read, write as keep } from "../settings.ts";
 import type { Storage } from "../settings.ts";
 import type { CornerPicture } from "./corners.ts";
 import type { HudLayout } from "./layout.ts";
+import { ENVELOPE_H, ENVELOPE_W, RewardEnvelope } from "./rewards/envelope.ts";
+import { NEWS_H, NEWS_W, NewsStack } from "./rewards/news.ts";
+import { PRINT_H, PRINT_W, RewardPrint } from "./rewards/print.ts";
+import { RewardQueue } from "./rewards/queue.ts";
+import type { RewardItem } from "./rewards/queue.ts";
 import { RewardLane } from "./shell/reward-lane.ts";
 import type { PlayHud } from "./shell/hud.ts";
 import { entryIcon, notebookStamps } from "./screens/notebook-model.ts";
@@ -17,17 +30,11 @@ import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.notebook;
 const PLACE_REVEALS = "flies.place-reveals";
+const NEWS = "flies.notebook-news";
 const PAD = 12;
-const WIDTH = 152;
-const HEIGHT = 136;
-const LANE_WIDTH = WIDTH + 2 * PAD;
-const LANE_HEIGHT = HEIGHT + 2 * PAD;
 const SHORT_SCALE = 0.875;
 // The caption remains over 14 CSS pixels on a touch display at the compact size.
 const COMPACT_SCALE = 0.6;
-const CAPTION = 19;
-const HOLD = MOTION.land.response + MOTION.linger;
-const DURATION = HOLD + MOTION.rise;
 
 const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
   "dish-blue": "piece-dish-blue", "dish-yellow": "piece-dish-yellow", "tile-red": "piece-tile-red",
@@ -36,39 +43,56 @@ const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
   "blueprint-garden": "blueprint-garden", "blueprint-maze": "blueprint-maze",
   jam: "food-jam", berry: "food-berry", banana: "food-banana", "scent-drops": "food-scent-drops",
 };
+/** What is handed over to the hand (a food, a piece for Build): the rest goes to the notebook's stack, to be found from Home. */
+const IN_HAND = new Set(["jam", "berry", "banana", "dish-blue", "dish-yellow", "tile-red", "leaf", "twig", "ramp", "wall", "blueprint-path", "blueprint-feeding-station", "blueprint-garden", "blueprint-maze"]);
+
 function unlock(id: string) {
-  if (isPlaceId(id)) return { name: placeInfo(id).name, icon: `place-${id}` as const };
+  if (isPlaceId(id)) return { name: placeInfo(id).name, icon: `place-${id}` as IconId };
   const foods = STRINGS.food as Readonly<Record<string, string>>;
   const pieces = WORDS.kit as Readonly<Record<string, string>>;
   return { name: foods[id] ?? pieces[id] ?? id, icon: UNLOCK_ICONS[id] ?? "slot-build" };
 }
 
+/** The fly on screen this frame (design units): `x` is not finite when it is behind the camera. */
 type RewardView = { x: number; y: number; radius: number };
+
+export type RewardStage = {
+  /** Play shows the fly and nothing is over it: a reward may play. */
+  show: boolean;
+  /** Game time, s. */
+  now: number;
+  frame: Frame;
+  fly: RewardView;
+  hud: HudLayout;
+  pictures: readonly CornerPicture[];
+  controls?: PlayHud;
+  /** A Home button is on screen (a pointer): the stack sits beside it. */
+  pointing: boolean;
+};
+
 export class NotebookRewards {
   readonly #kit: Kit;
   readonly #store: Storage | null;
-  readonly #queue: NotebookReward[] = [];
+  readonly #queue = new RewardQueue();
+  readonly #images = new Map<string, HTMLImageElement>();
   readonly #placeReveals = new Set<PlaceId>();
+  readonly #news = new Set<string>();
+  readonly #lane = new RewardLane();
+  readonly #to = { x: 0, y: 0 };
+  readonly #from = { x: 0, y: 0 };
   #unsubscribe?: () => void;
   #notebook: Notebook | null = null;
-  #root: Group | null = null;
-  #print?: PrintDrop;
-  #stamp?: StampEmblem;
-  #ornament?: Group;
-  #icon?: Sprite;
-  #envelope?: Group;
-  #letterWindow?: Group;
-  readonly #lane = new RewardLane();
-  #caption = "";
-  #line = "";
-  #card?: ReturnType<Kit["layer"]["card"]>;
-  #slip?: Group;
-  #sparkle?: Sparkle;
-  #active: NotebookReward | null = null;
-  #elapsed = 0;
+  #print?: RewardPrint;
+  #envelope?: RewardEnvelope;
+  #stack?: NewsStack;
+  #moment?: Sparkle;
+  #active: RewardItem | null = null;
+  #now = 0;
   #announcement = "";
   #announcementId = 0;
   #scale = 1;
+  /** The new thing an unlock hands over, as it reaches the hand or the stack. */
+  onHandOver: ((id: string) => void) | null = null;
 
   constructor(kit: Kit, store: Storage | null = null) {
     this.#kit = kit;
@@ -77,41 +101,79 @@ export class NotebookRewards {
 
   get announcement() { return this.showing ? { id: this.#announcementId, text: this.#announcement } : undefined; }
 
-  get pending() { return this.#queue.length > 0 || this.#active !== null; }
+  get pending() { return this.#queue.pending || this.#active !== null || !!this.#stack?.root.visible; }
+
+  /** Pages seen since the notebook was last opened. */
+  get news() { return this.#news.size; }
 
   /** Whether this sighting's print is still to come, or showing. */
   awaits(id: string) {
-    return this.#active?.id === id || this.#queue.some((r) => r.kind === "sighting" && r.id === id);
+    return (this.#active?.kind === "print" && this.#active.sighting === id) || this.#queue.awaits(id);
   }
 
-  /** This sighting's print goes first, ahead of any that came before it (the arrival's first meal, before the steps it took on the way). */
+  /** The arrival's first meal is its one print, with what was earned meanwhile pressed onto it. */
   lead(id: string) {
-    const i = this.#queue.findIndex((r) => r.kind === "sighting" && r.id === id);
-    if (i > 0) this.#queue.unshift(...this.#queue.splice(i, 1));
+    this.#queue.lead(id);
   }
-  get showing() { return this.#root?.visible ? this.#active?.kind ?? "" : ""; }
+
+  get showing() {
+    const active = this.#active;
+    return active ? active.kind === "print" ? "sighting" : active.kind : "";
+  }
 
   watch(notebook: Notebook) {
     this.#unsubscribe?.();
     if (this.#notebook?.state.seed !== notebook.state.seed) {
-      this.#queue.length = 0;
+      this.#queue.clear();
       this.#placeReveals.clear();
+      this.#news.clear();
       const kept = read(this.#store, PLACE_REVEALS);
       if (kept?.seed === notebook.state.seed && Array.isArray(kept.places)) {
         for (const id of kept.places) if (isPlaceId(id) && notebook.isUnlocked(id)) this.#placeReveals.add(id);
       }
-      this.#active = null;
-      this.#lane.reset();
-      if (this.#root) this.#root.visible = false;
+      const news = read(this.#store, NEWS);
+      if (news?.seed === notebook.state.seed && Array.isArray(news.ids)) {
+        for (const id of news.ids) if (typeof id === "string" && notebook.state.grants[id]) this.#news.add(id);
+      }
+      this.#stop();
     }
     this.#notebook = notebook;
     this.#unsubscribe = notebook.onReward((reward) => {
-      this.#queue.push(reward);
-      if (reward.kind === "unlock" && isPlaceId(reward.id)) {
-        this.#placeReveals.add(reward.id);
+      this.#queue.add(reward, !!ENTRY_BY_ID[reward.sighting]?.quiet, this.#now);
+      this.#news.add(reward.sighting);
+      this.#saveNews();
+      this.#stack?.count(this.#news.size);
+      for (const id of reward.unlocks) {
+        if (!isPlaceId(id)) continue;
+        this.#placeReveals.add(id);
         this.#savePlaceReveals();
       }
     });
+  }
+
+  /** A sighting's snapshot is ready (null: there will be none). */
+  picture(sighting: string, picture: Picture | null) {
+    if (!picture || typeof Image === "undefined") {
+      this.#queue.picture(sighting, null);
+      return;
+    }
+    const image = new Image();
+    image.onload = () => {
+      this.#images.set(sighting, image);
+      this.#queue.picture(sighting, picture);
+    };
+    image.onerror = () => this.#queue.picture(sighting, null);
+    image.src = picture.url;
+  }
+
+  /** The notebook is open: what it shows as new there is not played again in Play. */
+  seen() {
+    this.#queue.seen();
+    if (this.#active?.kind !== "unlock") this.#stop();
+    this.#news.clear();
+    this.#images.clear();
+    this.#saveNews();
+    this.#stack?.count(0);
   }
 
   takePlaceReveal(place: PlaceId) {
@@ -120,40 +182,177 @@ export class NotebookRewards {
     return true;
   }
 
-  #savePlaceReveals() {
-    keep(this.#store, PLACE_REVEALS, { seed: this.#notebook?.state.seed, places: [...this.#placeReveals] });
+  /** A moment of acknowledgement at a point on screen (design units): food set down for the fly. */
+  sparkleAt(x: number, y: number) {
+    this.#moment ??= new Sparkle(this.#kit, null, 10);
+    this.#kit.layer.raise(this.#moment.root);
+    this.#moment.burst(x, y, 6);
   }
 
-  update(dt: number, playing: boolean, frame: Frame, fly: RewardView, hud: HudLayout, pictures: readonly CornerPicture[], controls?: PlayHud) {
+  update(dt: number, stage: RewardStage) {
+    this.#now = stage.now;
+    const stack = this.#stack;
+    stack?.update(dt, stage.show);
     if (!this.pending) return;
-    if (!playing || !this.#place(frame, fly, hud, pictures, controls)) {
-      if (this.#root) this.#root.visible = false;
+    const flyShown = Number.isFinite(stage.fly.x) && stage.fly.x >= 0 && stage.fly.x <= stage.frame.design.width && stage.fly.y >= 0 && stage.fly.y <= stage.frame.design.height;
+    if (!stage.show) {
+      // Never behind a menu or a card: a print cut short is news in the notebook; an unlock comes again from the start.
+      if (this.#active) this.#interrupt();
+      this.#queue.prune(stage.now);
       return;
     }
+    this.#placeStack(stage);
     if (!this.#active) {
-      this.#active = this.#queue.shift()!;
-      this.#start(this.#active);
-    }
-    const { x, y } = this.#lane;
-    this.#root!.place(x, y, LANE_WIDTH, LANE_HEIGHT).scale = this.#scale;
-    this.#root!.visible = true;
-    const was = this.#elapsed;
-    this.#elapsed += dt;
-    this.#print?.update(dt);
-    this.#stamp?.update(dt);
-    if (this.#active.kind !== "sighting" && was < HOLD && this.#elapsed >= HOLD) slideOut(this.#ornament!, 0, -6);
-    if (this.#elapsed >= DURATION) {
-      this.#active = null;
-      this.#root!.visible = false;
-      this.#lane.reset();
-    }
+      if (!flyShown) {
+        this.#queue.prune(stage.now);
+        return;
+      }
+      const next = this.#queue.next(stage.now);
+      if (!next) return;
+      if (!this.#place(next, stage)) {
+        this.#queue.putBack(next);
+        return;
+      }
+      this.#start(next, stage);
+    } else if (!this.#place(this.#active, stage)) return;
+    this.#follow(dt, stage);
   }
 
-  #place(frame: Frame, fly: RewardView, hud: HudLayout, pictures: readonly CornerPicture[], controls?: PlayHud) {
+  #follow(dt: number, stage: RewardStage) {
+    const active = this.#active!;
+    if (active.kind === "unlock") {
+      const envelope = this.#envelope!;
+      const [x, y] = this.#at(ENVELOPE_W, ENVELOPE_H, 1);
+      envelope.place(x, y);
+      envelope.root.scale = this.#scale;
+      envelope.aim(this.#target(active.id, stage));
+      envelope.update(dt);
+      if (!envelope.playing) this.#finish();
+      return;
+    }
+    const print = this.#print!;
+    const [x, y] = this.#at(PRINT_W, PRINT_H, 0.5);
+    print.place(x, y);
+    print.size = this.#scale;
+    const stack = this.#stack!;
+    this.#to.x = stack.x;
+    this.#to.y = stack.y;
+    print.aim(this.#to);
+    // The stack comes in to be flown to as the print is about to leave.
+    if (print.elapsed >= print.stayEnd - 0.4) stack.ready(this.#news.size);
+    print.update(dt);
+    if (!print.playing) this.#finish();
+  }
+
+  /** Where a reward `w` by `h` goes in its lane box, scaled about its origin (`originY`: 0.5 its middle, 1 its foot). */
+  #at(w: number, h: number, originY: number): [number, number] {
+    const s = this.#scale;
+    const { x, y } = this.#lane;
+    const cx = x + (w + 2 * PAD) * s / 2;
+    const oy = originY === 1 ? y + (h + PAD) * s : y + (h + 2 * PAD) * s / 2;
+    return [cx - w / 2, oy - h * originY];
+  }
+
+  #finish() {
+    this.#active = null;
+    this.#lane.reset();
+  }
+
+  #target(id: string, stage: RewardStage) {
+    if (IN_HAND.has(id)) {
+      const hand = stage.controls?.inHandCentre;
+      if (hand) {
+        this.#to.x = hand[0];
+        this.#to.y = hand[1];
+        return this.#to;
+      }
+      const r = stage.hud.hand;
+      this.#to.x = r.x + r.w / 2;
+      this.#to.y = r.y + r.h / 2;
+      return this.#to;
+    }
+    this.#stack!.ready(this.#news.size);
+    this.#to.x = this.#stack!.x;
+    this.#to.y = this.#stack!.y;
+    return this.#to;
+  }
+
+  #start(item: RewardItem, stage: RewardStage) {
+    this.#active = item;
+    this.#announcementId++;
+    if (item.kind === "unlock") {
+      const [x, y] = this.#at(ENVELOPE_W, ENVELOPE_H, 1);
+      const envelope = this.#envelope ??= new RewardEnvelope(this.#kit);
+      envelope.onHandOver = () => {
+        if (!isPlaceId(item.id) && item.id !== "scent-drops") this.onHandOver?.(item.id);
+        else {
+          this.#stack!.bump(this.#news.size);
+          this.onHandOver?.(item.id);
+        }
+      };
+      const what = unlock(item.id);
+      this.#announcement = `Unlocked: ${what.name}`;
+      envelope.play(what.name, what.icon, x, y);
+      return;
+    }
+    const [x, y] = this.#at(PRINT_W, PRINT_H, 0.5);
+    const print = this.#print ??= new RewardPrint(this.#kit);
+    print.size = this.#scale;
+    print.onArrive = () => this.#stack!.bump(this.#news.size);
+    const fly = stage.fly;
+    this.#from.x = fly.x;
+    this.#from.y = fly.y;
+    if (item.kind === "stamp") {
+      const stamp = this.#stamp(item.stamp);
+      this.#announcement = `Stamp earned: ${stamp.name}`;
+      print.play(stamp.name, null, null, stamp.icon, 0, this.#from, x, y);
+      return;
+    }
+    const entry = ENTRY_BY_ID[item.sighting]!;
+    const stamp = item.stamp ? this.#stamp(item.stamp) : null;
+    // Arriving somewhere, its print is the place's postcard, postmarked.
+    const place = item.sighting.startsWith("place:") ? `place-${item.sighting.slice(6)}` as IconId : null;
+    this.#announcement = stamp ? `Notebook sighting: ${entry.name}. Stamp earned: ${stamp.name}` : `Notebook sighting: ${entry.name}`;
+    this.#moment ??= new Sparkle(this.#kit, null, 10);
+    this.#kit.layer.raise(this.#moment.root);
+    this.#moment.burst(fly.x, fly.y, Math.max(8, fly.radius * 0.5));
+    print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? place, item.more, this.#from, x, y);
+    this.#images.delete(item.sighting);
+  }
+
+  #stamp(id: string): { name: string; icon: IconId } {
+    const stamp = notebookStamps(this.#notebook!.state).find((s) => s.id === id || (s.id === "day" && id.startsWith("day:")));
+    return stamp ?? { name: id, icon: "entry-memory" };
+  }
+
+  #interrupt() {
+    const active = this.#active;
+    this.#stop();
+    if (active?.kind === "unlock") this.#queue.putBack(active);
+  }
+
+  #stop() {
+    this.#finish();
+    this.#print?.stop();
+    this.#envelope?.stop();
+  }
+
+  /** The stack sits at the top corner: beside the Home button for a pointer, where it would be for the remote. */
+  #placeStack(stage: RewardStage) {
+    const stack = this.#stack ??= new NewsStack(this.#kit);
+    const home = stage.hud.home;
+    const x = stage.pointing ? home.x - NEWS_W - 12 : home.x + home.w - NEWS_W;
+    stack.place(x, home.y + (home.h - NEWS_H) / 2);
+  }
+
+  #place(item: RewardItem, stage: RewardStage) {
+    const { frame, fly, hud, pictures, controls } = stage;
     const { design, safe } = frame;
     const side = frame === TV_FRAME ? 42 : 8;
     const foot = frame === TV_FRAME ? 24 : 8;
     const lane = this.#lane;
+    const w = (item.kind === "unlock" ? ENVELOPE_W : PRINT_W) + 2 * PAD;
+    const h = (item.kind === "unlock" ? ENVELOPE_H : PRINT_H) + 2 * PAD;
     lane.begin(safe.left + side, hud.topClear, design.width - safe.right - side, design.height - safe.bottom - foot, fly.x, fly.y, fly.radius);
     if (frame.coarse && controls) controls.reserveRewardSpace(lane);
     else {
@@ -169,102 +368,21 @@ export class NotebookRewards {
     }
     const right = fly.x < hud.cx;
     let scale = this.#active ? this.#scale : 1;
-    if (scale === 1 && !lane.place(LANE_WIDTH, LANE_HEIGHT, right, false)) scale = SHORT_SCALE;
-    if (scale === SHORT_SCALE && !lane.place(LANE_WIDTH * scale, LANE_HEIGHT * scale, right, false)) {
+    if (scale === 1 && !lane.place(w, h, right, false)) scale = SHORT_SCALE;
+    if (scale === SHORT_SCALE && !lane.place(w * scale, h * scale, right, false)) {
       if (!frame.coarse) return false;
       scale = COMPACT_SCALE;
     }
-    if (scale === COMPACT_SCALE && !lane.place(LANE_WIDTH * scale, LANE_HEIGHT * scale, right, false)) return false;
+    if (scale === COMPACT_SCALE && !lane.place(w * scale, h * scale, right, false)) return false;
     this.#scale = scale;
     return true;
   }
 
-  #start(reward: NotebookReward) {
-    const { layer } = this.#kit;
-    if (!this.#root) {
-      this.#root = layer.add(new Group());
-      this.#root.originX = this.#root.originY = 0;
-      this.#root.clipChildren = true;
-    }
-    this.#elapsed = 0;
-    this.#announcementId++;
-    if (this.#print) this.#print.root.visible = false;
-    if (this.#ornament) this.#ornament.visible = false;
-    if (reward.kind === "sighting") {
-      const entry = ENTRY_BY_ID[reward.id]!;
-      this.#announcement = `Notebook sighting: ${entry.name}`;
-      this.#print ??= new PrintDrop(this.#kit, "notebook-reward", { corner: "top-left", captionSize: CAPTION }, this.#root);
-      this.#print.place(PAD, PAD, LANE_HEIGHT);
-      this.#print.drop({ icon: entryIcon(entry), caption: entry.name });
-      return;
-    }
-    this.#makeOrnament();
-    const stamp = reward.kind === "stamp" ? notebookStamps(this.#notebook!.state)
-      .find(({ id }) => id === reward.id || (id === "day" && reward.id.startsWith("day:"))) : undefined;
-    const item = stamp ?? unlock(reward.id);
-    this.#caption = item.name;
-    this.#announcement = reward.kind === "stamp" ? `Stamp earned: ${item.name}` : `Unlocked: ${item.name}`;
-    this.#line = reward.kind === "stamp" ? WORDS.earned : WORDS.unlocked;
-    this.#card!.invalidate();
-    this.#ornament!.visible = true;
-    this.#ornament!.motion().opacity.snap(1);
-    this.#ornament!.motion().dy.snap(0);
-    this.#envelope!.visible = !stamp;
-    this.#letterWindow!.clipChildren = !stamp;
-    this.#icon!.visible = !stamp;
-    if (this.#stamp) {
-      this.#stamp.surface.dispose();
-      this.#stamp = undefined;
-    }
-    if (stamp) {
-      const surface = new Surface(this.#kit, "notebook-reward-stamp", "none", this.#ornament);
-      this.#stamp = new StampEmblem(surface, "stamp", { icon: stamp.icon, earned: true, focusable: false })
-        .place((WIDTH - 66) / 2, 2, 66, 66);
-      this.#stamp.land(0.14);
-      this.#slip!.motion().dy.snap(0);
-      this.#slip!.motion().opacity.snap(1);
-      this.#sparkle!.clear();
-    } else {
-      this.#icon!.image = this.#kit.icon(item.icon);
-      this.#icon!.place((WIDTH - 56) / 2, 7, 56, 56);
-      slideIn(this.#slip!, 0, 84);
-      this.#sparkle!.burst(WIDTH / 2, 38, 20);
-    }
+  #savePlaceReveals() {
+    keep(this.#store, PLACE_REVEALS, { seed: this.#notebook?.state.seed, places: [...this.#placeReveals] });
   }
 
-  #makeOrnament() {
-    if (this.#ornament) return;
-    const { layer } = this.#kit;
-    this.#ornament = layer.add(new Group(), this.#root).place(PAD, PAD, WIDTH, HEIGHT);
-    this.#letterWindow = layer.add(new Group(), this.#ornament).place(0, 0, WIDTH, 106);
-    this.#slip = layer.add(new Group(), this.#letterWindow);
-    const glass = layer.add(new Glass(), this.#slip).place(0, 0, WIDTH, 106);
-    glass.radius = RADIUS.control;
-    this.#card = layer.card("notebook:reward-label", WIDTH, 42, (g, w) => {
-      write(g, this.#line, w / 2, 10, { size: CAPTION, width: w - 12, align: "center", color: COLOR.inkSoft });
-      write(g, this.#caption, w / 2, 30, { size: CAPTION, width: w - 12, align: "center" });
-    }, this.#slip).place(0, 65, WIDTH, 42);
-    this.#card.hittable = false;
-    this.#icon = layer.sprite(this.#kit.icon("sparkle"), this.#slip);
-    this.#envelope = layer.add(new Group(), this.#ornament).place(4, 102, WIDTH - 8, 34);
-    const pocket = layer.card("notebook:reward-envelope", WIDTH - 8, 34, (g, w, h) => {
-      g.beginPath();
-      g.roundRect(0, 0, w, h, 5);
-      g.clip();
-      g.fillStyle = "#f7dfb7";
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = "#b99459";
-      g.beginPath();
-      g.moveTo(0, 1);
-      g.lineTo(w / 2, h * 0.67);
-      g.lineTo(w, 1);
-      g.stroke();
-      g.fillStyle = "#d2a356";
-      g.beginPath();
-      g.arc(w / 2, h * 0.67, 4, 0, Math.PI * 2);
-      g.fill();
-    }, this.#envelope);
-    pocket.hittable = false;
-    this.#sparkle = new Sparkle(this.#kit, this.#ornament, 6);
+  #saveNews() {
+    keep(this.#store, NEWS, { seed: this.#notebook?.state.seed, ids: [...this.#news] });
   }
 }

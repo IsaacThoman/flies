@@ -57,8 +57,11 @@ const ENTRY_ICONS: Readonly<Record<string, IconId>> = {
   "kit:twig": "piece-twig", "kit:leaf": "piece-leaf", "kit:ramp": "piece-ramp", "kit:wall": "piece-wall",
 };
 
+/** A spot is the thing it stood on, where one reads at icon size; else its place's postcard icon. */
+const SPOT_ICONS: Readonly<Record<string, IconId>> = { "spot:picnic": "piece-dish-yellow", "spot:kitchen": "food-orange" };
+
 export function entryIcon(entry: NotebookEntry): IconId {
-  if (entry.chapter === "Places") return `place-${entry.icon}` as IconId;
+  if (entry.chapter === "Places") return SPOT_ICONS[entry.icon] ?? `place-${entry.icon.replace("spot:", "")}` as IconId;
   return (entry.chapter === "Meals" ? MEAL_ICONS : ENTRY_ICONS)[entry.icon] ?? "entry-unseen";
 }
 

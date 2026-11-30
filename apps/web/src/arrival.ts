@@ -16,7 +16,8 @@
  *   a press goes into Play to look round, and the Ring is offered there once
  *   the brain is awake.
  * - `offer`: Play, the Ring open by itself on sugar.
- * - `meal`: food is down (or in hand); the fly's brain decides when it eats.
+ * - `meal`: food is down (or in hand); the fly's brain decides when it eats,
+ *   and if it doesn't for a while, the arrival is over anyway.
  * - `fed`: it ate; the first entry arrives, then the way Home glows once.
  * - `done`: nothing more; the game plays on.
  */
@@ -34,6 +35,8 @@ const SKIP_TO = 0.5;
 export const OFFER_AFTER = 1.6;
 /** Food in hand and nothing eaten this long after the last drop: the button shows at the hand again. */
 export const REMIND_AFTER = 10;
+/** Food down and nothing eaten this long after the last drop: the arrival steps aside, and the first meal's print comes whenever the fly does eat. A fly may only taste, or wander off. */
+export const MEAL_PATIENCE = 40;
 
 export class Arrival {
   step: ArrivalStep = "dawn";
@@ -62,6 +65,11 @@ export class Arrival {
   /** Before Play: the opening shot, the name card and the wait for the brain, filmed by the cameraman, without the HUD. */
   get filming() {
     return this.step === "dawn" || this.step === "name" || (this.step === "wake" && !this.exploring);
+  }
+
+  /** The fly has had its food a good while and not eaten: the player is not kept in the arrival for it. */
+  get spent() {
+    return this.step === "meal" && this.sinceDrop !== Infinity && this.sinceDrop > MEAL_PATIENCE;
   }
 
   /** The button that drops what's in hand is shown at the hand: as the Ring closes, and again if a while passes with nothing eaten. */

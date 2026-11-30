@@ -19,6 +19,8 @@ type Where = {
   readonly day?: "day" | "night";
   readonly needs?: string;
   readonly daily?: boolean;
+  /** Every fly does it within its first minutes, player or not: kept in the book without a print, never a day's pick, and not counted towards unlocks. */
+  readonly quiet?: boolean;
 };
 
 export type NotebookEntry = Where & {
@@ -38,6 +40,7 @@ const GREENHOUSE = ["greenhouse"] as const;
 const LAB = ["lab"] as const;
 const RESTAURANT = ["restaurant"] as const;
 const NEVER_DAILY = { daily: false } as const;
+const QUIET = { daily: false, quiet: true } as const;
 
 function meal(food: string, name: string, hint: string, rarity: Rarity, where: Where = {}): NotebookEntry {
   return { id: `meal:${food}`, chapter: "Meals", icon: food.replaceAll(" ", "-"), name, hint, rarity, detector: { kind: "moment", source: "journal/moments.ts · Life sweet bite" }, ...where };
@@ -52,7 +55,7 @@ function piece(id: string, pieces: readonly PieceKind[], name: string, hint: str
 }
 
 function spot(place: PlaceId, solid: string, name: string, hint: string, rarity: Rarity): NotebookEntry {
-  return { id: `spot:${place}`, chapter: "Places", icon: place, name, hint, rarity, places: [place], detector: { kind: "support", place, solid, source: `Life support transition · ${place} solid: ${solid}` } };
+  return { id: `spot:${place}`, chapter: "Places", icon: `spot:${place}`, name, hint, rarity, places: [place], detector: { kind: "support", place, solid, source: `Life support transition · ${place} solid: ${solid}` } };
 }
 
 export const CATALOG: readonly NotebookEntry[] = [
@@ -79,7 +82,7 @@ export const CATALOG: readonly NotebookEntry[] = [
   meal("syrup", "Syrup", "Watch for syrup on the bar mat or at the host stand.", "rare", { places: RESTAURANT }),
   meal("mints", "Mints", "Watch the bowl of mints at the host stand.", "rare", { places: RESTAURANT }),
   meal("floor", "A floor find", "Watch the soda spill or fallen grape on the restaurant floor.", "rare", { places: RESTAURANT }),
-  entry("walk", "On its feet", "steps", "First steps", "Watch its feet when it starts moving.", "common", "Life walking · physical ground displacement", { day: "day" }),
+  entry("walk", "On its feet", "steps", "Steps", "Watch its feet when it starts moving.", "common", "Life walking · physical ground displacement", { day: "day", ...QUIET }),
   entry("walk:metre", "On its feet", "steps", "A metre on foot", "Let it roam for a metre in one session.", "uncommon", "Life walking · same-day session ground distance", { day: "day", daily: false }),
   entry("backing", "On its feet", "backing", "Back steps", "Try a feather lightly over its back.", "uncommon", "Life backing · signed body ground speed", { day: "day" }),
   entry("climb", "On its feet", "climb", "Something to climb", "Give it a low surface to walk onto.", "common", "journal/moments.ts · Life walking onto a solid", { day: "day" }, "moment"),
@@ -91,16 +94,16 @@ export const CATALOG: readonly NotebookEntry[] = [
   piece("kit:leaf", ["leaf"], "On a leaf", "Set a kit leaf along its path.", "common"),
   piece("kit:ramp", ["ramp"], "Onto a ramp", "Put the low end of a ramp along its path.", "uncommon"),
   piece("kit:wall", ["wall"], "Wall top", "Watch for a landing on top of a kit wall.", "rare"),
-  entry("escape", "In the air", "takeoff", "First takeoff", "Swoop nearby while the fly is on its feet.", "common", "journal/moments.ts · Body jumped", { day: "day" }, "moment"),
-  entry("takeoff:forward", "In the air", "takeoff", "Forward takeoff", "Watch the direction of its jump.", "uncommon", "Body jumped · forward takeoff intent", { day: "day" }),
+  entry("escape", "In the air", "takeoff", "Takeoff", "Swoop nearby while the fly is on its feet.", "common", "journal/moments.ts · Body jumped", { day: "day", ...QUIET }, "moment"),
+  entry("takeoff:forward", "In the air", "takeoff", "Forward takeoff", "Watch the direction of its jump.", "uncommon", "Body jumped · forward takeoff intent", { day: "day", ...QUIET }),
   entry("takeoff:backward", "In the air", "backing", "Backward takeoff", "Swoop in front of the fly and watch its jump.", "uncommon", "Body jumped · backward takeoff intent", { day: "day" }),
-  entry("flight", "In the air", "wings", "First flight", "Watch for a full second of wings in the air.", "common", "journal/moments.ts · Life flying dwell", { day: "day" }, "moment"),
+  entry("flight", "In the air", "wings", "In flight", "Watch for a full second of wings in the air.", "common", "journal/moments.ts · Life flying dwell", { day: "day", ...QUIET }, "moment"),
   entry("flight:crossing", "In the air", "wings", "Long crossing", "Watch for a flight across the picnic table.", "rare", "Body airborne displacement · picnic table width", { places: PICNIC }),
   entry("land:high", "In the air", "perch", "High landing", "Watch for it to land above where it took off.", "rare", "Body landed · rise from launch to support"),
   entry("ledge", "In the air", "ledge", "Off a ledge", "Watch it walk off a raised surface.", "uncommon", "Body tookOff without jumped", NEVER_DAILY),
-  entry("groom", "Resting", "groom", "First groom", "Try a puff or a touch near its face.", "common", "journal/moments.ts · Life grooming dwell", {}, "moment"),
-  entry("rest", "Resting", "rest", "A pause", "Leave it undisturbed for a moment.", "common", "Life resting · stillness dwell"),
-  entry("sleep", "Resting", "sleep", "First sleep", "Leave it undisturbed at night.", "uncommon", "journal/moments.ts · Life sleeping", { day: "night" }, "moment"),
+  entry("groom", "Resting", "groom", "Grooming", "Try a puff or a touch near its face.", "common", "journal/moments.ts · Life grooming dwell", QUIET, "moment"),
+  entry("rest", "Resting", "rest", "A pause", "Leave it undisturbed for a moment.", "common", "Life resting · stillness dwell", QUIET),
+  entry("sleep", "Resting", "sleep", "Asleep", "Leave it undisturbed at night.", "uncommon", "journal/moments.ts · Life sleeping", { day: "night" }, "moment"),
   entry("wake", "Resting", "wake", "Waking up", "Watch a sleeping fly until it moves again.", "uncommon", "Rhythm asleep · waking transition", { day: "night" }),
   entry("sleep:rain", "Resting", "rain", "Asleep in rain", "Watch a sleeping fly out in the picnic rain.", "rare", "Rhythm asleep across an actual rain contact", { places: PICNIC, day: "night" }),
   entry("rain", "Weather & visitors", "rain", "A raindrop", "Watch the fly at the picnic in the rain.", "uncommon", "Picnic or greenhouse rain contact", { places: ["picnic", "greenhouse"], daily: false }),
@@ -123,7 +126,7 @@ export const CATALOG: readonly NotebookEntry[] = [
   spot("greenhouse", "trowel blade", "Trowel blade", "Watch it step or land on the trowel.", "uncommon"),
   spot("lab", "forceps", "On the forceps", "Watch it step or land on the lab's forceps.", "uncommon"),
   spot("restaurant", "menu", "On the menu", "Watch it step or land on the restaurant menu.", "uncommon"),
-  entry("memory:changed", "Memories", "memory", "A changed connection", "Let it live among smells and food for a while.", "rare", "BrainDriver.exportMemory · changed quantized connection", NEVER_DAILY, "memory"),
+  entry("memory:changed", "Memories", "memory", "A changed connection", "Let it live among smells and food for a while.", "rare", "BrainDriver.exportMemory · changed quantized connection", QUIET, "memory"),
 ];
 
 export const ENTRY_BY_ID: Readonly<Record<string, NotebookEntry | undefined>> = Object.assign(

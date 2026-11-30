@@ -17,7 +17,7 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { KIT_HIT, Kit, Navigator, SPACE, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
 import type { CarouselItem, GlyphSet, Hit, HitMap, IconId, KitButton, KitPoint } from "@fly/ui";
-import { BALL_RADIUS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
+import { BALL_RADIUS, PIECE_KINDS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import { Arrival, OFFER_AFTER } from "./arrival.ts";
@@ -115,6 +115,7 @@ import { UiRenderer, pageCanvas } from "./ui/cards.ts";
 import { FlyBook, flyBookRoom } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
+import type { RewardStage } from "./ui/notebook-rewards.ts";
 import { notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
@@ -189,7 +190,9 @@ const CORNERS_AFTER_ARRIVAL = 6;
 /** Seconds after the Ring opens (its bubbles out) before the arrival shows the button over the sugar. */
 const OFFER_HINT_AFTER = 0.55;
 /** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
-const QUIET_AFTER_ARRIVAL = 15;
+const QUIET_AFTER_ARRIVAL = 8;
+/** Seconds after the veil lifts on a place just arrived at before any print: the place is seen first, lit. */
+const ESTABLISH = 2.2;
 /** The Ring's food slot, which the arrival opens it on. */
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
@@ -291,6 +294,7 @@ export class Game implements Shell {
   readonly uiKit = new Kit(this.ui, pageCanvas);
   readonly #notebookRewards = new NotebookRewards(this.uiKit, saveStore.legacy);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
+  readonly #rewardStage: RewardStage;
   #notebookScreen: NotebookScreen | null = null;
   #placesScreen: PlacesScreen | null = null;
   #photoMode: PhotoMode | null = null;
@@ -489,6 +493,12 @@ export class Game implements Shell {
   #placeEntryWaits = false;
   /** The way Home has glowed after the first entry: the Notebook's tile glows once, the next time Home opens. */
   #notebookGlow = false;
+  /** New pages the Notebook's tile has glowed for. */
+  #newsGlowed = 0;
+  /** Home's tiles an unlock left something in: they glow the next time Home opens. */
+  readonly #homeGlows = new Set<"places" | "lessons">();
+  /** A Build piece an unlock handed over, chosen when Build next opens. */
+  #handedPiece: string | null = null;
   /** Seconds the brain has been on its way, for the waking pill. */
   #wakingFor = 0;
   /** The storage-full note has been shown (the brain couldn't be kept for next time). */
@@ -536,6 +546,8 @@ export class Game implements Shell {
   #here: PlaceId;
   /** A solo trip lasts until the player goes home or this session ends. */
   #soloDestination: PlaceId | null = null;
+  /** Game time after which a place just arrived at has been seen, lit, and prints may come. */
+  #establishedAt = 0;
   /** Being carried to another place: where, and seconds since the veil began to fall. */
   #moving: { to: PlaceId; t: number; arrived: boolean } | null = null;
   /** Going round the places in the screensaver, if the player chose to. */
@@ -673,6 +685,7 @@ export class Game implements Shell {
     const fly = this.remembered.get(0)!;
     this.notebook = this.#progress.notebook(fly.id);
     this.#notebookRewards.watch(this.notebook);
+    this.#notebookRewards.onHandOver = (id) => this.#handOver(id);
     this.builder.isUnlocked = (id) => this.notebook.isUnlocked(id);
     this.photos = this.#photosFor(fly.id);
     this.#progressChanges();
@@ -787,6 +800,7 @@ export class Game implements Shell {
     this.#waking = new WakingPill(this.uiKit);
     this.#hint = new WorldHint(this.uiKit);
     this.#hudLayout = hudLayout(display.frame);
+    this.#rewardStage = { show: false, now: 0, frame: this.shape, fly: this.#rewardFly, hud: this.#hudLayout, pictures: this.#pictures, controls: this.hud, pointing: false };
     this.#loadingLayout = loadingLayout(display.frame);
     // Nothing points on the Apple TV: nothing to record.
     this.overlay.hits.enabled = !!inputs.pointers;
@@ -2361,11 +2375,13 @@ export class Game implements Shell {
     this.ring.close();
     this.nav.reset("home");
     this.#entered();
-    // The first time after the first entry: the Notebook's tile glows once.
-    if (this.#notebookGlow) {
-      this.#notebookGlow = false;
-      this.screens.home.tile("notebook").glow();
-    }
+    // New pages since Home was last open, and what an unlock left there (a place, a first lesson): their tiles glow once.
+    const news = this.#notebookRewards.news;
+    if (this.#notebookGlow || news > this.#newsGlowed) this.screens.home.tile("notebook").glow();
+    this.#notebookGlow = false;
+    this.#newsGlowed = news;
+    for (const tile of this.#homeGlows) this.screens.home.tile(tile).glow();
+    this.#homeGlows.clear();
   }
 
   applySettings(save = true) {
@@ -2504,6 +2520,7 @@ export class Game implements Shell {
     if (moving.arrived && moving.t >= VEIL_OUT + VEIL_IN) {
       this.stage.veil = 0;
       this.#moving = null;
+      this.#establishedAt = this.time + ESTABLISH;
     }
   }
 
@@ -2582,6 +2599,7 @@ export class Game implements Shell {
     if (current === "notebook") {
       this.#notebookScreen ??= new NotebookScreen(this.uiKit, this);
       this.#notebookScreen.enter();
+      this.#notebookRewards.seen();
     } else {
       if (current === "album") this.#notebookScreen?.leave();
       else if (this.#notebookScreen) {
@@ -2816,10 +2834,18 @@ export class Game implements Shell {
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
+        // Arriving somewhere, the place is seen first, lit; a lesson keeps the screen to itself.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
-        const show = playing && !held && !this.#loading && !full && !this.#building && !this.ring.isOpen;
+        const over = full || this.#building || this.ring.isOpen || this.buildPalette.away.isOpen || this.nameCard.isOpen || this.lessons.running;
+        const show = playing && !held && !this.#loading && !over && !this.#moving && this.time >= this.#establishedAt;
         if (show) this.#projectRewardFly(director.camera, true);
-        this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
+        const stage = this.#rewardStage;
+        stage.show = show;
+        stage.now = this.time;
+        stage.frame = this.shape;
+        stage.hud = this.#hudLayout;
+        stage.pointing = this.devices.pointing;
+        this.#notebookRewards.update(dt, stage);
       }
       this.why.update(dt, showWhy);
       if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
@@ -3582,7 +3608,18 @@ export class Game implements Shell {
     if (!this.#moving && a.step === "dawn") this.stage.veil = a.veil;
     this.director.launch = a.wide ? "wide" : this.#loading ? "near" : null;
     if (this.#loading && !a.filming && brain.status !== "failed") this.#enterPlay();
-    if (this.hands.events.dropped) a.dropped();
+    if (this.hands.events.dropped) {
+      a.dropped();
+      // The drop is answered at once, where it landed: the meal is the fly's, whenever it comes.
+      const p = this.hands.pointer;
+      const ndc = this.#ndc.set(p.x, p.y, p.z).project(this.director.camera);
+      const { width, height } = this.shape.design;
+      if (ndc.z < 1) this.#notebookRewards.sparkleAt((ndc.x * 0.5 + 0.5) * width, (0.5 - ndc.y * 0.5) * height);
+    }
+    if (a.spent) {
+      this.#endArrival();
+      return;
+    }
     const latest = this.notebook.latest;
     if (!this.#firstMeal && latest !== this.#latestBefore && latest?.startsWith("meal:")) this.#firstMeal = latest;
     if (a.step === "offer" || a.step === "meal") {
@@ -3689,6 +3726,24 @@ export class Game implements Shell {
     } else {
       // Something else taken: the player has gone their own way, and the arrival steps aside for it.
       this.#endArrival();
+    }
+  }
+
+  /**
+   * An unlock's new thing has reached where it is used: a food is in hand at
+   * once, a piece is chosen the next time Build opens, a place or a first
+   * lesson waits behind its tile on Home, which glows.
+   */
+  #handOver(id: string) {
+    if (isPlaceId(id)) this.#homeGlows.add("places");
+    else if (id === LESSONS_UNLOCK) this.#homeGlows.add("lessons");
+    else if ((PIECE_KINDS as readonly string[]).includes(id) || id.startsWith("blueprint-")) {
+      this.#handedPiece = id;
+      this.#buildUnlocks = -1;
+    } else if (this.nav.current === "play" && !this.#building && !this.ring.isOpen) {
+      this.#takeSlot(FOOD_SLOT);
+      const food = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === id);
+      if (food >= 0) this.#holdKind(food);
     }
   }
 
@@ -4407,6 +4462,10 @@ export class Game implements Shell {
     if (unlocks === this.#buildUnlocks) return;
     this.#buildUnlocks = unlocks;
     this.buildPalette.offer(this.builder);
+    // A piece an unlock handed over is in hand the next time Build opens.
+    const handed = this.#handedPiece ? this.buildPalette.indexOf(this.#handedPiece) : -1;
+    this.#handedPiece = null;
+    if (handed >= 0) this.buildPalette.choose(handed);
   }
 
   #nextBuildHint(aim: Aim | null, visible: boolean): BuildLesson | null {
@@ -4609,6 +4668,7 @@ export class Game implements Shell {
     d.photosMs = this.photos.costMs.toFixed(1);
     d.photosShots = String(this.photos.shots);
     d.notebookCount = String(this.notebook.count);
+    d.notebookNew = String(this.#notebookRewards.news);
     d.notebookLatest = this.notebook.latest;
     d.notebookToday = this.notebook.todayText;
     const journal = this.photos.journal;

@@ -1,0 +1,122 @@
+// What the reward lane shows next, and what it lets go (docs/design.md,
+// "Rewards"). A print belongs to its moment: it shows only while the player
+// can still connect it to what they just saw, or it stays in the notebook as
+// new. A stamp is pressed onto the next print; an unlock is something to use,
+// so it always comes, in turn, whenever the lane is free.
+
+import type { Picture } from "../../journal/capture.ts";
+import type { NotebookReward } from "../../notebook/notebook.ts";
+
+/** Seconds after its moment that a print may still start: later, it is news in the notebook instead. */
+export const FRESH = 20;
+/** Seconds a print waits for its snapshot before it shows the entry's icon. */
+export const PICTURE_WAIT = 6;
+/** Seconds a stamp waits for a print to be pressed onto before it lands on a slip of its own. */
+export const STAMP_WAIT = 25;
+
+export type PrintItem = {
+  readonly kind: "print";
+  readonly sighting: string;
+  readonly at: number;
+  /** The snapshot: undefined while it is being taken, null when there is none. */
+  picture: Picture | null | undefined;
+  stamp: string | null;
+  /** Other prints from the same few seconds, shown as a stack under this one. */
+  more: number;
+};
+export type StampItem = { readonly kind: "stamp"; readonly stamp: string; readonly at: number };
+export type UnlockItem = { readonly kind: "unlock"; readonly id: string; readonly at: number };
+export type RewardItem = PrintItem | StampItem | UnlockItem;
+
+export class RewardQueue {
+  readonly #items: (PrintItem | UnlockItem)[] = [];
+  readonly #stamps: { stamp: string; at: number }[] = [];
+
+  get pending() {
+    return this.#items.length > 0 || this.#stamps.length > 0;
+  }
+
+  /** A grant as it happened. `quiet` sightings are kept in the book without a print. */
+  add(reward: NotebookReward, quiet: boolean, now: number) {
+    if (!quiet) this.#items.push({ kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0 });
+    for (const stamp of reward.stamps) this.#stamps.push({ stamp, at: now });
+    for (const id of reward.unlocks) this.#items.push({ kind: "unlock", id, at: now });
+  }
+
+  /** The sighting's snapshot is ready (or there won't be one). */
+  picture(sighting: string, picture: Picture | null) {
+    for (const item of this.#items) if (item.kind === "print" && item.sighting === sighting && item.picture === undefined) item.picture = picture;
+  }
+
+  /** Whether this sighting's print is still to come. */
+  awaits(sighting: string) {
+    return this.#items.some((item) => item.kind === "print" && item.sighting === sighting);
+  }
+
+  /** The first meal of the arrival is its only print: what else the fly did meanwhile is news in the book, and what it earned is pressed onto that print. */
+  lead(sighting: string) {
+    const i = this.#items.findIndex((item) => item.kind === "print" && item.sighting === sighting);
+    if (i < 0) return;
+    const [first] = this.#items.splice(i, 1);
+    for (let j = this.#items.length - 1; j >= 0; j--) if (this.#items[j].kind === "print") this.#items.splice(j, 1);
+    this.#items.unshift(first);
+  }
+
+  /** The notebook has been opened: what it shows as new there is not played again. */
+  seen() {
+    for (let j = this.#items.length - 1; j >= 0; j--) if (this.#items[j].kind === "print") this.#items.splice(j, 1);
+    this.#stamps.length = 0;
+  }
+
+  /** What `next` gave that couldn't be shown after all (no room on screen, or cut short): first again. */
+  putBack(item: RewardItem) {
+    if (item.kind === "stamp") this.#stamps.unshift({ stamp: item.stamp, at: item.at });
+    else {
+      if (item.kind === "print" && item.stamp) this.#stamps.unshift({ stamp: item.stamp, at: item.at });
+      if (item.kind === "print") item.stamp = null;
+      this.#items.unshift(item);
+    }
+  }
+
+  /** Another fly's notebook: nothing of this one's is shown. */
+  clear() {
+    this.#items.length = 0;
+    this.#stamps.length = 0;
+  }
+
+  /** Lets go of prints too old to belong to their moment; carried stamps are kept for the next. */
+  prune(now: number) {
+    for (let j = this.#items.length - 1; j >= 0; j--) {
+      const item = this.#items[j];
+      if (item.kind === "print" && now - item.at > FRESH) this.#items.splice(j, 1);
+    }
+  }
+
+  /** The next thing to show now, if any is ready: called only when the lane is free and the fly is in view. */
+  next(now: number): RewardItem | null {
+    this.prune(now);
+    const items = this.#items;
+    const first = items[0];
+    if (first?.kind === "print") {
+      if (first.picture === undefined && now - first.at < PICTURE_WAIT) return null;
+      items.shift();
+      first.picture ??= null;
+      // Prints from the same few seconds collapse into one stack, its top the latest the player saw.
+      for (let j = items.length - 1; j >= 0; j--) {
+        if (items[j].kind !== "print") continue;
+        items.splice(j, 1);
+        first.more++;
+      }
+      first.stamp = this.#stamps.shift()?.stamp ?? null;
+      return first;
+    }
+    // A stamp earned by a quiet sighting waits a while for a print to be pressed onto, then lands alone.
+    const stamp = this.#stamps[0];
+    if (stamp && now - stamp.at >= STAMP_WAIT) {
+      this.#stamps.shift();
+      return { kind: "stamp", stamp: stamp.stamp, at: stamp.at };
+    }
+    if (first?.kind === "unlock") return items.shift()!;
+    return null;
+  }
+}
