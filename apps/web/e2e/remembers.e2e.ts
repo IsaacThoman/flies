@@ -13,7 +13,10 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { gameUp, openGame, readState, startServer, waitFor } from "../../../scripts/play.ts";
+import { MEMORY } from "../../../packages/brain/src/learning.ts";
 import type { Game } from "../src/game.ts";
+import { smellMemoryMap } from "../src/smell-memory-map.ts";
+import { readMemory } from "../src/smell-memory.ts";
 import { chooseFlies, companyAwake, disableScreensaver } from "./settings.ts";
 
 const args = process.argv.slice(2);
@@ -46,7 +49,17 @@ try {
   assert.match(id, /^[0-9a-f]{32}$/);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.fly.0")!).id), id);
 
-  step("given a body no new fly has, at a spot the place never starts it at, then reloaded");
+  step("given a body no new fly has, at a spot the place never starts it at, then reloaded with saved wiring");
+  const map = smellMemoryMap();
+  const banana = map.smells.find((smell) => smell.smell === "banana")!;
+  assert.ok(banana.sweet.length);
+  const bytes = Buffer.alloc(MEMORY.header + MEMORY.entry, 0);
+  bytes.writeUInt32LE(MEMORY.magic, 0);
+  bytes.writeUInt32LE(MEMORY.version, 4);
+  bytes.writeUInt32LE(map.layoutHash, 8);
+  bytes.writeUInt32LE(map.edgeCount, 12);
+  bytes.writeUInt32LE(1, 20);
+  bytes.writeUInt32LE(banana.sweet[0], MEMORY.header);
   const spot = await page.evaluate(() => {
     const life = (globalThis as unknown as { __fly: Game }).__fly.life;
     const start = life.world.place.start;
@@ -60,7 +73,19 @@ try {
     life.rhythm!.pressure = 0.95;
     return { x, z, start: [start.x, start.z] };
   });
-  // Leaving the page (pagehide) saves it; the new page reads it before its first frame.
+  // A new page reads the body saved on pagehide. Install the wiring fixture
+  // before the game starts, after any last export by the page we're leaving.
+  await page.addInitScript((data) => {
+    const marker = "test.smell-memory";
+    if (sessionStorage.getItem(marker)) return;
+    sessionStorage.setItem(marker, "true");
+    const key = "flies.fly.0";
+    const saved = localStorage.getItem(key);
+    if (!saved) return;
+    const record = JSON.parse(saved);
+    record.learned = { v: 1, data };
+    localStorage.setItem(key, JSON.stringify(record));
+  }, bytes.toString("base64"));
   await page.reload();
   await gameUp(page);
   const back = await readState(page);
@@ -68,6 +93,10 @@ try {
 
   step("the same fly: its id, its hunger and crop, its thirst, its need for sleep and where it stood");
   assert.equal(kept(back).get(0), id);
+  const reading = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.smellMemory());
+  assert.ok(reading);
+  assert.deepEqual(JSON.parse(back.smellMemory), reading, "the canvas publishes the saved-memory readout");
+  assert.ok(Math.abs(reading.find((smell) => smell.smell === "banana")!.sweet! - 1 / banana.sweet.length) < 1e-12, "exactly one saved banana sweet edge was weakened");
   assert.equal(saved.id, id);
   assert.ok(Math.abs(saved.where.x - spot.x) < 2 && Math.abs(saved.where.z - spot.z) < 2, `saved where it was put: ${JSON.stringify(saved.where)}`);
   // The canvas gives hunger to three places: a saved 0.0504 reads back as 0.050.
@@ -79,6 +108,17 @@ try {
   assert.ok(Math.abs(pressureOf(back) - saved.body.sleep.pressure) < 0.01, `pressure ${pressureOf(back)} against ${saved.body.sleep.pressure} saved`);
   const [x, z] = atOf(back);
   assert.ok(Math.hypot(x - saved.where.x, z - saved.where.z) < 0.5, `standing at ${back.at}, where it was`);
+
+  step("the browser brain takes the saved wiring and exports it in the mapped layout");
+  await waitFor(page, "brain=running", 90_000);
+  const exported = await page.evaluate(async () => {
+    const memory = await (globalThis as unknown as { __fly: Game }).__fly.brain.exportMemory?.();
+    return memory ? Array.from(memory) : null;
+  });
+  assert.ok(exported);
+  const liveReading = readMemory(Uint8Array.from(exported), map);
+  assert.ok(liveReading, "the browser brain exports the mapped layout");
+  assert.equal(liveReading.find((smell) => smell.smell === "banana")!.sweet, 1 / banana.sweet.length);
   assert.ok(Math.hypot(x - spot.start[0], z - spot.start[1]) > 4, "not where the place starts a fly");
 
   step("a second fly is a fly of its own, the same after a reload");

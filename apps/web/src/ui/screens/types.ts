@@ -13,6 +13,7 @@ import type { Life } from "../../life.ts";
 import type { Ended } from "../../online/online.ts";
 import type { PlaceId } from "../../places/catalog.ts";
 import type { Settings } from "../../settings.ts";
+import type { SmellMemoryReading } from "../../smell-memory.ts";
 
 /** The settings' tabs. */
 export type SettingsPage = "wallpaper" | "screen" | "picture";
@@ -50,6 +51,8 @@ export interface Shell {
   readonly brain: BrainDriver;
   readonly meter: BrainMeter;
   readonly life: Life;
+  /** The last saved wiring of the followed fly, or another local fly by slot. */
+  smellMemory(slot?: number): readonly SmellMemoryReading[] | null;
   /** The Apple TV can tell the game the weather outside (it is built with WeatherKit). */
   readonly weatherOutside: boolean;
   /** How many flies this device can live, each with a brain of its own (1 where it can run only one). */
