@@ -87,6 +87,7 @@ export class NotebookRewards {
   #stack?: NewsStack;
   #moment?: Sparkle;
   #active: RewardItem | null = null;
+  #fly: RewardView = { x: Infinity, y: 0, radius: 0 };
   /** The place the player has just taken the fly to: the only place whose page is a print, its postcard. Being where it already was at launch is no moment. */
   #travelledTo = "";
   #now = 0;
@@ -204,6 +205,7 @@ export class NotebookRewards {
 
   update(dt: number, stage: RewardStage) {
     this.#now = stage.now;
+    this.#fly = stage.fly;
     const stack = this.#stack;
     stack?.update(dt, stage.show);
     if (!this.pending) return;
@@ -315,13 +317,18 @@ export class NotebookRewards {
     const print = this.#print ??= new RewardPrint(this.#kit);
     print.size = this.#scale;
     print.onArrive = () => this.#stack!.bump(this.#news.size);
+    // A second, smaller glint on the fly as its print lands: the eye goes from the fly to the print.
+    print.onLand = () => {
+      const now = this.#fly;
+      if (Number.isFinite(now.x)) this.#moment!.burst(now.x, now.y, Math.max(6, now.radius * 0.35));
+    };
     const fly = stage.fly;
     this.#from.x = fly.x;
     this.#from.y = fly.y;
     if (item.kind === "stamp") {
       const stamp = this.#stamp(item.stamp);
       this.#announcement = `Stamp earned: ${stamp.name}`;
-      print.play(stamp.name, null, null, stamp.icon, 0, this.#from, x, y);
+      print.play(stamp.name, null, null, stamp.icon, null, 0, this.#from, x, y);
       return;
     }
     const entry = ENTRY_BY_ID[item.sighting]!;
@@ -332,7 +339,7 @@ export class NotebookRewards {
     this.#moment ??= new Sparkle(this.#kit, null, 10);
     this.#kit.layer.raise(this.#moment.root);
     this.#moment.burst(fly.x, fly.y, Math.max(8, fly.radius * 0.5));
-    print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? place, item.more, this.#from, x, y);
+    print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? null, place, item.more, this.#from, x, y);
     this.#images.delete(item.sighting);
   }
 
@@ -372,12 +379,15 @@ export class NotebookRewards {
   #place(item: RewardItem, stage: RewardStage) {
     const { frame, fly, hud, pictures, controls } = stage;
     const { design, safe } = frame;
-    const side = frame === TV_FRAME ? 42 : 8;
     const foot = frame === TV_FRAME ? 24 : 8;
     const lane = this.#lane;
     const w = (item.kind === "unlock" ? ENVELOPE_W : PRINT_W) + 2 * PAD;
     const h = (item.kind === "unlock" ? ENVELOPE_H : PRINT_H) + 2 * PAD;
-    lane.begin(safe.left + side, hud.topClear, design.width - safe.right - side, design.height - safe.bottom - foot, fly.x, fly.y, fly.radius);
+    // On a television, inside the HUD's title-safe edges; elsewhere, the safe area's.
+    const tv = frame === TV_FRAME;
+    const leftEdge = tv ? hud.badge.x : safe.left + 8;
+    const rightEdge = tv ? hud.home.x + hud.home.w : design.width - safe.right - 8;
+    lane.begin(leftEdge, hud.topClear, rightEdge, design.height - safe.bottom - foot, fly.x, fly.y, fly.radius);
     if (frame.coarse && controls) controls.reserveRewardSpace(lane);
     else {
       const hand = hud.handZone;

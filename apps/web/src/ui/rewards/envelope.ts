@@ -5,7 +5,7 @@
 // Drawn back to front so the slip is hidden inside until the flap is open:
 // the open flap, the back, the slip, the front pocket, the closed flap.
 
-import { COLOR, Group, MOTION, Sparkle, Spring, easeOut, paragraph, uiPreferences } from "@fly/ui";
+import { COLOR, Glass, Group, MOTION, Sparkle, Spring, TYPE, easeOut, paragraph, uiPreferences } from "@fly/ui";
 import type { Card, IconId, Kit, Sprite } from "@fly/ui";
 import type { Point } from "./print.ts";
 
@@ -23,7 +23,7 @@ const SLIP_OUT = 6;
 const ICON = 50;
 /** Things one moment can unlock at once, side by side on the slip. */
 export const MOST = 3;
-const CAPTION = 19;
+const CAPTION = TYPE.label - 1;
 /** Seconds: the drop, the flap opening, the slip rising, the stay, the thing flying to where it's used. */
 const DROP = 0.4;
 const OPEN = 0.55;
@@ -94,12 +94,22 @@ export class RewardEnvelope {
       g.fill();
     }, this.#body).place(0, BODY_Y, ENVELOPE_W, BODY_H);
     back.hittable = false;
+    // Behind the slip: its burst rays out round it, never over its words.
+    this.#sparkle = new Sparkle(kit, this.#body, 10);
     layer.add(this.#slip, this.#body).place((ENVELOPE_W - SLIP_W) / 2, 0, SLIP_W, SLIP_H);
+    const edge = layer.add(new Glass(), this.#slip).place(0, 0, SLIP_W, SLIP_H);
+    edge.radius = 6;
+    edge.shadow = 0.8;
     this.#slipCard = layer.card("notebook-reward:slip", SLIP_W, SLIP_H, (g, w, h) => {
       g.fillStyle = COLOR.paper;
       g.beginPath();
       g.roundRect(0, 0, w, h, 6);
       g.fill();
+      g.strokeStyle = COLOR.rim;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.roundRect(1, 1, w - 2, h - 2, 5);
+      g.stroke();
       paragraph(g, this.#caption, w / 2, ICON + 6 + (h - ICON - 6) / 2, w - 12, { size: CAPTION, lines: 2, leading: 1.08, align: "center" });
     }, this.#slip);
     this.#slipCard.hittable = false;
@@ -140,7 +150,6 @@ export class RewardEnvelope {
       g.fill();
     }, this.#body).place(0, BODY_Y, ENVELOPE_W, FLAP_H);
     this.#open.hittable = this.#closed.hittable = false;
-    this.#sparkle = new Sparkle(kit, this.#body, 10);
     for (let i = 0; i < MOST; i++) {
       this.#items.push(layer.sprite(kit.icon("sparkle"), this.root));
       this.#to.push({ x: 0, y: 0 });
@@ -196,7 +205,7 @@ export class RewardEnvelope {
     this.#elapsed += dt;
     const t = this.#elapsed;
     if (was < DROP && t >= DROP) this.#squash.snap(0.9).to(1);
-    if (was < RISE_FROM + RISE && t >= RISE_FROM + RISE && !uiPreferences.reduceMotion) this.#sparkle.burst(ENVELOPE_W / 2, SLIP_OUT + ICON / 2 + 6, 34);
+    if (was < RISE_FROM + RISE && t >= RISE_FROM + RISE && !uiPreferences.reduceMotion) this.#sparkle.burst(ENVELOPE_W / 2, SLIP_OUT + SLIP_H / 2, SLIP_W / 2);
     if (!this.#squash.settled) this.#squash.step(dt);
     this.#pose(t);
     const handAt = RISE_FROM + RISE + STAY;

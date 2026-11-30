@@ -4,7 +4,7 @@
 // into the notebook's stack of new pages. Every move is quads on the GPU; the
 // paper and the snapshot are drawn into the atlas once per print.
 
-import { COLOR, Glass, Group, MOTION, Scrim, Sparkle, Spring, StampEmblem, Surface, easeOut, easeOutBack, paragraph, uiPreferences } from "@fly/ui";
+import { COLOR, Glass, Group, MOTION, Scrim, Sparkle, Spring, StampEmblem, Surface, drawIcon, easeOut, easeOutBack, paragraph, uiPreferences } from "@fly/ui";
 import type { Card, IconId, Kit, Sprite } from "@fly/ui";
 
 export const PRINT_W = 156;
@@ -16,7 +16,11 @@ const ICON = 60;
 const CAPTION = 19;
 const STAMP = 62;
 /** The print shows the middle of the snapshot, magnified: the camera keeps the fly there, and at print size the whole frame makes it a speck. */
-const CROP = 1.6;
+const CROP = 1.9;
+/** A place's postmark: a ring round the place's icon, and its cancel lines across the photo's corner. */
+const POSTMARK_W = 112;
+const POSTMARK_H = 64;
+const POSTMARK_INK = "rgba(21, 144, 180, 0.88)";
 /** Seconds: out of the fly to the lane, the stamp's press after landing, the stay, the flight into the stack. */
 const GROW = 0.55;
 const STAMP_AFTER = 0.3;
@@ -36,6 +40,9 @@ export class RewardPrint {
   readonly #edges: Scrim[] = [];
   readonly #landing: Sparkle;
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
+  readonly #postmark: Card;
+  readonly #press = new Spring(1, MOTION.land.response, MOTION.land.damping);
+  #place: IconId | null = null;
   #surface: Surface | null = null;
   #stamp: StampEmblem | null = null;
   #caption = "";
@@ -52,6 +59,8 @@ export class RewardPrint {
   size = 1;
   /** On the frame it reaches the stack. */
   onArrive: (() => void) | null = null;
+  /** On the frame it lands in the lane. */
+  onLand: (() => void) | null = null;
 
   constructor(kit: Kit) {
     this.#kit = kit;
@@ -73,6 +82,12 @@ export class RewardPrint {
       g.beginPath();
       g.roundRect(0, 0, w, h, INSET);
       g.fill();
+      // A firm edge, so white paper still reads over a bright table.
+      g.strokeStyle = COLOR.rim;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.roundRect(1, 1, w - 2, h - 2, INSET - 1);
+      g.stroke();
       g.fillStyle = COLOR.paperShade;
       g.beginPath();
       g.roundRect(INSET, INSET, PHOTO_W, PHOTO_H, 4);
@@ -91,6 +106,42 @@ export class RewardPrint {
     }, this.root);
     this.#paper.hittable = false;
     this.#icon = layer.sprite(kit.icon("sparkle"), this.root).place((PRINT_W - ICON) / 2, INSET + (PHOTO_H - ICON) / 2, ICON, ICON);
+    this.#postmark = layer.card("notebook-reward:postmark", POSTMARK_W, POSTMARK_H, (g, w, h) => {
+      const place = this.#place;
+      if (!place) return;
+      const r = h / 2 - 4;
+      const cx = w - r - 4;
+      const cy = h / 2;
+      g.strokeStyle = POSTMARK_INK;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.stroke();
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(cx, cy, r - 6, 0, Math.PI * 2);
+      g.stroke();
+      // Cancel lines, wavy, running out of the ring to the left.
+      g.lineWidth = 2.5;
+      for (let i = -1; i <= 1; i++) {
+        g.beginPath();
+        const y = cy + i * 11;
+        for (let x = 2; x <= cx - r + 2; x += 2) {
+          const wave = y + 3 * Math.sin(x / 6);
+          if (x === 2) g.moveTo(x, wave);
+          else g.lineTo(x, wave);
+        }
+        g.stroke();
+      }
+      const d = (r - 9) * 2 * 0.82;
+      g.save();
+      g.translate(cx - d / 2, cy - d / 2);
+      g.globalAlpha = 0.9;
+      drawIcon(g, place, d);
+      g.restore();
+    }, this.root).place(INSET + 2, INSET + PHOTO_H - POSTMARK_H + 10, POSTMARK_W, POSTMARK_H);
+    this.#postmark.hittable = false;
+    this.#postmark.originX = 0.8;
     this.#landing = new Sparkle(kit, this.root, 10);
     this.root.originX = 0.5;
     this.root.originY = 0.5;
@@ -102,10 +153,13 @@ export class RewardPrint {
    * top left). `stamp` is pressed onto its corner, or with no `icon`, large
    * into the well: a stamp earned with no print of its own.
    */
-  play(caption: string, icon: IconId | null, image: HTMLImageElement | null, stamp: IconId | null, more: number, from: Point, x: number, y: number) {
+  play(caption: string, icon: IconId | null, image: HTMLImageElement | null, stamp: IconId | null, postmark: IconId | null, more: number, from: Point, x: number, y: number) {
     this.#caption = caption;
     this.#image = image;
     this.#paper.invalidate();
+    this.#place = postmark;
+    this.#postmark.visible = false;
+    if (postmark) this.#postmark.invalidate();
     this.#icon.visible = !image && !!icon;
     if (icon) this.#icon.image = this.#kit.icon(icon);
     for (let i = 0; i < this.#edges.length; i++) {
@@ -124,11 +178,15 @@ export class RewardPrint {
       const side = big ? PHOTO_H - 8 : STAMP;
       this.#stamp = new StampEmblem(this.#surface, "stamp", { icon: stamp, earned: true, focusable: false })
         .place(big ? (PRINT_W - side) / 2 : PRINT_W - side + 14, big ? INSET + 4 : PHOTO_H - side / 2, side, side);
-      this.#stamp.root.rotation = big ? 0 : -0.2;
+      // Pressed by hand: never quite straight, and never the same twice.
+      let tilt = 0;
+      for (let i = 0; i < caption.length; i++) tilt = (tilt * 31 + caption.charCodeAt(i)) % 997;
+      this.#stamp.root.rotation = big ? 0 : -0.32 + 0.26 * (tilt / 997);
       this.#stamp.root.visible = false;
     }
     this.#stamped = false;
     this.#stampAt = GROW + STAMP_AFTER;
+    this.#press.snap(1);
     this.place(x, y);
     this.#fromX = from.x - (x + PRINT_W / 2);
     this.#fromY = from.y - (y + PRINT_H / 2);
@@ -164,7 +222,7 @@ export class RewardPrint {
   }
 
   get stayEnd() {
-    return this.#stampAt + (this.#stamp ? 0.5 : 0) + STAY;
+    return this.#stampAt + (this.#stamp || this.#place ? 0.5 : 0) + STAY;
   }
 
   update(dt: number) {
@@ -175,13 +233,29 @@ export class RewardPrint {
     if (was < GROW && t >= GROW) {
       this.#squash.snap(0.88).to(1);
       if (!uiPreferences.reduceMotion) this.#landing.burst(PRINT_W / 2, PRINT_H / 2, PRINT_W / 3);
+      this.onLand?.();
     }
-    if (!this.#stamped && this.#stamp && t >= this.#stampAt) {
+    if (!this.#stamped && t >= this.#stampAt) {
       this.#stamped = true;
-      this.#stamp.root.visible = true;
-      this.#stamp.land(1.6);
+      if (this.#stamp) {
+        this.#stamp.root.visible = true;
+        this.#stamp.land(1.6);
+      }
+      // The postmark is inked on in one press: down large, a squash, and there.
+      if (this.#place) {
+        this.#postmark.visible = true;
+        if (!uiPreferences.reduceMotion) this.#press.snap(1.7).to(1);
+      }
     }
     this.#stamp?.update(dt);
+    if (!this.#press.settled) {
+      this.#press.step(dt);
+      this.#postmark.scale = this.#press.value;
+      this.#postmark.opacity = Math.min(1, Math.max(0, 2.4 - this.#press.value * 1.4));
+    } else if (this.#postmark.visible) {
+      this.#postmark.scale = 1;
+      this.#postmark.opacity = 1;
+    }
     if (!this.#squash.settled) this.#squash.step(dt);
     this.#pose(t);
     if (t >= this.stayEnd + LEAVE) {
