@@ -16,7 +16,7 @@ import type { View } from "./orbit.ts";
 
 export { FOLLOW, WALLPAPER } from "./cameraman.ts";
 export type { Shot, WallpaperStyle } from "./cameraman.ts";
-export { NEAREST, PITCH, PLAY_FOV, PRESETS, VIEWS, VIEW_NAMES } from "./orbit.ts";
+export { BUILD_VIEW, NEAREST, PITCH, PLAY_FOV, PRESETS, VIEWS, VIEW_NAMES } from "./orbit.ts";
 export type { View } from "./orbit.ts";
 
 export class CameraDirector {
@@ -111,6 +111,15 @@ export class CameraDirector {
   /** Takes the player's camera to one of the named views. */
   setView(view: View) {
     if (view !== this.#rig.view) this.#rig.setView(view);
+  }
+
+  /** Gives Build a turnable three-quarter view. Leaving eases back to the player's orbit. */
+  enterBuild() {
+    this.#rig.enterBuild();
+  }
+
+  leaveBuild() {
+    this.#rig.leaveBuild();
   }
 
   /** Back to Follow's distance and pitch, at the same yaw. */
