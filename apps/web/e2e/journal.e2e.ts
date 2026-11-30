@@ -79,15 +79,16 @@ async function clickKit(page: Page, owner: string, id: string) {
 /** The fly can add other firsts between these pictures. Look for the wanted one in the viewer. */
 async function openPicture(page: Page, key: string) {
   const entries = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.journal?.entries.length ?? 0);
-  for (;;) {
+  for (let step = 0; step < entries; step++) {
     const state = await readState(page);
-    if (state.journalOpen === key) break;
-    const next = Number(state.journalFocus) + 1;
-    assert.ok(next < entries, `no ${key} in the picture viewer`);
+    if (state.journalOpen === key) {
+      await waitFor(page, `journalOpen=${key},journalShown=1`);
+      return;
+    }
     await page.keyboard.press("ArrowRight");
-    await waitFor(page, `journalFocus=${next}`);
+    await waitFor(page, `albumPhoto~^(?!${state.albumPhoto}$).+`);
   }
-  await waitFor(page, `journalOpen=${key},journalShown=1`);
+  assert.fail(`no ${key} in the picture viewer`);
 }
 
 const savedPictures = (page: Page) => page.evaluate(() =>
@@ -200,7 +201,7 @@ try {
   await waitFor(page, "screen=album");
   await waitFor(page, "journalShown>1");
   await page.keyboard.press("Enter");
-  await waitFor(page, "journalOpen~.,journalFocus=0");
+  await waitFor(page, "albumPhoto~.");
   await openPicture(page, "photo");
   await clickKit(page, "album", "album:attach");
   await waitFor(page, "albumModal=attach");
@@ -238,7 +239,7 @@ try {
   await waitFor(page, "screen=album,journalShown>2");
   await shot(page, "journal");
   await page.keyboard.press("Enter");
-  await waitFor(page, "journalOpen~.,journalFocus=0");
+  await waitFor(page, "albumPhoto~.");
   await openPicture(page, "photo");
   await shot(page, "journal-photo");
   await openPicture(page, "meal:sugar");
