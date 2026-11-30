@@ -9,8 +9,8 @@
 // GPU fills as many. A 16:9 window is 740×416, a 4:3 one exactly 640×480, a
 // phone held upright 376×816.
 
-import { SAFE_AREA_PROPERTY } from "@fly/contracts";
-import type { SafeArea } from "@fly/contracts";
+import { SAFE_AREA_PROPERTY, UI_COMPOSITE_PROPERTY } from "@fly/contracts";
+import type { SafeArea, UiComposite } from "@fly/contracts";
 
 /** The Apple TV's frame, and the shape of the screen it is shown on. */
 export const TV_WIDTH = 640;
@@ -107,6 +107,39 @@ export function worldSize(frame: Frame, pixels: PixelSize) {
   return { width: Math.ceil(frame.width / k), height: Math.ceil(frame.height / k) };
 }
 
+/** The menus and HUD are drawn at the screen's own pixels, at most this many to a CSS pixel and this many in all, past which a phone or a 4K monitor fills more than it shows. */
+export const UI_MAX_RATIO = 2;
+export const UI_MAX_PIXELS = 2560 * 1600;
+
+export type Pixels = { width: number; height: number };
+
+/**
+ * The pixels the UI is composited at, for a window `width` × `height` CSS
+ * pixels at `ratio` device pixels each: the world is drawn at the frame's
+ * pixels and scaled up to these (as its CSS used to), and the menus are drawn
+ * over it at these, crisp. Never fewer than the frame's: then it is the frame's.
+ */
+export function uiPixelsFor(frame: Frame, width: number, height: number, ratio: number): Pixels {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const r = Math.min(Math.max(1, Number.isFinite(ratio) ? ratio : 1), UI_MAX_RATIO, Math.sqrt(UI_MAX_PIXELS / (w * h)));
+  const across = Math.round(w * r);
+  const down = Math.round(h * r);
+  if (across <= frame.width || down <= frame.height) return { width: frame.width, height: frame.height };
+  return { width: across, height: down };
+}
+
+/** The card atlas's pages for a screen of these pixels: a power of two each way that holds a card the screen's size, at least 2048×1024 (the TV's), at most 4096 (every GPU's texture limit or more). */
+export function uiPageSize(pixels: Pixels): Pixels {
+  const fit = (n: number, least: number) => Math.min(4096, Math.max(least, 2 ** Math.ceil(Math.log2(Math.max(1, n + 2)))));
+  return { width: fit(pixels.width, 2048), height: fit(pixels.height, 1024) };
+}
+
+/** The Apple TV host's UI composite (contracts' UiComposite), if it has one. */
+export function uiComposite(): UiComposite | undefined {
+  return (globalThis as Record<string, unknown>)[UI_COMPOSITE_PROPERTY] as UiComposite | undefined;
+}
+
 /** Two frames the same, so nothing needs laying out again. */
 export function sameFrame(a: Frame, b: Frame) {
   const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
@@ -149,14 +182,19 @@ export function keyboardInset(windowHeight: number, view: { offsetTop: number; h
  */
 export class Display {
   frame: Frame;
-  /** Counts the frame's changes, for the parts that follow it. */
+  /** The pixels the UI is composited at (`uiPixelsFor`; the TV host's composite there). */
+  pixels: Pixels;
+  /** Counts the frame's (or the pixels') changes, for the parts that follow it. */
   version = 0;
   #dirty = false;
   #probe: HTMLElement | null = null;
   #read: (() => Frame) | null = null;
+  #ratio = 1;
 
   constructor(tv: boolean) {
     this.frame = TV_FRAME;
+    const composite = tv ? uiComposite() : undefined;
+    this.pixels = composite ? { width: composite.width, height: composite.height } : { width: TV_FRAME.width, height: TV_FRAME.height };
     if (tv || typeof document === "undefined" || typeof window === "undefined") return;
     const probe = document.createElement("div");
     // Lays nothing out and is never seen: it only turns the CSS environment's insets into numbers.
@@ -166,6 +204,8 @@ export class Display {
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.#read = () => frameFor(window.innerWidth, window.innerHeight, this.#insets(), coarse);
     this.frame = this.#read();
+    this.#ratio = window.devicePixelRatio || 1;
+    this.pixels = this.#pixels();
     const mark = () => {
       this.#dirty = true;
     };
@@ -188,13 +228,24 @@ export class Display {
     return { top: parseFloat(style.paddingTop) || 0, right: parseFloat(style.paddingRight) || 0, bottom: parseFloat(style.paddingBottom) || 0, left: parseFloat(style.paddingLeft) || 0 };
   }
 
-  /** Once a frame: true when the frame has changed shape since the last call. */
+  #pixels(): Pixels {
+    return uiPixelsFor(this.frame, window.innerWidth, window.innerHeight, this.#ratio);
+  }
+
+  /** Once a frame: true when the frame has changed shape, or the screen its density (a window moved to another monitor, a zoom), since the last call. */
   update(): boolean {
-    if (!this.#dirty || !this.#read) return false;
+    if (!this.#read) return false;
+    // No event says the ratio changed everywhere it can: it is one number to look at.
+    const ratio = window.devicePixelRatio || 1;
+    if (!this.#dirty && ratio === this.#ratio) return false;
     this.#dirty = false;
+    this.#ratio = ratio;
     const next = this.#read();
-    if (sameFrame(next, this.frame)) return false;
-    this.frame = next;
+    const same = sameFrame(next, this.frame);
+    if (!same) this.frame = next;
+    const pixels = this.#pixels();
+    if (same && pixels.width === this.pixels.width && pixels.height === this.pixels.height) return false;
+    this.pixels = pixels;
     this.version++;
     return true;
   }

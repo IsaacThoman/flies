@@ -2,10 +2,18 @@
 // the light of the day and the weather over it, the reflections that follow
 // them, the veil drawn while the fly is carried to another place, and the
 // frame's cost.
+//
+// The world is drawn at the frame's pixels, and the UI over it at the
+// screen's (`Display.pixels`). In a browser whose screen has more, the world
+// goes into a target the frame's size, which everything that reads the world
+// back (photos, the touch loupe) reads, and `beginUi` scales it up, pixels
+// kept square and sharp, into the canvas for the UI. The Apple TV's host does
+// the same itself (contracts' UiComposite).
 
 import * as THREE from "three";
 import { TV_FRAME, worldSize } from "./display.ts";
-import type { Frame, PixelSize } from "./display.ts";
+import type { Frame, PixelSize, Pixels } from "./display.ts";
+import type { UiComposite } from "@fly/contracts";
 import type { Scene, SceneBackdrop, SceneSet } from "./places/types.ts";
 import { disposeAll } from "./scene/build.ts";
 import { Daylight } from "./scene/light.ts";
@@ -77,6 +85,11 @@ export class Stage {
   #lowRes: THREE.WebGLRenderTarget | null = null;
   #blit: { scene: THREE.Scene; camera: THREE.OrthographicCamera; material: THREE.MeshBasicMaterial } | null = null;
   #veil: { scene: THREE.Scene; material: THREE.MeshBasicMaterial };
+  /** The world at the frame's size, when the canvas is bigger for the UI; and what scales it up. */
+  #world: THREE.WebGLRenderTarget | null = null;
+  #up: { scene: THREE.Scene; material: THREE.MeshBasicMaterial } | null = null;
+  #ui: Pixels = { width: TV_FRAME.width, height: TV_FRAME.height };
+  #composite: UiComposite | null = null;
   pixels: PixelSize = "classic";
   /** The frame rendered into. */
   frame: Frame = TV_FRAME;
@@ -256,11 +269,56 @@ export class Stage {
   /** The screen changed shape: the frame (and the chunkier world's, if it is) follows. Nothing in the world is built again. */
   resize(frame: Frame) {
     this.frame = frame;
-    this.renderer.setSize(frame.width, frame.height, false);
     if (this.#lowRes) {
       const { width, height } = worldSize(frame, this.pixels);
       this.#lowRes.setSize(width, height);
     }
+    this.#fitUi();
+  }
+
+  /** The UI is composited at `pixels`; on the Apple TV its host does that (`composite`). */
+  setUi(pixels: Pixels, composite: UiComposite | null = null) {
+    this.#ui = pixels;
+    if (composite && !this.#composite) composite.enable();
+    this.#composite = composite;
+    this.#fitUi();
+  }
+
+  get uiPixels(): Pixels {
+    return this.#ui;
+  }
+
+  #fitUi() {
+    const { width, height } = this.frame;
+    const crisp = !this.#composite && (this.#ui.width !== width || this.#ui.height !== height);
+    this.renderer.setSize(crisp ? this.#ui.width : width, crisp ? this.#ui.height : height, false);
+    if (!crisp) {
+      this.#world?.dispose();
+      this.#world = null;
+      return;
+    }
+    if (this.#world) this.#world.setSize(width, height);
+    else this.#world = new THREE.WebGLRenderTarget(width, height, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, colorSpace: THREE.SRGBColorSpace });
+    if (!this.#up) {
+      const material = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+      quad.frustumCulled = false;
+      this.#up = { scene: new THREE.Scene().add(quad), material };
+    }
+    this.#up.material.map = this.#world.texture;
+    this.#up.material.needsUpdate = true;
+  }
+
+  /** After the world and everything that reads it back, before the UI: the canvas at the UI's pixels, the world scaled into it. */
+  beginUi() {
+    if (this.#composite) {
+      this.#composite.begin();
+      return;
+    }
+    if (!this.#world || !this.#up) return;
+    const r = this.renderer;
+    r.setRenderTarget(null);
+    r.render(this.#up.scene, VEIL_CAMERA);
   }
 
   setPixels(pixels: PixelSize) {
@@ -286,23 +344,24 @@ export class Stage {
   render(camera: THREE.PerspectiveCamera, dt: number) {
     const r = this.renderer;
     this.#refreshEnvironment(dt);
+    const screen = this.#world;
     if (this.veil >= 1) {
       // Nothing of the world shows through a black veil, but a place being built behind it is still
       // drawn, so that its buffers and programs are on the GPU before it lifts: into one pixel, as
       // shading a whole frame of a large place would make each of those frames as slow as the GPU.
-      r.setRenderTarget(null);
+      r.setRenderTarget(screen);
       r.clear(true, true, false);
       r.setScissor(0, 0, 1, 1);
       r.setScissorTest(true);
       this.renderPasses(camera);
       r.setScissorTest(false);
     } else {
-      r.setRenderTarget(this.#lowRes);
+      r.setRenderTarget(this.#lowRes ?? screen);
       r.clear(true, true, false);
       this.renderPasses(camera);
     }
     if (this.veil < 1 && this.#lowRes && this.#blit) {
-      r.setRenderTarget(null);
+      r.setRenderTarget(screen);
       r.clear(true, true, false);
       r.render(this.#blit.scene, this.#blit.camera);
     }

@@ -1,13 +1,16 @@
-// The in-engine 2D layer: a canvas the size of the frame, laid out in design
-// units, uploaded as a texture and drawn over the world on one quad. It is
-// redrawn and uploaded only when something on it changes, at most
-// MAX_REDRAWS times a second, since an upload costs the Apple TV time. Each
-// drawing records where its targets are (`hits`), for a pointer.
+// The legacy 2D layer: today's screens and HUD, drawn whole onto a canvas the
+// size of the frame, laid out in design units, uploaded as a texture and shown
+// as the UI layer's first quad (cards.ts). It is redrawn and uploaded only
+// when something on it changes, at most MAX_REDRAWS times a second, since an
+// upload costs the Apple TV time. Each drawing records where its targets are
+// (`hits`), for a pointer. Screens move off it onto cards, which move without
+// drawing again.
 
 import * as THREE from "three";
 import { HitMap } from "@fly/ui";
 import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
+import { uiTexture } from "./cards.ts";
 
 export const MAX_REDRAWS = 30;
 
@@ -15,9 +18,9 @@ export class Overlay {
   readonly canvas: HTMLCanvasElement;
   readonly g: CanvasRenderingContext2D;
   readonly texture: THREE.CanvasTexture;
+  /** What is drawn over the world: the UI layer's mesh, and the corner pictures with their own. */
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  readonly material: THREE.MeshBasicMaterial;
   /** Where the last drawing's targets are. */
   readonly hits = new HitMap();
   /** Something changed: redraw when allowed. */
@@ -34,17 +37,9 @@ export class Overlay {
     const g = this.canvas.getContext("2d");
     if (!g) throw new Error("No 2D canvas for the overlay");
     this.g = g;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.minFilter = THREE.LinearFilter;
-    this.texture.magFilter = THREE.LinearFilter;
-    this.texture.generateMipmaps = false;
-    this.material = new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
-    quad.frustumCulled = false;
-    this.scene.add(quad);
+    // Scaled up to the screen's pixels as the page's CSS used to scale the whole canvas: square and sharp.
+    this.texture = uiTexture(this.canvas, THREE.NearestFilter);
     this.scene.matrixWorldAutoUpdate = false;
-    quad.updateMatrixWorld();
   }
 
   /** The frame changed shape: the canvas follows it, and is drawn again at once. */

@@ -15,7 +15,7 @@ import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
-import { Navigator, sameTarget } from "@fly/ui";
+import { Navigator, UiLayer, sameTarget } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap } from "@fly/ui";
 import { BALL_RADIUS, Pantry, TOUCH, World, WORLDS, forecastHours, hourOfDay, isDropped } from "@fly/world";
 import type { RayHit, Vec3 } from "@fly/world";
@@ -25,7 +25,7 @@ import { BrainMeter } from "./brain/meter.ts";
 import { Company, companionSpot } from "./company.ts";
 import { Remembered, liveAway } from "./fly-record.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
-import { TV_FRAME, worldSize } from "./display.ts";
+import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
 import { EyesInset, insetWanted } from "./eyes/inset.ts";
@@ -95,6 +95,9 @@ import { hudLayout, loadingLayout, playRoom, titleLayout, touchSlop } from "./ui
 import type { HudLayout, LoadingLayout } from "./ui/layout.ts";
 import { LOADING_HITS, arrival, drawLoading } from "./ui/loading.ts";
 import { Overlay } from "./ui/overlay.ts";
+import { UiRenderer, pageCanvas } from "./ui/cards.ts";
+import { drawIcons } from "./ui/icons.ts";
+import type { Icons } from "./ui/icons.ts";
 import { Settle } from "./ui/settle.ts";
 import { AboutScreen } from "./ui/screens/about.ts";
 import { JournalScreen } from "./ui/screens/journal.ts";
@@ -196,6 +199,14 @@ export class Game implements Shell {
   readonly prints: Footprints;
   readonly meter = new BrainMeter();
   readonly overlay = new Overlay();
+  /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
+  readonly ui = new UiLayer(pageCanvas);
+  readonly #uiRenderer = new UiRenderer(this.ui, this.overlay.texture);
+  /** Every vector icon, drawn once onto the cards' atlas, for sprites. */
+  readonly icons: Icons = drawIcons(this.ui);
+  readonly #composite = uiComposite() ?? null;
+  /** Something that builds its own cards and moves them each frame, before the layer's update (the dev gallery). */
+  cards: { update(dt: number, time: number): void } | null = null;
   readonly bubbles: Bubbles;
   readonly hands: Hands;
   readonly handsView: HandsView;
@@ -471,6 +482,8 @@ export class Game implements Shell {
     this.#hud = { hands: this.hands, here: this.#here, activity: "waiting", food: null, hints: true, glyphs: this.glyphs, learned: this.#learned, teachSwipe: true, changed: 10, shutter: Infinity, brainRunning: false, arrival: arrival(this.brain), eyes: null, layout: this.#hudLayout };
     // Nothing points on the Apple TV: nothing to record.
     this.overlay.hits.enabled = !!inputs.pointers;
+    this.ui.hitsEnabled = !!inputs.pointers;
+    this.overlay.scene.add(this.#uiRenderer.mesh);
     this.#applyFrame();
     this.applySettings(false);
     this.director.startWallpaper();
@@ -991,6 +1004,10 @@ export class Game implements Shell {
       this.overlay.resize(frame);
       this.director.setAspect(frame.aspect);
     }
+    const pixels = this.display.pixels;
+    this.stage.setUi(pixels, this.#composite);
+    const page = uiPageSize(pixels);
+    this.ui.resize(frame.design.width, frame.design.height, pixels.width, pixels.height, page.width, page.height);
     this.#hudLayout = hudLayout(frame, !this.devices.pointing && this.settings.hints);
     this.#hud.layout = this.#hudLayout;
     this.#loadingLayout = loadingLayout(frame);
@@ -1425,6 +1442,8 @@ export class Game implements Shell {
     this.fingerView.update(this.finger, this.#floorAt);
 
     this.#overlay(dt);
+    this.cards?.update(dt, this.time);
+    this.ui.update(dt);
 
     // With the graphics context lost there is nothing to draw into: the fly lives on, unseen, until it is back.
     if (!this.glLost) {
@@ -1464,6 +1483,8 @@ export class Game implements Shell {
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
       this.why.update(dt, showWhy);
       this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      this.#uiRenderer.prepare(stage.renderer, this.time);
+      stage.beginUi();
       stage.renderer.render(this.overlay.scene, this.overlay.camera);
       if (!this.#ready) {
         // The TV's splash can give way once both the world and its loading panel are drawn.
@@ -1998,11 +2019,16 @@ export class Game implements Shell {
 
   /** What was drawn under a point on the screen (0 to 1 across and down), if the overlay shows what is current. */
   #hitAt(x: number, y: number): Hit | null {
-    const hits = this.overlay.hits;
-    if (hits.owner !== (this.#loading ? "loading" : this.nav.current)) return null;
+    const owner = this.#loading ? "loading" : this.nav.current;
     const { width, height } = this.shape.design;
     // Play targets already take a finger; padding them steals taps on the nearby world.
-    const hit = hits.at(x * width, y * height, this.nav.current === "play" ? 0 : touchSlop(this.shape));
+    const slop = this.nav.current === "play" ? 0 : touchSlop(this.shape);
+    // Cards are over the legacy overlay: a screen's own cards first, mapped through where they are now.
+    const card = this.ui.hitAt(x * width, y * height, slop, owner);
+    if (card) return card.screen;
+    const hits = this.overlay.hits;
+    if (hits.owner !== owner) return null;
+    const hit = hits.at(x * width, y * height, slop);
     return hit?.kind === "panel" && this.nav.current === "play" ? null : hit;
   }
 
@@ -2298,7 +2324,7 @@ export class Game implements Shell {
 
   #overlay(dt: number) {
     const overlay = this.overlay;
-    overlay.material.opacity = this.uiAlpha;
+    this.ui.legacy.opacity = this.uiAlpha;
     const current = this.#loading ? "loading" : this.nav.current;
     if (current !== this.#lastScreen) {
       this.#lastScreen = current;
@@ -2566,6 +2592,13 @@ export class Game implements Shell {
     d.fps = String(this.fps);
     d.device = this.devices.current;
     d.frame = `${this.shape.width}x${this.shape.height}`;
+    const ui = this.stage.uiPixels;
+    d.ui = `${ui.width}x${ui.height}`;
+    d.uiQuads = String(this.ui.count);
+    d.uiDraws = String(this.ui.atlas.draws);
+    d.uiUploads = String(this.#uiRenderer.uploads);
+    d.uiUploadedPixels = String(this.#uiRenderer.uploadedPixels);
+    d.uiPages = String(this.#uiRenderer.fullUploads);
     d.yaw = this.director.yaw.toFixed(4);
     d.pitch = this.director.pitch.toFixed(4);
     d.reach = this.director.reach.toFixed(1);
