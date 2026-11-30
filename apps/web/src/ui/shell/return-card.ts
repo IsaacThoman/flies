@@ -1,4 +1,4 @@
-import { Glass, Group, RADIUS, SPACE, TYPE, drawIcon, slideIn, slideOut, write } from "@fly/ui";
+import { COLOR, Glass, Group, RADIUS, SPACE, TYPE, drawIcon, slideIn, slideOut, write } from "@fly/ui";
 import type { Card, IconId, Kit, Quad } from "@fly/ui";
 import type { AwayRecap } from "../../fly-record.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
@@ -20,7 +20,7 @@ export class ReturnCard {
   #today: readonly NotebookEntry[] = [];
   #duration = "";
   #layout: HudLayout | null = null;
-  #width = 0;
+  #compact = false;
 
   constructor(kit: Kit, parent: Quad) {
     this.#kit = kit;
@@ -30,19 +30,26 @@ export class ReturnCard {
     this.#glass.radius = RADIUS.panel;
     this.#glass.shadow = 0.65;
     this.#card = layer.card("play:return", 1, 1, (g, w) => {
-      const line = ({ icon, text }: Line, y: number, size: number = TYPE.caption) => {
+      const paint = (icon: IconId, x: number, y: number) => {
         g.save();
-        g.translate(SPACE.md, y - 12);
+        g.translate(x, y);
         drawIcon(g, icon, 24);
         g.restore();
+      };
+      const spacing = this.#compact ? 25 : 30;
+      const line = ({ icon, text }: Line, y: number, size: number = TYPE.caption) => {
+        paint(icon, SPACE.md, y - 12);
         write(g, text, SPACE.md + 32, y, { size, width: w - 2 * SPACE.md - 32 });
       };
       line({ icon: "clock-away", text: `Back after ${this.#duration}` }, 24, TYPE.emphasis);
-      this.#lines.forEach((item, i) => line(item, 57 + i * 30));
+      this.#lines.forEach((item, i) => line(item, 54 + i * spacing));
       if (this.#today.length) {
-        const y = 57 + this.#lines.length * 30 + 1;
+        const y = 58 + this.#lines.length * spacing;
+        g.fillStyle = COLOR.rim;
+        g.fillRect(SPACE.md, y - 14, w - 2 * SPACE.md, 1);
         write(g, "Today’s three", SPACE.md, y, { size: TYPE.caption, ink: "soft" });
-        this.#today.forEach((entry, i) => line({ icon: entryIcon(entry), text: entry.name }, y + 27 + i * 27));
+        if (this.#compact) this.#today.forEach((entry, i) => paint(entryIcon(entry), w - SPACE.md - (this.#today.length - i) * 31, y - 12));
+        else this.#today.forEach((entry, i) => line({ icon: entryIcon(entry), text: entry.name }, y + 27 + i * 27));
       }
     }, this.root);
     this.#card.hittable = false;
@@ -52,7 +59,8 @@ export class ReturnCard {
   get announcement() {
     if (!this.root.visible) return "";
     const today = this.#today.length ? ` Today’s three. ${this.#today.map(({ name }) => name).join(", ")}.` : "";
-    return `Back after ${this.#duration}. ${this.#lines.map(({ text }) => text).join(". ")}.${today}`;
+    const recap = this.#lines.length ? ` ${this.#lines.map(({ text }) => text).join(". ")}.` : "";
+    return `Back after ${this.#duration}.${recap}${today}`;
   }
 
   show(recap: AwayRecap, today: readonly NotebookEntry[]) {
@@ -65,7 +73,7 @@ export class ReturnCard {
       const sleep = recap.slept >= 60 ? STRINGS.away(recap.slept * 1000) : "<1 min";
       lines.push({ icon: "act-sleeping", text: recap.slept > 0 ? `Clock sleep · ${sleep}${recap.seconds > 172800 ? " in last 2 days" : ""}` : "No sleep on its clock" });
     }
-    if (!lines.length) lines.push({ icon: "home-fly", text: "Needs held steady" });
+    if (recap.hungerRose === false && recap.thirstRose === false && !lines.length) lines.push({ icon: "home-fly", text: "Needs held steady" });
     this.#lines = lines;
     this.#today = today;
     this.#card.invalidate();
@@ -76,26 +84,36 @@ export class ReturnCard {
     slideIn(this.root, 0, -SPACE.md);
   }
 
-  layout(layout: HudLayout, width: number) {
+  layout(layout: HudLayout) {
     this.#layout = layout;
-    this.#width = width;
     this.#place();
   }
 
   update(dt: number, showing: boolean) {
-    if (!this.root.visible || !showing) return;
+    if (!this.root.visible || !showing) return false;
     const previous = this.#elapsed;
     this.#elapsed += dt;
-    if (this.#elapsed >= HOLD + 0.3) this.root.visible = false;
-    else if (previous < HOLD && this.#elapsed >= HOLD) slideOut(this.root, 0, -SPACE.md, 0.3);
+    if (this.#elapsed >= HOLD + 0.3) {
+      this.root.visible = false;
+      return true;
+    }
+    if (previous < HOLD && this.#elapsed >= HOLD) slideOut(this.root, 0, -SPACE.md, 0.3);
+    return false;
   }
 
   #place() {
     const layout = this.#layout;
     if (!layout) return;
-    const w = Math.max(1, Math.min(314, this.#width - 2 * SPACE.md));
-    const h = 44 + this.#lines.length * 30 + (this.#today.length ? 26 + this.#today.length * 27 : 5);
-    this.root.place(layout.cx - w / 2, layout.badge.y + layout.badge.h + SPACE.sm, w, h);
+    const compact = layout.hand.y - layout.topClear < 340;
+    if (compact !== this.#compact) {
+      this.#compact = compact;
+      this.#card.invalidate();
+    }
+    const w = Math.max(1, Math.min(314, layout.width - 2 * SPACE.md));
+    const rows = this.#lines.length * (compact ? 25 : 30);
+    const h = this.#today.length ? 76 + rows + (compact ? 0 : this.#today.length * 27) : 45 + rows;
+    const x = layout.width >= 730 ? layout.badge.x : layout.cx - w / 2;
+    this.root.place(x, layout.topClear, w, h);
     this.#glass.place(0, 0, w, h);
     this.#kit.layer.resizeCard(this.#card, w, h);
     this.#card.place(0, 0, w, h);

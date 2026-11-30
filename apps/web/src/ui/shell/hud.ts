@@ -290,7 +290,7 @@ export class PlayHud {
     this.#halo.place(L.home.x - 6, L.home.y - 6, L.home.w + 12, L.home.h + 12);
     this.#halo.radius = L.home.w / 2 + 6;
     this.toast.layout(width, height, safe);
-    this.returning.layout(L, width - safe.left - safe.right);
+    this.returning.layout(L);
   }
 
   /** What's in hand: the kinds of its slot, and which is held. */

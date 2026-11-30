@@ -718,6 +718,7 @@ export class VisitScreen extends KitScreen {
   }
 
   access(command: SemanticCommand) {
+    if (command.action === "focus") this.#waitingForRoomFocus = false;
     const field = this.accessSurface.widgets.get(command.id)?.describe();
     if (field?.kind === "field" && !field.disabled) {
       if (command.action === "submit") this.submitField(command.id);

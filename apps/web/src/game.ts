@@ -361,6 +361,7 @@ export class Game implements Shell {
   readonly #restartBrain: Brains["restart"];
   #legacyImported = false;
   #legacyAllowed = true;
+  #syncRequired = false;
   #transferPanel = false;
   #transferPending: Transfer | null = null;
   #transferStatus = "";
@@ -1871,6 +1872,10 @@ export class Game implements Shell {
       if (this.wallpaper) this.#stopWallpaper();
       // The fly is elsewhere (or iCloud not yet chosen): only iCloud and a transfer are on offer.
       if (this.nav.current !== "sync" && !this.#transferPanel) this.#toSync();
+      this.#syncRequired = true;
+    } else if (this.#syncRequired && !this.#transferPanel) {
+      this.#syncRequired = false;
+      if (this.nav.current === "sync") this.play();
     }
     if (sync && !blocked && this.#roster.some((c) => sync.epoch(c.slot) === null)) {
       if (this.online?.mine.length) this.#seated(this.online.mine);
@@ -2100,7 +2105,10 @@ export class Game implements Shell {
     this.#reopenProgress();
     this.#restoreFlyProfile(true);
     this.fly.root.visible = true;
-    this.#syncChanged();
+    if (this.#syncRequired) {
+      this.#syncRequired = false;
+      this.play();
+    } else this.#syncChanged();
   }
 
   #reopenProgress() {
@@ -4399,7 +4407,7 @@ export class Game implements Shell {
       this.#awayRecap = newRecap();
       this.menuChanged();
     }
-    hud.returning.update(dt, playing && !this.wallpaper);
+    if (hud.returning.update(dt, playing && !this.wallpaper)) this.menuChanged();
     if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     hud.behindRing(this.ring.isOpen);
     hud.update(dt, this.#badge);

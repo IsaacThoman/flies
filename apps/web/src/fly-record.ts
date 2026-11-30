@@ -196,15 +196,15 @@ export function note(fly: FlyRecord, life: Life, place: PlaceId, now: number) {
 
 export type AwayRecap = {
   seconds: number;
-  hungerRose: boolean;
-  thirstRose: boolean;
+  hungerRose: boolean | null;
+  thirstRose: boolean | null;
   /** Direction of the change in sleep pressure, or null without a comparable starting value. */
   sleepChange: number | null;
   /** Seconds counted in the clock's sleep intervals within the modelled window. */
   slept: number;
 };
 
-export const newRecap = (): AwayRecap => ({ seconds: 0, hungerRose: false, thirstRose: false, sleepChange: null, slept: 0 });
+export const newRecap = (): AwayRecap => ({ seconds: 0, hungerRose: null, thirstRose: null, sleepChange: null, slept: 0 });
 
 /** The crop, thirst and sleep sums run while the fly is away. Only the clock stands in for sleep. */
 export function liveAway(life: Life, seconds: number, from: number, sun: Sun, recap?: AwayRecap, restoreSleep = true) {
@@ -235,8 +235,9 @@ export function liveAway(life: Life, seconds: number, from: number, sun: Sun, re
  */
 export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean, recap?: AwayRecap) {
   const body = fly.body;
+  const seconds = Math.max(0, now - fly.at) / 1000;
+  if (recap) recap.seconds = seconds;
   if (body) {
-    const seconds = Math.max(0, now - fly.at) / 1000;
     life.hunger.level = body.hunger;
     life.hunger.fullness = body.fullness;
     if (body.thirst !== null) life.thirst.level = body.thirst;
