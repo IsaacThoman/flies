@@ -3116,7 +3116,8 @@ export class Game implements Shell {
       if (height > width) y += RING_ASIDE;
       else x += x > width / 2 ? -RING_ASIDE : RING_ASIDE;
     }
-    this.ring.open(x, y, this.#slot, icons, this.shape.safe, !pointer);
+    // A finger or a mouse sees no focus ring, as always: the arrival's glyph over the sugar shows it what to press.
+    this.ring.open(x, y, this.#slot, icons, this.shape.safe, !pointer && !this.devices.pointing);
     this.#ringOpenedAt = this.time;
     this.#controls.spend();
     // Opened for the player, it doesn't count as learning how to open it: that button is still shown in Play until they do.
