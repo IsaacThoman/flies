@@ -3,6 +3,7 @@ import type { IconId, Kit, Sprite } from "@fly/ui";
 import type { Frame } from "../display.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
 import type { Notebook, NotebookReward } from "../notebook/notebook.ts";
+import type { PlaceId } from "../places/catalog.ts";
 import { isPlaceId, placeInfo } from "../places/catalog.ts";
 import { entryIcon, notebookStamps } from "./screens/notebook-model.ts";
 import { STRINGS } from "./strings.ts";
@@ -57,6 +58,7 @@ function clearsFly(x: number, y: number, fly: RewardView) {
 export class NotebookRewards {
   readonly #kit: Kit;
   readonly #queue: NotebookReward[] = [];
+  readonly #placeReveals = new Set<PlaceId>();
   #unsubscribe?: () => void;
   #notebook: Notebook | null = null;
   #root: Group | null = null;
@@ -85,12 +87,18 @@ export class NotebookRewards {
     this.#unsubscribe?.();
     if (this.#notebook?.state.seed !== notebook.state.seed) {
       this.#queue.length = 0;
+      this.#placeReveals.clear();
       this.#active = null;
       if (this.#root) this.#root.visible = false;
     }
     this.#notebook = notebook;
-    this.#unsubscribe = notebook.onReward((reward) => this.#queue.push(reward));
+    this.#unsubscribe = notebook.onReward((reward) => {
+      this.#queue.push(reward);
+      if (reward.kind === "unlock" && isPlaceId(reward.id)) this.#placeReveals.add(reward.id);
+    });
   }
+
+  takePlaceReveal(place: PlaceId) { return this.#placeReveals.delete(place); }
 
   update(dt: number, playing: boolean, frame: Frame, fly: RewardView) {
     if (!this.pending) return;

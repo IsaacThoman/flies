@@ -90,6 +90,14 @@ export const STRINGS = {
     clear: "Clear",
   },
   breeze: { gentle: "Gentle", strong: "Strong" },
+  places: {
+    home: "Home",
+    here: "Here",
+    goHome: "Go home",
+    makeHome: "Make home",
+    travel: "Travel",
+    sightings: (count: number) => `Opens at ${count} sightings`,
+  },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },
   needs: { hungry: "Hungry", thirsty: "Thirsty", crop: "Full crop", sleepy: "Sleepy", awake: "Awake", asleep: "Asleep" },
   chapters: {

@@ -117,6 +117,9 @@ import { Settle } from "./ui/settle.ts";
 import { AboutScreen } from "./ui/screens/about.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import { notebookLayout } from "./ui/screens/notebook-model.ts";
+import { loadPostcard } from "./ui/postcards/images.ts";
+import { placesLayout } from "./ui/screens/places-model.ts";
+import { PlacesScreen } from "./ui/screens/places.ts";
 import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
 import { STRINGS } from "./ui/strings.ts";
@@ -233,9 +236,10 @@ export class Game implements Shell {
   readonly #notebookRewards = new NotebookRewards(this.#uiKit);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   #notebookScreen: NotebookScreen | null = null;
-  #notebookSwipe = 0;
-  #notebookSwipeY = 0;
-  #notebookSwiped = false;
+  #placesScreen: PlacesScreen | null = null;
+  #pageSwipe = 0;
+  #pageSwipeY = 0;
+  #pageSwiped = false;
   readonly #uiRenderer = new UiRenderer(this.ui, this.overlay.texture);
   readonly #composite = uiComposite() ?? null;
   /** Something that builds its own cards and moves them each frame, before the layer's update (the dev gallery). */
@@ -404,6 +408,8 @@ export class Game implements Shell {
   #statsState: StatsState;
   /** Where the fly is now. */
   #here: PlaceId;
+  /** A solo trip lasts until the player goes home or this session ends. */
+  #soloDestination: PlaceId | null = null;
   /** Being carried to another place: where, and seconds since the veil began to fall. */
   #moving: { to: PlaceId; t: number; arrived: boolean } | null = null;
   /** Going round the places in the screensaver, if the player chose to. */
@@ -686,6 +692,7 @@ export class Game implements Shell {
 
   /** Online → Go home: out of whatever room it is in, alone, and carried to the place it lives. */
   goHome() {
+    this.#soloDestination = null;
     this.settings.visit = -1;
     this.#progress.saveSettings(this.settings);
     if (this.online) {
@@ -771,7 +778,7 @@ export class Game implements Shell {
     if (current === "title" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
       this.titleAction(id);
       this.#transferTap = id;
-    } else if (current !== "notebook") (this.screens[current] as Screen).typeNow?.(hit.index, id);
+    } else if (current !== "notebook" && current !== "places") (this.screens[current] as Screen).typeNow?.(hit.index, id);
   }
 
   /** The link to the table this device is at. */
@@ -1267,6 +1274,7 @@ export class Game implements Shell {
     this.#layCorners(true);
     if (!first) for (const screen of Object.values(this.screens)) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
+    this.#placesScreen?.layout(frame);
     this.#frameRoom();
     this.overlay.dirty = true;
   }
@@ -1305,6 +1313,14 @@ export class Game implements Shell {
       else if (!layout.wide && layout.y > 90) {
         room.across = 0;
         room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
+      }
+    }
+    if (!this.#loading && this.nav.current === "places") {
+      const layout = placesLayout(this.shape);
+      if (layout.side) room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
+      if (layout.portrait) {
+        room.across = 0;
+        room.low = 2 * (layout.y * 0.50 / this.shape.design.height) - 1;
       }
     }
     const play = playRoom(this.shape);
@@ -1800,6 +1816,32 @@ export class Game implements Shell {
     this.#progress.saveSettings(this.settings);
   }
 
+  get placesAvailable() {
+    return !this.online && !this.visiting && !this.#cloudBlocked && !this.#moving;
+  }
+
+  travelTo(place: PlaceId) {
+    if (!this.placesAvailable || !this.#mayTravelTo(place)) return;
+    this.#soloDestination = place === this.settings.place ? null : place;
+    this.play();
+    this.#settlePlace();
+  }
+
+  makeHome(place: PlaceId) {
+    if (!this.placesAvailable || !this.#mayTravelTo(place) || place === this.settings.place) return;
+    this.#soloDestination = this.#here === place ? null : this.#here;
+    this.settings.place = place;
+    this.#progress.saveSettings(this.settings);
+  }
+
+  #mayTravelTo(place: PlaceId) {
+    return place === this.settings.place || this.notebook.isUnlocked(place);
+  }
+
+  takePlaceReveal(place: PlaceId) {
+    return this.#notebookRewards.takePlaceReveal(place);
+  }
+
   open(screen: ScreenId) {
     if (screen === "fly-book") {
       this.openFlyBook();
@@ -1843,6 +1885,7 @@ export class Game implements Shell {
     const s = this.settings;
     this.haptics.enabled = s.rumble;
     // Stepped to in Settings, a place waits until the player settles on it: carried to each on the way, the fly would build every one.
+    if (this.#choosingPlace()) this.#soloDestination = null;
     this.#placeChoice.changed();
     // The player chose a picture: take it at its word until the device shows it can't keep up.
     if (save && this.quality && (s.pixels !== this.#chosen.pixels || s.eyes !== this.#chosen.eyes)) this.quality.reset();
@@ -1942,9 +1985,9 @@ export class Game implements Shell {
     return this.nav.current === "settings" && this.screens.settings.menu.focused?.id === "place";
   }
 
-  /** Carries the fly home, to the place it lives, if it is at home and isn't there. On a visit, or at a table, the room has the place; in the screensaver, it may be going round them. */
+  /** Returns the fly to its solo destination after Watch. While online, the room chooses the place. */
   #settlePlace() {
-    const place = this.settings.place;
+    const place = this.#soloDestination ?? this.settings.place;
     if (!this.online && this.settings.visit < 0 && !this.wallpaper && place !== this.#here) this.moveTo(place);
   }
 
@@ -2021,6 +2064,13 @@ export class Game implements Shell {
     }
     if (this.#flyBook) this.ui.legacy.visible = current !== "fly-book";
     if (current !== "online" && current !== "fly-book" && !this.#transferPanel) this.typing?.end();
+    if (current === "places") {
+      this.#placesScreen ??= new PlacesScreen(this.#uiKit, this, loadPostcard);
+      this.#placesScreen.enter();
+    } else if (this.#placesScreen) {
+      this.#placesScreen.dispose();
+      this.#placesScreen = null;
+    }
     if (current === "notebook") {
       this.#notebookScreen ??= new NotebookScreen(this.#uiKit, this);
       this.#notebookScreen.enter();
@@ -2030,7 +2080,7 @@ export class Game implements Shell {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
       }
-      if (current !== "play" && current !== "fly-book") this.screens[current].enter();
+      if (current !== "play" && current !== "fly-book" && current !== "places") this.screens[current].enter();
     }
     this.#frameRoom();
     this.#syncCamera();
@@ -2697,25 +2747,27 @@ export class Game implements Shell {
       const screen = this.nav.current;
       if (screen === "play") this.#playPress(press.button, press.repeat);
       else if (screen === "fly-book") this.#flyBook?.press(press.button, press.repeat);
-      else if (screen === "notebook" && press.button !== "playPause") this.#notebookScreen?.press(press.button, press.repeat);
+      else if (press.button !== "playPause" && screen === "notebook") this.#notebookScreen?.press(press.button, press.repeat);
+      else if (press.button !== "playPause" && screen === "places") this.#placesScreen?.press(press.button, press.repeat);
       else if (isArrow(press.button) && !this.#ringShown) {
         // After a mouse or a finger the menus show no focus: the first arrow shows where it is, on what was last pressed.
         this.#ringShown = true;
       } else if (press.button === "playPause" && !press.repeat) {
         // Play/Pause plays, or carries on, from anywhere in the menus, as on any TV.
         this.play();
-      } else if (screen !== "notebook") this.screens[screen].press(press.button, press.repeat);
+      } else if (screen !== "notebook" && screen !== "places") this.screens[screen].press(press.button, press.repeat);
     }
-    if (this.nav.current === "notebook" && remote.touch.touching) {
-      this.#notebookSwipe += remote.dx;
-      this.#notebookSwipeY += remote.dy;
-      if (!this.#notebookSwiped && Math.abs(this.#notebookSwipe) > 0.4 && Math.abs(this.#notebookSwipe) > Math.abs(this.#notebookSwipeY)) {
-        this.#notebookSwiped = true;
-        this.#notebookScreen?.swipe(this.#notebookSwipe);
+    const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : null;
+    if (paging && remote.touch.touching) {
+      this.#pageSwipe += remote.dx;
+      this.#pageSwipeY += remote.dy;
+      if (!this.#pageSwiped && Math.abs(this.#pageSwipe) > 0.4 && Math.abs(this.#pageSwipe) > Math.abs(this.#pageSwipeY)) {
+        this.#pageSwiped = true;
+        paging.swipe(this.#pageSwipe);
       }
     } else {
-      this.#notebookSwipe = this.#notebookSwipeY = 0;
-      this.#notebookSwiped = false;
+      this.#pageSwipe = this.#pageSwipeY = 0;
+      this.#pageSwiped = false;
     }
     const playing = this.nav.current === "play" && !this.wallpaper;
     if (keyboard && playing) {
@@ -2915,7 +2967,8 @@ export class Game implements Shell {
       this.#learn("place");
       return true;
     }
-    // At home: it lives there now.
+    // On the old shelf, the selection still sets home.
+    this.#soloDestination = null;
     this.settings.place = hands.place;
     this.#progress.saveSettings(this.settings);
     this.moveTo(hands.place);
@@ -3017,6 +3070,7 @@ export class Game implements Shell {
     const current = this.nav.current;
     const showingBook = current === "fly-book";
     const screen = current === "notebook" ? this.#notebookScreen
+      : current === "places" ? this.#placesScreen
       : current === "fly-book" || current === "play" ? null : this.screens[current];
     const { width, height } = this.shape.design;
     const p = this.#point;
@@ -3039,7 +3093,7 @@ export class Game implements Shell {
         if (g.button === 2) {
           this.#grip = { kind: "spent" };
           if (showingBook) this.#flyBook?.press("back");
-          else if (current !== "notebook" || !this.#notebookScreen?.closeDetail()) this.back();
+          else if (!(current === "notebook" && this.#notebookScreen?.closeDetail()) && !(current === "places" && this.#placesScreen?.closeDetail())) this.back();
           return;
         }
         p.hit = this.#hitAt(g.x, g.y);
@@ -3350,7 +3404,7 @@ export class Game implements Shell {
       return;
     }
     if (current === "fly-book") return;
-    const screen = current === "notebook" ? this.#notebookScreen : this.screens[current];
+    const screen = current === "notebook" ? this.#notebookScreen : current === "places" ? this.#placesScreen : this.screens[current];
     if (!screen) return;
     if (screen.update(dt)) overlay.dirty = true;
     overlay.redraw(dt, current, (g, hits) => {
@@ -3389,7 +3443,7 @@ export class Game implements Shell {
     d.screen = this.#loading ? "loading" : this.nav.current;
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
-    const menu = shown === "play" || shown === "fly-book" || shown === "notebook" ? null : (this.screens[shown] as { menu?: { focused?: { id: string } } }).menu;
+    const menu = shown === "play" || shown === "fly-book" || shown === "notebook" || shown === "places" ? null : (this.screens[shown] as { menu?: { focused?: { id: string } } }).menu;
     d.focus = shown === "fly-book" ? this.#flyBook?.focusId ?? "" : menu?.focused?.id ?? "";
     d.flyBookPage = shown === "fly-book" ? this.#flyBook?.page ?? "" : "";
     d.flyBookSlot = shown === "fly-book" ? String(this.#flyBook?.slot ?? "") : "";
@@ -3404,6 +3458,7 @@ export class Game implements Shell {
     if (shown === "about") this.screens.about.publish(d);
     if (shown === "journal") this.screens.journal.publish(d);
     if (shown === "notebook") this.#notebookScreen?.publish(d);
+    if (shown === "places") this.#placesScreen?.publish(d);
     const reward = this.#notebookRewards.showing;
     if (d.notebookReward !== reward) d.notebookReward = reward;
     // The journal: whether it is open and taking a picture, and its entries, oldest first, each a first's key (or "photo"), "+" with a picture.
