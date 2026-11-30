@@ -25,7 +25,7 @@ import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
 import { Company, companyFly, companionSpot, poseCompanyFly, followedFly } from "./company.ts";
 import type { Companion } from "./company.ts";
-import { Remembered, flyPayload, flySlotKey, liveAway, suggestedName } from "./fly-record.ts";
+import { Remembered, flyPayload, flySlotKey, liveAway, newRecap, suggestedName } from "./fly-record.ts";
 import { FlyHandoff } from "./fly-handoff.ts";
 import { icloudOptedIn, saveStore, savedReplica } from "./save-store.ts";
 import { SaveProgress } from "./save-progress.ts";
@@ -34,6 +34,7 @@ import type { Transfer } from "./transfer.ts";
 import { smellLinks } from "./smell-memory-map.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
+import type { View } from "./camera.ts";
 import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
@@ -45,13 +46,16 @@ import { COLOURS, MAX_OWN, PROTOCOL, everyoneSeries, seriesPlace } from "@fly/ne
 import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
-import { Life, flyNeeds } from "./life.ts";
+import { Life, NOTABLE_NEEDS, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
 import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
+import { pictureSize } from "./journal/capture.ts";
+import { Cameraman } from "./cameraman.ts";
 import type { Entry, Journal } from "./journal/store.ts";
-import { entryForMemory } from "./notebook/catalog.ts";
+import { ENTRY_BY_ID, entryForMemory } from "./notebook/catalog.ts";
+import type { NotebookEntry } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
 import { NOTEBOOK_KEY, merge, readNotebook } from "./notebook/notebook.ts";
@@ -146,12 +150,10 @@ import { SettingsScreen } from "./ui/shell/settings.ts";
 import { FRAMINGS, SLOTS, kindsOf, slotOf, weatherIcon } from "./ui/shell/slots.ts";
 import type { Kind } from "./ui/shell/slots.ts";
 import { SoonScreen } from "./ui/shell/soon.ts";
-import { syncScreen } from "./ui/screens/sync.ts";
-import type { MenuScreen } from "./ui/screens/menu-screen.ts";
-import type { MenuItem } from "@fly/ui";
-import type { Knock, NewRoom, Point, Screen, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
+import { SyncScreen } from "./ui/screens/sync.ts";
+import type { SyncAction, SyncView } from "./ui/screens/sync.ts";
+import type { Knock, NewRoom, Point, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
 import { drawStats } from "./ui/stats.ts";
-import { MENU_HITS } from "./ui/menu-view.ts";
 import { VisitScreen } from "./ui/screens/visit.ts";
 import { BrowserTextEntry, NativeTextEntry, nativeKeyboard } from "./ui/text-entry.ts";
 
@@ -169,12 +171,6 @@ const SWIPE_GAIN = 0.9;
 /** With the View tool in hand, a swipe across the touch surface (2 units) turns the camera as far round as a drag across the screen, and one up it about as far up. */
 const SWIPE_ROUND = DRAG_ROUND / 2;
 const SWIPE_UP = DRAG_UP / 2;
-/**
- * When a need is notable enough for the badge to show it: hunger and thirst
- * from 0 (fed, quenched) to 1, sleep pressure 0 to 1 (packages/body). A new
- * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
- */
-const HUNGRY = 0.85;
 /** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
 const MEAL_SIDE = 1.35;
 /** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
@@ -191,6 +187,23 @@ const OFFER_HINT_AFTER = 0.55;
 /** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
 const QUIET_AFTER_ARRIVAL = 15;
 /** The Ring's food slot, which the arrival opens it on. */
+const NOTEBOOK_TRY: Readonly<Record<string, readonly [ToolId, string]>> = {
+  "meal:sugar": ["feed", "sugar"],
+  "meal:honey": ["feed", "honey"],
+  "meal:raspberry": ["feed", "berry"],
+  "meal:jam": ["feed", "jam"],
+  "meal:banana": ["feed", "banana"],
+  backing: ["feather", "feather"],
+  groom: ["blow", "gentle"],
+  escape: ["swoop", "ball"],
+  "takeoff:backward": ["swoop", "ball"],
+  swoop: ["swoop", "ball"],
+  "feather:face": ["feather", "feather"],
+  "finger:board": ["finger", "fingertip"],
+  "finger:ride": ["finger", "fingertip"],
+};
+
+const SWITCH_FLY_HOLD = 0.55;
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
 const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
@@ -198,8 +211,7 @@ const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
 const RING_ABOVE = 140;
 /** Away at least this long (ms), the fly is welcomed back. */
 const WELCOME_AFTER_MS = 20 * 60_000;
-const THIRSTY = 0.7;
-const SLEEPY = 0.75;
+const LESSON_MARK_UP = { x: 0, y: 1, z: 0 };
 /** The refresh cap for frame stats, Hz. */
 const HUD_SHIMMER_FPS = 10;
 /** Seconds the world takes to fade out before the fly is carried somewhere else, and to fade in after. */
@@ -250,7 +262,6 @@ export type Inputs = { devices: Devices; pointers?: Pointers; keyboard?: Keyboar
 /** What a pointer pressed on in a menu, until it lets go, or that a press may do nothing more (it woke the wallpaper, the screen changed under it). In play, controls.ts keeps it. */
 type Grip = { kind: "screen"; hit: Hit | null; x: number; y: number } | { kind: "spent" };
 
-const isArrow = (button: RemoteButton) => button === "up" || button === "down" || button === "left" || button === "right";
 
 /** How a tool is used on the table, by a pointer. */
 function toolUse(id: string): ToolUse {
@@ -315,14 +326,16 @@ export class Game implements Shell {
   #buildAim: Aim | null = null;
   readonly buildPalette: BuildPalette;
   #beforeBuild = -1;
+  #buildAfterGoingHome = false;
   #removing = false;
   #overBuildBin = false;
   #buildEdge = false;
   #turnRefused: { piece: Readonly<Piece>; reason: PlacementReason } | null = null;
   #buildHover = true;
   #buildUnlocks = -1;
+  #nextBuildGroupAt = 0;
   #buildGesture: {
-    kind: "palette" | "piece" | "camera" | "ui";
+    kind: "palette" | "browse" | "piece" | "camera" | "ui";
     index: number;
     piece: Readonly<Piece> | null;
     dragging: boolean;
@@ -347,6 +360,7 @@ export class Game implements Shell {
   #flyBook: FlyBook | null = null;
   #bookTyped = false;
   #bookRefresh = 0;
+  #switchFlyHold: number | null = null;
   #bookSlot = -1;
   readonly #bookSnapshot: FlyBookSnapshot = {
     flies: [], home: "", maxFlies: 1, adding: false, needs: null, today: null, met: [], readings: null, links: [],
@@ -364,6 +378,7 @@ export class Game implements Shell {
   readonly #restartBrain: Brains["restart"];
   #legacyImported = false;
   #legacyAllowed = true;
+  #syncRequired = false;
   #transferPanel = false;
   #transferPending: Transfer | null = null;
   #transferStatus = "";
@@ -382,7 +397,7 @@ export class Game implements Shell {
   readonly outside = new Outside(nativeWeather());
   /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
   readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; lessons: LessonsScreen; lesson: LessonResultScreen; sync: MenuScreen; soon: SoonScreen };
+  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; lessons: LessonsScreen; lesson: LessonResultScreen; sync: SyncScreen; soon: SoonScreen };
   /** The lesson under way, and what shows it in Play (docs/design.md, "Lessons"). */
   readonly lessons: Lessons;
   /** Play's few things on screen, and the Ring. */
@@ -406,8 +421,7 @@ export class Game implements Shell {
   /** Which fly each of the badge's companion dots is, by slot. */
   readonly #mateSlots: number[] = [];
   readonly #ringIcons: IconId[] = SLOTS.map((s) => s.icon);
-  /** How long the fly was left before this launch (ms), until the welcome back has said so. */
-  #awayMs = 0;
+  #awayRecap = newRecap();
   /** What the HUD last showed of the hand: the tool and kind, the weather (-1: show again). */
   #shown = -1;
   /** The fly's journal of firsts and the player's photos, and the pictures taken for it. */
@@ -446,6 +460,8 @@ export class Game implements Shell {
   frameMsAverage = 0;
   /** The wallpaper: nobody has touched the remote for a while. */
   wallpaper = false;
+  #watchStarted = 0;
+  #watchAfterReward = 0;
   /** 0 to 1: how much of the menus and hints show (they fade for the wallpaper). */
   uiAlpha = 1;
   /** In a browser, what this device can afford to draw (quality.ts); null on the Apple TV, which is drawn as it is. */
@@ -515,6 +531,12 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
+  readonly #momentEye = new THREE.Vector3();
+  readonly #momentRay = new THREE.Vector3();
+  #momentCamera: THREE.PerspectiveCamera | null = null;
+  #momentCameraman: Cameraman | null = null;
+  #momentWorld: Life["world"] | null = null;
+  #momentTarget: THREE.WebGLRenderTarget | null = null;
   readonly #framed = (target: Life | null) => this.#framedWell(target);
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
@@ -564,7 +586,6 @@ export class Game implements Shell {
   /** Keys or a pad's stick are turning the camera. */
   #turning = false;
   /** The legacy screens' focus ring was showing last frame: the first arrow after a pointer only brings it back. */
-  #ringShown = true;
   #cursor = "";
   #seenInput = 0;
   #glyphsDrawn: GlyphSet | null | undefined = undefined;
@@ -616,8 +637,7 @@ export class Game implements Shell {
     // Its clock keeps the real time of day, whatever light is chosen; its body is as it was last time, the time since lived out (fly-record.ts).
     this.life.rhythm = this.#rhythm();
     const arrived = this.#handoff?.time() ?? Date.now();
-    this.remembered.arrive(0, this.life, arrived, this.outside.sunTimes ?? SUMMER, this.#here, true);
-    this.#awayMs = arrived - this.remembered.get(0)!.at;
+    this.remembered.arrive(0, this.life, arrived, this.outside.sunTimes ?? SUMMER, this.#here, true, this.#awayRecap);
     this.fly = new FlyView(this.stage.scene, world);
     this.maxFlies = brains.another ? Math.min(MAX_OWN, brains.most) : 1;
     // A count chosen where more could live (or by an older build) shows as what lives here.
@@ -642,7 +662,7 @@ export class Game implements Shell {
     this.prints = new Footprints(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     this.bubbles = new Bubbles(this.stage.scene, world);
-    this.handsView = new HandsView(this.stage.scene);
+    this.handsView = new HandsView(this.stage.scene, world);
     this.kit = new KitView(this.stage.scene);
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
@@ -704,7 +724,6 @@ export class Game implements Shell {
       this.#offerName();
     }
     this.remembered.onMemory = (life, place, at, bytes) => {
-      if (this.notebook.state.grants["memory:changed"]) return;
       const entry = entryForMemory(bytes);
       if (entry) this.#witnesses.get(life)?.note(entry, at, this.time, place);
     };
@@ -753,7 +772,7 @@ export class Game implements Shell {
         get lesson() { return lessons().run; },
         again: () => this.lessons.again(),
       }),
-      sync: syncScreen(this),
+      sync: new SyncScreen(this, this.uiKit),
       soon,
     };
     this.ring = new Ring(this.uiKit);
@@ -765,16 +784,25 @@ export class Game implements Shell {
     this.nameCard.onKeep = (name) => this.#named(name);
     const build = this.buildPalette = new BuildPalette(this.uiKit);
     build.exit.onActivate = () => this.#leaveBuild();
-    build.turn.onActivate = () => this.#rotateBuild();
+    build.turn.onActivate = () => {
+      // A dock press keeps the last world point under the ghost while the camera moves.
+      if (this.#aim.active && this.#aim.onWorld) {
+        this.#aim.active = false;
+        this.hands.movePointer(this.hands.pointer, this.hands.normal);
+      }
+      this.#rotateBuild(this.#buildHover && this.#buildAim?.showing === "target");
+    };
     build.bin.onActivate = () => {
       if (this.builder.moving) this.#buildResult(this.builder.removeHeld());
       else this.#removing = !this.#removing;
     };
+    build.onChoose = () => this.#browseBuild();
     build.undo.onActivate = () => this.#buildHistory(true);
     build.redo.onActivate = () => this.#buildHistory(false);
     build.away.action.onActivate = () => {
       build.away.close();
       this.goHome();
+      this.#buildAfterGoingHome = true;
     };
     this.screens.home.paneOf = (id) => {
       const screen = id === "play" || id === "photo" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
@@ -782,6 +810,17 @@ export class Game implements Shell {
     };
     this.ring.onTake = (slot) => {
       this.#takeSlot(slot);
+      this.#offerTaken();
+    };
+    this.ring.onCamera = (kind) => {
+      this.#slot = SLOTS.findIndex((slot) => slot.id === "camera");
+      this.#offer();
+      const i = this.#kinds.findIndex((k) => kind === "photo" ? k.photo : TOOLS[k.tool].variants[k.variant].id === kind);
+      if (kind === "above") {
+        this.hands.chooseTool(this.#kinds[0].tool);
+        this.#chooseFraming("above");
+        this.#shown = -2;
+      } else this.#holdKind(i);
       this.#offerTaken();
     };
     this.ring.onClose = () => this.#arrival?.offered();
@@ -972,12 +1011,12 @@ export class Game implements Shell {
       if (hit?.kind === KIT_HIT && hit.id) this.screens.online.typeNow(hit.id);
       return;
     }
-    if (hit?.kind !== MENU_HITS.row || current === "play" || current === "photo") return;
+    if (hit?.kind !== KIT_HIT || current !== "sync") return;
     const id = hit.id ?? "";
     if (current === "sync" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
       this.syncAction(id);
       this.#transferTap = id;
-    } else if (current !== "notebook" && current !== "places") (this.screens[current] as Screen).typeNow?.(hit.index, id);
+    }
   }
 
   /** The link to the table this device is at. */
@@ -1029,6 +1068,49 @@ export class Game implements Shell {
     album.start(photoId, reference);
   }
 
+  notebookTry(entry: NotebookEntry) {
+    const kind = NOTEBOOK_TRY[entry.id];
+    if (kind && this.#availableKind(...kind) >= 0) {
+      return { label: STRINGS.notebook.try, run: () => this.#tryKind(...kind) };
+    }
+    if (this.#canBuild && entry.detector.kind === "piece") {
+      const pieces = entry.detector.pieces;
+      if (pieces.some((piece) => this.notebook.isUnlocked(piece))) {
+        return { label: STRINGS.notebook.try, run: () => {
+          const index = this.builder.availablePieces().findIndex((piece) => pieces.includes(piece));
+          if (index < 0 || !this.#canBuild) return;
+          this.play();
+          this.#enterBuild();
+          this.buildPalette.choose(index);
+        } };
+      }
+    }
+    const places = entry.places;
+    if (!places || places.includes(this.#here) || !this.placesAvailable) return;
+    const place = places.find((candidate) => this.#mayTravelTo(candidate)) ?? places[0];
+    return { label: STRINGS.home.places, run: () => {
+      this.open("places");
+      this.#placesScreen?.showPlace(place);
+    } };
+  }
+
+  #availableKind(tool: ToolId, variant: string) {
+    if (this.hands.fixed.has(tool)) return -1;
+    const slot = SLOTS[slotOf(tool)];
+    if (!slot) return -1;
+    return kindsOf(slot, (id) => this.notebook.isUnlocked(id)).findIndex((kind) =>
+      TOOLS[kind.tool].id === tool && TOOLS[kind.tool].variants[kind.variant].id === variant);
+  }
+
+  #tryKind(tool: ToolId, variant: string) {
+    const index = this.#availableKind(tool, variant);
+    if (index < 0) return;
+    this.play();
+    this.#slot = slotOf(tool);
+    this.#offer();
+    this.#holdKind(index);
+  }
+
   openNotebookEntry(id: string) {
     // When the Notebook brought us here, return to its existing chapter.
     if (this.nav.stack.at(-2) === "notebook") this.back();
@@ -1036,8 +1118,12 @@ export class Game implements Shell {
     this.#notebookScreen?.showEntry(id);
   }
 
+  openPhotoMode() {
+    this.open("photo");
+  }
+
   attachPicture(entry: Entry, id: string) {
-    return this.photos.attach(id, entry.id);
+    return this.photos.attach(id, entry.id, true);
   }
 
   get journal(): Journal | null {
@@ -1338,6 +1424,12 @@ export class Game implements Shell {
   #buildHere() {
     if (this.#building && !this.#canBuild) this.#leaveBuild();
     this.builder.setActive(this.#atHome);
+    if (this.#buildAfterGoingHome) {
+      if (this.#canBuild) {
+        this.#buildAfterGoingHome = false;
+        this.#enterBuild();
+      } else if (this.#atHome && !this.#moving) this.#settlePlace();
+    }
     if (this.hands.fixed !== this.#fixedTools()) this.#lockTools();
   }
 
@@ -1443,8 +1535,8 @@ export class Game implements Shell {
     }
   }
 
-  #rotateBuild() {
-    const action = this.#buildAction();
+  #rotateBuild(useTarget = true) {
+    const action = this.#buildAction(!useTarget);
     this.#turnRefused = null;
     if (action === "pick-up") {
       const index = this.builder.target(this.hands.pointer);
@@ -1453,7 +1545,6 @@ export class Game implements Shell {
       if (reason === PlacementReason.Ok) this.#learn("build-turn");
       else this.#turnRefused = { piece: this.builder.pieces[index], reason };
     } else if (!this.#removing && this.builder.rotateGhost()) this.#learn("build-turn");
-    this.#buildHover = true;
   }
 
   #buildHistory(undo: boolean) {
@@ -1462,13 +1553,26 @@ export class Game implements Shell {
     if (undo && done) this.#learn("build-undo");
   }
 
+  #prepareBuildChoice() {
+    this.builder.cancelMove();
+    this.#removing = false;
+    this.#learn("build-choose");
+  }
+
+  #browseBuild() {
+    this.#prepareBuildChoice();
+    this.#aim.active = this.#buildHover = false;
+  }
+
   #buildPress(button: RemoteButton, repeat: boolean) {
     if (button === "left" || button === "right") {
-      this.builder.cancelMove();
-      this.#removing = false;
+      const direction = button === "left" ? -1 : 1;
+      if (repeat && this.time < this.#nextBuildGroupAt) return;
+      this.#prepareBuildChoice();
       this.#buildHover = true;
-      this.buildPalette.step(button === "left" ? -1 : 1);
-      this.#learn("build-choose");
+      this.#nextBuildGroupAt = this.time + 0.32;
+      if (repeat) this.buildPalette.stepGroup(direction);
+      else this.buildPalette.step(direction);
     } else if (!repeat) {
       this.#buildHover = true;
       switch (button) {
@@ -1613,7 +1717,7 @@ export class Game implements Shell {
     this.lessons.layout(frame, this.#hudLayout, pixels);
     this.ring.layout(frame.design.width, frame.design.height);
     this.nameCard.layout(frame.design.width, frame.design.height, frame.safe);
-    this.#waking.layout(this.#hudLayout.cx, this.#hudLayout.hand.y + this.#hudLayout.hand.h);
+    this.#waking.layout(this.#hudLayout);
     this.buildPalette.layout(frame, this.devices.pointing);
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
@@ -1633,6 +1737,8 @@ export class Game implements Shell {
       this.#hudLayout = hudLayout(this.display.frame, pointing);
       this.hud.layout(this.#hudLayout, this.display.frame.design.width, this.display.frame.design.height, this.display.frame.safe);
       this.lessons.layout(this.display.frame, this.#hudLayout, this.display.pixels);
+      this.eyes.layout(this.display.frame, this.#hudLayout);
+      this.overlay.dirty = true;
       now = true;
     }
     const laid = this.#laidOut;
@@ -1756,6 +1862,18 @@ export class Game implements Shell {
     return regions.length ? `${description} Brightest regions: ${regions.join(", ")}.` : description;
   }
 
+  accessUseLessonMark() {
+    const run = this.lessons.run;
+    if (!run?.canUseMark || this.nav.current !== "play" || this.nameCard.isOpen || this.wallpaper
+      || this.#building || this.buildPalette.away.isOpen || this.ring.isOpen || this.#moving || this.online) return;
+    this.#holdFor(run.kind);
+    this.#aim.active = false;
+    const at = run.mark;
+    this.hands.movePointer(at, LESSON_MARK_UP);
+    this.#useTool();
+    this.hands.release();
+  }
+
   accessOpenRing() { this.#openRing(true); }
 
   accessCompanions() {
@@ -1788,11 +1906,9 @@ export class Game implements Shell {
     switch (action) {
       case "palette":
         if (value === undefined || !Number.isInteger(value) || !this.buildPalette.palette.items[value]) break;
-        this.builder.cancelMove();
-        this.#removing = false;
+        this.#prepareBuildChoice();
         this.#buildHover = true;
         this.buildPalette.choose(value);
-        this.#learn("build-choose");
         break;
       case "place": if (this.#buildAim?.ok) this.#buildPress("select", false); break;
       case "turn": this.#buildPress("up", false); break;
@@ -1878,6 +1994,10 @@ export class Game implements Shell {
       if (this.wallpaper) this.#stopWallpaper();
       // The fly is elsewhere (or iCloud not yet chosen): only iCloud and a transfer are on offer.
       if (this.nav.current !== "sync" && !this.#transferPanel) this.#toSync();
+      this.#syncRequired = true;
+    } else if (this.#syncRequired && !this.#transferPanel) {
+      this.#syncRequired = false;
+      if (this.nav.current === "sync") this.play();
     }
     if (sync && !blocked && this.#roster.some((c) => sync.epoch(c.slot) === null)) {
       if (this.online?.mine.length) this.#seated(this.online.mine);
@@ -1932,7 +2052,8 @@ export class Game implements Shell {
     this.life.rhythm = this.#rhythm();
     const candidate = this.#handoff?.record(0)?.where?.place;
     if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
-    this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+    this.#awayRecap = newRecap();
+    this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online, this.#awayRecap);
     const id = this.remembered.get(0)!.id;
     if (id !== previous) this.#startTally(this.#primary);
     if (resetProgress || id !== previous || !this.#witnesses.size) {
@@ -1946,60 +2067,77 @@ export class Game implements Shell {
 
   #syncChanged() {
     if (this.nav.current !== "sync") return;
-    this.screens.sync.enter();
-    this.screens.sync.layout(this.shape);
+    this.screens.sync.refresh();
     this.overlay.dirty = true;
     this.menuChanged();
   }
 
-  syncPanel(): MenuItem[] | null {
-    const row = (id: string, label: string, hint?: string): MenuItem => ({ kind: "action", id, label, hint });
-    if (this.#transferPanel) {
-      if (this.#transferPending) {
-        return [
-          row("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace first fly", "Notebook entries are kept"),
-          row("transfer-add", "Add to empty slot", "Keep the followed fly"),
-          row("transfer-close", "Back"),
-        ].filter((item) => !this.#cloudWanted || item.id !== "transfer-add");
-      }
-      return [
-        ...(this.#transferStatus ? [{ ...row("transfer-status", this.#transferStatus), disabled: true }] : []),
-        ...(this.#transferCode
-          ? [row("transfer-copy", "Copy code"), row("transfer-file", "Export file")]
-          : !this.#cloudBlocked ? [row("transfer-make", "Export followed fly")] : []),
-        row("transfer-paste", "Paste code"),
-        row("transfer-read", "Import file"),
-        row("transfer-close", "Back"),
-      ];
-    }
-    if (this.#cloudBlocked) {
-      const state = this.cloudStatus;
-      const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : "Bring it back";
-      const hint = state === "choice" ? "Local flies stay on this device"
-        : state === "away" ? "On " + (this.#handoff?.where || "another device")
-        : state === "unsupported" ? "Update Flies to open this save"
-        : state === "offline" ? "Waiting for iCloud" : undefined;
-      return [
-        { ...row("icloud-open", label, hint), disabled: state === "unsupported" },
-        row("icloud-local", "Play locally"),
-        ...(this.canTransfer ? [row("transfer-open", "Transfer fly")] : []),
-      ];
-    }
-    return null;
+  get syncLabel() {
+    return saveStore.native ? "iCloud & Transfer" : this.canTransfer ? "Fly Transfer" : undefined;
   }
 
-  syncActions(): MenuItem[] {
+  syncView(): SyncView {
+    const action = (id: string, label: string, icon: IconId): SyncAction => ({ id, label, icon });
+    const blocked = this.#cloudBlocked;
+    const transfer = action("transfer-open", "Transfer fly", "share");
+    const local = action("icloud-local", "Play locally", "place-house");
+    if (this.#transferPanel) {
+      if (this.#transferPending) return {
+        title: `Bring in ${this.#transferPending.fly.name}?`,
+        detail: this.#cloudWanted ? "Notebook entries travel with the fly." : "Replacing the first fly keeps its notebook entries.",
+        icon: "home-fly",
+        canGoBack: true,
+        actions: [
+          action("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace first fly", "check"),
+          ...(!this.#cloudWanted ? [action("transfer-add", "Add to empty slot", "plus")] : []),
+        ],
+      };
+      const ready = Boolean(this.#transferCode);
+      return {
+        title: ready ? "Transfer code ready" : "Fly Transfer",
+        detail: this.#transferStatus || (ready ? "Open the code or file on the other screen." : "Move a fly and its notebook between screens."),
+        icon: "share",
+        canGoBack: true,
+        actions: [
+          ...(ready ? [action("transfer-copy", "Copy code", "share"), action("transfer-file", "Export file", "save")]
+            : !blocked ? [action("transfer-make", this.#transferBusy ? "Preparing code…" : "Export followed fly", "share")] : []),
+          action("transfer-paste", "Paste code", "pencil"),
+          action("transfer-read", "Import file", "save"),
+        ],
+      };
+    }
+    if (blocked) {
+      const state = this.cloudStatus;
+      const away = state === "away";
+      const where = this.#handoff?.where;
+      const name = away ? this.#handoff?.record(0)?.name || "Your fly" : "";
+      const title = away ? `${name} is on ${where ? `the ${where}` : "another device"}`
+        : state === "unsupported" ? "Update Flies" : state === "offline" ? "Waiting for iCloud" : "Open your iCloud flies";
+      const detail = away ? "Your fly lives on one screen at a time."
+        : state === "unsupported" ? "This save needs a newer version." : state === "choice" ? "Local flies stay on this device." : "";
+      const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : away ? "Bring back" : "Try iCloud again";
+      return { title, detail, icon: away ? "home-fly" : "save", canGoBack: false, actions: [
+        ...(state !== "unsupported" ? [action("icloud-open", label, away ? "back" : "save")] : []),
+        local, ...(this.canTransfer ? [transfer] : []),
+      ] };
+    }
     const other = this.#handoff?.companionAway;
     const warning = this.#cloudIssue === "quota" ? "iCloud storage full"
       : this.#cloudIssue === "storage" ? "Save storage full"
       : this.#cloudIssue === "service" ? "iCloud unavailable" : "";
-    return [
-      ...(other ? [{ kind: "action" as const, id: "icloud-companion", label: "Bring fly back", hint: "On " + other }] : []),
-      ...(this.#cloudWanted && warning ? [{ kind: "action" as const, id: "icloud-retry", label: "Retry sync", hint: warning }] : []),
-      ...(saveStore.native ? [{ kind: "action" as const, id: this.#cloudWanted ? "icloud-local" : "icloud-open",
-        label: this.#cloudWanted ? "Play locally" : "Use iCloud" }] : []),
-      ...(this.canTransfer ? [{ kind: "action" as const, id: "transfer-open", label: "Transfer fly" }] : []),
-    ];
+    return {
+      title: saveStore.native ? "iCloud & Transfer" : "Fly Transfer",
+      detail: this.#cloudWanted ? warning || (other ? `A companion is on the ${other}.` : "Your flies are saved in iCloud.")
+        : "Your flies are saved on this device.",
+      icon: saveStore.native ? "save" : "share",
+      canGoBack: true,
+      actions: [
+        ...(other ? [action("icloud-companion", "Bring fly back", "home-fly")] : []),
+        ...(this.#cloudWanted && warning ? [action("icloud-retry", "Retry sync", "save")] : []),
+        ...(saveStore.native ? [this.#cloudWanted ? local : action("icloud-open", "Use iCloud", "save")] : []),
+        ...(this.canTransfer ? [transfer] : []),
+      ],
+    };
   }
 
   syncAction(id: string) {
@@ -2089,7 +2227,10 @@ export class Game implements Shell {
     this.#reopenProgress();
     this.#restoreFlyProfile(true);
     this.fly.root.visible = true;
-    this.#syncChanged();
+    if (this.#syncRequired) {
+      this.#syncRequired = false;
+      this.play();
+    } else this.#syncChanged();
   }
 
   #reopenProgress() {
@@ -2222,6 +2363,10 @@ export class Game implements Shell {
     if (this.#cloudBlocked || this.#loading) return;
     const book = this.#flyBook ??= new FlyBook(this.uiKit, this.typing, {
       close: () => this.back(),
+      offer: (slot, food) => {
+        this.#follow(slot);
+        this.#tryKind("feed", food);
+      },
       rename: (slot, name) => {
         const fly = this.#roster.find((c) => c.slot === slot);
         if (fly) this.remembered.rename(slot, name, fly.life, this.#here, Date.now());
@@ -2233,7 +2378,7 @@ export class Game implements Shell {
       rest: (slot) => this.#restBookFly(slot),
     });
     this.#bookRefresh = 0;
-    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot);
+    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot, !!this.glyphs);
     if (this.nav.current !== "fly-book") {
       this.nav.push("fly-book");
       this.#entered();
@@ -2317,6 +2462,7 @@ export class Game implements Shell {
   back() {
     if (this.nameCard.isOpen) { this.nameCard.press("back"); return; }
     if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
+    if (this.nav.current === "sync" && this.#cloudBlocked) return;
     // A lesson's card stays until the brain has answered: what it waits for is the lesson's point.
     if (this.nav.current === "lesson" && this.lessons.run?.after === undefined) return;
     if (this.ring.isOpen) this.ring.close();
@@ -2331,7 +2477,6 @@ export class Game implements Shell {
     if (this.#cloudBlocked || this.#transferPanel) return;
     // Any launch but the first has arrived: the arrival says so itself when it is over.
     if (!this.#arrival) this.#learn("arrival");
-    this.#welcome();
     this.screens.home.forget();
     this.nav.reset("home");
     this.nav.push("play");
@@ -2431,10 +2576,6 @@ export class Game implements Shell {
 
   /** The page is back after `awayMs`: everything carries on from where it was, under the sky of the hour it is now. */
   wake(awayMs: number) {
-    if (awayMs >= WELCOME_AFTER_MS && this.nav.current === "play") {
-      this.#awayMs = awayMs;
-      this.#welcome();
-    }
     this.#lastNow = -1;
     // Its body lives the time out as it would have (fly-record.ts), from the hour its clock stopped at; the clock is put right on the next frame.
     const sun = this.outside.sunTimes ?? SUMMER;
@@ -2442,7 +2583,8 @@ export class Game implements Shell {
       this.#handoff?.wake();
       void saveStore.refresh();
     } else {
-      for (const { life } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun);
+      const recap = awayMs >= WELCOME_AFTER_MS ? (this.#awayRecap = newRecap()) : undefined;
+      for (const { life, slot } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun, slot === 0 ? recap : undefined);
     }
     this.#clockAt = 0;
     this.online?.wake();
@@ -2458,6 +2600,8 @@ export class Game implements Shell {
   contextLost() {
     this.glLost = true;
     this.photos.contextLost();
+    this.#momentTarget?.dispose();
+    this.#momentTarget = null;
   }
 
   /** three.js rebuilds its own state; what was drawn into textures (the reflections) has to be drawn again. */
@@ -2542,6 +2686,7 @@ export class Game implements Shell {
   #entered() {
     const current = this.nav.current;
     if (current !== "play") {
+      this.#buildAfterGoingHome = false;
       this.#leaveBuild();
       this.buildPalette.away.close();
     }
@@ -2584,7 +2729,7 @@ export class Game implements Shell {
       this.#notebookScreen ??= new NotebookScreen(this.uiKit, this);
       this.#notebookScreen.enter();
     } else {
-      if (current === "album") this.#notebookScreen?.leave();
+      if (this.nav.stack.includes("notebook")) this.#notebookScreen?.leave();
       else if (this.#notebookScreen) {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
@@ -2629,7 +2774,9 @@ export class Game implements Shell {
     if (this.wallpaper) return;
     this.#leaveBuild();
     this.buildPalette.away.close();
+    this.#buildAfterGoingHome = false;
     this.wallpaper = true;
+    this.#watchStarted = this.time;
     this.hands.release();
     this.#controls.reset();
     this.director.startWallpaper();
@@ -2638,6 +2785,7 @@ export class Game implements Shell {
 
   #stopWallpaper() {
     this.wallpaper = false;
+    this.#learn("watch");
     this.#syncCamera();
     // Gone round the places while watched: home for play.
     this.#settlePlace();
@@ -2667,6 +2815,10 @@ export class Game implements Shell {
 
     this.#input(dt);
     if (living) this.#launch(dt);
+    else {
+      this.#waking.show(false, -1);
+      this.#waking.update(dt);
+    }
     this.#transferTap = "";
     this.#move(dt);
     this.#table(dt);
@@ -2730,14 +2882,25 @@ export class Game implements Shell {
     this.peaks.loom = Math.max(this.peaks.loom * fade, life.sensed.loomLeft, life.sensed.loomRight);
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
     this.glow.update(life.brain.regionRates, dt, rates);
-    this.lessons.update(dt, playing && !this.#moving && !this.#loading, this.devices.pointing, life, this.#here, !!this.online);
+    this.lessons.update(dt, playing && !this.#moving && !this.#loading, this.devices.pointing, life, this.#here, !!this.online, this.#projectLessonMark());
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
     }
     this.online?.send(this.#playerNow());
-    director.update(life.body, dt);
-    this.#xray(dt);
+    const eyes = this.#showEyes();
+    const replaying = this.#showWhy();
+    const inside = playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside";
+    const { width, height } = this.shape.design;
+    const picture = eyes ? this.#hudLayout.picture : null;
+    const replay = replaying && !this.why.details ? this.why.rect : null;
+    const side = picture?.x ?? replay?.x;
+    const docked = side !== undefined && width >= height * 1.25;
+    const foot = picture ? picture.y + picture.h : replay ? replay.y + replay.height : 0;
+    const below = !docked && foot > 0 ? (foot + this.#hudLayout.hand.y) / height - 1 : 0;
+    director.update(life.body, dt, inside,
+      docked ? side / width - 1 : 0, Math.max(0, below - director.room.lower), side === undefined ? 1 : 1.18);
+    this.#xray(dt, inside);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
     this.#clouds();
@@ -2754,7 +2917,8 @@ export class Game implements Shell {
     }
     this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
     if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
-    this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
+    if (this.wallpaper || eyes || replaying) this.handsView.opacity = 0;
+    else this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
     this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt, life.body.position);
     this.#buildAim = playing ? this.#pointBuild() : null;
     this.kit.update(this.builder, this.#buildAim, this.#removing, this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
@@ -2778,18 +2942,18 @@ export class Game implements Shell {
       stage.render(camera, dt);
       if (shot) {
         // Score the world pass's projection before the eyes or UI draw.
-        const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
-        this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        if (shot === "moment" && this.#building) this.#shootBuildMoment();
+        else {
+          const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
+          this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        }
         if (shot === "own" && this.nav.current === "photo") {
           this.#photoMode?.flash();
           this.haptics.feel("shutter");
         }
       }
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
-      const showEyes = this.#showEyes();
-      const showWhy = this.#showWhy();
-      // Either fills the middle of the screen: the corner pictures make way.
-      const full = showEyes || showWhy || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
+      const full = eyes || replaying || inside || this.#building || this.ring.isOpen || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
       // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
       const screen = this.#loading || this.#arrival || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
@@ -2797,14 +2961,17 @@ export class Game implements Shell {
       const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
       const statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
       this.#layCorners();
-      this.corners.update(dt, eyesWanted === "show" || nervesNow === "show" || statsNow === "show", this.wallpaper, director.shotChanges);
+      const anyCorner = eyesWanted === "show" || nervesNow === "show" || statsNow === "show";
+      this.corners.update(dt, anyCorner, this.wallpaper, director.shotChanges);
+      const subject = anyCorner && this.wallpaper ? this.#rewardFly : undefined;
+      if (subject) this.#projectRewardFly(director.camera, true);
       // What it sees takes the corner itself; its nervous system is next to it, or there when it isn't; the stats across from them, or under them. None comes in where another still shows.
       const opacity = OVERLAY_OPACITIES[settings.overlayOpacity];
       const pictures = this.#pictures;
       const slot = nervesSlot(eyesWanted);
       const statsAt = statsSlot(this.statsPanel.layoutNow, eyesWanted, nervesNow);
-      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures), this.corners, opacity);
-      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures), this.corners, slot, opacity);
+      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures, subject), this.corners, opacity);
+      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures, subject), this.corners, slot, opacity);
       const stats = this.#statsState;
 
       stats.spikes = this.meter.spikesPerSecond;
@@ -2813,16 +2980,18 @@ export class Game implements Shell {
       stats.head = this.meter.head;
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
-      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
+      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures, subject), this.corners, statsAt, opacity, stats);
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
-        const show = playing && !held && !this.#loading && !full && !this.#building && !this.ring.isOpen;
+        // The return recap gets a quiet moment before the notebook's prints resume.
+        const show = playing && !held && !this.hud.returning.root.visible && !this.#loading && !full && !this.#building && !this.ring.isOpen;
         if (show) this.#projectRewardFly(director.camera, true);
         this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
+        if (this.#notebookRewards.showing) this.#watchAfterReward = this.time + 6;
       }
-      this.why.update(dt, showWhy);
-      if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      this.why.update(dt, replaying);
+      if (living) this.eyes.render(dt, eyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
       this.ui.update(dt);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
@@ -2850,9 +3019,8 @@ export class Game implements Shell {
   }
 
   /** How far the fly is drawn as glass with its nervous system showing, for the next frame. */
-  #xray(dt: number) {
+  #xray(dt: number, inside: boolean) {
     const screen = this.#loading ? "loading" : this.nav.current;
-    const inside = this.hands.view === "inside";
     const rows = worldSize(this.display.frame, this.stage.pixels).height;
     const pixels = pixelsLong(this.director.camera, this.fly.root.position, FLY_LENGTH, rows);
     this.xray.update(dt, xrayWanted(this.settings.xray, screen, this.wallpaper, inside), pixels);
@@ -2874,12 +3042,12 @@ export class Game implements Shell {
 
   /** The player is watching its last seconds played back. */
   #showWhy() {
-    return !this.#building && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
+    return !this.#building && this.hands.current.id === "view" && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
   }
 
   /** The player is looking through the fly's eyes. */
   #showEyes() {
-    return !this.#building && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
+    return !this.#building && this.hands.current.id === "view" && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
   }
 
   #copyEye() {
@@ -2904,14 +3072,14 @@ export class Game implements Shell {
   #watchCompanion(life: Life, slot: number, at: number) {
     const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false);
     this.#witnesses.set(life, witness);
-    witness.arrived(this.#here, at, this.time);
+    witness.arrived(this.#here, at, this.time, this.#nightFor(life));
   }
 
   #notebookArrival(place: PlaceId) {
     if (this.#cloudBlocked) return;
     const at = Date.now();
     if (!this.#witnesses.size) this.#visits.push({ place, at, time: this.time });
-    else for (const witness of this.#witnesses.values()) witness.arrived(place, at, this.time);
+    else for (const [life, witness] of this.#witnesses) witness.arrived(place, at, this.time, this.#nightFor(life));
   }
 
   #watchNotebook(dt: number, at: number) {
@@ -2949,9 +3117,16 @@ export class Game implements Shell {
     }
   }
 
+  #nightFor(life: Life) {
+    const hours = life.rhythm?.hours ?? 12;
+    const sun = this.outside.sunTimes ?? SUMMER;
+    return hours < sun.sunrise || hours >= sun.sunset;
+  }
+
   #watchFly(witness: Witness, life: Life, felt: Felt, bubble: boolean, dt: number, at: number) {
     const frame = this.#notebookFrame;
     const { body } = life;
+    frame.night = this.#nightFor(life);
     frame.rain = !!felt.rain;
     frame.leaf = !!felt.leaf;
     frame.shadow = !!felt.shadow;
@@ -2969,7 +3144,7 @@ export class Game implements Shell {
 
   /** Reads the feather's contribution before it is mixed with other contacts. */
   #featherFace(body: FlyBody, contacts: Contacts, index: number) {
-    if (contacts.count === index || this.notebook.state.grants["feather:face"]) return false;
+    if (contacts.count === index) return false;
     const parts = this.#featherParts;
     parts.fill(0);
     press(body, contacts.x[index], contacts.y[index], contacts.z[index], contacts.reach[index], contacts.strength[index], parts);
@@ -3200,6 +3375,14 @@ export class Game implements Shell {
     this.#paddleIn = moving ? 0.45 : 1.4;
   }
 
+  #canWatch() {
+    const current = this.nav.current;
+    return (current === "play" || current === "home" || current === "photo") &&
+      !this.#cloudBlocked && !this.#transferPanel && !this.#loading && !this.#arrival && !this.nameCard.isOpen &&
+      !this.lessons.running && !this.ring.isOpen && !this.#building && !this.life.eating &&
+      this.time >= this.#watchAfterReward;
+  }
+
   #input(dt: number) {
     const { remote, devices } = this;
     const { pointers, keyboard, pads } = this.#inputs;
@@ -3229,9 +3412,10 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.lessons.running && !this.ring.isOpen && !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
-      // Not while a finger or a button is still down on something, however still.
+    } else if (after > 0 && idle > after && this.#canWatch() && !pressed &&
+      !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       if (current === "photo") this.back();
+      if (current === "home") this.play();
       this.#startWallpaper();
     }
     this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
@@ -3279,12 +3463,9 @@ export class Game implements Shell {
       else if (screen === "notebook") this.#notebookScreen?.press(press.button, press.repeat);
       else if (screen === "places") this.#placesScreen?.press(press.button, press.repeat);
       else if (screen === "album") this.screens.album.press(press.button, press.repeat);
-      else if (this.screens[screen] instanceof KitScreen) this.screens[screen].press(press.button, press.repeat);
-      else if (isArrow(press.button) && !this.#ringShown) {
-        // After a mouse or a finger the legacy screens show no focus: the first arrow shows where it is, on what was last pressed.
-        this.#ringShown = true;
-      } else this.screens[screen].press(press.button, press.repeat);
+      else this.screens[screen].press(press.button, press.repeat);
     }
+    this.#stepCompanionShortcut(dt);
     const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : this.nav.current === "album" ? this.screens.album : null;
     if (paging && remote.touch.touching) {
       this.#pageSwipe += remote.dx;
@@ -3325,7 +3506,6 @@ export class Game implements Shell {
       this.#followAim();
       this.#setCursor();
     }
-    this.#ringShown = !devices.pointing;
   }
 
   /** The camera, by keys held (Q and E round, W and S up, + and − in and out) and a pad's right stick and triggers. */
@@ -3346,7 +3526,7 @@ export class Game implements Shell {
     }
     const turning = round !== 0 || up !== 0;
     // Watching Why?, round goes through what was recorded instead, later the way the keys and the stick point (E, right).
-    if (turning && !this.#building && this.hands.view === "why") this.why.scrub((round * dt) / DRAG_ROUND);
+    if (turning && this.#showWhy()) this.why.scrub((round * dt) / DRAG_ROUND);
     // Let go only when they are let go themselves: a finger or the mouse may be holding the camera too.
     else if (turning) {
       this.director.held = true;
@@ -3364,13 +3544,13 @@ export class Game implements Shell {
    */
   #turnCamera(yaw: number, pitch: number) {
     if (this.#building) this.director.turnBy(yaw, pitch);
-    else if (this.hands.view === "why") this.why.scrub(-yaw / DRAG_ROUND);
-    else if (this.hands.view !== "eyes") this.director.turnBy(yaw, pitch);
+    else if (this.#showWhy()) this.why.scrub(-yaw / DRAG_ROUND);
+    else if (!this.#showEyes()) this.director.turnBy(yaw, pitch);
   }
 
   /** The camera brought in or taken out by hand; the View tool shows the view it is nearest. */
   #zoomCamera(factor: number) {
-    if (!this.#building && this.hands.view === "eyes") return;
+    if (this.#showEyes()) return;
     const director = this.director;
     director.zoomBy(factor);
     if (!this.#building) this.#viewFollows();
@@ -3381,14 +3561,18 @@ export class Game implements Shell {
     const view = this.director.view;
     const hands = this.hands;
     if (hands.view === view || hands.view === "eyes" || !(VIEWS as readonly string[]).includes(hands.view)) return;
-    hands.chooseView(view);
+    this.#keepFraming(view);
+  }
+
+  #keepFraming(view: View) {
+    this.hands.chooseView(view);
     this.#shelf.view = { kind: view, at: Date.now() };
     saveShelf(this.#shelf, saveStore.legacy);
   }
 
   /** The camera back to Follow's distance and pitch, at the same yaw. */
   #home() {
-    if (this.hands.view === "eyes") return;
+    if (this.#showEyes()) return;
     this.director.home();
     this.#viewFollows();
   }
@@ -3408,12 +3592,17 @@ export class Game implements Shell {
     return this.#kinds.findIndex((k) => k.tool === hands.tool && (k.photo ? this.#cameraFraming() : k.variant === hands.variants[k.tool]));
   }
 
+  #projectLessonMark() {
+    const run = this.lessons.run;
+    if (run?.phase !== "running" || !this.life.body.onFeet) return false;
+    const p = this.#ndc.set(run.mark.x, run.mark.y, run.mark.z).project(this.director.camera);
+    return Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.98 && Math.abs(p.z) <= 1;
+  }
+
   /** Where a running lesson's mark is on the canvas, as shares across and down, for scripts to tap it. */
   #lessonMark() {
-    const run = this.lessons.run;
-    if (run?.phase !== "running") return "";
-    const ndc = this.#ndc.set(run.mark.x, run.mark.y, run.mark.z).project(this.director.camera);
-    return `${((ndc.x + 1) / 2).toFixed(4)},${((1 - ndc.y) / 2).toFixed(4)}`;
+    if (!this.#projectLessonMark()) return "";
+    return `${((this.#ndc.x + 1) / 2).toFixed(4)},${((1 - this.#ndc.y) / 2).toFixed(4)}`;
   }
 
   /** A lesson's sugar or ball in hand. */
@@ -3449,6 +3638,7 @@ export class Game implements Shell {
       this.#refuse();
       return;
     }
+    const wasWhy = hands.current.id === "view" && hands.view === "why";
     hands.chooseTool(kind.tool);
     this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
     if (kind.photo) {
@@ -3459,7 +3649,10 @@ export class Game implements Shell {
       hands.variants[kind.tool] = kind.variant;
       hands.events.variantChanged = true;
       this.#variantChanged();
-    } else if (id === "view") this.#syncCamera();
+    } else if (id === "view") {
+      if (!wasWhy && hands.view === "why") this.why.open(this.recorder);
+      this.#syncCamera();
+    }
     this.#shown = -2;
   }
 
@@ -3485,14 +3678,16 @@ export class Game implements Shell {
     } else this.#refuse();
   }
 
-  /** Down: the next framing (close, follow, wide, the whole place). Looking through its eyes or inside it, back to the camera. */
+  /** Down cycles the framings, returning to Follow from a lens. */
   #nextFraming() {
     const hands = this.hands;
     const at = (FRAMINGS as readonly string[]).indexOf(hands.view);
     const view = at < 0 ? "follow" : FRAMINGS[(at + 1) % FRAMINGS.length];
-    hands.chooseView(view);
-    this.#shelf.view = { kind: view, at: Date.now() };
-    saveShelf(this.#shelf);
+    this.#chooseFraming(view);
+  }
+
+  #chooseFraming(view: View) {
+    this.#keepFraming(view);
     this.#syncCamera();
   }
 
@@ -3710,7 +3905,8 @@ export class Game implements Shell {
    * The one hint at a time, a glyph where its action happens, until it has
    * been done (docs/design.md, "Look", teaching), and never with Hints off:
    * the arrival's sugar in the Ring, then at the hand; and, as it is first
-   * met, following a companion (at its dot, for a pointer). Never in Watch.
+   * met, following a companion (at its dot, for a pointer), and for a moment
+   * as Watch first begins, coming back from it.
    * Build mode teaches its own steps (ui/shell/build.ts),
    * and Photo mode shows its framing; both with the same glyphs.
    */
@@ -3722,8 +3918,15 @@ export class Game implements Shell {
       const a = this.#arrival;
       const hands = this.hands;
       const glyph = selectGlyph(this.devices.current);
+      const { width, height } = this.shape.design;
       if (this.wallpaper) {
-        // Watching is the world alone: no button to press is shown over it.
+        // Only a moment as Watch begins, the first time: how to come back. Then the world alone.
+        if (!this.#learned.watch && this.time - this.#watchStarted < 1.8) {
+          icon = glyph;
+          // Low in the middle: WorldHint sits up and to the right of the point it is given.
+          at[0] = width / 2 - HINT_SIZE / 2 - SPACE.lg;
+          at[1] = height - this.shape.safe.bottom - SPACE.lg;
+        }
       } else if (a?.step === "offer" && this.ring.isOpen && this.time - this.#ringOpenedAt > OFFER_HINT_AFTER) {
         // Over the sugar, outside the Ring (food is its top slot), clear of the other slots' icons.
         const b = this.ring.bubbles[FOOD_SLOT].root;
@@ -3753,16 +3956,6 @@ export class Game implements Shell {
     out[0] = (ndc.x * 0.5 + 0.5) * width;
     out[1] = (0.5 - ndc.y * 0.5) * height;
   }
-
-  /** After time away, a small card says so with icons (how long, hungry, sleepy) and slides away by itself. Once. */
-  #welcome() {
-    const away = this.#awayMs;
-    this.#awayMs = 0;
-    if (away < WELCOME_AFTER_MS) return;
-    this.#syncBadge();
-    this.hud.toast.show({ icon: "clock-away", text: STRINGS.away(away), icons: this.#badge.needs });
-  }
-
 
   /** Uses the tool in hand where the pointer is, as Select does. */
   #useTool() {
@@ -3809,18 +4002,52 @@ export class Game implements Shell {
     return { score, matches };
   }
 
-  /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */
+  /** Use the same camera for the visibility check and the resulting print. */
   #framedWell(target: Life | null): boolean {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
-    const camera = this.director.camera;
     if (target && !this.#witnesses.has(target)) return false;
-    const at = target?.body.position;
-    const p = at ? this.#photoAt.set(at.x, at.y, at.z) : this.fly.root.position;
-    const ndc = this.#ndc.set(p.x, p.y, p.z).project(camera);
-    if (!(ndc.z < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
+    const life = target ?? this.life;
+    const camera = this.#building ? this.#frameBuildMoment(life) : this.director.camera;
+    const at = life.body.position;
+    const p = this.#photoAt.set(at.x, at.y + FLY_LENGTH * 0.3, at.z);
+    const ndc = this.#ndc.copy(p).project(camera);
+    if (!(Math.abs(ndc.z) < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
     const rows = this.stage.worldRows;
     const long = pixelsLong(camera, p, FLY_LENGTH, rows);
-    return long >= 12 && long <= rows * 0.8;
+    if (long < 12 || long > rows * 0.8) return false;
+    this.#foodOcclusion ??= this.handsView.photoOcclusion();
+    const eye = this.#momentEye.setFromMatrixPosition(camera.matrixWorld);
+    const ray = this.#momentRay.subVectors(p, eye);
+    const distance = ray.length();
+    ray.multiplyScalar(1 / distance);
+    return !life.world.raycast(eye, ray, this.#hit, distance) && !this.#foodOcclusion(eye, ray, distance);
+  }
+
+  #frameBuildMoment(life: Life) {
+    const camera = this.#momentCamera ??= new THREE.PerspectiveCamera();
+    const scene = this.stage.current.camera;
+    if (life.world !== this.#momentWorld) {
+      this.#momentCameraman = new Cameraman(life.world, camera, scene, { across: 0, low: 0 });
+      this.#momentWorld = life.world;
+    }
+    camera.aspect = this.stage.frame.aspect;
+    camera.near = 0.5;
+    camera.far = scene.reach ?? 4000;
+    camera.updateProjectionMatrix();
+    this.#momentCameraman!.still(life.body, scene);
+    return camera;
+  }
+
+  #shootBuildMoment() {
+    const { renderer, frame } = this.stage;
+    const { w, h } = pictureSize(frame.aspect, this.photos.keeping.auto);
+    const target = this.#momentTarget ??= new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    target.setSize(w, h);
+    renderer.setRenderTarget(target);
+    renderer.clear(true, true, false);
+    this.stage.renderPasses(this.#momentCamera!);
+    this.photos.shoot(renderer, w, h, frame.aspect, this.#here);
+    renderer.setRenderTarget(null);
   }
 
   get playHitOwner() {
@@ -3936,8 +4163,10 @@ export class Game implements Shell {
       return;
     }
     if (g.type === "wheel") {
-      if (hit?.kind === "build-tray" || id === "palette") palette.step(g.dx + g.dy >= 0 ? 1 : -1);
-      else this.#zoomCamera(Math.exp(g.dy * NOTCH_ZOOM / 1000));
+      if (hit?.kind === "build-tray" || id === "palette") {
+        this.#browseBuild();
+        palette.step(g.dx + g.dy >= 0 ? 1 : -1);
+      } else this.#zoomCamera(Math.exp(g.dy * NOTCH_ZOOM / 1000));
       return;
     }
     if (g.type === "down") {
@@ -3952,7 +4181,7 @@ export class Game implements Shell {
       const piece = onWorld && !this.#removing && !this.builder.moving
         ? this.builder.pieces[this.builder.target(this.hands.pointer)] ?? null : null;
       this.#buildGesture = {
-        kind: id === "palette" ? "palette" : hit ? "ui" : piece ? "piece" : "camera",
+        kind: id === "palette" ? "palette" : hit?.kind === "build-tray" ? "browse" : hit ? "ui" : piece ? "piece" : "camera",
         index: hit?.index ?? -1, piece, dragging: false, x: g.x, y: g.y,
       };
       if (onWorld) this.#buildHover = true;
@@ -3964,14 +4193,26 @@ export class Game implements Shell {
       if (grip.kind === "ui" || (!g.far && !grip.dragging)) return;
       if (!grip.dragging) {
         grip.dragging = true;
-        if (grip.kind === "palette") {
-          this.builder.cancelMove();
-          this.#removing = false;
+        const across = Math.abs(g.x - grip.x) * shape.design.width;
+        const up = Math.abs(g.y - grip.y) * shape.design.height;
+        if (grip.kind === "palette" && across > up && up < 24) grip.kind = "browse";
+        if (grip.kind === "browse") {
+          this.#browseBuild();
+        } else if (grip.kind === "palette") {
+          this.#prepareBuildChoice();
           palette.choose(grip.index);
         } else if (grip.piece && !this.builder.pickUp(this.builder.pieces.indexOf(grip.piece))) {
           this.#cancelBuildDrag();
           return;
         }
+      }
+      if (grip.kind === "browse") {
+        const dx = (g.x - grip.x) * shape.design.width;
+        if (Math.abs(dx) >= 26) {
+          palette.step(dx < 0 ? 1 : -1, false);
+          grip.x = g.x;
+        }
+        return;
       }
       this.#overBuildBin = this.builder.moving && id === "bin";
       if (grip.kind === "camera" && !this.builder.moving) {
@@ -3994,8 +4235,9 @@ export class Game implements Shell {
       palette.surface.point(p);
       this.#buildGesture = null;
       if (p.tap && grip.kind === "palette" && id === "palette") {
-        this.builder.cancelMove();
-        this.#removing = false;
+        this.#browseBuild();
+      } else if (grip.kind === "browse") {
+        return;
       } else if (grip.dragging && this.builder.moving && id === "bin") {
         this.#buildResult(this.builder.removeHeld());
       } else if ((grip.dragging ? grip.kind !== "camera" || this.builder.moving : p.tap && !hit && (grip.kind === "piece" || grip.kind === "camera"))) {
@@ -4160,6 +4402,7 @@ export class Game implements Shell {
         snapshot.met = met;
         snapshot.links = smellLinks(met);
       }
+      snapshot.mealSmells = this.remembered.get(selected.slot)?.mealSmells;
       snapshot.readings = this.smellMemory(selected.slot);
     }
     book.update(dt, this.shape, snapshot);
@@ -4239,7 +4482,10 @@ export class Game implements Shell {
       case "up":
       case "down":
         if (repeat) break;
-        else if (button === "up") this.#openRing(false);
+        else if (button === "up") {
+          if (this.#hasReadyCompanion()) this.#switchFlyHold = 0;
+          else this.#openRing(false);
+        }
         else this.#nextFraming();
         break;
       case "playPause":
@@ -4247,8 +4493,9 @@ export class Game implements Shell {
         break;
       case "select":
         if (repeat) break;
-        // The Sky's click steps the weather (Left and Right have the times of day); a way of looking has nothing to use.
+        // The Sky’s click steps the weather. Why? shows its readings on a second page.
         if (hands.current.id === "sky") this.#stepWeather();
+        else if (this.#showWhy()) this.why.toggleDetails();
         else if (hands.current.id === "view" && this.#cameraFraming()) this.open("photo");
         else if (hands.current.id !== "view") {
           this.#useTool();
@@ -4257,6 +4504,35 @@ export class Game implements Shell {
       case "back":
         if (!repeat) this.#toHome();
         break;
+    }
+  }
+
+  #hasReadyCompanion() {
+    for (const fly of this.#roster) {
+      if (fly !== this.#followed && fly.life.brain.status === "running") return true;
+    }
+    return false;
+  }
+
+  #stepCompanionShortcut(dt: number) {
+    const heldFor = this.#switchFlyHold;
+    if (heldFor === null) return;
+    if (this.nav.current !== "play" || this.ring.isOpen || this.#building || this.nameCard.isOpen) {
+      this.#switchFlyHold = null;
+    } else if (!this.remote.held.has("up")) {
+      this.#switchFlyHold = null;
+      if (heldFor < SWITCH_FLY_HOLD && this.remote.released.has("up")) this.#openRing(false);
+    } else if (heldFor < SWITCH_FLY_HOLD) {
+      const elapsed = this.#switchFlyHold = heldFor + dt;
+      if (elapsed < SWITCH_FLY_HOLD) return;
+      const roster = this.#roster;
+      const start = roster.indexOf(this.#followed);
+      for (let i = 1; i < roster.length; i++) {
+        const next = roster[(start + i) % roster.length];
+        if (next.life.brain.status !== "running") continue;
+        this.#follow(next.slot);
+        return;
+      }
     }
   }
 
@@ -4308,7 +4584,7 @@ export class Game implements Shell {
 
   #overlay(dt: number) {
     const overlay = this.overlay;
-    this.ui.legacy.opacity = this.uiAlpha;
+    this.ui.legacy.opacity = this.wallpaper ? 0 : this.uiAlpha;
     const current = this.#loading ? "loading" : this.nav.current;
     if (current !== this.#lastScreen) {
       this.#lastScreen = current;
@@ -4331,7 +4607,7 @@ export class Game implements Shell {
       return;
     }
     // Nothing of it shows: nothing is drawn or uploaded.
-    if (this.uiAlpha < 0.01 || !this.ui.legacy.visible) return;
+    if (this.wallpaper || this.uiAlpha < 0.01 || !this.ui.legacy.visible) return;
     const stats = this.settings.stats;
     if (current === "play") {
       // Play's own things are cards (#interface); the overlay keeps the frame stats and the words in the picture through its eyes.
@@ -4379,12 +4655,21 @@ export class Game implements Shell {
    * rest; and the screens made of cards, which fade in and out themselves.
    */
   #interface(dt: number) {
-    const playing = !this.#loading && this.nav.current === "play" && !this.#building;
+    const playing = !this.wallpaper && !this.#loading && this.nav.current === "play" && !this.#building;
     const hud = this.hud;
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;
     hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
     if (playing) this.#syncHud();
+    const roomForReturn = playing && !this.wallpaper && !this.ring.isOpen && !this.nameCard.isOpen;
+    if (roomForReturn && this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS && this.#witnesses.has(this.life)) {
+      const today = this.notebook.state.today;
+      const entries = today?.date === this.tally.day.date ? today.entries.flatMap((id) => ENTRY_BY_ID[id] ?? []) : [];
+      hud.returning.show(this.#awayRecap, entries);
+      this.#awayRecap = newRecap();
+      this.menuChanged();
+    }
+    if (hud.returning.update(dt, playing && !this.wallpaper)) this.menuChanged();
     if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     hud.behindRing(this.ring.isOpen);
     hud.update(dt, this.#badge);
@@ -4403,10 +4688,10 @@ export class Game implements Shell {
 
   #nextBuildHint(aim: Aim | null, visible: boolean): BuildLesson | null {
     const learned = this.#learned;
+    if (aim?.showing === "target") return visible && !this.#removing && !learned["build-pick-up"] ? "build-pick-up" : null;
     if (visible && aim?.showing === "piece" && aim.ok && !learned["build-place"]) return "build-place";
     if (!learned["build-choose"] && !this.builder.moving && !this.#removing) return "build-choose";
     if (visible && aim?.showing === "piece" && !this.#removing && !learned["build-turn"]) return "build-turn";
-    if (visible && aim?.showing === "target" && !this.#removing && !learned["build-pick-up"]) return "build-pick-up";
     if (this.builder.count > 0 && !this.#removing && !learned["build-remove"]) return "build-remove";
     if (this.builder.canUndo && !learned["build-undo"]) return "build-undo";
     return learned["build-exit"] ? null : "build-exit";
@@ -4416,11 +4701,12 @@ export class Game implements Shell {
     const palette = this.buildPalette;
     if (this.#building) this.#offerBuild();
     palette.update(dt, this.devices.pointing, this.builder, this.#removing, this.#overBuildBin);
-    const glyphs = this.#building && this.settings.hints ? this.glyphs : null;
+    const glyphs = this.#building && this.settings.hints && !this.devices.pointing ? this.glyphs : null;
     const aim = this.#buildAim;
     const { width, height } = this.shape.design;
     if (!aim || aim.showing === "none") {
-      palette.marker(this.#buildEdge, PlacementReason.Edge, this.#aim.x * width, this.#aim.y * height, false);
+      palette.aimLabel(null, false);
+      palette.marker(this.#buildEdge, PlacementReason.Edge, this.#aim.x * width, this.#aim.y * height);
       palette.hint(glyphs ? this.#nextBuildHint(null, false) : null, glyphs);
       return;
     }
@@ -4429,9 +4715,10 @@ export class Game implements Shell {
     const visible = ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
     const x = (ndc.x + 1) * width / 2;
     const y = (1 - ndc.y) * height / 2;
-    const turn = aim.showing === "piece" && !this.#buildGesture?.dragging;
-    palette.marker(visible, aim.reason, x, y, turn);
-    palette.hint(glyphs ? this.#nextBuildHint(aim, visible) : null, glyphs, x, y, visible);
+    const hint = glyphs ? this.#nextBuildHint(aim, visible) : null;
+    palette.aimLabel(aim, this.#removing, this.builder.moving, hint === "build-pick-up");
+    palette.marker(visible, aim.reason, x, y);
+    palette.hint(hint, glyphs, x, y, visible);
   }
 
   #updatePhoto(dt: number) {
@@ -4444,10 +4731,10 @@ export class Game implements Shell {
       const { life } = this;
       photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
     }
-    this.#projectRewardFly(camera, photo.hasPrint);
-    const { x, y, radius } = this.#rewardFly;
+    this.#projectRewardFly(camera, false);
+    const { x, y } = this.#rewardFly;
     const { width, height } = this.shape.design;
-    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height, radius);
+    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height);
   }
 
   #projectRewardFly(camera: THREE.PerspectiveCamera, reserve: boolean) {
@@ -4492,7 +4779,7 @@ export class Game implements Shell {
     const glyphs = this.glyphs;
     hud.hint(this.#learned.ring || this.#arrival || this.time < this.#quietUntil || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");
     const online = this.online;
-    hud.showVisit(online?.joined ? online.place ?? this.#here : null, online ? online.mine.length + online.others.list.length : 0);
+    hud.showVisit(online?.joined ? online.room?.name ?? "Table" : null, online ? online.mine.length + online.others.list.length : 0);
     this.#syncBadge();
   }
 
@@ -4506,10 +4793,10 @@ export class Game implements Shell {
     b.name = this.remembered.get(followed.slot)?.name ?? "";
     const needs = this.#needs;
     needs.length = 0;
-    if (life.hunger.level >= HUNGRY) needs.push("need-hungry");
-    if (life.thirst.level >= THIRSTY) needs.push("need-thirsty");
+    if (life.hunger.level >= NOTABLE_NEEDS.hunger) needs.push("need-hungry");
+    if (life.thirst.level >= NOTABLE_NEEDS.thirst) needs.push("need-thirsty");
     const r = life.rhythm;
-    if (r && life.activity !== "sleeping" && r.pressure >= SLEEPY) needs.push("need-sleepy");
+    if (r && life.activity !== "sleeping" && r.pressure >= NOTABLE_NEEDS.pressure) needs.push("need-sleepy");
     b.needs = needs;
     const mates = this.#mates;
     mates.length = 0;
@@ -4520,6 +4807,7 @@ export class Game implements Shell {
       this.#mateSlots.push(c.slot);
     }
     b.companions = mates;
+    b.switchCue = !!this.glyphs && !this.ring.isOpen && !this.nameCard.isOpen && this.#hasReadyCompanion();
   }
 
   /** The regions glowing now, brightest first, as id:glow, for scripts to read the nervous system's state. */
@@ -4548,6 +4836,8 @@ export class Game implements Shell {
     d.flyName = this.remembered.get(0)?.name ?? "";
     d.hint = this.#hint.shown ?? "";
     d.waking = String(this.#wakingFor > WAKING_AFTER);
+    const percent = this.#waking.downloadPercent;
+    d.brainDownload = percent >= 0 ? String(percent) : "";
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
     const screen = shown === "play" || shown === "photo" || shown === "notebook" || shown === "fly-book" || shown === "places" ? null : this.screens[shown];
@@ -4565,7 +4855,7 @@ export class Game implements Shell {
       d.ring = String(screen.semanticFocus);
     } else {
       d.focus = "";
-      d.ring = String(this.#ringShown);
+      d.ring = String(!this.devices.pointing);
     }
     d.tab = shown === "settings" ? this.screens.settings.tab : "";
     // The Ring, open or not; the slot in hand; and which of this device's flies the camera follows.
@@ -4725,6 +5015,7 @@ export class Game implements Shell {
     d.whyCommands = replaying ? why.commands.map((c) => COMMAND_ORDER[c]).join(",") : "";
     d.whySenses = replaying ? why.senses.map((s) => SENSES[s][0]).join(",") : "";
     d.whyRegions = replaying ? why.regions.map((r) => REGIONS[r].id).join(",") : "";
+    d.whyDetails = replaying ? String(this.why.details) : "";
     d.whyAt = replaying ? this.why.at.toFixed(2) : "";
     d.place = this.#here;
     // Where it lives, and the series of rooms open to everyone it is visiting (-1 at home).

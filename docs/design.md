@@ -127,15 +127,16 @@ view, which can still be turned; leaving restores where it was.
 
 - **Palette**: one strip of piece pictures along the bottom, in groups
   (dishes and tiles, nature, walls and ramps, blueprints). Left and Right
-  pick a piece. Its glass ghost follows the hand on the grid and turns red
+  pick a piece. Holding either button skips to the next group. Its glass
+  ghost follows the hand on the grid and turns red
   where it can't go, with an icon beside it saying why (the fly, food, a
   slope, the edge, full).
 - Click sets it down. **Up** turns it an eighth. Click on a piece you've
   built picks it up, so it can be put down elsewhere. **Down** toggles
   removing. **Play/Pause** undoes. Back leaves.
-- Pointing: drag a piece from the palette into the world, drag a built
-  piece to move it, a turn handle on the ghost, a bin to drop pieces in, an
-  undo button.
+- Pointing: tap a group or swipe along the palette to browse. Drag a
+  piece out of the palette to set it down, or drag a built piece to move
+  it. Turn, the bin, and Undo are beside the palette.
 - **Blueprints**: ready-made arrangements (a path, a garden, a maze),
   placed as one ghost.
 - A small counter (14/40). Pieces land with a little squash and settle;

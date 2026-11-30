@@ -6,8 +6,10 @@
 // into play and out of it is one smooth move, never a cut.
 
 import * as THREE from "three";
+import { FLY_LENGTH } from "@fly/body";
 import type { FlyBody } from "@fly/body";
-import type { World } from "@fly/world";
+import { createSurface } from "@fly/world";
+import type { RayHit, World } from "@fly/world";
 import type { SceneCamera } from "./places/types.ts";
 import { Cameraman } from "./cameraman.ts";
 import type { Shot, WallpaperStyle } from "./cameraman.ts";
@@ -37,6 +39,14 @@ export class CameraDirector {
    * much wider the field of view (the tangent of half of it, over 1).
    */
   readonly room = { across: -0.56, low: 0.1, lower: 0, wider: 1 };
+  readonly #world: World;
+  readonly #sight = new THREE.Vector3();
+  readonly #direction = new THREE.Vector3();
+  readonly #under = createSurface();
+  readonly #hit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, solid: -1, t: 0 };
+  #side = 0;
+  #low = 0;
+  #wider = 1;
   readonly #rig: OrbitRig;
   readonly #cameraman: Cameraman;
   /** Who takes the camera from the other on the next frame, if anyone. */
@@ -44,6 +54,7 @@ export class CameraDirector {
   #started = false;
 
   constructor(world: World, aspect: number, scene: SceneCamera) {
+    this.#world = world;
     this.camera = new THREE.PerspectiveCamera(30, aspect, 0.5, 4000);
     this.#rig = new OrbitRig(this.camera, scene);
     this.#cameraman = new Cameraman(world, this.camera, scene, this.room);
@@ -174,7 +185,7 @@ export class CameraDirector {
   }
 
   /** Moves the camera on by `dt` seconds. */
-  update(body: FlyBody, dt: number) {
+  update(body: FlyBody, dt: number, inside = false, side = 0, low = 0, wider = 1) {
     const cam = this.camera;
     if (this.pinned) {
       cam.position.copy(this.pinned.eye);
@@ -191,9 +202,45 @@ export class CameraDirector {
       this.#cameraman.update(body, dt);
     } else {
       if (this.#handing === "rig") this.#rig.enter(body);
-      this.#rig.update(body, dt, this.room.lower, this.room.wider);
+      const sideways = side - this.#side, vertical = low - this.#low, scale = wider - this.#wider;
+      if (Math.abs(sideways) + Math.abs(vertical) + Math.abs(scale) > 0.001) {
+        const ease = 1 - Math.exp(-dt / LOOK_EASE);
+        this.#side += sideways * ease;
+        this.#low += vertical * ease;
+        this.#wider += scale * ease;
+      } else {
+        this.#side = side;
+        this.#low = low;
+        this.#wider = wider;
+      }
+      this.#rig.update(body, dt, this.room.lower + this.#low, this.room.wider * this.#wider, this.#side);
+      if (inside) this.#clearInside(body);
     }
     this.#handing = null;
     this.#started = true;
+  }
+
+  #clearInside(body: FlyBody) {
+    const cam = this.camera, world = this.#world, eye = cam.position;
+    const p = body.position;
+    const focus = this.#sight.set(p.x, p.y + 0.3 * FLY_LENGTH, p.z);
+    const ray = this.#direction.copy(eye).sub(focus);
+    const reach = ray.length();
+    if (reach < 1e-6) return;
+    ray.divideScalar(reach);
+    // At macro distances a wall just in front of the near plane can fill the frame.
+    const clearance = 1.1;
+    const hit = world.raycast(focus, ray, this.#hit, reach + clearance);
+    if (hit) {
+      const normal = hit.normal;
+      const clearanceAlongRay = clearance / Math.max(0.28, -(ray.x * normal.x + ray.y * normal.y + ray.z * normal.z));
+      const free = Math.max(hit.t * 0.5, hit.t - clearanceAlongRay);
+      if (free < reach) eye.copy(focus).addScaledVector(ray, free);
+    }
+    const s = world.surface(eye.x, eye.z, this.#under, eye.y);
+    eye.y = s.underside - s.y < 2 * clearance ? (s.y + s.underside) / 2
+      : Math.max(s.y + clearance, Math.min(s.underside - clearance, eye.y));
+    cam.lookAt(focus);
+    cam.updateMatrixWorld();
   }
 }

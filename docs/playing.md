@@ -229,7 +229,7 @@ clockwise from the top. Number keys **1–8** take these slots in order.
 | Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
-| Camera | Photo mode, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
+| Camera | Photo mode, From above, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
 | Build | | Arrange pieces and blueprints at home. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
@@ -249,10 +249,10 @@ without changing what's in hand.
 | Remote | Pad | Keyboard | Does |
 | --- | --- | --- | --- |
 | Swipe | Left stick | | Move the hand. Turn the camera with Camera in hand. In Why?, move through the replay. |
-| Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. Fly's eyes, Inside it and Why? have no Select action. |
+| Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. In Why?, switch between the summary and details. |
 | Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
 | Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. |
-| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. |
+| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide, Whole place and From above. |
 | Back | B | Escape | Open Home. |
 | | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
 | | | R or Home | Return to Follow's distance and height. |
@@ -305,15 +305,18 @@ shot. Up and Down, the triggers, a pinch or the wheel zoom. The ring on the
 fly warms as it comes into frame, fills more of it, and faces the camera
 with a clear view. Press Select or tap the world to take the picture.
 
-The flash comes after the shutter. The picture goes to the [Album](#album)
-and appears in the viewfinder as a print with its stars. When it can improve
-a notebook entry, choose **Add to notebook**. **New** marks an entry that
-has no photo yet. Use Right to reach the offer and print, or tap either.
-Opening the print takes you to that picture in the Album.
+The shutter flashes and the print lands in the viewfinder. Its framing
+criteria and stars appear before the print shrinks to a thumbnail. When the
+photo can improve a notebook entry, its glyph appears beside the book
+button. Use Right to reach the book and print, or tap either. Opening the
+print takes you to that picture in the Album.
 
-Back returns to Play with Camera in the carousel. Use Left or Right or tap
-a neighbour to look through the fly's eyes, see its nervous system inside
-its glass body, or replay its last seconds in [Why?](#why).
+Back returns to the screen that opened Photo mode. In the Ring, focus Camera
+to see its views. Press Up to enter them, then use Left or Right and Select.
+Tap Camera to bring up the choices on touch. From above looks down on the
+fly. Fly's eyes opens a larger view beside the fly, or above it on narrow
+screens. Inside it shows the nervous system through the glass body.
+[Why?](#why) replays its last seconds.
 
 A launch starts with Food and sugar. The last framing is kept. A chosen
 time of day or weather is kept for six hours, then it returns to Now so
@@ -329,11 +332,13 @@ fly's last six seconds all the time, 30 times a second: each region's firing
 rate as the nervous-system display gets it, the rate of each group of neurons
 a command is read from, the commands, every sense as its body sent it, and
 what the body did with them. Choosing Why? takes a copy of that and plays it
-back at a quarter of the speed, over and over, in a large glass card centered on small screens and
-on TV, and docked to the side where there is room: its nervous system from above, glowing as it did (the
-same drawing and glow as the corner panel, [rendering.md](rendering.md#its-nervous-system)),
-the In and out bars (as Stats content → In and out has them) as they were, and under
-them a timeline with a line where the body acted.
+back at a quarter of the speed, over and over. The first view shows a few
+icons for the senses that rose, the nervous system glowing as it did, and the
+recorded action. The timeline marks when the body acted. Select or tap
+**More** for the In and Out bars and the firing rates of the highlighted
+neurons. The nervous-system view uses the same drawing and glow as the
+[corner panel](rendering.md#its-nervous-system). The model's song command
+is absent from the table because play offers no way to elicit it.
 
 What it plays is the most striking thing the body began in those seconds: a
 take-off, then feeding, backing up, grooming, singing, a turn either way, and
@@ -468,7 +473,7 @@ while, not to find a better side. Where you leave it, it stays.
 The camera follows your orbit through scenery. A prop or wall can block the
 view of the fly as you turn or zoom past it.
 
-Down steps through four framings on the same orbit. Follow is nominally
+Down steps through five framings on the same orbit. Follow is nominally
 11 mm out, low over the table. In a historical TV-sized reference the fly
 was about 170 pixels long in Follow, about twice that in Close and a third
 in Wide. Framing depends on the screen's shape. Whole place goes out to the
@@ -485,10 +490,11 @@ widens. Play eases from the current shot into your orbit.
 
 ## Screensaver and displays
 
-After 30 seconds without input in Play or Home, the controls fade and the
-screensaver takes over. Change the wait with Settings → Screensaver →
-Starts after, from 15 seconds to five minutes, or choose Never. Deliberate
-mouse movement wakes the screensaver.
+After a period without input in Play or Home, Watch takes over. Change the wait with Settings → Screensaver →
+Starts after. It defaults to two minutes, with choices from 15 seconds to
+five minutes and Never. Automatic Watch waits while the followed fly is
+eating, while a lesson is running, and for a few seconds after a reward print.
+Deliberate mouse movement wakes the screensaver.
 In solo play, the screensaver stays in the current place by default. With
 Settings → Screensaver → Places tour set to Each in turn, it carries the fly
 to the next place after 20 minutes watched in one. Waking the screensaver
@@ -506,20 +512,18 @@ event is consumed, though held inputs can act on subsequent frames.
 See [eye-picture details](simulation.md#the-eyes) and
 [neural display details](rendering.md#its-nervous-system).
 
-A small picture of what the fly's eyes see sits in a corner of the screensaver
-(Settings → Display → Fly's eyes, off, in the screensaver, or always, the default, which keeps it in
-the top right while you play too), and under it a picture of its nervous
-system at work (Nervous system, the same choices). Each time the screensaver
-moves on to a new shot, and at least once a minute, they fade out and come
-back together in the next corner, reducing how long bright edges stay in one
-place; this is not a guarantee against OLED burn-in. The corners aren't chosen: a picture pinned
-to one would sit there for hours in a screensaver, its glass edge and its
-words the sharpest, brightest things on screen, which is how an OLED screen
-is marked, so the overlays move periodically. Corner size (small,
-medium, the default, or large) and Corner opacity (solid, the default, soft or
-faint, which also dims them for the screen) set how much of the screensaver
-they take. Reward prints use an open lane along the edge, clear of the
-corner pictures, the fly badge and the fly.
+Watch shows the living scene without HUD or corner pictures by default.
+A brief wake glyph can appear the first time. To show a corner picture,
+choose Settings → Display → Fly's eyes, Nervous system, or Stats. Choose
+Screensaver to show one only in Watch, or Always to show it in both Play
+and Watch. Build and the full camera views keep the corners clear.
+
+On a new shot and at least once a minute, Watch fades any active corner
+pictures and brings them back in another corner. The movement reduces
+how long bright glass edges and lettering stay in one place on an OLED
+screen. Burn-in remains possible. Corner size and Corner opacity adjust
+how much space and brightness the pictures use. A picture fades when the
+fly needs that part of the screen.
 
 ## Stats
 
@@ -557,7 +561,8 @@ when it happened, which fly witnessed it and where. Each sighting comes from
 what actually happened in the fly's life or surroundings. A well-framed
 photo from the Album can become part of the entry. Browse chapters to find
 unseen, seen and photographed entries, and open a sighting to see its
-details or view its picture in the Album.
+details or view its picture in the Album. A sighting has slots for seeing it,
+seeing it in another place or at night, and keeping a three-star photo.
 Meal entries require a sweet bite attributable to one fly. Shared tables
 with confirmed food receipts account for bites across the whole device.
 
@@ -569,14 +574,16 @@ start watching. Rare sightings are optional for unlocks.
 
 Open **Album** on Home or inside the Notebook. It shows the fly’s prints, newest first. Filter them with **All**,
 **Your photos** or **Firsts**. Use the arrows to find a print and Select to
-open it. Left and Right browse the open prints. With a pointer or a finger,
+open it. The focused or hovered print's full title and date appear below
+the grid. An empty **Your photos** filter offers a shortcut to Photo mode.
+Left and Right browse the open prints. With a pointer or a finger,
 tap a print to open it and use the side arrows or swipe to browse. Swipe or
 use the wheel to turn the gallery pages.
 
 A print shows its date, place and fly. The stars on your photos reflect
 framing, size, the direction the fly was facing, visibility and steadiness.
-Open a linked notebook entry from the print. **Attach** offers the sightings
-this photo could illustrate when it can improve their existing photo.
+Open a linked notebook entry from the print. **Attach** lets you choose this
+print to represent a sighting it shows.
 
 Two kinds of picture are in it. The player's own, taken in Photo mode,
 and the fly's firsts, each kept once in its life and pictured as it happens:
@@ -586,25 +593,25 @@ from one thing onto another, its first escape (its brain's escape command
 taking it off), its first sleep, and its first visit to each place. Each is
 read from what its life did (`apps/web/src/journal/moments.ts`, from the
 same counts and activity the day's tally keeps), never from a guess at how it
-felt. A first's picture is taken from a frame already drawn, as the camera
-films it then (yours in play, the cameraman's in the screensaver and behind
-Home), within ten seconds of it and only from a frame that shows the fly
+felt. A first's picture is taken as the camera films it, within ten seconds
+and only from a frame that shows the fly
 well: in front of the camera, clear of the picture's edges, big enough to
 see, nothing fading over it. Arriving somewhere, the picture waits three
 seconds for the place to be seen. A first with no such frame in time is kept
-with its icon instead. Nothing waits on a picture and the camera is never
-moved for one: the frame is copied on the GPU and read back later, and made
-into a JPEG a millisecond a frame (`apps/web/src/journal/capture.ts`). Your
-hand's ring is left out of the frame a picture is taken from, so it blinks
-out for that one frame.
+with its icon instead. In Build, a separate follow camera frames the fly
+while the builder's view stays in place. Pictures are read back
+asynchronously and made into JPEGs a millisecond at a time. Your hand's
+ring is left out of the frame, so it blinks out for that one frame.
 
 Other players at a shared table cannot see the Album. A browser or mobile
 album can keep up to 240 pictures, with player photos up to 960 pixels across.
-The Apple TV keeps up to 16 small pictures and shows the count in the Album.
+The Apple TV keeps up to 16 pictures within its storage budget, with player
+photos up to 448 pixels on the long side. The Album shows the count.
 When space runs out, loose player photos go first, then pictures of firsts.
 A first keeps its row even if its image goes. Attached photos have the
 highest retention priority. A picture opened big offers **Save** on
-download-capable hosts or **Share** on phones that offer file sharing.
+download-capable hosts or **Share** as a postcard on touch devices that
+offer file sharing.
 **Remove** deletes a player photo and clears any notebook links to it after
 confirmation. Each album belongs to the followed fly
 ([From launch to launch](simulation.md#from-launch-to-launch)).

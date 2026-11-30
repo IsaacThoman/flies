@@ -137,6 +137,20 @@ test("Visit shows live postcards and public listings, with one calm action for a
   assert.deepEqual(did, [`join ${lab}`]);
 });
 
+test("Visit focuses Everyone’s table once the lobby is ready, without stealing an explicit focus", () => {
+  for (const touched of [false, true]) {
+    const { screen, state, step } = world();
+    assert.equal(screen.focusedId, "new");
+    if (touched) screen.focusItem("code");
+    state.rooms = [{ ...EVERYONE_ROOM, flies: 0 }];
+    state.lobbyStatus = "open";
+    step();
+    assert.equal(screen.focusedId, touched ? "code" : `room:${EVERYONE}`);
+    screen.enter();
+    assert.equal(screen.focusedId, `room:${EVERYONE}`);
+  }
+});
+
 test("creation uses the typed name and selected place, lock and listing", () => {
   const { screen, state, typing, step } = world();
   screen.access({ id: "new", action: "activate" });

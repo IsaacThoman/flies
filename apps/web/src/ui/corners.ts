@@ -80,9 +80,13 @@ export type CornerPicture = { readonly placement: CornerPlacement; at(corner: Co
  * as one comes in and another goes (on a short screen a stack at a top corner
  * reaches down past a picture at the bottom corner under it).
  */
-export function waitFor(wanted: CornerWanted, deck: CornerDeck, slot: number, picture: CornerPicture, all: readonly CornerPicture[]): CornerWanted {
+export function waitFor(wanted: CornerWanted, deck: CornerDeck, slot: number, picture: CornerPicture, all: readonly CornerPicture[],
+  subject?: { x: number; y: number; radius: number }): CornerWanted {
   if (wanted !== "show") return wanted;
   const mine = picture.at(deck.goal, slot);
+  if (subject &&
+    subject.x + subject.radius > mine.x && subject.x - subject.radius < mine.x + mine.width &&
+    subject.y + subject.radius > mine.y && subject.y - subject.radius < mine.y + mine.height) return "fade";
   for (let i = 0; i < all.length; i++) {
     const other = all[i];
     const p = other.placement;

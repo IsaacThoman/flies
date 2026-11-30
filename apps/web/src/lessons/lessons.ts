@@ -5,6 +5,7 @@
 // brain for its memory; everything it shows comes from those.
 
 import { KENYON_CELLS_RATE, PAM_SWEET_RATE, PPL1_FRIGHT_RATE } from "@fly/brain";
+import type { WidgetSemantics } from "@fly/ui";
 import { SIZE, SPACE } from "@fly/ui";
 import { kcGlow } from "../nerves/lens.ts";
 import type { BrainLens } from "../nerves/lens.ts";
@@ -41,6 +42,22 @@ export class Lessons {
   /** The fly and the place the lesson began with: it is for them alone. */
   #fly: LessonFly | null = null;
   #place = "";
+  #pairing = false;
+  #pairings = 0;
+  #announcement = "";
+
+  get announcement() { return this.#announcement; }
+
+  get accessMark(): WidgetSemantics | undefined {
+    const run = this.run;
+    if (run?.phase !== "running") return undefined;
+    return {
+      id: "lesson-mark", kind: "action",
+      name: run.kind === "sweet" ? STRINGS.lesson.dropSugar : STRINGS.lesson.sendBall,
+      description: run.canUseMark ? undefined : this.#fly?.body.onFeet ? STRINGS.lesson.waitBall : STRINGS.lesson.waitLand,
+      disabled: !run.canUseMark,
+    };
+  }
 
   constructor(game: LessonsGame, strip: LessonStrip, mark: LessonMark, lens: BrainLens, bars: LensBars) {
     this.#game = game;
@@ -84,6 +101,9 @@ export class Lessons {
     game.holdFor(kind);
     this.#resultShown = false;
     this.#place = "";
+    this.#pairing = false;
+    this.#pairings = 0;
+    this.#announcement = "";
     this.#strip.begin(run.smell.icon, kind, STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell);
   }
 
@@ -102,6 +122,7 @@ export class Lessons {
     if (!this.run) return;
     this.run.dispose();
     this.run = null;
+    this.#announcement = "";
   }
 
   /**
@@ -110,7 +131,7 @@ export class Lessons {
    * close the strip. A lesson running when another fly is followed, the fly
    * is carried somewhere else or sits at a table with others is given up.
    */
-  update(dt: number, playing: boolean, pointing: boolean, fly: LessonFly, place: string, atTable: boolean) {
+  update(dt: number, playing: boolean, pointing: boolean, fly: LessonFly, place: string, atTable: boolean, markInView: boolean) {
     const live = this.run?.phase === "running" || this.run?.phase === "settling";
     if (live) {
       if (!this.#place) this.#place = place;
@@ -121,9 +142,19 @@ export class Lessons {
     // Settling goes on under its card: the world, not Play, is what it waits on.
     if (run && (playing || run.phase === "settling")) run.update(dt);
     this.#strip.closable = pointing;
-    if (run && running) this.#strip.sync(run.objective, dt);
-    else this.#strip.end();
-    this.#mark.show(running ? run.mark : null, LESSON_COLOR[run?.kind ?? "sweet"]);
+    if (run && running) {
+      const objective = run.objective;
+      if (objective.pairing && (run.kind === "fright" || !this.#pairing)) {
+        this.#pairings++;
+        this.#announcement = run.kind === "fright"
+          ? STRINGS.lesson.ballCount(objective.progress, objective.goal) : STRINGS.lesson.sugarPairing(this.#pairings);
+      }
+      this.#pairing = objective.pairing;
+      const wait = !fly.body.onFeet ? STRINGS.lesson.waitLand
+        : !markInView ? STRINGS.lesson.waitView : run.canUseMark ? "" : STRINGS.lesson.waitBall;
+      this.#strip.sync(objective, dt, wait);
+    } else this.#strip.end();
+    this.#mark.show(running && fly.body.onFeet && markInView ? run.mark : null, LESSON_COLOR[run?.kind ?? "sweet"]);
     this.#mark.update(dt);
     // The lens stays while it settles, beside the card: what the smell going away sets firing shows too.
     this.#lens.show((running && playing) || run?.phase === "settling" || run?.phase === "reading");

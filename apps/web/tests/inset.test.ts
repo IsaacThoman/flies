@@ -6,7 +6,7 @@ import { standInEyes } from "@fly/body";
 import { TV_DESIGN_HEIGHT as DESIGN_HEIGHT, TV_DESIGN_WIDTH as DESIGN_WIDTH, TV_HEIGHT as RENDER_HEIGHT, TV_WIDTH as RENDER_WIDTH } from "../src/display.ts";
 import { TV_FRAME } from "../src/display.ts";
 import { INSET_PICTURE, insetLayout, insetRect, insetWanted, layoutFacets } from "../src/eyes/inset.ts";
-import { CORNERS } from "../src/ui/corners.ts";
+import { CORNERS, CornerDeck, CornerPlacement, waitFor } from "../src/ui/corners.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
 import { frames } from "./shapes.ts";
 import { DEFAULT_SETTINGS, loadSettings } from "../src/settings.ts";
@@ -67,8 +67,8 @@ test("every facet gets a dot on whole pixels inside the picture, left eye on the
   }
 });
 
-test("the picture shows while playing by default, and a saved wallpaper choice is kept", () => {
-  assert.equal(DEFAULT_SETTINGS.eyesInset, "always");
+test("the inset stays off by default, and a saved Watch choice is kept", () => {
+  assert.equal(DEFAULT_SETTINGS.eyesInset, "off");
   const store = { getItem: () => JSON.stringify({ eyesInset: "wallpaper" }), setItem() {} };
   assert.equal(loadSettings(store).eyesInset, "wallpaper");
 });
@@ -105,4 +105,16 @@ test("on the TV the corners leave a title-safe gutter", () => {
   assert.deepEqual(layout.rects["bottom-left"], { x: 42, y: 361 + 1 / 3, width: 176, height: 92 });
   assert.deepEqual(layout.panel, { width: 132, height: 92 });
   assert.deepEqual(layout.origins["top-right"], { x: 477, y: 35 });
+});
+
+test("an opted-in Watch picture gives the fly space and moves to another corner", () => {
+  const deck = new CornerDeck();
+  const picture = { placement: new CornerPlacement(), at: (corner: typeof deck.goal) => insetRect(corner) };
+  const frame = insetRect(deck.goal);
+  const fly = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, radius: 20 };
+  deck.update(1, true, true, 0);
+  assert.equal(waitFor("show", deck, 0, picture, [picture], fly), "fade");
+  deck.update(1, true, true, 1);
+  assert.equal(deck.goal, "bottom-left");
+  assert.equal(waitFor("show", deck, 0, picture, [picture], fly), "show");
 });

@@ -32,7 +32,7 @@ try {
     let checksum = 0;
     const createWorker: BrainWorkerFactory = onMessage => {
       reply = onMessage;
-      return { terminate() {}, post(request) {
+      return { terminate() {}, afterMessages: setImmediate, post(request) {
         const copy = structuredClone(request);
         if (copy.type === "tick") { checksum += copy.senses.light?.left[0] ?? copy.senses.sweet; reply({ type: "state", state }); }
       } };

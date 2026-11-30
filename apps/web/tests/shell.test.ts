@@ -101,7 +101,9 @@ test("the Ring's arrows step round it, even pressed as it opens, and a swipe pic
     [2, ["up", "up", "up"], [1, 0, 0]],
     [2, ["down", "down", "down"], [3, 4, 4]],
     [6, ["up", "up", "down"], [7, 0, 1]],
-    [4, ["down", "up", "up"], [4, 5, 6]],
+    // Up on the Camera opens its kinds: still the Camera's slot, and Down comes back to it.
+    [4, ["down", "up"], [4, 5]],
+    [5, ["up", "right", "down", "left"], [5, 5, 5, 4]],
     [7, ["down", "down", "down"], [6, 5, 4]],
   ];
   for (const [from, presses, expected] of walks) {

@@ -221,7 +221,7 @@ export class OrbitRig {
   }
 
   /** Moves the camera on by `dt` seconds. `low` puts the fly that far below the picture's middle (of its half-height), `wider` opens the field of view that much (as its half-angle's tangent): the HUD's room on this screen. */
-  update(body: FlyBody, dt: number, low: number, wider: number) {
+  update(body: FlyBody, dt: number, low: number, wider: number, side = 0) {
     const cam = this.#camera;
     const p = body.position;
     const v = body.velocity;
@@ -277,6 +277,7 @@ export class OrbitRig {
       cam.updateProjectionMatrix();
     }
     // Tilted up a little where the HUD wants the fly lower: the same for every distance, so zooming never moves it.
+    if (Math.abs(side) > 0.001) cam.rotateY(Math.atan(side * cam.aspect * Math.tan((cam.fov * Math.PI) / 360)));
     if (low !== 0) cam.rotateX(Math.atan(low * Math.tan((cam.fov * Math.PI) / 360)));
     cam.updateMatrixWorld();
   }

@@ -9,7 +9,7 @@ import type { RemoteButton } from "@fly/contracts";
 import { World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
-import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDay, saveSettings, saveShelf } from "../src/settings.ts";
+import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDeviceSettings, saveDay, saveSettings, saveShelf } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
 import { Kit, UiLayer } from "@fly/ui";
@@ -74,16 +74,17 @@ test("rumble starts on, including saves without the setting or with an invalid v
   for (const rumble of [null, 0, 1, "off"]) assert.equal(loadSettings(settingsSaved({ rumble })).rumble, true);
 });
 
-test("Fly POV shows while playing by default, with nerves in the wallpaper and stats and X-ray off", () => {
-  assert.equal(DEFAULT_SETTINGS.statsPanel, "off", "no stats unless asked for");
-  assert.equal(DEFAULT_SETTINGS.xray, "off");
-  assert.equal(DEFAULT_SETTINGS.eyesInset, "always");
-  assert.equal(DEFAULT_SETTINGS.nerves, "wallpaper");
-  assert.equal(DEFAULT_SETTINGS.overlaySize, "medium");
-  assert.equal(DEFAULT_SETTINGS.overlayOpacity, "full");
-  // A save from before them keeps its corners' settings under the same keys, and takes the new ones' defaults.
-  const old = loadSettings(settingsSaved({ eyesInset: "always", nerves: "off", xray: "wallpaper", stats: true }));
-  assert.deepEqual(old, { ...DEFAULT_SETTINGS, eyesInset: "always", nerves: "off", xray: "wallpaper", stats: true });
+test("Play and Watch start with clear frames, and the old defaults migrate once", () => {
+  for (const key of ["eyesInset", "nerves", "statsPanel", "xray"] as const) assert.equal(DEFAULT_SETTINGS[key], "off");
+  assert.equal(DEFAULT_SETTINGS.wallpaperAfter, 120);
+  const legacy = settingsSaved({ eyesInset: "always", nerves: "wallpaper", wallpaperAfter: 30, stats: true });
+  assert.deepEqual(loadSettings(legacy), { ...DEFAULT_SETTINGS, stats: true });
+
+  const custom = { ...DEFAULT_SETTINGS, eyesInset: "wallpaper", nerves: "always", wallpaperAfter: 60 } as const;
+  assert.deepEqual(loadSettings(settingsSaved(custom)), custom);
+  const restored = { ...DEFAULT_SETTINGS, eyesInset: "always", nerves: "wallpaper", wallpaperAfter: 30 } as const;
+  saveDeviceSettings(restored, legacy);
+  assert.deepEqual(loadSettings(legacy), restored);
 });
 
 test("the fly's day comes back on the same day, and starts again from nothing on another; a broken count is nothing", () => {
@@ -221,10 +222,10 @@ test("what the hints have taught comes back, of the lessons this build has, a bu
   assert.deepEqual(loadLearned(store), { learned: { arrival: true }, practised: { ring: 1 } }, "and is remembered on the next launch");
   assert.equal(practise("ring", learned, practised, store), true);
   assert.equal(practise("ring", learned, practised, store), false, "already learned");
-  for (const lesson of ["name", "company", "build-place", "build-place"] as const) practise(lesson, learned, practised, store);
-  assert.deepEqual(loadLearned(store), { learned: { arrival: true, ring: true, name: true, "build-place": true }, practised: { company: 1 } });
-  // A lesson since dropped (the tools' old hints, Watch's), or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
-  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, watch: true, swoop: 1, ring: "yes", company: 0.5, "build-turn": true }) });
+  for (const lesson of ["name", "watch", "company", "build-place", "build-place"] as const) practise(lesson, learned, practised, store);
+  assert.deepEqual(loadLearned(store), { learned: { arrival: true, ring: true, name: true, watch: true, "build-place": true }, practised: { company: 1 } });
+  // A lesson since dropped (the tools' old hints), or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
+  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, swoop: 1, ring: "yes", company: 0.5, "build-turn": true }) });
   assert.deepEqual(loadLearned(old), { learned: { arrival: true, "build-turn": true }, practised: {} });
   for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), { learned: {}, practised: {} }, raw);
   assert.deepEqual(loadLearned(null), { learned: {}, practised: {} });

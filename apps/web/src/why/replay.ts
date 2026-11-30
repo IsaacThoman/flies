@@ -3,17 +3,17 @@ import { REGIONS } from "@fly/brain";
 import { COMMAND_ORDER } from "@fly/contracts";
 import { NERVE_PARTS, SOMA_GROUPS, createNervesPanelMaterial, somaPlaces } from "@fly/fly";
 import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
-import { COLOR, Group, RADIUS, Scrim, SlideTrack, TYPE, frostedPane, measure, roundedRect, uiPreferences, write } from "@fly/ui";
-import type { Card, SemanticCommand, Sprite, UiLayer, WidgetSemantics } from "@fly/ui";
+import { COLOR, Group, RADIUS, Scrim, SlideTrack, TYPE, drawIcon, frostedPane, measure, roundedRect, uiPreferences, write } from "@fly/ui";
+import type { Card, IconId, SemanticCommand, Sprite, UiLayer, WidgetSemantics } from "@fly/ui";
 import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 import { NerveGlow, glowTarget } from "../nerves/glow.ts";
 import { NERVES_VIEW } from "../nerves/panel.ts";
 import { partRegions } from "../nerves/regions.ts";
-import { COMMANDS, SENSES } from "../stats/panel.ts";
+import { COMMANDS as ALL_COMMANDS, SENSES } from "../stats/panel.ts";
 import { hudLayout, safeRect } from "../ui/layout.ts";
 import type { HudLayout, Rect } from "../ui/layout.ts";
-import { AFTER, explain } from "./pick.ts";
+import { AFTER, explain, rise } from "./pick.ts";
 import type { Why } from "./pick.ts";
 import { AT, CAPACITY, Clip, SAMPLE_HZ } from "./recorder.ts";
 import type { Action, Recorder } from "./recorder.ts";
@@ -46,6 +46,27 @@ const INPUT_RGB = [0.125, 0.424, 0.537] as const;
 const OUTPUT_RGB = [0.604, 0.314, 0.129] as const;
 const LABEL = { size: TYPE.min } as const;
 const RATE = { size: TYPE.min, align: "right" } as const;
+const COMMANDS = ALL_COMMANDS.filter((c) => c.key !== "sing");
+const ACTION_ICONS: Record<Action, IconId> = {
+  takeoff: "act-flying", feed: "act-feeding", back: "act-backing", groom: "act-grooming", sing: "act-singing",
+  turnLeft: "act-turning", turnRight: "act-turning", walk: "act-walking",
+};
+const SENSE_ICONS: Partial<Record<typeof SENSES[number][0], IconId>> = {
+  loomLeft: "view-eyes", loomRight: "view-eyes", touch: "slot-finger",
+  bumpLeft: "slot-feather", bumpRight: "slot-feather", wind: "slot-breeze",
+  sweet: "food-sugar", bitter: "food-laced", water: "food-water", smell: "food-scent-drops",
+  grounded: "act-walking", legs: "act-walking", maleTaste: "act-tasting", wingbeat: "act-flying",
+};
+
+function regionIcon(id: string): IconId {
+  if (id === "antenna-smell") return "food-scent-drops";
+  if (id.startsWith("johnston")) return "slot-feather";
+  if (id === "mouthparts") return "act-tasting";
+  if (id === "leg-sensory" || id === "proprioceptors") return "act-walking";
+  if (id.endsWith("bristles") || id.endsWith("sensory")) return "slot-finger";
+  return "view-eyes";
+}
+
 const ORDER = COMMANDS.map((c) => COMMAND_ORDER.indexOf(c.key));
 const ACTION_LABEL: Record<Action, string> = {
   takeoff: "Take-off", feed: "Feeding", back: "Backing up", groom: "Grooming", sing: "Singing",
@@ -96,18 +117,46 @@ export function cardShape(kind: CardKind): CardShape {
     width = out.x + out.w + PAD;
     line = { x, y: PAD + inH + GAP, w: width - PAD - x, h: LINE_H };
   }
-  const height = Math.max(line.y + line.h, picture.y + picture.h, out.y + out.h) + PAD;
+  const height = Math.max(line.y + line.h, picture.y + picture.h, out.y + out.h) + PAD + (kind === "tall" ? PAGE_BUTTON : 0);
   return { width, height, picture, scale: picture.h / (NERVES_VIEW.top - NERVES_VIEW.bottom), inputs, out, line };
 }
 
+const PAGE_BUTTON = 44;
 const SHAPES = CARD_KINDS.map(cardShape);
+
+function pageButton(shape: CardShape) {
+  const beside = shape === SHAPES[0] || shape === SHAPES[2];
+  return {
+    x: beside ? shape.out.x + shape.out.w / 2 : shape.width / 2,
+    y: beside ? shape.out.y + shape.out.h + PAGE_BUTTON / 2 : shape.height - PAGE_BUTTON / 2,
+  };
+}
+
+const STORY: CardShape = {
+  width: 340, height: 244,
+  picture: { ...pictureOf(93), x: (340 - pictureOf(93).w) / 2, y: 48 },
+  scale: 93 / (NERVES_VIEW.top - NERVES_VIEW.bottom),
+  inputs: [], out: { x: 0, y: 0, w: 1, h: 1 },
+  line: { x: 20, y: 152, w: 300, h: 43 },
+};
 
 /** Small touch screens give the replay the top edge, and put Home by the carousel. */
 export function replayUsesTop(frame: Frame) {
   return frame.coarse && frame.design.height * frame.unit < 630;
 }
 
-export function cardLayout(frame: Frame, hud: HudLayout = hudLayout(frame)) {
+export function cardLayout(frame: Frame, hud: HudLayout = hudLayout(frame), details = false) {
+  if (!details) {
+    const a = safeRect(frame);
+    const side = a.w >= a.h * 1.25;
+    const top = replayUsesTop(frame) ? a.y + GAP : hud.topClear;
+    const bottom = Math.min(hud.handZone.y - GAP, side ? a.y + a.h - GAP : top + Math.max(175, a.h * 0.38));
+    const scale = Math.max(0.01, Math.min(LARGEST, (a.w * (side ? 0.46 : 0.92)) / STORY.width, (bottom - top) / STORY.height));
+    const width = STORY.width * scale, height = STORY.height * scale;
+    const x = side ? a.x + a.w - Math.max(16, a.w * 0.045) - width : a.x + (a.w - width) / 2;
+    const y = side ? top + (bottom - top - height) / 2 : top;
+    return { shape: STORY, scale, rect: { x, y, width, height }, pointTop: STORY.line.y + 2 };
+  }
   const a = safeRect(frame);
   const topEdge = replayUsesTop(frame);
   const side = SHAPES[1];
@@ -195,6 +244,10 @@ export class ReplayView {
   readonly #partRegion = partRegions();
   readonly #somaPart = SOMA_GROUPS.map((g) => NERVE_PARTS.findIndex((p) => p.id === g.id));
   #layout = cardLayout(TV_FRAME);
+  #frame = TV_FRAME;
+  #hud = hudLayout(TV_FRAME);
+  #details = false;
+  #inputIcons: IconId[] = [];
   #backdropDirty = true;
   #why = explain(this.#clip);
   #at = 0;
@@ -237,6 +290,9 @@ export class ReplayView {
     this.layout(TV_FRAME, hudLayout(TV_FRAME));
   }
 
+  get rect() { return this.#layout.rect; }
+  get details() { return this.#details; }
+
   get why(): Readonly<Why> {
     return this.#why;
   }
@@ -261,6 +317,7 @@ export class ReplayView {
         why.regions.length ? `Highlighted input regions: ${why.regions.map((i) => REGIONS[i].id.replace(/-/g, " ")).join(", ")}` : "",
       ].filter(Boolean).join(". ") : "No action in this recording",
     }];
+    items.push({ id: "why-details", kind: "action", name: this.#details ? "Show replay summary" : "More replay details", expanded: this.#details });
     if (why.to <= why.from + 1) return items;
     const offset = why.onset >= 0 ? why.onset : why.from;
     items.push(
@@ -269,6 +326,7 @@ export class ReplayView {
         min: why.from - offset, max: why.to - 1 - offset, step: 1, value: Math.round(this.#at) - offset,
         valueText: `${fromOnset(this.at)} ${why.onset >= 0 ? "from the action" : "from the start"}` },
     );
+    if (!this.#details) return items;
     const sample = Math.round(this.#at);
     const bar = (field: number) => `${Math.round(Math.max(-1, Math.min(1, this.#clip.at(sample, field))) * 100)} percent`;
     items.push({ id: "why-senses", kind: "text", name: "Recorded senses",
@@ -280,7 +338,12 @@ export class ReplayView {
   }
 
   access(command: SemanticCommand) {
-    if (!this.card.visible || this.#why.to <= this.#why.from + 1) return;
+    if (!this.card.visible) return;
+    if (command.id === "why-details" && command.action === "activate") {
+      this.toggleDetails();
+      return;
+    }
+    if (this.#why.to <= this.#why.from + 1) return;
     if (command.id === "why-playback" && command.action === "activate") this.#playback = !this.#playing;
     else if (command.id === "why-timeline" && command.action === "value" && Number.isFinite(Number(command.value))) {
       const why = this.#why;
@@ -292,6 +355,21 @@ export class ReplayView {
   open(recorder: Recorder) {
     recorder.copyTo(this.#clip);
     const why = (this.#why = explain(this.#clip));
+    const inputs: { icon: IconId; rose: number }[] = [];
+    for (const i of why.senses) {
+      const icon = SENSE_ICONS[SENSES[i][0]];
+      if (icon) inputs.push({ icon, rose: rise(this.#clip, AT.senses + i, why.onset) });
+    }
+    for (const i of why.regions) {
+      const region = REGIONS[i];
+      inputs.push({ icon: regionIcon(region.id), rose: rise(this.#clip, AT.regions + i, why.onset, region.fullHz) });
+    }
+    inputs.sort((a, b) => b.rose - a.rose);
+    this.#inputIcons = [...new Set(inputs.map(({ icon }) => icon))].slice(0, 3);
+    if (this.#details) {
+      this.#details = false;
+      this.layout(this.#frame, this.#hud);
+    }
     glowSeries(this.#clip, this.#series, this.#glow.value.length);
     this.#shown.fill(why.action === null ? 1 : DIM);
     for (let p = 0; p < this.#partRegion.length; p++) if (why.regions.includes(this.#partRegion[p])) this.#shown[p] = 1;
@@ -305,8 +383,15 @@ export class ReplayView {
     this.#sample = -1;
   }
 
+  toggleDetails() {
+    this.#details = !this.#details;
+    this.layout(this.#frame, this.#hud);
+  }
+
   layout(frame: Frame, hud: HudLayout) {
-    const layout = (this.#layout = cardLayout(frame, hud));
+    this.#frame = frame;
+    this.#hud = hud;
+    const layout = (this.#layout = cardLayout(frame, hud, this.#details));
     const { rect, shape, scale: k } = layout, p = shape.picture, S = shape.scale;
     this.#uniforms.uFrame.value.set(frame.design.width, frame.design.height);
     this.#uniforms.uPanel.value.set(rect.x, rect.y, rect.width, rect.height);
@@ -324,6 +409,13 @@ export class ReplayView {
   }
 
   seek(x: number, y: number) {
+    const { shape, scale, rect } = this.#layout;
+    const localX = (x - rect.x) / scale, localY = (y - rect.y) / scale;
+    const button = pageButton(shape);
+    if (Math.abs(localX - button.x) <= 54 && Math.abs(localY - button.y) <= PAGE_BUTTON / 2) {
+      this.toggleDetails();
+      return true;
+    }
     const sample = replaySeek(this.#layout, this.#why, x, y);
     if (sample === null) return false;
     this.#seekSample(sample);
@@ -418,11 +510,17 @@ export class ReplayView {
     ui.resizeCard(this.#still, shape.width * k, shape.height * k);
     this.#still.place(0, 0, shape.width, shape.height);
     this.#still.invalidate();
-    ui.resizeCard(this.#ratesCard, RATE_WIDTH * k, (oh - HEAD) * k);
-    this.#ratesCard.place(ox + ow - RATE_WIDTH, oy + HEAD, RATE_WIDTH, oh - HEAD);
-    ui.resizeCard(this.#clockCard, 104 * k, HEAD * k);
-    this.#clockCard.place(line.x + line.w - 104, line.y, 104, HEAD);
-    this.#playhead?.place(line.x, line.y + HEAD + 1, 1.2, line.h - HEAD - TRACK_PAD - 1);
+    this.#ratesCard.visible = this.#clockCard.visible = this.#details;
+    if (this.#details) {
+      ui.resizeCard(this.#ratesCard, RATE_WIDTH * k, (oh - HEAD) * k);
+      this.#ratesCard.place(ox + ow - RATE_WIDTH, oy + HEAD, RATE_WIDTH, oh - HEAD);
+      ui.resizeCard(this.#clockCard, 104 * k, HEAD * k);
+      this.#clockCard.place(line.x + line.w - 104, line.y, 104, HEAD);
+    }
+    for (const bar of this.#senses) bar.visible = this.#details;
+    for (const bar of this.#commands) bar.visible = this.#details;
+    this.#playhead?.place(line.x, line.y + (this.#details ? HEAD + 1 : 4), 1.2, line.h - (this.#details ? HEAD + 1 : 4) - TRACK_PAD);
+    if (this.#playhead) this.#playhead.visible = this.#details;
     this.#slider.place(line.x, line.y + line.h - TRACK_PAD, line.w, 5, TRACK_H);
     this.#sample = -1;
   }
@@ -455,6 +553,14 @@ export class ReplayView {
 
   #drawStill(g: CanvasRenderingContext2D) {
     const { shape } = this.#layout, why = this.#why;
+    const button = pageButton(shape);
+    const bw = 86;
+    frostedPane(g, button.x - bw / 2, button.y - 14, bw, 29, 12);
+    write(g, this.#details ? "Summary" : "More", button.x, button.y, { size: TYPE.label, align: "center" });
+    if (!this.#details) {
+      this.#drawStory(g);
+      return;
+    }
     const first = shape.inputs[0], { out, line } = shape;
     write(g, "In", first.x, first.y + HEAD / 2, { size: TYPE.caption, color: INPUT_COLOR });
     write(g, "Out", out.x, out.y + HEAD / 2, { size: TYPE.caption, color: OUTPUT_COLOR });
@@ -521,6 +627,42 @@ export class ReplayView {
     }
   }
 
+  #drawStory(g: CanvasRenderingContext2D) {
+    const { width, picture, line } = STORY;
+    const why = this.#why;
+    const align = { size: TYPE.caption, align: "center" } as const;
+    write(g, "Recorded replay", width / 2, 23, { size: TYPE.label, align: "center" });
+    write(g, "Senses", 66, 135, align);
+    write(g, "Brain", width / 2, 154, align);
+    write(g, why.action ? ACTION_LABEL[why.action] : "No action", width - 66, 135, align);
+    this.#inputIcons.forEach((icon, i, all) => {
+      g.save();
+      g.translate(66 + (i - (all.length - 1) / 2) * 28 - 14, 83);
+      drawIcon(g, icon, 28);
+      g.restore();
+    });
+    if (!this.#inputIcons.length) write(g, "—", 66, 101, align);
+    g.save();
+    g.translate(width - 89, 76);
+    if (why.action === "turnLeft") {
+      g.translate(46, 0);
+      g.scale(-1, 1);
+    }
+    drawIcon(g, why.action ? ACTION_ICONS[why.action] : "act-resting", 46);
+    g.restore();
+    for (const x of [picture.x - 12, picture.x + picture.w + 12]) {
+      g.save();
+      g.translate(x - 8, 92);
+      drawIcon(g, "chevron-right", 16);
+      g.restore();
+    }
+    if (why.onset >= 0) {
+      const x = timeX(line, why, why.onset);
+      g.fillStyle = OUTPUT_COLOR;
+      g.fillRect(x - 1, line.y + line.h - TRACK_PAD - 11, 2, 6);
+    }
+  }
+
   #row(g: CanvasRenderingContext2D, x: number, y: number, width: number, label: string, marked: boolean, out: boolean) {
     if (marked) {
       roundedRect(g, x - 3, y, width + 6, REPLAY_ROW, 4);
@@ -549,7 +691,7 @@ export class ReplayView {
     }
     let changed = false;
     const { x, y } = shape.out;
-    for (let c = 0; c < COMMANDS.length; c++) {
+    for (let c = 0; this.#details && c < COMMANDS.length; c++) {
       const order = ORDER[c];
       const v = at < 0 ? 0 : clip.at(at, AT.commands + order);
       this.#bar(this.#commands[c], x, y + HEAD + c * REPLAY_ROW, v, COMMANDS[c].key === "turn", why.commands.includes(order));
@@ -577,7 +719,7 @@ export class ReplayView {
     }
     const seconds = (sample - (why.onset >= 0 ? why.onset : why.from)) / SAMPLE_HZ;
     const clock = `${fromOnset(seconds)}  ¼×`;
-    if (clock !== this.#clock) {
+    if (this.#details && clock !== this.#clock) {
       this.#clock = clock;
       this.#clockCard?.invalidate();
     }

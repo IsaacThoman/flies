@@ -10,7 +10,7 @@ import { HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, pressureLeftAlone, usualP
 import { Pantry, createPicnic } from "@fly/world";
 import { MirroredBrain, unmirrored } from "../src/brain/mirror.ts";
 import { COMPANION_RETRIES, Company } from "../src/company.ts";
-import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, note, restore, saveFly, toBase64 } from "../src/fly-record.ts";
+import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, newRecap, note, parseFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
 import { newDeviceKey } from "../src/online/invite.ts";
 import { Life, flyNeeds } from "../src/life.ts";
 import { clockHours } from "../src/scene/light.ts";
@@ -141,6 +141,27 @@ test("only the fly whose antennae meet a detectable plume remembers its source s
   assert.deepEqual(remembered.metSmells(1), []);
   remembered.save(0, fly, "picnic", NOON);
   assert.deepEqual(loadFly(0, NOON, make, store).metSmells, ["banana"]);
+  assert.equal(loadFly(0, NOON, make, store).mealSmells, undefined, "a scent alone is not a meal");
+  fly.onSweetBite?.();
+  remembered.save(0, fly, "picnic", NOON);
+  assert.deepEqual(loadFly(0, NOON, make, store).mealSmells, ["banana"]);
+  assert.equal(fly.onSweetBite, undefined, "only the first observed bite records the air around it");
+});
+
+test("a new companion skips names already kept in another slot", () => {
+  const store = memory();
+  let id = 0;
+  const sameSuggestion = () => ((++id) * 8).toString(16).padStart(32, "0");
+  const remembered = new Remembered(sameSuggestion, store);
+  for (const slot of [0, 1, 2, 3]) remembered.arrive(slot, life(), NOON, SUMMER, "picnic", true);
+  const names = [0, 1, 2, 3].map((slot) => remembered.get(slot)?.name);
+  assert.equal(new Set(names).size, 4);
+  const nameless = { v: FLY_VERSION, id: "12345670", born: NOON, at: NOON };
+  assert.notEqual(parseFly(nameless, NOON, ["Pip"])?.name, "Pip");
+  assert.equal(parseFly({ ...nameless, name: "Pip" }, NOON, ["Pip"])?.name, "Pip");
+
+  remembered.arrive(2, life(), NOON, SUMMER, "picnic", true);
+  assert.equal(remembered.get(2)?.name, names[2]);
 });
 
 test("time away is lived out: hungrier and thirstier (to a point), the crop emptier, the sleep pressure as a fly left to itself would have it", () => {
@@ -232,6 +253,27 @@ test("where it stood only where it is again, alone, and still on the table", () 
   const off = life();
   restore(fly, off, NOON, SUMMER, "picnic", true);
   assert.deepEqual(at(off), [start.x, start.z], "a spot off the table (a place changed since) is not stood on");
+});
+
+test("the away recap follows the same need and clock sums as the restored body", () => {
+  const night = NOON - 12 * HOUR;
+  const before = life("natural", night);
+  before.hunger.level = 0.1;
+  before.thirst.level = 0;
+  before.rhythm!.pressure = 0.9;
+  const fly = loadFly(0, night - HOUR, make, memory());
+  note(fly, before, "picnic", night);
+  const recap = newRecap();
+  const later = night + 2 * HOUR;
+  const after = life("natural", later);
+  restore(fly, after, later, SUMMER, "picnic", true, recap);
+  assert.ok(Math.abs(recap.slept - 7200) < 1e-8);
+  assert.deepEqual({ ...recap, slept: Math.round(recap.slept) }, { seconds: 7200, hungerRose: true, thirstRose: true, sleepChange: -1, slept: 7200 });
+
+  const changedPace = newRecap();
+  restore(fly, life("lively", later), later, SUMMER, "picnic", true, changedPace);
+  assert.equal(changedPace.sleepChange, null);
+  assert.equal(changedPace.slept, 0);
 });
 
 test("a broken record is a new fly; a broken part of one is a fresh part", () => {

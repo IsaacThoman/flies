@@ -124,6 +124,12 @@ try {
   await audit("lessons");
   await activate("Back");
 
+  await activate("Watch");
+  await page.getByRole("heading", { name: "Watch", exact: true }).waitFor();
+  await activate("Leave Watch");
+  await page.getByRole("heading", { name: "Playing", exact: true }).waitFor();
+  await activate("Home");
+
   // Walk the new screens using the same kit projection as Home and Visit.
   await activate("Your fly");
   await waitFor(page, "screen=fly-book,flyBookPage=profile");
@@ -131,7 +137,8 @@ try {
   await tab("tab", "Profile");
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "flyBookPage=needs");
-  assert.equal(await page.getByRole("meter", { name: "Hunger", exact: true }).count(), 1);
+  await page.getByRole("button", { name: "Offer sugar", exact: true }).waitFor();
+  assert.equal(await page.getByRole("meter", { name: "Hunger", exact: true }).count(), 0);
   await dump("fly-book");
   await audit("fly-book");
   await activate("Back");
@@ -147,7 +154,8 @@ try {
   await waitFor(page, "notebookDetailState=unseen");
   const entryDialog = page.getByRole("dialog", { name: "Notebook" });
   await entryDialog.waitFor();
-  assert.equal(await entryDialog.getByRole("button", { name: "Back" }).evaluate((node) => node === document.activeElement), true);
+  const tryButton = entryDialog.getByRole("button", { name: "Try", exact: true });
+  assert.equal(await tryButton.evaluate((node) => node === document.activeElement), true);
   await dump("notebook-entry");
   await audit("notebook-entry");
   await page.keyboard.press("Escape");

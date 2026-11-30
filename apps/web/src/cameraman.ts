@@ -256,9 +256,15 @@ export class Cameraman {
     this.#started = true;
   }
 
+  /** Settle straight onto a collision-aware follow shot for a single print. */
+  still(body: FlyBody, scene: SceneCamera) {
+    this.useScene(scene);
+    this.update(body, 0, true);
+  }
+
   /** Moves the camera on by `dt` seconds, framing the fly. */
-  update(body: FlyBody, dt: number) {
-    if (uiPreferences.reduceMotion) {
+  update(body: FlyBody, dt: number, still = false) {
+    if (!still && uiPreferences.reduceMotion) {
       // The scene can keep living with a stationary camera. Whole-place shots
       // already fit the space, including a fly that leaves the table.
       const { focus, whole } = this.#scene;
@@ -290,7 +296,7 @@ export class Cameraman {
       }
     }
     const table = this.launch === "wide" || (!this.title && this.style === "whole") ? 1 : 0;
-    const shot = this.shot;
+    const shot = still ? FOLLOW : this.shot;
     this.#orbit += (shot.orbit ?? 0) * dt;
     const airborne = body.mode === "airborne";
     const p = body.position;
@@ -502,6 +508,12 @@ export class Cameraman {
       }
       const reachNow = Math.min(this.#arm, wanted);
       eye.set(focus.x + d.x * reachNow, focus.y + d.y * reachNow, focus.z + d.z * reachNow);
+      // A spring may still put the eye on the wrong side of a thin rim.
+      if (centre < reachNow && centre + 2 * CLEARANCE >= reachNow) {
+        eye.set(focus.x + d.x * centre, focus.y + d.y * centre, focus.z + d.z * centre);
+        this.#arm = centre;
+        v[0] = 0;
+      }
       if (world.solidAt(eye.x, eye.y, eye.z) >= 0) {
         // In something all the same: out over the top of it, if that is not far (as over the surface under it); else in front of it, at once.
         const top = world.topAbove(eye.x, eye.y, eye.z) - eye.y;
@@ -545,7 +557,7 @@ export class Cameraman {
     // Short of it by the clearance, measured square to it (but not without end, grazing it).
     const clear = Math.max(hit.t * 0.5, hit.t - CLEARANCE / Math.max(0.25, -(r.x * hit.normal.x + r.y * hit.normal.y + r.z * hit.normal.z)));
     this.#raw = clear;
-    if (hit.t < BY_THE_FLY) return Infinity;
+    if (hit.t < BY_THE_FLY && length > hit.t + 2 * CLEARANCE && !this.#inside(x, y, z)) return Infinity;
     if (this.#inside(x, y, z)) return Math.max(clear, NEAREST);
     if (near < length) {
       const k = near / length;

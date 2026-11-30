@@ -6,6 +6,7 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const STRINGS = {
+  memoryWiring: "Smell-linked wiring changes.",
   home: {
     fly: "Your fly",
     notebook: "Notebook",
@@ -22,10 +23,8 @@ export const STRINGS = {
     near: "Zoom in",
     far: "Zoom out",
     openPrint: "Open print in Album",
-    fresh: "New",
-    added: "Added to notebook",
+    pictureScore: "Picture score",
     add: (name: string) => `Add to notebook: ${name}`,
-    addShort: (name: string) => `Add ${name}`,
     framingHint: {
       hidden: "Fly hard to see",
       searching: "Center the fly or zoom in",
@@ -65,13 +64,22 @@ export const STRINGS = {
     hunger: "Hunger",
     thirst: "Thirst",
     fullness: "Crop fullness",
-    pressure: "Sleep pressure",
+    pressure: "Sleepiness",
+    offerFood: "Offer sugar",
+    offerWater: "Offer water",
+    switchFly: "Hold ↑ to switch fly",
     walked: "Walked",
     meals: "Meals",
+    meal: "Meal",
     takeOffs: "Take-offs",
+    takeOff: "Take-off",
     flown: "Flying",
     groomed: "Grooming",
-    memoryExplanation: "Smell-linked wiring changes.",
+    memoryExplanation: "Smells picked up from the air.",
+    scentAtMeal: "At a meal",
+    mealMarker: "† Smelled during a meal",
+    scentEncountered: "Encountered",
+    scentsAtMeal: (scents: string) => `Smelled during a meal: ${scents}`,
     memoryEmpty: "No smells met yet",
     sweet: "Sugar",
     fright: "Fright",
@@ -115,6 +123,9 @@ export const STRINGS = {
   },
   breeze: { gentle: "Gentle", strong: "Strong" },
   lessons: {
+    ball: "Ball",
+    showValues: "Show values",
+    hideValues: "Hide values",
     opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
     waking: "Waking up",
     atHome: "Not at a table",
@@ -128,6 +139,8 @@ export const STRINGS = {
     walls: "Walls & ramps",
     blueprints: "Blueprints",
     turn: "Turn",
+    pickUp: "Pick up",
+    move: "Move",
     exit: "Back",
     undo: "Undo",
     redo: "Redo",
@@ -268,9 +281,13 @@ export const STRINGS = {
     score: (stars: number) => `${stars} of 3 stars`,
   },
   notebook: {
+    try: "Try",
     /** An unseen entry's name. */
     unseen: "? ? ?",
     unseenSighting: "Unseen sighting",
+    observationSlots: ["Seen", "Elsewhere or at night", "3-star photo"],
+    observationSlotLabels: ["Seen", "Elsewhere", "3 stars"],
+    seenAtNight: "or at night",
     photographed: "Photographed",
     today: "Today",
     sightings: "Today’s sightings",
@@ -326,12 +343,12 @@ export const STRINGS = {
   },
   /** The picture through the fly's eyes: what it is, what it isn't yet, and which side is which. */
   eyes: {
-    heading: "Through the fly's eyes",
+    heading: "Fly’s eyes",
     standIn: (facets: string) => `A picture of the light on ${facets} facets, laid out as its eyes look. Its brain doesn't see this yet.`,
     off: (facets: string) => `The light on each of its ${facets} facets. Its eyes are off in Settings, so its brain isn't sent this.`,
-    left: "left eye",
-    ahead: "ahead",
-    right: "right eye",
+    left: "Left eye",
+    ahead: "Ahead",
+    right: "Right eye",
   },
   /** How long the fly was left, shortly: "40 min", "3 h", "2 days". */
   away: (ms: number) => {
@@ -342,7 +359,6 @@ export const STRINGS = {
     const days = Math.round(hours / 24);
     return `${days} ${days === 1 ? "day" : "days"}`;
   },
-  sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
     /** What assistive technology says of a lesson in Play. */
@@ -356,6 +372,15 @@ export const STRINGS = {
       end: "End lesson",
       kenyon: "Kenyon cells",
     },
+    dropSugar: "Drop sugar at the mark",
+    sendBall: "Send the ball at the mark",
+    waitLand: "Wait for it to land",
+    waitView: "Bring the mark into view",
+    waitBall: "Wait for the ball",
+    ballProgress: (count: number, goal: number) => `${count} of ${goal} ball pairings`,
+    ballCount: (count: number, goal: number) => `Ball pairing counted. ${count} of ${goal}.`,
+    sugarPairing: (count: number) => `Sugar pairing ${count} counted.`,
+    timeUp: "Time’s up",
     hintSweet: "Sugar on the dashes",
     hintFright: "Ball at the dashes",
     linked: "Also moved",

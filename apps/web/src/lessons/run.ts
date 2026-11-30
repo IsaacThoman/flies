@@ -114,6 +114,11 @@ export class LessonRun {
     });
   }
 
+  /** The mark belongs to a fly on a surface and one swing at a time. */
+  get canUseMark() {
+    return this.phase === "running" && this.#host.fly().body.onFeet && (this.kind === "sweet" || !this.#host.ballActive());
+  }
+
   /** Once a frame while it runs or settles. */
   update(dt: number) {
     if (this.phase !== "running" && this.phase !== "settling") return;

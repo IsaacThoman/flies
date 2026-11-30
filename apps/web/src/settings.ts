@@ -85,12 +85,12 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   pixels: "classic",
-  wallpaperAfter: 30,
+  wallpaperAfter: 120,
   wallpaperCamera: "follow",
   pace: "lively",
   eyes: "low",
-  eyesInset: "always",
-  nerves: "wallpaper",
+  eyesInset: "off",
+  nerves: "off",
   xray: "off",
   statsPanel: "off",
   statsKind: "both",
@@ -133,6 +133,7 @@ const VALID: { readonly [K in keyof Settings]?: (value: Settings[K]) => boolean 
 };
 
 const SETTINGS_KEY = "flies.settings";
+const DISPLAY_REVISION = 1;
 const SHELF_KEY = "flies.shelf";
 const LEARNED_KEY = "flies.learned";
 const TABLE_KEY = "flies.table";
@@ -197,6 +198,12 @@ export function savedSettings(store: Storage | null): Partial<Settings> {
     const value = saved[key];
     if (isSetting(key, value)) (settings as Record<string, unknown>)[key] = value;
   }
+  // Legacy saves included defaults even if the player had never opened Settings.
+  if (saved.displayRevision === undefined) {
+    if (settings.eyesInset === "always") delete settings.eyesInset;
+    if (settings.nerves === "wallpaper") delete settings.nerves;
+    if (settings.wallpaperAfter === 30) delete settings.wallpaperAfter;
+  }
   if (saved.place === "turns") {
     if (typeof saved.scene === "string" && isPlaceId(saved.scene)) settings.place = saved.scene;
     if (saved.wallpaperPlaces === undefined) settings.wallpaperPlaces = "turns";
@@ -209,7 +216,7 @@ export function loadSettings(store: Storage | null = storage()): Settings {
 }
 
 export function saveSettings(settings: Settings, store: Storage | null = storage()) {
-  write(store, SETTINGS_KEY, settings);
+  write(store, SETTINGS_KEY, { ...settings, displayRevision: DISPLAY_REVISION });
 }
 
 export function saveDeviceSettings(settings: Settings, store: Storage | null) {
@@ -217,6 +224,7 @@ export function saveDeviceSettings(settings: Settings, store: Storage | null) {
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     if (!(SHARED_SETTINGS as readonly string[]).includes(key)) saved[key] = settings[key];
   }
+  saved.displayRevision = DISPLAY_REVISION;
   write(store, SETTINGS_KEY, saved);
 }
 
@@ -271,20 +279,21 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
 /**
  * What the game has taught, each by the player doing it, after which it isn't
  * taught again on any launch: the arrival (the first launch) and the fly's
- * name; the button that opens the Ring; a companion followed (game.ts
- * #teach); and Build mode's own, one step at a time (ui/shell/build.ts).
+ * name; the button that opens the Ring; a companion followed and coming
+ * back from Watch (game.ts #teach); and Build mode's own, one step at a time
+ * (ui/shell/build.ts).
  * A hint for a button stays until it has been used twice: once can be an
  * accident, and the second time shows it was meant.
  */
 export const BUILD_LESSONS = ["build-choose", "build-place", "build-turn", "build-pick-up", "build-remove", "build-undo", "build-exit"] as const;
 export type BuildLesson = (typeof BUILD_LESSONS)[number];
-export const LESSONS = ["arrival", "name", "ring", "company", ...BUILD_LESSONS] as const;
+export const LESSONS = ["arrival", "name", "ring", "company", "watch", ...BUILD_LESSONS] as const;
 export type Lesson = (typeof LESSONS)[number];
 export type Learned = { [L in Lesson]?: true };
 /** Times a lesson's action has been done short of learning it. */
 export type Practised = { [L in Lesson]?: number };
-/** The steps of the first launch are learned as they are done; the hints for buttons, at the second use. */
-const ONCE: readonly Lesson[] = ["arrival", "name"];
+/** The steps of the first launch, and coming back from Watch (shown only as it begins), are learned as they are done; the hints for buttons, at the second use. */
+const ONCE: readonly Lesson[] = ["arrival", "name", "watch"];
 const TWICE = 2;
 
 /** What has been taught, of the lessons this build has, and how far along the rest are: anything else an older build kept is passed over. */

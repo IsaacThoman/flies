@@ -18,12 +18,27 @@ const AIMED = 0.35;
 /** Seconds between one bubble coming out and the next, round the ring. */
 const STAGGER = 0.025;
 
+const CAMERA_SLOT = SLOTS.findIndex((slot) => slot.id === "camera");
+const CAMERA_KINDS = [
+  { id: "photo", icon: "frame-close", label: STRINGS.photo.mode },
+  { id: "above", icon: "frame-whole", label: "From above" },
+  { id: "eyes", icon: "view-eyes", label: "Fly’s eyes" },
+  { id: "inside", icon: "view-inside", label: "Inside it" },
+  { id: "why", icon: "view-why", label: "Why?" },
+] as const;
+export type CameraKind = typeof CAMERA_KINDS[number]["id"];
+const CAMERA_BUBBLE = 36;
+const CAMERA_SPOTS = [[-21, -20], [21, -20], [-42, 15], [0, 15], [42, 15]] as const;
+
 export class Ring {
   readonly surface: Surface;
   readonly bubbles: IconBubble[] = [];
   /** Called with the slot taken. */
   onTake: ((slot: number) => void) | null = null;
   onClose: (() => void) | null = null;
+  onCamera: ((kind: CameraKind) => void) | null = null;
+  readonly #cameraKinds: IconBubble[] = [];
+  #cameraExpanded = false;
   readonly #scrim = new Scrim(...DIM.color, 0);
   /** A tap anywhere off the bubbles closes it. */
   readonly #outside = new Target();
@@ -51,7 +66,10 @@ export class Ring {
       const b = new IconBubble(s, `slot-${slot.id}`, { icon: slot.icon });
       b.semantic = { name: STRINGS.ring[slot.id], group: "Tools" };
       b.ringRadius = BUBBLE / 2;
-      b.onActivate = () => this.#take(i);
+      b.onActivate = () => {
+        if (i === CAMERA_SLOT && !s.showingFocus) this.#cameraExpanded = true;
+        else this.#take(i);
+      };
       const m = b.root.motion();
       m.dx.tune(MOTION.spring.response, 0.7);
       m.dy.tune(MOTION.spring.response, 0.7);
@@ -59,6 +77,17 @@ export class Ring {
       b.root.opacity = 0;
       this.bubbles.push(b);
       this.#delays.push(0);
+    });
+    CAMERA_KINDS.forEach(({ id, icon, label }) => {
+      const b = new IconBubble(s, `camera-${id}`, { icon });
+      b.semantic = { name: label, group: "Camera views" };
+      b.ringRadius = CAMERA_BUBBLE / 2;
+      b.root.visible = false;
+      b.onActivate = () => {
+        this.close();
+        this.onCamera?.(id);
+      };
+      this.#cameraKinds.push(b);
     });
   }
 
@@ -84,6 +113,7 @@ export class Ring {
     this.#cx = Math.max(safe.left + reach, Math.min(this.#width - safe.right - reach, cx));
     this.#cy = Math.max(safe.top + reach, Math.min(this.#height - safe.bottom - reach, cy));
     this.#open = true;
+    this.#cameraExpanded = false;
     this.#aimX = this.#aimY = 0;
     const s = this.surface;
     s.root.visible = true;
@@ -104,6 +134,10 @@ export class Ring {
       b.root.opacity = 0;
       this.#delays[i] = ((i - current + SLOTS.length) % SLOTS.length) * STAGGER;
     }
+    for (let i = 0; i < this.#cameraKinds.length; i++) {
+      const [x, y] = CAMERA_SPOTS[i];
+      this.#cameraKinds[i].place(this.#cx + x - CAMERA_BUBBLE / 2, this.#cy + y - CAMERA_BUBBLE / 2, CAMERA_BUBBLE, CAMERA_BUBBLE);
+    }
     s.focusOn(this.bubbles[current]);
     s.showFocus(focus);
     this.#named = -1;
@@ -112,6 +146,11 @@ export class Ring {
   close() {
     if (!this.#open) return;
     this.#open = false;
+    this.#cameraExpanded = false;
+    for (const b of this.#cameraKinds) {
+      b.root.visible = false;
+      b.hovered = false;
+    }
     this.surface.showFocus(false);
     this.#name.show(false);
     this.#scrim.motion().opacity.to(0);
@@ -128,6 +167,7 @@ export class Ring {
   /** The slot pointed at now. */
   get pointed(): number {
     const f = this.surface.focus.current;
+    if (f && this.#cameraKinds.includes(f as IconBubble)) return CAMERA_SLOT;
     return f ? this.bubbles.indexOf(f as IconBubble) : -1;
   }
 
@@ -151,7 +191,8 @@ export class Ring {
    * A button while it is open: Select takes, Back or Play/Pause closes, and
    * the arrows step round the ring, one slot at a time, never by where the
    * bubbles are (they are still flying out as it opens): Right clockwise,
-   * Left back, Up and Down along it towards its top or its bottom.
+   * Left back, Up and Down along it towards its top or its bottom. Up on the
+   * Camera opens its kinds instead.
    */
   press(button: KitButton, repeat: boolean) {
     if (button === "back" || button === "playPause") {
@@ -168,6 +209,21 @@ export class Ring {
       if (!repeat) s.showFocus(true);
       return;
     }
+    const current = s.focus.current as IconBubble | null;
+    const kind = current ? this.#cameraKinds.indexOf(current) : -1;
+    // On the Camera's kinds, Left and Right go round them and Down goes back to the Camera.
+    if (kind >= 0) {
+      if (button === "left" || button === "right") s.focusOn(this.#cameraKinds[(kind + this.#cameraKinds.length + (button === "left" ? -1 : 1)) % this.#cameraKinds.length]);
+      else if (button === "down" && !repeat) s.focusOn(this.bubbles[CAMERA_SLOT]);
+      return;
+    }
+    // Up on the Camera opens its kinds.
+    if (current === this.bubbles[CAMERA_SLOT] && button === "up") {
+      if (repeat) return;
+      this.#showCamera(true);
+      s.focusOn(this.#cameraKinds[0]);
+      return;
+    }
     const n = SLOTS.length;
     const at = Math.max(0, this.pointed);
     s.focusOn(this.bubbles[(at + ringStep(button, at, n) + n) % n]);
@@ -180,6 +236,7 @@ export class Ring {
       this.close();
       return true;
     }
+    if (p.type === "down" && !p.hit?.id?.startsWith("camera-")) this.#cameraExpanded = false;
     return this.surface.point(p);
   }
 
@@ -196,21 +253,33 @@ export class Ring {
       m.opacity.to(1);
     }
     this.surface.update(dt);
-    // The slot pointed at (by focus, or by a pointer hovering it) is named in the middle.
     if (this.#open) {
       let named = -1;
       for (let i = 0; i < this.bubbles.length; i++) if (this.bubbles[i].hovered) named = i;
-      if (named < 0 && this.surface.showingFocus) named = this.pointed;
-      if (named !== this.#named) {
-        this.#named = named;
-        if (named >= 0) {
-          this.#name.text = STRINGS.ring[SLOTS[named].id];
-          this.#name.placeAt(this.#cx, this.#cy - 15);
+      let kind = this.#cameraKinds.findIndex((b) => b.hovered);
+      if (this.surface.showingFocus) {
+        if (named < 0) named = this.pointed;
+        if (kind < 0) kind = this.#cameraKinds.findIndex((b) => b === this.surface.focus.current);
+      }
+      if (this.surface.showingFocus || (named >= 0 && named !== CAMERA_SLOT)) this.#cameraExpanded = false;
+      else if (named === CAMERA_SLOT) this.#cameraExpanded = true;
+      const camera = this.#cameraExpanded || named === CAMERA_SLOT || kind >= 0;
+      this.#showCamera(camera);
+      const key = kind >= 0 ? SLOTS.length + kind : camera ? CAMERA_SLOT : named;
+      if (key !== this.#named) {
+        this.#named = key;
+        if (key >= 0) {
+          this.#name.text = kind >= 0 ? CAMERA_KINDS[kind].label : camera && this.surface.showingFocus ? "↑ Views" : STRINGS.ring[SLOTS[key].id];
+          this.#name.placeAt(this.#cx, this.#cy + (camera ? -66 : -15));
         }
-        this.#name.show(named >= 0);
+        this.#name.show(key >= 0);
       }
     }
     if (!this.#open && this.#scrim.opacity < 0.002) this.surface.root.visible = false;
+  }
+
+  #showCamera(show: boolean) {
+    for (const bubble of this.#cameraKinds) bubble.root.visible = show;
   }
 
   #spot(i: number): [number, number] {

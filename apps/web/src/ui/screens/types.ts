@@ -1,10 +1,11 @@
+import type { SyncView } from "./sync.ts";
 import type { LobbyStatus } from "../../online/lobby.ts";
 // What every screen is, and what it can ask of the game.
 
 import type { RemoteButton, TextEntry } from "@fly/contracts";
 import type { BrainDriver, WeatherAttribution } from "@fly/contracts";
 import type { RoomWire } from "@fly/net";
-import type { GlyphSet, Hit, HitMap, MenuItem } from "@fly/ui";
+import type { GlyphSet, Hit, HitMap } from "@fly/ui";
 import type { BrainMeter } from "../../brain/meter.ts";
 import type { Frame } from "../../display.ts";
 import type { Life } from "../../life.ts";
@@ -49,8 +50,8 @@ export interface Shell {
   /** Optional host semantics; called only when menu state changes. */
   menuChanged?(): void;
   readonly settings: Settings;
-  syncActions?(): MenuItem[];
-  syncPanel?(): MenuItem[] | null;
+  readonly syncLabel?: string;
+  syncView?(): SyncView;
   syncAction?(id: string): boolean;
   readonly brain: BrainDriver;
   readonly meter: BrainMeter;

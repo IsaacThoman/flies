@@ -97,7 +97,7 @@ test("a short landscape viewer keeps notebook links and removal apart, and a lin
   }
   const screen = new AlbumScreen(new Kit(layer, make), {
     shape, notebook, journal, glyphs: null, notebookAlbum: "fly", canSavePictures: true, canSharePictures: false,
-    notebookFlyName: () => "Clover", openNotebookEntry: () => {}, attachPicture: async () => false, back: () => {},
+    notebookFlyName: () => "Clover", openNotebookEntry: () => {}, attachPicture: async () => false, back: () => {}, openPhotoMode: () => {},
   });
   screen.enter();
   screen.start(photo.id);

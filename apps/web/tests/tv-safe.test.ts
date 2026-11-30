@@ -197,7 +197,7 @@ test("TV Album grid and print keep their quads inside title safe", async () => {
   assert.ok(print);
   const album = new AlbumScreen(kit, {
     shape: frame, notebook, journal, glyphs: "remote", notebookAlbum: "fly",
-    canSavePictures: true, canSharePictures: false, notebookFlyName: () => "Clover",
+    canSavePictures: true, canSharePictures: false, notebookFlyName: () => "Clover", openPhotoMode: noop,
     openNotebookEntry: noop, attachPicture: async () => false, back: noop,
   });
   album.enter();

@@ -1,10 +1,11 @@
-import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, SIZE, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
+import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
 import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
 import { CATALOG } from "../../notebook/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
+import { observationSlots } from "../../notebook/notebook.ts";
 import type { Notebook, PictureRef } from "../../notebook/notebook.ts";
 import { placeInfo } from "../../places/catalog.ts";
 import { STRINGS } from "../strings.ts";
@@ -30,6 +31,7 @@ export interface NotebookHost {
   readonly glyphs: unknown;
   notebookFlyName(id: string): string;
   notebookPicture(ref: PictureRef, findAlbum: boolean): Promise<NotebookPicture | null>;
+  notebookTry?(entry: NotebookEntry): { label: string; run: () => void } | undefined;
   openAlbum(photoId?: string, reference?: NotebookPicture): void;
   back(): void;
 }
@@ -124,6 +126,7 @@ export class NotebookScreen implements Screen {
   readonly #detail: NotebookDetail;
   readonly #scrim: Scrim;
   readonly #sheet: Group;
+  readonly #header: Glass;
   readonly #title: Card;
   readonly #total: Card;
   readonly #book: BookSpread;
@@ -159,16 +162,16 @@ export class NotebookScreen implements Screen {
     this.#scrim = kit.layer.add(new Scrim(0.04, 0.12, 0.19, 0.28), this.surface.content);
     this.#sheet = kit.layer.add(new Group(), this.surface.content);
     this.#sheet.originX = 0.5;
+    this.#header = kit.layer.add(new Glass(), this.#sheet);
+    this.#header.radius = RADIUS.control;
     this.#title = kit.layer.card("notebook:title", 142, 36, (g, w, h) => {
       const heading = { size: w < 96 ? TYPE.label : w < 132 ? TYPE.emphasis : TYPE.heading, width: w - 4 };
-      write(g, STRINGS.home.notebook, 1, h / 2 + 1.5, { ...heading, color: "#18334f" });
-      write(g, STRINGS.home.notebook, 0, h / 2, { ...heading, color: "#fbfdff" });
+      write(g, STRINGS.home.notebook, 0, h / 2, heading);
     }, this.#sheet);
     this.#title.hittable = false;
     this.#total = kit.layer.card("notebook:total", 96, 36, (g, w, h) => {
       const summary = { size: TYPE.min, align: "right" as const, width: w };
-      write(g, this.#totalLabel, w, h / 2 + 1, { ...summary, color: "#18334f" });
-      write(g, this.#totalLabel, w - 1, h / 2, { ...summary, color: "#fbfdff" });
+      write(g, this.#totalLabel, w - 1, h / 2, { ...summary, ink: "soft" });
     }, this.#sheet);
     this.#total.hittable = false;
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
@@ -182,7 +185,7 @@ export class NotebookScreen implements Screen {
     this.#stampsTitle = this.#heading("stamps", WORDS.stamps);
     this.#emptyToday = this.#heading("empty", WORDS.emptyToday, TYPE.min);
     this.#stamps = this.#makeStamps(2);
-    this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album }, this.#sheet);
+    this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album, labelSize: TYPE.caption }, this.#sheet);
     this.#album.semantic = { name: STRINGS.home.album };
     this.#album.onActivate = () => host.openAlbum();
     for (let i = 0; i < 3; i++) {
@@ -257,11 +260,12 @@ export class NotebookScreen implements Screen {
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     this.#scrim.opacity = side ? 0.18 : 0.34;
     this.#sheet.place(x, y, w, h + header);
-    this.#back.place(0, 0, 36, 36);
-    const albumWidth = w < 320 ? 44 : 146;
+    this.#header.place(0, -4, w, 44);
+    this.#back.place(5, 0, 36, 36);
+    const albumWidth = w < 380 ? 44 : 138;
     this.#album.icon = "home-album";
-    this.#album.label = w < 320 ? "" : STRINGS.home.album;
-    this.#album.place(w - albumWidth, 0, albumWidth, SIZE.target);
+    this.#album.label = w < 380 ? "" : STRINGS.home.album;
+    this.#album.place(w - albumWidth - 5, 0, albumWidth, 36);
     const totalWidth = w < 320 ? 74 : 96;
     const totalX = w - albumWidth - totalWidth - 9;
     const titleWidth = Math.max(80, Math.min(142, totalX - 48));
@@ -535,10 +539,13 @@ export class NotebookScreen implements Screen {
     if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
     this.#detail.show(grant ? {
       title: entry.name, icon: entryIcon(entry), stars: grant[4]?.[1],
+      slots: observationSlots(this.#host.notebook.state, entry.id),
       facts: [notebookDate(grant[0]), placeInfo(grant[2]).name, this.#host.notebookFlyName(grant[1])],
     } : {
       title: WORDS.unseen, icon: entryIcon(entry), silhouette: true, note: entry.hint,
+      action: this.#host.notebookTry?.(entry),
     }, this.surface.showingFocus);
+    this.surface.showFocus(false);
     if (!grant) return;
     this.#detailPicture(entry.id);
     for (const ref of entryPictures(grant, this.#host.notebookAlbum)) this.#request(ref, grant[4]?.[0] === ref[1]);
@@ -557,6 +564,7 @@ export class NotebookScreen implements Screen {
       title: stamp.name, icon: stamp.icon, stamp: stamp.earned,
       note: stamp.rule,
     }, this.surface.showingFocus);
+    this.surface.showFocus(false);
   }
 }
 

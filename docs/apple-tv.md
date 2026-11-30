@@ -57,7 +57,7 @@ back](#reading-pixels-back). 2D canvas drawing goes into the same stream, so a `
 sees earlier drawing commands before its upload.
 
 WebGL's default framebuffer is 640×480 during the world pass. The host scales it with
-nearest-neighbour sampling into a 1280×720 `CAEAGLLayer` drawable, where the game composites
+linear filtering into a 1280×720 `CAEAGLLayer` drawable, where the game composites
 the menus and HUD. In legacy mode the game draws both into the 640×480 drawable. The layer
 fills the screen by default.
 
