@@ -15,6 +15,7 @@ import { saveStore } from "./save-store.ts";
 import { Page } from "./page.ts";
 import { Quality, Warmth } from "./quality.ts";
 import { loadingLayout } from "./ui/layout.ts";
+import { loadFonts } from "./ui/fonts.ts";
 import { Gallery } from "./ui/gallery.ts";
 import { drawFailure } from "./ui/loading.ts";
 import { drawWordmark } from "./ui/wordmark.ts";
@@ -131,8 +132,14 @@ function start() {
   }
 }
 
-if (saveStore.native) void saveStore.open().then(start);
-else start();
+// The interface's type first (ui/fonts.ts); a face arriving late has every card drawn again in it.
+const fonts = loadFonts(() => {
+  const game = (globalThis as { __fly?: Game }).__fly;
+  if (!game) return;
+  for (const image of game.ui.atlas.images) image.dirty = true;
+  game.overlay.dirty = true;
+});
+void Promise.all([fonts, saveStore.native ? saveStore.open() : null]).then(start);
 
 /** No WebGL 2 (or it couldn't start): the failure, drawn in 2D on the same canvas at the screen's shape, and a reload to try again. */
 function cannotDraw(error: unknown) {

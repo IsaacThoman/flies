@@ -77,8 +77,8 @@ export const TYPE = {
 } as const;
 export type TypeSize = keyof typeof TYPE;
 
-/** Rounded and friendly, with fallbacks the Apple TV and every browser have. */
-export const FACE = '"Arial Rounded MT Bold", "Nunito", "Varela Round", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
+/** Rounded and friendly: Nunito, which the game bundles (apps/web/src/ui/fonts.ts), with fallbacks for what it lacks. */
+export const FACE = '"Nunito", "Arial Rounded MT Bold", "Varela Round", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
 export const typeface = (size: number, weight = 700) => `${weight} ${Math.round(size * 100) / 100}px ${FACE}`;
 
 /** Spacing: generous on a television, never cramped on a phone. */

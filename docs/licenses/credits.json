@@ -9,6 +9,6 @@
   },
   {
     "heading": "Fonts and Apple Weather",
-    "body": "No font files are bundled or downloaded. The app uses fonts already available on your device and system fallbacks.\n\nWhere WeatherKit is enabled on Apple TV, weather comes from Apple Weather. Conditions are transformed into the game’s weather and lighting. The service’s current legal attribution and data-source URL appear in About when supplied by WeatherKit. No Apple weather data is bundled. https://weatherkit.apple.com/legal-attribution.html"
+    "body": "The interface's type is Nunito, Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito), bundled in two weights (regular and bold) cut down to Latin letters and punctuation, under the SIL Open Font License 1.1, whose text is below. Anything it lacks falls back to the fonts on your device.\n\nWhere WeatherKit is enabled on Apple TV, weather comes from Apple Weather. Conditions are transformed into the game’s weather and lighting. The service’s current legal attribution and data-source URL appear in About when supplied by WeatherKit. No Apple weather data is bundled. https://weatherkit.apple.com/legal-attribution.html"
   }
 ]
