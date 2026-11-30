@@ -163,6 +163,8 @@ const SWIPE_UP = DRAG_UP / 2;
  */
 const HUNGRY = 0.85;
 const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
+/** The Ring's food slot, which the arrival opens it on. */
+const FOOD_SLOT = slotOf("feed");
 /** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
 const RING_ABOVE = 140;
 /** Away at least this long (ms), the fly is welcomed back. */
@@ -3223,7 +3225,7 @@ export class Game implements Shell {
   #offerSugar() {
     this.#offered = true;
     this.#latestBefore = this.notebook.latest;
-    this.#takeSlot(slotOf("feed"));
+    this.#takeSlot(FOOD_SLOT);
     const sugar = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === "sugar");
     this.#holdKind(Math.max(0, sugar));
     this.hands.release();
@@ -3282,7 +3284,7 @@ export class Game implements Shell {
           at[1] = height - this.shape.safe.bottom - SPACE.lg;
         }
       } else if (a?.step === "offer" && this.ring.isOpen) {
-        const b = this.ring.bubbles[slotOf("feed")].root;
+        const b = this.ring.bubbles[FOOD_SLOT].root;
         icon = glyph;
         at[0] = b.x + b.w * 0.7;
         at[1] = b.y + b.h * 0.35;

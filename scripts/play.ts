@@ -327,7 +327,7 @@ export async function targetOf(page: Page, kind: string, index?: number, dial?: 
       if (kind.startsWith("kit:")) {
         const id = kind.slice(4);
         const wanted = id === "in-hand" && index === null ? game.hud.inHand.index : index;
-        const owner = game.ring.isOpen && game.nav.current === "play" ? "ring" : game.nav.current;
+        const owner = game.nameCard.isOpen ? "name" : game.ring.isOpen && game.nav.current === "play" ? "ring" : game.nav.current;
         const { ui } = game;
         // Run the hit test where the tap will land after the widget moves.
         function settled(card: import("@fly/ui").Quad) {
