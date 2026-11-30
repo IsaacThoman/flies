@@ -22,24 +22,25 @@ a tap on the check) keeps it; the pencil, or a tap on the name, types
 another (the Apple TV's keyboard, a browser's keys, a phone's keyboard).
 Back keeps the name shown. Named before the brain is awake (in a browser on
 a slow connection), the world waits, calm, with the download pill; any press
-goes into Play to look round. Once the brain runs, Play begins, and a moment
-later the Ring opens by itself on sugar, beside the fly (below it on a tall
+goes into Play to look round. Once the brain runs, Play begins and the name
+lands on the badge with a little burst of sparkle. A moment later the Ring
+opens by itself on sugar, beside the fly and clear of it (below it on a tall
 screen), with the button that takes it shown over the sugar (the remote's
 clickpad lit, Enter, A, a tap, or a mouse's button lit). That one press drops
-the sugar at the fly's mouth, and the camera eases round to the fly's face.
+the sugar at the fly's mouth, and the camera eases round to its side. Closing
+the Ring is fine: the hand holds sugar, and its button shows at the hand
+until the fly has food, and again if ten seconds pass without a meal. Taking
+something else from it is the player going their own way, and the arrival
+ends there.
+
 Whenever its brain makes it eat, its first notebook entry is that meal,
-shown before any other sighting since the launch; then the way Home is shown
-once: the Home button glows for a pointer, or a small card at the top pairs
-Back's button with Home's icon. The next time Home opens, the Notebook's
-tile glows once. Other prints, and the Ring's own button, wait 15 seconds
-after that. The corner pictures stay away until the arrival is over. Closing the Ring is fine: the hand holds sugar, and its button shows at the
-hand until the fly has food, and again if ten seconds pass without a meal.
-Taking something else from it is the player going their own way, and the
-arrival ends there. As Play begins, the name lands on the badge with a little
-burst of sparkle. The meal's print waits until the fly has been eating for a
-moment, so it is seen eating first; the corner pictures come back six seconds
-after the way Home, and the picture of what's held beside the hand after the
-quiet.
+shown before any other sighting since the launch, once the fly has been
+eating for a moment. Then the way Home is shown once: the Home button glows
+for a pointer, or a small card at the top pairs Back's button with Home's
+icon. The next time Home opens, the Notebook's tile glows once. The corner
+pictures stay away during the arrival and come back six seconds after; other
+prints, the Ring's own button and the picture of what's held beside the hand
+wait 15 seconds.
 
 A fly that is more than a day old, or has eaten in the notebook, has
 arrived: existing players never see this. A fly met before names were
