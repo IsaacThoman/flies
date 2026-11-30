@@ -233,7 +233,7 @@ export class Game implements Shell {
   /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
   readonly ui = new UiLayer(pageCanvas);
   readonly #uiKit = new Kit(this.ui, pageCanvas);
-  readonly #notebookRewards = new NotebookRewards(this.#uiKit);
+  readonly #notebookRewards = new NotebookRewards(this.#uiKit, saveStore.legacy);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   #notebookScreen: NotebookScreen | null = null;
   #placesScreen: PlacesScreen | null = null;
@@ -1320,7 +1320,8 @@ export class Game implements Shell {
       if (layout.side) room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
       if (layout.portrait) {
         room.across = 0;
-        room.low = 2 * (layout.y * 0.50 / this.shape.design.height) - 1;
+        const sky = this.shape.safe.top;
+        room.low = 2 * ((sky + (layout.y - sky) * 0.68) / this.shape.design.height) - 1;
       }
     }
     const play = playRoom(this.shape);

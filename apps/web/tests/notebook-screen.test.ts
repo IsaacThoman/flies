@@ -136,3 +136,25 @@ test("live grants queue a print, stamp and unlock once and wait through Watch", 
   rewards.update(1 / 60, true, TV_FRAME, fly);
   assert.equal(rewards.showing, "stamp");
 });
+
+test("an earned postcard waits for its first reveal across launches", () => {
+  const saved = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => { saved.set(key, value); },
+  };
+  const kit = new Kit(new UiLayer(notebookCanvas), notebookCanvas);
+  const first = new NotebookRewards(kit, store);
+  const notebook = new Notebook(store, "seed");
+  first.watch(notebook);
+  for (const { id } of CATALOG.filter((entry) => entry.rarity !== "rare").slice(0, 7)) notebook.grant(id, 1, "fly", "picnic");
+  assert.ok(notebook.isUnlocked("kitchen"));
+
+  const reopened = new NotebookRewards(kit, store);
+  reopened.watch(new Notebook(store, "seed"));
+  assert.ok(reopened.takePlaceReveal("kitchen"));
+  assert.equal(reopened.takePlaceReveal("kitchen"), false);
+  const again = new NotebookRewards(kit, store);
+  again.watch(new Notebook(store, "seed"));
+  assert.equal(again.takePlaceReveal("kitchen"), false);
+});

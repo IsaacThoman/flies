@@ -52,6 +52,16 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(values.shots, `${name}.png`) });
 }
 
+async function tvLayout(page: Page) {
+  await page.evaluate(async (displayModule) => {
+    const { TV_FRAME } = await import(displayModule);
+    const { display, stage } = (globalThis as unknown as { __fly: Game }).__fly;
+    display.frame = TV_FRAME;
+    stage.resize(TV_FRAME);
+    display.version++;
+  }, "/src/display.ts");
+}
+
 let opened: Awaited<ReturnType<typeof openGame>> | undefined;
 try {
   if (values.shots) await mkdir(values.shots, { recursive: true });
@@ -59,13 +69,7 @@ try {
   const { page, browser } = opened;
   await waitFor(page, "screen=title,brain=running", 240_000);
   console.log("Opening Places and checking the locked kitchen");
-  if (values.shots) await page.evaluate(async (displayModule) => {
-    const { TV_FRAME } = await import(displayModule);
-    const { display, stage } = (globalThis as unknown as { __fly: Game }).__fly;
-    display.frame = TV_FRAME;
-    stage.resize(TV_FRAME);
-    display.version++;
-  }, "/src/display.ts");
+  if (values.shots) await tvLayout(page);
   await toPlaces(page);
   await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:7");
   await shot(page, "tv-locked");
@@ -96,6 +100,13 @@ try {
   }, ordinary[6]);
   assert.deepEqual(after, { count: 7, unlocked: true });
   await waitFor(page, "placesLocked~^windowsill:14");
+  if (values.shots) {
+    await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.ui.quads.some(
+      (q) => (q as Card).image?.name === "places:places:kitchen:pocket",
+    ));
+    await waitForGameTime(page, 0.1);
+    await page.screenshot({ path: path.join(values.shots, "places-opening.png") });
+  }
   await shot(page, "tv-unlocked");
   await page.keyboard.press("Enter");
   await waitFor(page, "placesDetail=kitchen,placesFocus=places:travel");
@@ -140,6 +151,7 @@ try {
   await page.reload();
   await waitFor(page, "screen=title,place=kitchen,home=kitchen", 120_000);
   if (values.shots) {
+    await tvLayout(page);
     await page.evaluate(() => {
       const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
       for (const id of ["windowsill", "greenhouse", "lab", "restaurant"]) notebook.unlock(id);

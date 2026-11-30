@@ -96,6 +96,8 @@ export const STRINGS = {
     goHome: "Go home",
     makeHome: "Make home",
     travel: "Travel",
+    opensAt: "Opens at",
+    count: (count: number) => `${count} sightings`,
     sightings: (count: number) => `Opens at ${count} sightings`,
   },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },

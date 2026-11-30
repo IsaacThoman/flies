@@ -1,4 +1,4 @@
-import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, Scrim, Sparkle, Surface, Target, TYPE, Widget, press, slideIn, slideOut, write } from "@fly/ui";
+import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, Scrim, Sparkle, Surface, Target, TYPE, Widget, measure, press, slideIn, slideOut, write } from "@fly/ui";
 import type { Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -35,11 +35,19 @@ function paper(g: CanvasRenderingContext2D, w: number, h: number, top: string, b
   const fill = g.createLinearGradient(0, 0, 0, h);
   fill.addColorStop(0, top);
   fill.addColorStop(1, bottom);
+  g.fillStyle = "rgba(26,64,81,0.24)";
+  g.beginPath();
+  g.roundRect(1, 2, w - 2, h - 2, 10);
+  g.fill();
   g.fillStyle = fill;
   g.beginPath();
-  g.roundRect(1, 1, w - 2, h - 2, 10);
+  g.roundRect(1, 1, w - 2, h - 3, 10);
   g.fill();
-  g.strokeStyle = "rgba(63, 104, 119, 0.38)";
+  g.strokeStyle = "rgba(70,131,151,0.42)";
+  g.stroke();
+  g.beginPath();
+  g.roundRect(2, 2, w - 4, h - 5, 9);
+  g.strokeStyle = "rgba(255,255,255,0.65)";
   g.stroke();
 }
 
@@ -97,23 +105,35 @@ function envelope(g: CanvasRenderingContext2D, w: number, h: number, state: Plac
   g.arc(cx, cy, stamp / 2, 0, Math.PI * 2);
   g.fillStyle = state.colour;
   g.fill();
+  const wax = g.createLinearGradient(0, cy - stamp / 2, 0, cy + stamp / 2);
+  wax.addColorStop(0, "rgba(255,255,255,0.52)");
+  wax.addColorStop(0.52, "rgba(255,255,255,0)");
+  wax.addColorStop(1, "rgba(29,34,54,0.30)");
+  g.fillStyle = wax;
+  g.fill();
   g.strokeStyle = "rgba(255,255,255,0.68)";
   g.beginPath();
   g.arc(cx, cy, stamp / 2 - 3, 0, Math.PI * 2);
   g.stroke();
   write(g, state.name, cx, Math.max(13, h * 0.20), { size: w < 180 ? TYPE.min : TYPE.label, align: "center", width: w - 12 });
-  write(g, WORDS.sightings(state.locked), cx, h * 0.84, { size: TYPE.min, align: "center", width: w - 12, ink: "soft" });
+  const target = { size: TYPE.min, align: "center" as const, width: w - 12, ink: "soft" as const };
+  const line = WORDS.sightings(state.locked);
+  const compact = measure(g, line, TYPE.min) > target.width;
+  if (compact && h >= 110) write(g, WORDS.opensAt, cx, h * 0.77, target);
+  write(g, compact ? WORDS.count(state.locked) : line, cx, h * (compact && h >= 110 ? 0.90 : 0.84), target);
 }
 
 class Postcard extends Widget {
   readonly #picture: Card;
   readonly #window: Group;
+  readonly #underlay: Group;
   readonly #badge: Card;
   readonly #badgeIcon;
   readonly #scenery;
   readonly #target: Target;
   #sparkle?: Sparkle;
   #pocket?: Card;
+  #openEnvelope?: Card;
   #revealing = 0;
   readonly #preview: boolean;
   #state: PlaceCardState;
@@ -125,6 +145,7 @@ class Postcard extends Widget {
     this.#preview = !focusable;
     this.#window = this.layer.add(new Group(), this.root);
     this.#window.clipChildren = true;
+    this.#underlay = this.layer.add(new Group(), this.#window);
     this.#picture = this.card("print", 1, 1, (g, w, h) => {
       if (this.#state.locked) envelope(g, w, h, this.#state);
       else artwork(g, w, h, this.#state, this.image);
@@ -165,7 +186,20 @@ class Postcard extends Widget {
   reveal() {
     this.#revealing = MOTION.rise * 2;
     const w = this.root.w;
-    const h = this.root.h * 0.35;
+    const h = this.root.h * 0.57;
+    this.#openEnvelope = this.card("open-envelope", w, this.root.h, (g, w, h) => {
+      paper(g, w, h, "#dbecef", "#f0f8fa");
+      g.fillStyle = "#f4fafb";
+      g.strokeStyle = "#bdd2d7";
+      g.beginPath();
+      g.moveTo(1, h * 0.47);
+      g.lineTo(w / 2, 4);
+      g.lineTo(w - 1, h * 0.47);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }, this.#underlay);
+    this.#openEnvelope.hittable = false;
     this.#pocket = this.card("pocket", w, h, (g, w, h) => {
       paper(g, w, h, "#f9fcfc", "#e0eef2");
       g.strokeStyle = "#b8d0d6";
@@ -177,7 +211,7 @@ class Postcard extends Widget {
     }, this.#window);
     this.#pocket.hittable = false;
     this.#pocket.place(0, this.root.h - h, w, h);
-    slideIn(this.#picture, 0, h * 0.78);
+    slideIn(this.#picture, 0, h);
     this.#sparkle ??= new Sparkle(this.kit, this.root, 6);
     this.#sparkle.burst(w / 2, this.root.h / 2, Math.min(42, this.root.h / 4));
   }
@@ -188,10 +222,12 @@ class Postcard extends Widget {
     this.#revealing -= dt;
     if (was > MOTION.rise * 1.5 && this.#revealing <= MOTION.rise * 1.5 && this.#pocket) {
       slideOut(this.#pocket, 0, this.#pocket.h * 0.65);
+      if (this.#openEnvelope) slideOut(this.#openEnvelope, 0, this.#pocket.h * 0.65);
     }
     if (this.#revealing > 0) return;
     if (this.#pocket) this.layer.remove(this.#pocket);
-    this.#pocket = undefined;
+    if (this.#openEnvelope) this.layer.remove(this.#openEnvelope);
+    this.#pocket = this.#openEnvelope = undefined;
     this.#sparkle?.clear();
   }
 
@@ -331,6 +367,7 @@ export class PlacesScreen implements Screen {
     this.#layout = next;
     const { x, y, w, h } = next;
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
+    this.#scrim.opacity = next.side ? 0.14 : 0.26;
     this.#shade.place(0, 0, frame.design.width, frame.design.height);
     this.#shadeTarget.place(0, 0, frame.design.width, frame.design.height);
     this.#sheet.place(x, y, w, h);
@@ -377,7 +414,7 @@ export class PlacesScreen implements Screen {
     m.scale.tune(MOTION.grow, 0.83).snap(Math.min(cell.w / detail.w, cell.h / detail.h)).to(1);
     slideIn(detail, x - detail.x - detail.w / 2, y - detail.y - detail.h / 2, MOTION.grow);
     this.#shade.motion().opacity.snap(0).to(PREVIEW_SHADE);
-    this.#sheet.motion().opacity.to(0.23);
+    this.#sheet.motion().opacity.to(0.08);
     cell.motion().opacity.to(0);
     this.surface.ring.motion().opacity.to(0);
     this.#preview.focusOn(this.#travel.root.visible ? this.#travel : this.#makeHome.root.visible ? this.#makeHome : this.#close);

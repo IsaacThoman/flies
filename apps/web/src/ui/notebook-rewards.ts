@@ -5,10 +5,13 @@ import { ENTRY_BY_ID } from "../notebook/catalog.ts";
 import type { Notebook, NotebookReward } from "../notebook/notebook.ts";
 import type { PlaceId } from "../places/catalog.ts";
 import { isPlaceId, placeInfo } from "../places/catalog.ts";
+import { read, write as keep } from "../settings.ts";
+import type { Storage } from "../settings.ts";
 import { entryIcon, notebookStamps } from "./screens/notebook-model.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.notebook;
+const PLACE_REVEALS = "flies.place-reveals";
 const INSET = 24;
 const WIDTH = 152;
 const HEIGHT = 128;
@@ -57,6 +60,7 @@ function clearsFly(x: number, y: number, fly: RewardView) {
 
 export class NotebookRewards {
   readonly #kit: Kit;
+  readonly #store: Storage | null;
   readonly #queue: NotebookReward[] = [];
   readonly #placeReveals = new Set<PlaceId>();
   #unsubscribe?: () => void;
@@ -78,7 +82,10 @@ export class NotebookRewards {
   #corner: Corner | null = null;
   #elapsed = 0;
 
-  constructor(kit: Kit) { this.#kit = kit; }
+  constructor(kit: Kit, store: Storage | null = null) {
+    this.#kit = kit;
+    this.#store = store;
+  }
 
   get pending() { return this.#queue.length > 0 || this.#active !== null; }
   get showing() { return this.#root?.visible ? this.#active?.kind ?? "" : ""; }
@@ -88,17 +95,32 @@ export class NotebookRewards {
     if (this.#notebook?.state.seed !== notebook.state.seed) {
       this.#queue.length = 0;
       this.#placeReveals.clear();
+      const kept = read(this.#store, PLACE_REVEALS);
+      if (kept?.seed === notebook.state.seed && Array.isArray(kept.places)) {
+        for (const id of kept.places) if (isPlaceId(id) && notebook.isUnlocked(id)) this.#placeReveals.add(id);
+      }
       this.#active = null;
       if (this.#root) this.#root.visible = false;
     }
     this.#notebook = notebook;
     this.#unsubscribe = notebook.onReward((reward) => {
       this.#queue.push(reward);
-      if (reward.kind === "unlock" && isPlaceId(reward.id)) this.#placeReveals.add(reward.id);
+      if (reward.kind === "unlock" && isPlaceId(reward.id)) {
+        this.#placeReveals.add(reward.id);
+        this.#savePlaceReveals();
+      }
     });
   }
 
-  takePlaceReveal(place: PlaceId) { return this.#placeReveals.delete(place); }
+  takePlaceReveal(place: PlaceId) {
+    if (!this.#placeReveals.delete(place)) return false;
+    this.#savePlaceReveals();
+    return true;
+  }
+
+  #savePlaceReveals() {
+    keep(this.#store, PLACE_REVEALS, { seed: this.#notebook?.state.seed, places: [...this.#placeReveals] });
+  }
 
   update(dt: number, playing: boolean, frame: Frame, fly: RewardView) {
     if (!this.pending) return;

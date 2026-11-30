@@ -31,7 +31,7 @@ export function placesLayout(frame: Frame) {
   const w = Math.max(1, Math.min(portrait ? 364 : side ? Math.min(570, safe.w - 186) : 736, safe.w - 2 * margin));
   const columns = portrait ? 1 : short || w < 490 ? 2 : 3;
   const rows = short ? 1 : 2;
-  const h = Math.max(1, Math.min(portrait ? 460 : 394, safe.h - 2 * margin));
+  const h = Math.max(1, Math.min(portrait ? 438 : 394, safe.h - 2 * margin));
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - margin : (safe.h - h) / 2);
   return { x, y, w, h, columns, rows, side, portrait };
