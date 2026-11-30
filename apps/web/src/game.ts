@@ -806,7 +806,7 @@ export class Game implements Shell {
       if (this.builder.moving) this.#buildResult(this.builder.removeHeld());
       else this.#removing = !this.#removing;
     };
-    build.onChoose = () => this.#browseBuild();
+    build.onChoose = () => this.#browseBuild(true);
     build.undo.onActivate = () => this.#buildHistory(true);
     build.redo.onActivate = () => this.#buildHistory(false);
     build.away.action.onActivate = () => {
@@ -1577,14 +1577,15 @@ export class Game implements Shell {
     if (undo && done) this.#learn("build-undo");
   }
 
-  #prepareBuildChoice() {
+  /** `learn`: this is a new choice (not a held key's repeat, nor a drag going on), so it counts towards the hint's second use. */
+  #prepareBuildChoice(learn = true) {
     this.builder.cancelMove();
     this.#removing = false;
-    this.#learn("build-choose");
+    if (learn) this.#learn("build-choose");
   }
 
-  #browseBuild() {
-    this.#prepareBuildChoice();
+  #browseBuild(learn: boolean) {
+    this.#prepareBuildChoice(learn);
     this.#aim.active = this.#buildHover = false;
   }
 
@@ -1592,7 +1593,7 @@ export class Game implements Shell {
     if (button === "left" || button === "right") {
       const direction = button === "left" ? -1 : 1;
       if (repeat && this.time < this.#nextBuildGroupAt) return;
-      this.#prepareBuildChoice();
+      this.#prepareBuildChoice(!repeat);
       this.#buildHover = true;
       this.#nextBuildGroupAt = this.time + 0.32;
       if (repeat) this.buildPalette.stepGroup(direction);
@@ -4245,7 +4246,8 @@ export class Game implements Shell {
     }
     if (g.type === "wheel") {
       if (hit?.kind === "build-tray" || id === "palette") {
-        this.#browseBuild();
+        // A wheel or a trackpad sends a stream of these for one scroll: they don't count as choosing.
+        this.#browseBuild(false);
         palette.step(g.dx + g.dy >= 0 ? 1 : -1);
       } else this.#zoomCamera(Math.exp(g.dy * NOTCH_ZOOM / 1000));
       return;
@@ -4278,12 +4280,13 @@ export class Game implements Shell {
         // The work area can be diagonal from the selected piece after reframing.
         const browsing = grip.kind === "palette" && across > 2 * up && up < 24;
         if (browsing && across < BUILD_BROWSE_STEP) return;
+        const started = !grip.dragging;
         grip.dragging = true;
         if (browsing) grip.kind = "browse";
         if (grip.kind === "browse") {
-          this.#browseBuild();
+          this.#browseBuild(started);
         } else if (grip.kind === "palette") {
-          this.#prepareBuildChoice();
+          this.#prepareBuildChoice(started);
           palette.choose(grip.index);
         } else if (grip.piece && !this.builder.pickUp(this.builder.pieces.indexOf(grip.piece))) {
           this.#cancelBuildDrag();
@@ -4319,7 +4322,7 @@ export class Game implements Shell {
       palette.surface.point(p);
       this.#buildGesture = null;
       if (p.tap && grip.kind === "palette" && id === "palette") {
-        this.#browseBuild();
+        this.#browseBuild(true);
       } else if (grip.kind === "browse") {
         return;
       } else if (grip.dragging && this.builder.moving && id === "bin") {
@@ -4370,6 +4373,7 @@ export class Game implements Shell {
         this.director.held = held;
       },
       home: () => this.#home(),
+      recentresOnWorld: () => this.nav.current !== "photo",
     };
   }
 

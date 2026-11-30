@@ -41,6 +41,7 @@ function cameraTarget(director: CameraDirector): PlayTarget {
       director.held = held;
     },
     home: () => director.home(),
+    recentresOnWorld: () => true,
   };
 }
 

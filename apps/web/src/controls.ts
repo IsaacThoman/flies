@@ -52,6 +52,8 @@ export interface PlayTarget {
   holdCamera(held: boolean): void;
   /** Back to Follow's distance and height, on the same side of the fly. */
   home(): void;
+  /** A double click or tap on the world goes back to Follow too (not in the viewfinder, where each tap is a shot). */
+  recentresOnWorld(): boolean;
 }
 
 /** A drag the screen's width turns the camera this far round the fly (radians), and one its height this far up. */
@@ -190,14 +192,14 @@ export class PlayControls {
           target.hud("up", g.x, g.y, hit, g.tap && grip.valid && grip.swiped === 0 && sameTarget(grip.hit, hit));
         } else if (grip.kind === "press") {
           // A double click or tap on the table is the same as in the air: its first click used the tool, its second goes back to Follow.
-          if (g.double) target.home();
+          if (g.double && target.recentresOnWorld()) target.home();
           else if (g.tap && target.tool() === "once" && !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
           if (!mouse) target.unaim();
         } else if (grip.kind === "tool") {
-          if (g.double) target.home();
+          if (g.double && target.recentresOnWorld()) target.home();
           if (!mouse) target.unaim();
         } else if (grip.kind === "place") {
-          if (g.double) target.home();
+          if (g.double && target.recentresOnWorld()) target.home();
           else if (g.tap && !target.hudAt(g.x, g.y)) target.use();
           if (!mouse) target.unaim();
         } else if (grip.kind === "turn") {
