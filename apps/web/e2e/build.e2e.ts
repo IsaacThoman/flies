@@ -147,19 +147,27 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   await waitFor(page, "ringOpen=true");
   await tap("slot-build");
   await waitFor(page, "buildMode=on,ringOpen=false");
-  // Use the same surface and viewpoint on each device. Keep the real fly
-  // clear of the two cells but in the work area that the camera maintains.
-  await setDown(page, -8, -195, 0);
+  // Use the same fly position and work area on each device. The remote
+  // scenario exercises the live fly walking across the placed pieces.
   await page.evaluate(() => {
-    const { director } = (globalThis as unknown as { __fly: Game }).__fly;
+    const { director, life } = (globalThis as unknown as { __fly: Game }).__fly;
+    life.setDown(-8, -195, 0);
+    life.step = () => {};
     director.recentreBuild({ x: -40, y: 0, z: -175 });
     director.turnBy(-director.yaw, 0);
   });
   await waitForGameTime(page, 1.5);
-  await setDown(page, -8, -195, 0);
   const landing = await worldPoint(page, -40, -175);
   const destination = await worldPoint(page, -25, -175);
-  for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
+  const room = await page.evaluate(() => {
+    const { director, shape } = (globalThis as unknown as { __fly: Game }).__fly;
+    const { x, y, w, h } = director.framing.window;
+    const { width, height } = shape.design;
+    return { left: x / width, right: (x + w) / width, top: y / height, bottom: (y + h) / height };
+  });
+  for (const [x, y] of [landing, destination]) {
+    assert.ok(x > room.left && x < room.right && y > room.top && y < room.bottom, `visible work cell ${x}, ${y}`);
+  }
   if (fingers) {
     await tap("group-nature");
     await waitFor(page, "buildKind=crumb");

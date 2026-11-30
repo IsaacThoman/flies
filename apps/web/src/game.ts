@@ -207,6 +207,7 @@ const SWITCH_FLY_HOLD = 0.55;
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
 const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
+const BUILD_BROWSE_STEP = 26;
 /** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
 const RING_ABOVE = 140;
 /** Away at least this long (ms), the fly is welcomed back. */
@@ -4269,10 +4270,13 @@ export class Game implements Shell {
     if (g.type === "drag") {
       if (grip.kind === "ui" || (!g.far && !grip.dragging)) return;
       if (!grip.dragging) {
-        grip.dragging = true;
         const across = Math.abs(g.x - grip.x) * shape.design.width;
         const up = Math.abs(g.y - grip.y) * shape.design.height;
-        if (grip.kind === "palette" && across > up && up < 24) grip.kind = "browse";
+        // The work area can be diagonal from the selected piece after reframing.
+        const browsing = grip.kind === "palette" && across > 2 * up && up < 24;
+        if (browsing && across < BUILD_BROWSE_STEP) return;
+        grip.dragging = true;
+        if (browsing) grip.kind = "browse";
         if (grip.kind === "browse") {
           this.#browseBuild();
         } else if (grip.kind === "palette") {
@@ -4285,7 +4289,7 @@ export class Game implements Shell {
       }
       if (grip.kind === "browse") {
         const dx = (g.x - grip.x) * shape.design.width;
-        if (Math.abs(dx) >= 26) {
+        if (Math.abs(dx) >= BUILD_BROWSE_STEP) {
           palette.step(dx < 0 ? 1 : -1, false);
           grip.x = g.x;
         }
