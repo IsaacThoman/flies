@@ -216,6 +216,8 @@ export class HomeScreen extends KitScreen {
         return "journal";
       case "places":
         return "places";
+      case "lessons":
+        return "lessons";
       case "settings":
         return "settings";
       case "visit":

@@ -118,6 +118,10 @@ import { notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
 import { PlacesScreen } from "./ui/screens/places.ts";
+import { LessonsScreen } from "./ui/screens/lessons.ts";
+import { lessonsLayout } from "./ui/screens/lessons-model.ts";
+import { LESSONS_UNLOCK } from "./lessons/catalog.ts";
+import type { LessonKind } from "./lessons/catalog.ts";
 import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
 import { JournalScreen } from "./ui/screens/journal.ts";
@@ -326,7 +330,8 @@ export class Game implements Shell {
   readonly outside = new Outside(nativeWeather());
   /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
   readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: OnlineScreen; journal: JournalScreen; sync: MenuScreen; soon: SoonScreen };
+  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: OnlineScreen; journal: JournalScreen; lessons: LessonsScreen; sync: MenuScreen; soon: SoonScreen };
+  lessons: { start(smell: string, kind: LessonKind): void } | null = null;
   /** Play's few things on screen, and the Ring. */
   readonly hud: PlayHud;
   readonly ring: Ring;
@@ -619,12 +624,20 @@ export class Game implements Shell {
     // The badge opens the followed fly's book; a companion's dot follows that fly.
     this.hud.badge.onFollow = (i) => (i === 0 ? this.openFlyBook() : this.#follow(this.#mateSlots[i - 1]));
     const soon = new SoonScreen(this, this.uiKit);
+    const notebook = () => this.notebook;
     this.screens = {
       home: new HomeScreen(this, this.uiKit, soon),
       settings: new SettingsScreen(this, this.uiKit),
       about: new AboutScreen(this, this.uiKit),
       online: new OnlineScreen(this),
       journal: new JournalScreen(this),
+      lessons: new LessonsScreen(this, this.uiKit, {
+        get notebook() { return notebook(); },
+        smellMemory: () => this.smellMemory(),
+        metSmells: () => this.remembered.metSmells(this.#followed.slot),
+        lessonReady: () => this.online ? "table" : this.brain.status === "running" ? "ready" : "brain",
+        startLesson: (smell, kind) => this.lessons?.start(smell, kind),
+      }),
       sync: syncScreen(this),
       soon,
     };
@@ -1358,9 +1371,13 @@ export class Game implements Shell {
         room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
       }
     }
-    if (!this.#loading && this.nav.current === "places") {
-      const layout = placesLayout(this.shape);
-      if (layout.side) room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
+    if (!this.#loading && (this.nav.current === "places" || this.nav.current === "lessons")) {
+      const layout = this.nav.current === "places"
+        ? placesLayout(this.shape)
+        : lessonsLayout(this.shape, !this.notebook.isUnlocked(LESSONS_UNLOCK));
+      if (layout.side || (this.nav.current === "lessons" && !layout.portrait)) {
+        room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
+      }
       if (layout.portrait) {
         room.across = 0;
         const sky = this.shape.safe.top;
@@ -2157,9 +2174,9 @@ export class Game implements Shell {
   }
 
   #syncCamera() {
-    // Loading, the fly is filmed beside the loading panel, and in its book and the notebook beside their pages; Home and what else it opens keep Play's camera, the world living on behind them.
+    // The fly stays in view beside sheets that reserve part of the frame for it.
     const current = this.nav.current;
-    const framed = this.#loading || current === "fly-book" || current === "notebook";
+    const framed = this.#loading || current === "fly-book" || current === "notebook" || current === "lessons";
     const playing = !framed;
     this.director.title = framed;
     if (!playing || this.wallpaper) {
@@ -3639,6 +3656,7 @@ export class Game implements Shell {
     if (shown === "journal") this.screens.journal.publish(d);
     if (shown === "notebook") this.#notebookScreen?.publish(d);
     if (shown === "places") this.#placesScreen?.publish(d);
+    if (shown === "lessons") this.screens.lessons.publish(d);
     const reward = this.#notebookRewards.showing;
     if (d.notebookReward !== reward) d.notebookReward = reward;
     // The journal: whether it is open and taking a picture, and its entries, oldest first, each a first's key (or "photo"), "+" with a picture.

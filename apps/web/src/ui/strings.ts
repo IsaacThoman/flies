@@ -55,7 +55,7 @@ export const STRINGS = {
     memoryEmpty: "No smells met yet",
     sweet: "Sugar",
     fright: "Fright",
-    smells: { fruit: "Fruit", banana: "Banana", ketchup: "Ketchup", soda: "Soda", "fly food": "Fly food" },
+    smells: { fruit: "Fruit", banana: "Banana", ketchup: "Vinegar", soda: "Soda", "fly food": "Fly food" },
     colourNames: ["Gold", "Blue", "Pink", "Green", "Orange", "Pearl", "Violet", "Red"],
     unavailable: "—",
     elapsed: (state: string, time: string) => `${state} · ${time}`,
@@ -90,6 +90,11 @@ export const STRINGS = {
     clear: "Clear",
   },
   breeze: { gentle: "Gentle", strong: "Strong" },
+  lessons: {
+    opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
+    waking: "Waking up",
+    atHome: "At home only",
+  },
   places: {
     home: "Home",
     here: "Here",
