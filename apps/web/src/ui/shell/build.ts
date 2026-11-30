@@ -176,7 +176,7 @@ export class BuildPalette {
     const d = 43;
     const chip = this.#countWidth;
     const controlsY = alongside ? y + 9 : y - 85;
-    const exitX = alongside ? x - d - 12 : x + 2;
+    const exitX = alongside ? x - d - chip - 22 : x + 2;
     const binX = alongside ? x + band + 12 + 2 * (d + 5) : x + band - d - 2;
     this.exit.place(exitX, controlsY, d, d);
     const remoteCountX = available >= band + 2 * (chip + 12) ? x + band + 12 : cx - chip / 2;

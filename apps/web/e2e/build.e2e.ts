@@ -332,7 +332,12 @@ try {
   await clickKit(page, "dialog-action");
   await waitFor(page, "place=picnic,home=picnic,moving=,built=2");
 
-  for (const options of [{ url }, { url, device: "iPhone 15" }]) {
+  for (const options of [
+    { url },
+    { url, device: "iPhone 15" },
+    { url, device: "iPhone 15", landscape: true },
+    { url, device: "iPad Pro 11" },
+  ]) {
     const context = await browser.newContext(contextFor(options));
     try {
       await holdSteady(context);
