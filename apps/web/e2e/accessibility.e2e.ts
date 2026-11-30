@@ -124,6 +124,12 @@ try {
   await audit("lessons");
   await activate("Back");
 
+  await activate("Watch");
+  await page.getByRole("heading", { name: "Watch", exact: true }).waitFor();
+  await activate("Leave Watch");
+  await page.getByRole("heading", { name: "Playing", exact: true }).waitFor();
+  await activate("Home");
+
   // Walk the new screens using the same kit projection as Home and Visit.
   await activate("Your fly");
   await waitFor(page, "screen=fly-book,flyBookPage=profile");

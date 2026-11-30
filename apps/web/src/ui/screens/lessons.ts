@@ -43,6 +43,8 @@ export class LessonsScreen extends KitScreen {
   readonly #today: Button;
   readonly #legends: readonly (readonly [Card, Card])[];
   readonly #note: Card;
+  readonly #values: Button;
+  #showValues = false;
   readonly #host: LessonsHost;
   readonly #rows: { row: SmellRow; buttons: IconBubble[] }[];
   #state = lessonsState(false, "brain");
@@ -79,11 +81,11 @@ export class LessonsScreen extends KitScreen {
     this.#today.onActivate = () => host.showToday();
     this.#legends = [0, 1].map((i) => [
       this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
-      this.#text(`fright-heading-${i}`, MEMORY.fright, TYPE.min, true),
+      this.#text(`fright-heading-${i}`, WORDS.ball, TYPE.min, true),
     ]);
-    this.#note = this.#text("note", MEMORY.memoryExplanation, TYPE.min, true);
+    this.#note = this.#text("note", STRINGS.memoryWiring, TYPE.min, true);
     this.#rows = LESSON_SMELLS.map((scent) => ({
-      row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent),
+      row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent, WORDS.ball),
       buttons: LESSON_KINDS.map((kind) => {
         const name = MEMORY.smells[scent.smell as keyof typeof MEMORY.smells] ?? scent.smell;
         const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true, label: WORDS[kind](name) }, parent);
@@ -94,6 +96,16 @@ export class LessonsScreen extends KitScreen {
         return button;
       }),
     }));
+    for (const { row } of this.#rows) row.showValues(false);
+    this.#values = new Button(surface, "lesson-values", { label: WORDS.showValues, labelSize: TYPE.min }, parent);
+    this.#values.semantic = { name: WORDS.showValues, expanded: false };
+    this.#values.onActivate = () => {
+      this.#showValues = !this.#showValues;
+      this.#values.label = this.#showValues ? WORDS.hideValues : WORDS.showValues;
+      this.#values.semantic!.name = this.#values.label;
+      this.#values.semantic!.expanded = this.#showValues;
+      for (const { row } of this.#rows) row.showValues(this.#showValues);
+    };
     this.#syncState();
   }
 
@@ -175,7 +187,9 @@ export class LessonsScreen extends KitScreen {
         buttons[i].place(actionX + i * (target + actionGap), top + (row - diameter) / 2, target, diameter);
       }
     }
-    this.#placeText(this.#note, inset, h - footer, body, footer);
+    const valuesW = 96;
+    this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
+    this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, footer - 5);
   }
 
   publish(data: DOMStringMap) {
@@ -185,18 +199,11 @@ export class LessonsScreen extends KitScreen {
     data.lessonsReadings = this.#percentList;
   }
 
-  /** What assistive technology reads: why the lessons can't start yet, if they can't, then each smell's reading. */
+  /** What assistive technology reads: why the lessons can't start and what the gauges measure. */
   get accessBody() {
     if (this.#state.locked) return `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.`;
     const status = this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
-    return [status, ...LESSON_SMELLS.map(({ smell }) => {
-      const reading = this.#readings?.find((item) => item.smell === smell);
-      return `${this.#smellName(smell)}. ${MEMORY.sweet} ${smellPercent(reading?.sweet ?? null)}. ${MEMORY.fright} ${smellPercent(reading?.fright ?? null)}.`;
-    }), MEMORY.memoryExplanation].filter(Boolean).join(" ");
-  }
-
-  #smellName(smell: string) {
-    return MEMORY.smells[smell as keyof typeof MEMORY.smells] ?? smell;
+    return [status, STRINGS.memoryWiring].filter(Boolean).join(" ");
   }
 
   #refresh() {
@@ -239,6 +246,7 @@ export class LessonsScreen extends KitScreen {
     if (ready !== "ready") this.#status.text = ready === "brain" ? WORDS.waking : WORDS.atHome;
     this.#status.show(!locked && ready !== "ready");
     this.#today.root.visible = !!locked;
+    this.#values.root.visible = !locked;
     this.#note.visible = !locked;
     for (const pair of this.#legends) for (const title of pair) title.visible = !locked;
     for (const { row, buttons } of this.#rows) {

@@ -4,9 +4,10 @@
 // onto their own canvas) is its first quad, so they show as they always have
 // while screens move over to cards one at a time.
 //
-// Once a frame `update` steps the springs, draws whichever cards were marked
-// dirty onto their atlas pages and works out where everything is: as many
-// numbers as there are quads, nothing allocated. A pointer is mapped back
+// Once a frame `update` steps the springs, works out where everything is (as
+// many numbers as there are quads, nothing allocated), gives whatever came on
+// screen without a place on the atlas one, and draws whichever cards were
+// marked dirty onto their pages. A pointer is mapped back
 // through the same transforms to the card under it and the target drawn there.
 
 import type { Hit } from "../hits.ts";
@@ -161,10 +162,14 @@ export class UiLayer {
   update(dt: number) {
     let moving = false;
     const quads = this.quads;
+    const atlas = this.atlas;
+    atlas.frame++;
     for (let i = 0; i < quads.length; i++) if (quads[i].step(dt)) moving = true;
     this.moving = moving;
-    this.drawn = this.atlas.draw();
     this.#pack();
+    // Something came on screen with no place on the atlas: it is placed, and drawn and shown this same frame.
+    if (atlas.settle()) this.#pack();
+    this.drawn = atlas.draw();
   }
 
   #pack() {
@@ -228,6 +233,10 @@ export class UiLayer {
         q.wx = Math.round(q.wx * snap) / snap;
         q.wy = Math.round(q.wy * snap) / snap;
       }
+      // Culled is whether it is seen, so whether it and what is inside it can be pointed at. An image
+      // with no place on the atlas yet is still seen: it is placed as this frame settles.
+      q.culled = opacity < UNSEEN;
+      if (q.culled || q.kind === QuadKind.group) continue;
       let page = -1;
       let u0 = 0;
       let v0 = 0;
@@ -242,17 +251,16 @@ export class UiLayer {
           v1 = q.v1;
         } else {
           const image = (q as Card | Sprite).image;
-          if (image.page >= 0) {
-            page = image.page + 1;
-            u0 = image.u0;
-            v0 = image.v0;
-            u1 = image.u1;
-            v1 = image.v1;
-          }
+          this.atlas.show(image);
+          if (image.page < 0) continue;
+          page = image.page + 1;
+          u0 = image.u0;
+          v0 = image.v0;
+          u1 = image.u1;
+          v1 = image.v1;
         }
+        if (page < 0) continue;
       }
-      q.culled = opacity < UNSEEN || (q.kind === QuadKind.image && page < 0);
-      if (q.culled || q.kind === QuadKind.group) continue;
       const pad = q.pad;
       f[o] = q.wa;
       f[o + 1] = q.wb;

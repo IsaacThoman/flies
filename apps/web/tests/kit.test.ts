@@ -56,6 +56,17 @@ test("following the fly, a piece that has no room just in front of it goes on ou
   assert.equal(build("tile-red", -40, -185, false, fly), false);
 });
 
+test("turning a ghost keeps its center after following aim nudges it clear of the fly", () => {
+  const { builder, at } = setup();
+  const fly = { x: -40, y: 0, z: -180 };
+  const { piece: { x, z }, ok } = at("tile-yellow", -40, -177.5, true, fly);
+  assert.ok(ok && z > -177.5);
+  builder.rotateGhost();
+  const rotated = at("tile-yellow", -40, -177.5, true, fly);
+  assert.equal(rotated.turns, 1);
+  assert.deepEqual([rotated.piece.x, rotated.piece.z], [x, z]);
+});
+
 test("the piece under the hand can turn an eighth at a time and be taken away", () => {
   const { builder, build, world } = setup();
   build("wall", OPEN.x, OPEN.z);

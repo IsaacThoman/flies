@@ -49,6 +49,10 @@ export class MenuAccess {
       const failed = g.brain.status === "failed";
       return { key: "loading", name: "Flies", status: failed ? "The brain could not wake. Try again." : "The brain is waking", focus: "retry", items: failed ? [{ id: "retry", kind: "action", name: "Try again" }] : [] };
     }
+    if (g.wallpaper) return {
+      key: "watch", name: "Watch", status: "", focus: "leave-watch",
+      items: [{ id: "leave-watch", name: "Leave Watch", kind: "action" }],
+    };
     const id = g.screen;
     const online = g.screens.online;
     const table = g.table;
@@ -88,6 +92,11 @@ export class MenuAccess {
       });
       if (g.statsPanel.state !== "hidden") items.push({ id: "stats-lens", kind: "text", name: "Fly stats", description: g.accessStats });
       items.push(...g.why.accessItems());
+      const mark = g.lessons.accessMark;
+      if (mark) items.push(mark);
+      if (mark && !items.some((item) => item.id === "lesson-close")) {
+        items.push({ id: "lesson-close", name: STRINGS.lesson.spoken.end, kind: "action" });
+      }
       items.push(...g.lessons.accessItems());
       items.push({ id: "open-ring", name: "Open tool ring", kind: "action", expanded: false });
       if (table?.joined && g.online) {
@@ -110,15 +119,24 @@ export class MenuAccess {
     const name = owner === "name" ? STRINGS.flyBook.name : id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? ring ? "Tool ring" : build || owner === "build-away" ? "Build" : "Playing" : id === "photo" ? STRINGS.photo.mode : id === "about" ? g.screens.about.accessName : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "lessons" ? STRINGS.home.lessons : id === "lesson" ? g.screens.lesson.accessName : id === "sync" ? "iCloud and transfer" : g.screens.soon.accessName;
     const focus = surface?.semanticFocusId ?? (id === "sync" ? g.screens.sync.menu.focused?.id : undefined) ?? "back";
     const key = owner === "name" ? "name" : id === "online" ? `online:${online.view}` : id === "album" ? `album:${g.screens.album.accessView}` : id === "play" ? owner ?? id : id;
-    return { key, surface, name, status, focus, items, body: source?.accessBody ?? context,
+    return { key, surface, name,
+      status: ((owner === "play" && g.lessons.running) || id === "lesson" ? g.lessons.announcement : "") || status, focus, items, body: source?.accessBody ?? context,
       framing: id === "photo" ? source?.accessBody : undefined,
-      reward: id === "play" && owner === "play" ? g.notebookAnnouncement : undefined };
+      reward: id === "play" && owner === "play" && !g.lessons.running ? g.notebookAnnouncement : undefined };
 
   }
 
   send(command: SemanticCommand) {
     const g = this.game;
-    if (command.action !== "focus" || !g.wallpaper) g.accessInput();
+    if (g.wallpaper) {
+      if (command.action === "activate") {
+        g.accessInput();
+        g.menuChanged();
+      }
+      return;
+    }
+    if (command.id === "leave-watch") return;
+    g.accessInput();
     const source = this.#source();
     const surface = source?.surface;
     const activate = command.action === "activate";
@@ -145,6 +163,10 @@ export class MenuAccess {
       g.why.access(command);
     } else if (surface?.owner === "play" && command.id.startsWith("follow:")) {
       if (activate) g.accessFollow(Number(command.id.slice("follow:".length)));
+    } else if (surface?.owner === "play" && command.id === "lesson-mark") {
+      if (activate) g.accessUseLessonMark();
+    } else if (surface?.owner === "play" && command.id === "lesson-close") {
+      if (activate) g.lessons.stop();
     } else if (surface?.owner === "play" && command.id === "open-ring") {
       if (activate) g.accessOpenRing();
     } else if (surface?.owner === "build-mode" && command.id === "palette" && command.action === "value") {

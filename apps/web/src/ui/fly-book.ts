@@ -409,8 +409,10 @@ export class FlyBook {
     });
     this.#countIcons = COUNTS.map(([, icon]) => layer.sprite(kit.icon(icon), today));
     this.#memoryNote = this.#card("memory-note", memories, (g, w, h) => {
-      const note = this.#markedMeal ? WORDS.mealMarker : this.#met.length ? WORDS.memoryWiring : WORDS.memoryExplanation;
-      write(g, note, w / 2, h / 2, { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" });
+      const note = this.#met.length ? STRINGS.memoryWiring : WORDS.memoryExplanation;
+      const style = { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" } as const;
+      write(g, note, w / 2, this.#markedMeal ? h / 4 : h / 2, style);
+      if (this.#markedMeal) write(g, WORDS.mealMarker, w / 2, h * 0.75, style);
     });
     this.#memoryEmptyIcon = layer.sprite(kit.icon("chapter-memories"), memories);
     this.#memoryEmpty = this.#card("memory-empty", memories, (g, w, h) => {
@@ -526,7 +528,7 @@ export class FlyBook {
       ].filter(Boolean).join(". ");
       case "memories": return [
         fly?.name,
-        this.#memoryEmpty.visible ? WORDS.memoryEmpty : WORDS.memoryExplanation + " " + WORDS.memoryWiring,
+        this.#memoryEmpty.visible ? WORDS.memoryEmpty : STRINGS.memoryWiring,
         ...(this.#mealSmells.length ? [WORDS.scentsAtMeal(this.#mealSmells.map(scentName).join(", "))] : []),
         ...this.#wires.map(({ from, to }) => `${scentName(from)} and ${scentName(to)} linked`),
       ].filter(Boolean).join(". ");
@@ -1068,11 +1070,13 @@ export class FlyBook {
     const count = SCENTS.reduce((n, [key]) => n + Number(met.includes(key)), 0);
     const compact = this.#body < 185;
     const legend = compact ? 16 : 17;
-    const note = compact ? 18 : 23;
+    const noteLine = compact ? 18 : 23;
     const gap = compact ? 3 : MEMORY_GAP;
     const rails = this.#wires.length ? Math.min(35, this.#wires.length * 3 + 7) : 0;
-    const height = Math.min(MEMORY_H, Math.max(14, (this.#body - legend - note - (count - 1) * gap) / Math.max(1, count)));
-    this.#markedMeal = height < 34 && this.#mealSmells.length > 0;
+    const space = this.#body - legend - noteLine - Math.max(0, count - 1) * gap;
+    this.#markedMeal = count > 0 && space < 34 * count && this.#mealSmells.length > 0;
+    const note = this.#markedMeal ? noteLine * 2 : noteLine;
+    const height = Math.min(MEMORY_H, Math.max(14, (space - (note - noteLine)) / Math.max(1, count)));
     const rows = count * height + Math.max(0, count - 1) * gap;
     const start = count ? Math.min(30, Math.max(0, (this.#body - rows - note - legend) / 2)) : this.#body / 2 - 64;
     const panelW = w - rails;
