@@ -711,7 +711,6 @@ export class Game implements Shell {
       this.#offerName();
     }
     this.remembered.onMemory = (life, place, at, bytes) => {
-      if (this.notebook.state.grants["memory:changed"]) return;
       const entry = entryForMemory(bytes);
       if (entry) this.#witnesses.get(life)?.note(entry, at, this.time, place);
     };
@@ -2921,14 +2920,14 @@ export class Game implements Shell {
   #watchCompanion(life: Life, slot: number, at: number) {
     const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false);
     this.#witnesses.set(life, witness);
-    witness.arrived(this.#here, at, this.time);
+    witness.arrived(this.#here, at, this.time, this.#nightFor(life));
   }
 
   #notebookArrival(place: PlaceId) {
     if (this.#cloudBlocked) return;
     const at = Date.now();
     if (!this.#witnesses.size) this.#visits.push({ place, at, time: this.time });
-    else for (const witness of this.#witnesses.values()) witness.arrived(place, at, this.time);
+    else for (const [life, witness] of this.#witnesses) witness.arrived(place, at, this.time, this.#nightFor(life));
   }
 
   #watchNotebook(dt: number, at: number) {
@@ -2966,12 +2965,16 @@ export class Game implements Shell {
     }
   }
 
+  #nightFor(life: Life) {
+    const hours = life.rhythm?.hours ?? 12;
+    const sun = this.outside.sunTimes ?? SUMMER;
+    return hours < sun.sunrise || hours >= sun.sunset;
+  }
+
   #watchFly(witness: Witness, life: Life, felt: Felt, bubble: boolean, dt: number, at: number) {
     const frame = this.#notebookFrame;
     const { body } = life;
-    const hours = life.rhythm?.hours ?? 12;
-    const sun = this.outside.sunTimes ?? SUMMER;
-    frame.night = hours < sun.sunrise || hours >= sun.sunset;
+    frame.night = this.#nightFor(life);
     frame.rain = !!felt.rain;
     frame.leaf = !!felt.leaf;
     frame.shadow = !!felt.shadow;
@@ -2989,7 +2992,7 @@ export class Game implements Shell {
 
   /** Reads the feather's contribution before it is mixed with other contacts. */
   #featherFace(body: FlyBody, contacts: Contacts, index: number) {
-    if (contacts.count === index || this.notebook.state.grants["feather:face"]) return false;
+    if (contacts.count === index) return false;
     const parts = this.#featherParts;
     parts.fill(0);
     press(body, contacts.x[index], contacts.y[index], contacts.z[index], contacts.reach[index], contacts.strength[index], parts);

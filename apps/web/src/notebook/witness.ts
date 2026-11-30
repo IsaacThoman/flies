@@ -70,9 +70,10 @@ export class Witness {
     return ids;
   }
 
-  arrived(place: PlaceId, at: number, time: number) {
+  arrived(place: PlaceId, at: number, time: number, night = false) {
     this.#moments.arrived(place, placeInfo(place).name, this.#found);
     this.#keepMoments(at, time, place);
+    if (night) this.#notebook.observe(`place:${place}`, place, true);
   }
 
   note(entry: NotebookEntry, at: number, time: number, place: PlaceId) {

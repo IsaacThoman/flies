@@ -275,19 +275,25 @@ export class PhotoMode {
 
     const print = this.#print.entry;
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
-    const printW = Math.min(portrait ? 212 : 242, right - left - 16);
+    const resultW = Math.min(portrait ? 262 : 242, right - left - 16);
     const judgeH = 70;
-    const imageH = Math.max(1, Math.min((printW - 12) / ratio, portrait ? 178 : 114, controlsY - top - 36 - judgeH - 57));
+    const judgeW = portrait ? Math.floor(resultW * 0.62) : resultW;
+    const imageH = Math.max(1, portrait
+      ? Math.min(133, (resultW - judgeW - 18) / ratio, controlsY - top - 80)
+      : Math.min(114, (resultW - 12) / ratio, controlsY - top - 36 - judgeH - 57));
+    const printW = portrait ? resultW - judgeW - 6 : resultW;
     const printH = imageH + 33;
-    const resultH = judgeH + 5 + printH;
+    const resultH = portrait ? Math.max(printH, judgeH) : judgeH + 5 + printH;
+    const printX = portrait && !this.#resultOnLeft ? judgeW + 6 : 0;
+    const judgeX = portrait && this.#resultOnLeft ? printW + 6 : 0;
     this.#result.originX = this.#resultOnLeft ? 0 : 1;
-    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - printW, controlsY - resultH - 30, printW, resultH);
-    this.#judging.place(0, 0, printW, judgeH);
-    this.#criteria.parent!.place(0, 0, printW, judgeH);
-    this.surface.kit.layer.resizeCard(this.#criteria, printW - 10, judgeH);
-    this.#criteria.place(5, 0, printW - 10, judgeH);
-    this.#print.place(0, judgeH + 5, printW, printH);
-    this.#thumbnailScale = Math.min(1, 96 / printW);
+    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - resultW, controlsY - resultH - 30, resultW, resultH);
+    this.#judging.place(judgeX, portrait ? resultH - judgeH : 0, judgeW, judgeH);
+    this.#criteria.parent!.place(0, 0, judgeW, judgeH);
+    this.surface.kit.layer.resizeCard(this.#criteria, judgeW - 10, judgeH);
+    this.#criteria.place(5, 0, judgeW - 10, judgeH);
+    this.#print.place(printX, resultH - printH, printW, printH);
+    this.#thumbnailScale = Math.min(1, (portrait ? 61 : 96) / printW);
     if (!this.#reviewing) this.#result.motion().scale.to(this.#thumbnailScale);
   }
 
@@ -383,7 +389,7 @@ export class PhotoMode {
             ...printCriteria(score).map((value, i) => `${STRINGS.album.criteria[i]} ${Math.round(value * 100)} percent`)].join(". ");
           this.#actions.changed();
         }
-        if (score?.stars === 3) this.#reward.burst(this.#result.x + this.#result.w - 30, this.#result.y + this.#result.h - 14, 22);
+        if (score?.stars === 3) this.#reward.burst(this.#result.x + this.#print.root.x + this.#print.root.w - 30, this.#result.y + this.#result.h - 14, 22);
       }
       if (this.#reviewTime >= SIGHTING_AT) this.#offerButton.root.motion().opacity.to(1);
       if (this.#reviewTime >= REVIEW_HOLD) {

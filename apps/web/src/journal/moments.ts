@@ -81,6 +81,7 @@ export class Moments {
     }
     if (life.walkedOnto >= 0) {
       this.#first("climb", "climb", life.world.solids[life.walkedOnto]?.name ?? "", out);
+      observe?.("climb");
     }
   }
 
