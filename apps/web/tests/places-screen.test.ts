@@ -59,10 +59,16 @@ test("place focus opens travel and home actions and returns to the postcard on B
   const { screen, paint, focus, events, host } = setup();
   openPlaces({ open: (id) => assert.equal(id, screen.id) });
   assert.equal(focus(), "places:picnic");
+  const locked = screen.accessSurface.describe().find(({ id }) => id === "places:windowsill");
+  assert.equal(locked?.disabled, true);
+  assert.equal(locked.description, "Locked. Opens at 14 sightings");
+  assert.equal(screen.accessSurface.access({ id: locked.id, action: "activate" }), false);
   screen.press("right", false);
   assert.equal(focus(), "places:kitchen");
   screen.press("select", false);
   assert.equal(focus(), "places:travel");
+  assert.match(screen.accessBody ?? "", /Kitchen/i);
+  assert.deepEqual(screen.accessSurface.describe().map(({ name }) => name), ["Close postcard", "Travel", "Make home"]);
   for (let i = 0; i < 90; i++) paint();
   screen.press("back", false);
   assert.equal(focus(), "places:kitchen");

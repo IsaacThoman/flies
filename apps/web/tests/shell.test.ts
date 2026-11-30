@@ -154,13 +154,13 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     home.show();
     const tick = (count?: number) => step((dt) => home.update(dt), count);
     tick();
-    assert.deepEqual(home.accessItems().map(({ id }) => id), Object.keys(targets));
-    home.access("missing");
+    assert.deepEqual(home.surface.describe().map(({ id }) => id), Object.keys(targets));
+    home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);
     if (id === "settings") {
       const { x, y, w, h } = home.tile(id).root;
       assert.equal(tap("home", x + w / 2, y + h / 2, (p) => home.point(p))?.id, id);
-    } else home.access(id);
+    } else home.surface.access({ id: id, action: "activate" });
     if (id === "watch") {
       assert.deepEqual(calls, ["watch"]);
       continue;

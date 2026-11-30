@@ -237,6 +237,8 @@ export class Grid extends Widget {
   #chevron(delta: number) {
     const name = delta < 0 ? "previous" : "next";
     const bubble = new IconBubble(this.surface, `${this.id}:${name}`, { icon: delta < 0 ? "chevron-left" : "chevron-right" }, this.root);
+    bubble.semantic = { name: delta < 0 ? "Previous page" : "Next page" };
+    bubble.onActivate = () => this.turn(delta);
     this.surface.focus.remove(bubble);
     const target = new Target();
     target.owner = this.surface.owner;
@@ -274,6 +276,11 @@ export class Grid extends Widget {
     }
     this.#previous.bubble.root.visible = this.#page > 0;
     this.#next.bubble.root.visible = this.#page + 1 < this.pages;
+    if (this.pages > 1) {
+      const position = `Page ${this.#page + 1} of ${this.pages}`;
+      this.#previous.bubble.semantic!.description = position;
+      this.#next.bubble.semantic!.description = position;
+    }
   }
 
   #nearest(slot: number): Widget | null {
@@ -304,6 +311,8 @@ export class Grid extends Widget {
 
   #wire(cell: Widget, page: number) {
     cell.group = this.#options.rememberFocus ? `${this.id}:${page}` : this.id;
+    const visible = cell.semanticVisible;
+    cell.semanticVisible = () => page === this.#page && visible?.() !== false;
     const prototype: object = Object.getPrototypeOf(cell);
     Object.defineProperty(cell, "focusable", {
       get: () => page === this.#page && Reflect.get(prototype, "focusable", cell) === true,

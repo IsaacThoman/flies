@@ -2,6 +2,7 @@ import type { SafeArea } from "@fly/contracts";
 import { Glass, Group, Scrim, Sprite, Target } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
+import { SHORT_FADE, uiPreferences } from "../../preferences.ts";
 import { DIM, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { lines, measure, paragraph } from "../type.ts";
 import { Surface } from "../widget.ts";
@@ -39,6 +40,7 @@ export class Dialog {
   constructor(kit: Kit, owner: string, parent: Quad | null = null) {
     this.#surface = new Surface(kit, owner, "none", parent);
     this.root = this.#surface.root;
+    this.#surface.semanticModal = true;
     this.root.visible = false;
     const layer = kit.layer;
     layer.add(this.#scrim, this.#surface.content);
@@ -57,12 +59,17 @@ export class Dialog {
     }, this.#panel);
     this.#card.hittable = false;
     this.action = new Button(this.#surface, "dialog-action", { icon: "chevron-right", primary: true, labelSize: TYPE.label }, this.#panel);
+    this.action.semantic = { name: "Continue" };
     this.action.onActivate = () => this.close();
     this.#cancel = new Button(this.#surface, "dialog-cancel", { icon: "close", labelSize: TYPE.label }, this.#panel);
+    this.#cancel.semantic = { name: "Cancel" };
     this.#cancel.onActivate = () => this.close();
     this.#cancel.root.visible = false;
     this.layout(layer.width, layer.height, NO_INSETS);
   }
+
+  get accessSurface() { return this.#surface; }
+  get accessBody() { return this.#text; }
 
   /** Holds input routing until the exit finishes. */
   get isOpen() {
@@ -78,7 +85,9 @@ export class Dialog {
     if (icon) this.#icon.image = this.#surface.kit.icon(icon);
     this.action.icon = action ?? (actionLabel ? undefined : "chevron-right");
     this.action.label = actionLabel;
+    this.action.semantic = { name: actionLabel || "Continue" };
     this.#cancel.label = typeof cancel === "string" ? cancel : "";
+    this.#cancel.semantic = { name: this.#cancel.label || "Cancel" };
     this.#cancel.icon = this.#cancel.label ? undefined : "close";
     this.#cancel.root.visible = !!cancel;
     this.#layoutPanel();
@@ -88,6 +97,7 @@ export class Dialog {
       m.opacity.snap(0);
     }
     this.#closing = 0;
+    this.#surface.semanticEnabled = true;
     // Over everything, whatever was added after it.
     this.#surface.kit.layer.raise(this.root);
     this.root.visible = true;
@@ -100,12 +110,13 @@ export class Dialog {
 
   close() {
     if (!this.isOpen || this.#closing > 0) return;
-    this.#closing = MOTION.rise;
+    this.#closing = uiPreferences.reduceMotion ? SHORT_FADE : MOTION.rise;
+    this.#surface.semanticEnabled = false;
     this.#surface.point(CANCEL);
     this.#surface.point(LEAVE);
     this.#surface.showFocus(false);
     const m = this.#panel.motion();
-    m.dy.tune(MOTION.rise).to(TRAVEL);
+    m.dy.tune(MOTION.rise).to(uiPreferences.reduceMotion ? 0 : TRAVEL);
     m.opacity.to(0);
     this.#scrim.motion().opacity.to(0);
   }

@@ -83,7 +83,7 @@ export class Remote {
   /** What the keys are: the remote's buttons (the TV host sends them), or a keyboard's. */
   #keys: Device;
   /** Keys left to the page (Tab, which moves focus into the accessible controls when they are on). */
-  readonly #leave: ReadonlySet<string>;
+  readonly #leave: Set<string>;
 
   constructor(target: InputTarget, now: () => number = () => performance.now(), devices: Devices | null = null, keys: Device = "remote", leave: readonly string[] = []) {
     this.#now = now;
@@ -101,6 +101,11 @@ export class Remote {
       this.#swipingUntil = 0;
       this.dx = this.dy = 0;
     });
+  }
+
+  leaveKey(key: string, leave: boolean) {
+    if (leave) this.#leave.add(key);
+    else this.#leave.delete(key);
   }
 
   #key(event: KeyboardEvent, down: boolean) {

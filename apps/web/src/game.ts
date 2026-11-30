@@ -15,7 +15,7 @@ import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
-import { KIT_HIT, Kit, Navigator, UiLayer, sameTarget } from "@fly/ui";
+import { KIT_HIT, Kit, Navigator, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
 import type { CarouselItem, GlyphSet, Hit, IconId, KitButton, KitPoint } from "@fly/ui";
 import { BALL_RADIUS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
@@ -96,7 +96,7 @@ import type { Dial, DialId, ToolId } from "./tools/hands.ts";
 import { HandsView } from "./tools/view.ts";
 import { Finger } from "./tools/finger.ts";
 import { FingerView } from "./tools/finger-view.ts";
-import { SENSES, StatsPanel, statsSlot, statsWanted } from "./stats/panel.ts";
+import { meanLight, SENSES, StatsPanel, statsSlot, statsWanted } from "./stats/panel.ts";
 import type { StatsState } from "./stats/panel.ts";
 import { Tally } from "./stats/tally.ts";
 import { Recorder } from "./why/recorder.ts";
@@ -491,6 +491,7 @@ export class Game implements Shell {
   #hudLayout: HudLayout;
   #loadingLayout: LoadingLayout;
   #frameVersion = -1;
+  #typeScale = 1;
   #pointingLaid = false;
   /** The pointer: what it pressed on; where it points in the world, if it is pointing at it (a hovering mouse, a finger on the table); the gesture as the screens see it. */
   #grip: Grip | null = null;
@@ -1474,6 +1475,10 @@ export class Game implements Shell {
     const first = this.#frameVersion < 0;
     this.#frameVersion = this.display.version;
     const frame = this.display.frame;
+    if (this.#typeScale !== uiPreferences.textScale) {
+      this.#typeScale = uiPreferences.textScale;
+      for (const image of this.ui.atlas.images) image.dirty = true;
+    }
     if (!first) {
       this.#inputs.pointers?.cancel();
       this.#letGo();
@@ -1585,8 +1590,79 @@ export class Game implements Shell {
     return this.outside.attribution();
   }
 
-  /** Optional host hook, never polled by the frame loop. */
+  /** The host can mirror changing canvas state at the diagnostic publish cadence. */
   accessibilityChanged: (() => void) | null = null;
+  get flyBook() { return this.#flyBook; }
+  get notebookScreen() { return this.#notebookScreen; }
+  get placesScreen() { return this.#placesScreen; }
+  get building() { return this.#building; }
+  get notebookAnnouncement() { return this.#notebookRewards.announcement; }
+
+  get accessStats() { return this.statsPanel.accessDescription(this.#statsState); }
+  get accessEyes() {
+    const full = this.#showEyes();
+    if (!full && this.inset.state === "hidden") return undefined;
+    const { eyes } = this;
+    const facets = eyes.facets.toLocaleString("en-US");
+    const description = eyes.standIn ? STRINGS.eyes.standIn(facets)
+      : eyes.detail === "off" ? STRINGS.eyes.off(facets)
+        : `Light sampled by ${facets} facets of its left and right eyes.`;
+    return eyes.light ? `${description} Mean light ${Math.round(meanLight(eyes.light) * 100)} percent.` : description;
+  }
+
+  get accessNerves() {
+    const regions = this.#glowSummary().split(" ").filter(Boolean).slice(0, 3)
+      .map((reading) => reading.split(":")[0].replace(/-/g, " "));
+    const description = "Brain and nerve cord. Brightness represents current neural activity.";
+    return regions.length ? `${description} Brightest regions: ${regions.join(", ")}.` : description;
+  }
+
+  accessOpenRing() { this.#openRing(true); }
+
+  accessCompanions() {
+    return this.#mateSlots.map((slot, index) => ({
+      id: `follow:${slot}`,
+      name: `Follow ${this.remembered.get(slot)?.name ?? `companion ${index + 1}`}`,
+      position: index + 1,
+      size: this.#mateSlots.length,
+    }));
+  }
+
+  accessFollow(slot: number) {
+    const index = this.#mateSlots.indexOf(slot);
+    if (index >= 0) this.hud.badge.onFollow?.(index + 1);
+  }
+
+  get accessBuildAim() {
+    const action = this.#buildAction();
+    const aim = this.#buildAim;
+    const verb = action === "pick-up" ? "Pick up piece" : action === "remove" ? "Remove piece" : action === "move" ? "Move piece" : "Place piece";
+    return {
+      name: `${verb} at the current aim`,
+      description: this.buildPalette.palette.semantic?.description,
+      disabled: !aim?.ok,
+    };
+  }
+
+  accessBuild(action: string, value?: number) {
+    if (!this.#building) return;
+    switch (action) {
+      case "palette":
+        if (value === undefined || !Number.isInteger(value) || !this.buildPalette.palette.items[value]) break;
+        this.builder.cancelMove();
+        this.#removing = false;
+        this.#buildHover = true;
+        this.buildPalette.choose(value);
+        this.#learn("build-choose");
+        break;
+      case "place": if (this.#buildAim?.ok) this.#buildPress("select", false); break;
+      case "turn": this.#buildPress("up", false); break;
+      case "bin": this.#buildPress("down", false); break;
+      case "undo": this.#buildHistory(true); break;
+      case "redo": this.#buildHistory(false); break;
+    }
+  }
+
   get loading() { return this.#loading; }
   menuChanged() { this.accessibilityChanged?.(); }
 
@@ -2623,6 +2699,7 @@ export class Game implements Shell {
     if (now - this.#datasetAt > 200) {
       this.#datasetAt = now;
       this.#publish();
+      this.menuChanged();
     }
   }
 

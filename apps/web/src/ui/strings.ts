@@ -26,6 +26,12 @@ export const STRINGS = {
     added: "Added to notebook",
     add: (name: string) => `Add to notebook: ${name}`,
     addShort: (name: string) => `Add ${name}`,
+    framingHint: {
+      hidden: "Fly hard to see",
+      searching: "Center the fly or zoom in",
+      close: "Fly in frame. Try getting closer or changing the angle.",
+      ready: "Fly framed",
+    },
   },
   flyBook: {
     title: "Fly book",
@@ -131,6 +137,7 @@ export const STRINGS = {
     opensAt: "Opens at",
     count: (count: number) => `${count} sightings`,
     sightings: (count: number) => `Opens at ${count} sightings`,
+    locked: "Locked",
   },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },
   needs: { hungry: "Hungry", thirsty: "Thirsty", crop: "Full crop", sleepy: "Sleepy", awake: "Awake", asleep: "Asleep" },
@@ -240,10 +247,16 @@ export const STRINGS = {
     compactCriteria: ["Fit", "Size", "Face", "Clear", "Still"],
     capacity: (used: number, limit: number) => `${used} of ${limit}`,
     position: (index: number, total: number) => `${index} / ${total}`,
+    nextPrint: "Next print",
+    previousPrint: "Previous print",
+    noPicture: "Picture unavailable",
+    score: (stars: number) => `${stars} of 3 stars`,
   },
   notebook: {
     /** An unseen entry's name. */
     unseen: "? ? ?",
+    unseenSighting: "Unseen sighting",
+    photographed: "Photographed",
     today: "Today",
     sightings: "Today’s sightings",
     stamps: "Stamps",

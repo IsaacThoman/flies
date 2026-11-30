@@ -1032,6 +1032,24 @@ are not a claim that the app has never run on a TV:
   through a TV's network; plain `ws://` to a room server on the local network by name (from a
   `--local-rooms` build); and the QR code scanned off a TV across a room by a phone's camera.
 
+## Accessibility
+
+The JavaScriptCore host's DOM is a shim. The game's OpenGL layer has no VoiceOver elements
+for the menus or the fly. The native keyboard and system sheets retain their own platform
+accessibility. The host forwards Reduce Motion and the preferred text size into the game.
+
+The shared kit projection can supply a native bridge. When VoiceOver turns on, the JavaScript
+thread should publish the active surface's ordered controls, focus, and design-space bounds on
+changes. On the main thread, cache `UIAccessibilityElement` instances by control ID, convert
+bounds through the display's stretch or letterbox transform, and expose the active elements
+from the game view. Preserve element identity as values change. Send activation, increment,
+decrement, and accessibility focus back to the JavaScript thread through the projection's
+commands. For scene text entry, activation should request the system keyboard. Post a screen or
+layout notification when the active surface changes, and pace announcements to notebook reward
+events. The native focus path needs a Siri Remote test with VoiceOver, including Back at the
+root, focus returning from system sheets, and avoiding duplicate activation by the remote
+handlers.
+
 ## Host components
 
 The host consists of: the host (`Host.mm`, `JSHost.h`, `Host.h`), the command executor

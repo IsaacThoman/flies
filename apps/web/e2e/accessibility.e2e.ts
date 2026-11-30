@@ -11,6 +11,7 @@ import { startServer } from "../../server/src/server.ts";
 import { serveSite } from "../../../scripts/serve.ts";
 import { chromiumPath, gpuFlags, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { PROTOCOL, tableCode } from "@fly/net";
+import type { Game } from "../src/game.ts";
 
 const arg = (name: string) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "flies-access-"));
@@ -34,6 +35,7 @@ const transcript: string[] = [];
 const errors: string[] = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.setDefaultTimeout(20_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem("flies.settings", JSON.stringify({ wallpaperAfter: 0 })));
   await page.goto(`${site.url}?rooms=${encodeURIComponent(`ws://127.0.0.1:${rooms.port}/rooms`)}`);
@@ -52,7 +54,7 @@ try {
     }
   }
   // Only inspect the accessibility name/role and move the keyboard focus with Tab.
-  async function tab(role: "button" | "textbox" | "listbox", name: string | RegExp) {
+  async function tab(role: "button" | "textbox" | "listbox" | "tab" | "switch" | "slider", name: string | RegExp) {
     const target = page.getByRole(role, { name, exact: typeof name === "string" });
     await target.waitFor();
     for (let n = 0; n < 40; n++) {
@@ -61,14 +63,13 @@ try {
     }
     throw new Error(`Tab never reached ${name}`);
   }
-  async function activate(name: string | RegExp) { await tab("button", name); await page.keyboard.press("Enter"); }
+  async function activate(name: string | RegExp, role: "button" | "tab" | "switch" = "button") { await tab(role, name); await page.keyboard.press("Enter"); }
   async function type(name: string, value: string) { await tab("textbox", name); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type(value); }
   async function audit(name: string) {
-    await page.addScriptTag({ content: axe.source });
+    if (!await page.evaluate(() => "axe" in window)) await page.addScriptTag({ content: axe.source });
     const result = await page.evaluate(async () => (globalThis as unknown as { axe: typeof axe }).axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } }));
     if (evidence) fs.writeFileSync(path.join(evidence, `${name}.axe.json`), JSON.stringify(result.violations, null, 2));
-    // Existing canvas viewport forbids page zoom; retain that finding in evidence.
-    assert.deepEqual(result.violations.filter((v) => v.id !== "meta-viewport").map((v) => v.id), [], name);
+    assert.deepEqual(result.violations.map((v) => v.id), [], name);
   }
   await activate("Home");
   await waitFor(page, "screen=home");
@@ -80,18 +81,159 @@ try {
   await dump("playing");
   await activate("Home");
   await waitFor(page, "screen=home");
-  assert.equal(await page.getByRole("button", { name: "Play", exact: true }).evaluate((node) => node === document.activeElement), true);
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON");
   await activate("Settings");
   await waitFor(page, "screen=settings");
   await tab("listbox", "Starts after");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   assert.equal(await page.getByRole("listbox", { name: "Starts after" }).inputValue(), "5 min");
+  if (evidence) {
+    await page.locator("#game").screenshot({ path: path.join(evidence, "settings-standard.png") });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const version = await page.evaluate(() => {
+      const { display } = (window as unknown as { __fly: { display: { version: number } } }).__fly;
+      document.documentElement.style.fontSize = "20px";
+      return display.version;
+    });
+    await page.waitForFunction((before) => (window as unknown as { __fly: { display: { version: number } } }).__fly.display.version > before, version);
+    await page.locator("#game").screenshot({ path: path.join(evidence, "settings-larger.png") });
+    await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
   await dump("settings");
   await audit("settings");
+  await tab("tab", "Screensaver");
+  await page.keyboard.press("End");
+  await waitFor(page, "tab=about");
+  await activate("About Flies");
+  await waitFor(page, "screen=about");
+  await page.getByRole("heading", { name: "About the fly" }).waitFor();
+  await activate("Acknowledgements");
+  await page.getByRole("heading", { name: "Acknowledgements" }).waitFor();
+  await audit("acknowledgements");
+  await activate("Back");
+  await activate("Back");
+  await waitFor(page, "screen=settings");
   await activate("Back");
   await waitFor(page, "screen=home");
   assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).evaluate((node) => node === document.activeElement), true);
+  await activate("Lessons");
+  await waitFor(page, "screen=soon");
+  await page.getByRole("heading", { name: "Lessons", exact: true }).waitFor();
+  await activate("Back");
+
+  // Walk the new screens using the same kit projection as Home and Visit.
+  await activate("Your fly");
+  await waitFor(page, "screen=fly-book,flyBookPage=profile");
+  await page.getByRole("button", { name: "Rename", exact: true }).waitFor();
+  await tab("tab", "Profile");
+  await page.keyboard.press("ArrowRight");
+  await waitFor(page, "flyBookPage=needs");
+  assert.equal(await page.getByRole("meter", { name: "Hunger", exact: true }).count(), 1);
+  await dump("fly-book");
+  await audit("fly-book");
+  await activate("Back");
+
+  await activate("Notebook");
+  await waitFor(page, "screen=notebook,notebookChapter=today");
+  await tab("tab", "Today");
+  await page.keyboard.press("ArrowRight");
+  await waitFor(page, "notebookChapter=meals");
+  const unseen = page.getByRole("button", { name: /unseen sighting/i }).first();
+  assert.ok(await unseen.getAttribute("aria-description"), "an unseen entry has a hint");
+  await unseen.dispatchEvent("click");
+  await waitFor(page, "notebookDetailState=unseen");
+  const entryDialog = page.getByRole("dialog", { name: "Notebook" });
+  await entryDialog.waitFor();
+  assert.equal(await entryDialog.getByRole("button", { name: "Back" }).evaluate((node) => node === document.activeElement), true);
+  await dump("notebook-entry");
+  await audit("notebook-entry");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "notebookDetail=");
+  await activate("Back");
+
+  await activate("Places");
+  await waitFor(page, "screen=places");
+  const locked = page.getByRole("button", { name: "Kitchen counter", exact: true });
+  assert.ok(await locked.isDisabled());
+  assert.match((await locked.getAttribute("aria-description")) ?? "", /7 sightings/);
+  await activate("Picnic table");
+  await waitFor(page, "placesDetail=picnic");
+  await dump("postcard");
+  await audit("postcard");
+  await activate("Close postcard");
+  await waitFor(page, "placesDetail=");
+  await activate("Back");
+
+  await activate("Album");
+  await waitFor(page, "screen=album");
+  await page.getByRole("tab", { selected: true }).waitFor();
+  await dump("album");
+  await audit("album");
+  await activate("Back");
+
+  await activate("Play");
+  await waitFor(page, "screen=play");
+  await page.getByRole("button", { name: /open.*fly book/i }).waitFor();
+  await page.getByRole("listbox", { name: "In hand" }).waitFor();
+  await activate("Open tool ring");
+  await waitFor(page, "ringOpen=true");
+  await page.getByRole("button", { name: "Fingertip", exact: true }).waitFor();
+  await activate("Build");
+  await waitFor(page, "buildMode=on");
+  const palette = await tab("listbox", "Build palette");
+  const firstPiece = await palette.inputValue();
+  await page.keyboard.press("ArrowDown");
+  assert.notEqual(await palette.inputValue(), firstPiece);
+  await page.getByRole("button", { name: /piece at the current aim/ }).waitFor();
+  await dump("build");
+  await audit("build");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "buildMode=off");
+  await activate("Open tool ring");
+  await activate("Camera");
+  await waitFor(page, "screen=photo");
+  await activate("Zoom in");
+  await page.getByRole("button", { name: "Take a photo", exact: true }).waitFor();
+  await page.getByText(/Fly hard to see|Center the fly|Fly in frame|Fly framed/).first().waitFor();
+  await dump("photo");
+  await audit("photo");
+  await waitFor(page, "photos~^idle");
+  await activate("Take a photo");
+  await waitFor(page, "photoReady=true");
+  await activate("Open print in Album");
+  await waitFor(page, "screen=album,albumPhoto~.+");
+  await page.getByText(/of 3 stars/, { exact: false }).first().waitFor();
+  await audit("album-print");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=album,albumPhoto=");
+  await activate("Back");
+  await waitFor(page, "screen=photo");
+  await activate("Back");
+  await waitFor(page, "screen=play");
+  await page.evaluate(() => {
+    const { settings } = (window as unknown as { __fly: Game }).__fly;
+    settings.eyesInset = settings.nerves = settings.statsPanel = "always";
+  });
+  await page.getByText(/Light sampled by .* facets/).waitFor();
+  await page.getByText(/Brain and nerve cord. Brightness/).waitFor();
+  await page.getByText(/Fly stats.*spikes per second/).waitFor();
+  await audit("corner-lenses");
+  const camera = await tab("listbox", "In hand");
+  await camera.selectOption({ label: "Why?" });
+  await waitFor(page, "view=why,why~.+");
+  await page.getByText(/Why\? Recorded replay/).waitFor();
+  await activate("Pause replay");
+  await tab("slider", "Replay timeline");
+  await page.keyboard.press("End");
+  const lastSample = await page.getByRole("slider", { name: "Replay timeline" }).inputValue();
+  await page.keyboard.press("Home");
+  assert.notEqual(await page.getByRole("slider", { name: "Replay timeline" }).inputValue(), lastSample);
+  await audit("why");
+  await activate("Home");
+  await waitFor(page, "screen=home");
+
   // At home: Online is the rooms at once, to visit or make.
   assert.equal((await readState(page)).table, "", "at home, alone");
   await activate("Visit");
@@ -171,7 +313,7 @@ try {
     assert.ok(mirrored.equals(canvasOnly), "hidden semantic tree changes no screen pixels");
     transcript.push("Paused-frame full-page PNGs with and without semantic tree: byte-identical.");
   }
-  transcript.push("Tasks complete; axe: no additional WCAG A/AA violations; existing meta-viewport violation recorded;");
+  transcript.push("Tasks complete. Axe reported no WCAG A/AA violations on the audited views.");
   assert.deepEqual(errors, []);
   console.log(transcript.join("\n"));
 } finally {

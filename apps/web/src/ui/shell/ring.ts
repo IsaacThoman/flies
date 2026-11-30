@@ -5,7 +5,7 @@
 // its slot last held; the slot pointed at is named in a pill in the middle,
 // where the hand is.
 
-import { DIM, IconBubble, LabelPill, MOTION, Scrim, Surface, Target, TYPE } from "@fly/ui";
+import { DIM, IconBubble, LabelPill, MOTION, Scrim, Surface, Target, TYPE, uiPreferences } from "@fly/ui";
 import type { IconId, Kit, KitButton, KitPoint } from "@fly/ui";
 import { SLOTS } from "./slots.ts";
 import { STRINGS } from "../strings.ts";
@@ -49,6 +49,7 @@ export class Ring {
     this.#name = new LabelPill(kit, "ring", "ring:name", s.content);
     SLOTS.forEach((slot, i) => {
       const b = new IconBubble(s, `slot-${slot.id}`, { icon: slot.icon });
+      b.semantic = { name: STRINGS.ring[slot.id], group: "Tools" };
       b.ringRadius = BUBBLE / 2;
       b.onActivate = () => this.#take(i);
       const m = b.root.motion();
@@ -90,12 +91,13 @@ export class Ring {
     for (let i = 0; i < this.bubbles.length; i++) {
       const b = this.bubbles[i];
       b.icon = icons[i];
+      b.semantic!.selected = i === current;
       const [x, y] = this.#spot(i);
       b.place(x - BUBBLE / 2, y - BUBBLE / 2, BUBBLE, BUBBLE);
       // From the middle out, one after another round the ring.
       const m = b.root.motion();
-      m.dx.snap(this.#cx - x);
-      m.dy.snap(this.#cy - y);
+      m.dx.snap(uiPreferences.reduceMotion ? 0 : this.#cx - x);
+      m.dy.snap(uiPreferences.reduceMotion ? 0 : this.#cy - y);
       m.opacity.snap(0);
       b.root.dx = m.dx.value;
       b.root.dy = m.dy.value;
@@ -115,8 +117,8 @@ export class Ring {
     this.#scrim.motion().opacity.to(0);
     for (const b of this.bubbles) {
       const m = b.root.motion();
-      m.dx.to(this.#cx - (b.root.x + BUBBLE / 2));
-      m.dy.to(this.#cy - (b.root.y + BUBBLE / 2));
+      m.dx.to(uiPreferences.reduceMotion ? 0 : this.#cx - (b.root.x + BUBBLE / 2));
+      m.dy.to(uiPreferences.reduceMotion ? 0 : this.#cy - (b.root.y + BUBBLE / 2));
       m.opacity.to(0);
       b.hovered = false;
     }
@@ -169,7 +171,8 @@ export class Ring {
     for (let i = 0; i < this.bubbles.length; i++) {
       if (!this.#open || this.#delays[i] < 0) continue;
       this.#delays[i] -= dt;
-      if (this.#delays[i] >= 0) continue;
+      if (this.#delays[i] >= 0 && !uiPreferences.reduceMotion) continue;
+      this.#delays[i] = -1;
       const m = this.bubbles[i].root.motion();
       m.dx.to(0);
       m.dy.to(0);

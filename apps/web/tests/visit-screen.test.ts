@@ -125,48 +125,48 @@ test("Visit shows live postcards and public listings, with one calm action for a
   state.rooms = [EVERYONE_ROOM, { code: lab, name: "Lab bench", place: "lab", flies: 2, locked: false, everyone: true }, ...ROOMS];
   state.lobbyStatus = "open";
   step();
-  assert.match(screen.accessItems().find((item) => item.id === `room:${EVERYONE}`)!.name, /picnic table.*128 flies/i);
-  assert.match(screen.accessItems().find((item) => item.id === `room:${lab}`)!.name, /Lab bench.*2 flies/i);
-  assert.ok(!screen.accessItems().some((item) => item.id === "home"));
-  screen.access("room:cccccccccc");
+  assert.match(screen.accessSurface.describe().find((item) => item.id === `room:${EVERYONE}`)!.name, /picnic table.*128 flies/i);
+  assert.match(screen.accessSurface.describe().find((item) => item.id === `room:${lab}`)!.name, /Lab bench.*2 flies/i);
+  assert.ok(!screen.accessSurface.describe().some((item) => item.id === "home"));
+  screen.access({ id: "room:cccccccccc", action: "activate" });
   assert.equal(screen.note, "full");
-  assert.deepEqual(screen.accessItems().map((i) => i.id), ["dialog-action"]);
+  assert.deepEqual(screen.accessSurface.describe().map((i) => i.id), ["dialog-action"]);
   screen.press("select", false);
   settle();
-  screen.access(`room:${lab}`);
+  screen.access({ id: `room:${lab}`, action: "activate" });
   assert.deepEqual(did, [`join ${lab}`]);
 });
 
 test("creation uses the typed name and selected place, lock and listing", () => {
   const { screen, state, typing, step } = world();
-  screen.access("new");
+  screen.access({ id: "new", action: "activate" });
   assert.equal(screen.view, "new");
-  assert.equal(screen.accessItems().find((i) => i.id === "password")?.disabled, true);
+  assert.equal(screen.accessSurface.describe().find((i) => i.id === "password"), undefined);
   screen.typeNow("name");
   typing.value = "Warm Pebble";
   typing.finish("done");
   step();
-  screen.access("place", 0);
-  screen.access("listed", 0);
-  screen.access("locked", 1);
+  screen.access({ id: "place", action: "value", value: 0 });
+  screen.access({ id: "listed", action: "activate" });
+  screen.access({ id: "locked", action: "activate" });
   screen.typeNow("password");
   assert.equal(typing.request?.kind, "new-password");
   typing.type("crumbs");
   typing.finish("done");
   step();
-  screen.access("create");
+  screen.access({ id: "create", action: "activate" });
   assert.deepEqual(state.started, { name: "Warm Pebble", place: "picnic", listed: false, password: "crumbs" });
 });
 
 test("code keypad and hidden text entry both submit a valid invitation", () => {
   const { screen, typing, did, step } = world();
-  screen.access("code");
+  screen.access({ id: "code", action: "activate" });
   assert.equal(screen.view, "code");
-  assert.equal(screen.accessItems().find((item) => item.id === "join")?.disabled, true);
-  for (const char of "abcdefghjk") screen.access(`key:${char}`);
-  screen.access("delete");
-  screen.access("key:k");
-  screen.access("join");
+  assert.equal(screen.accessSurface.describe().find((item) => item.id === "join")?.disabled, true);
+  for (const char of "abcdefghjk") screen.access({ id: `key:${char}`, action: "activate" });
+  screen.access({ id: "delete", action: "activate" });
+  screen.access({ id: "key:k", action: "activate" });
+  screen.access({ id: "join", action: "activate" });
   assert.deepEqual(did, ["join abcdefghjk"]);
   screen.typeNow("code");
   typing.value = "ABCDEFGHJK";
@@ -179,7 +179,7 @@ test("locked tables open a password field and a refusal can be dismissed and tri
   const { screen, state, typing, did, step, settle } = world();
   state.rooms = ROOMS;
   step();
-  screen.access("room:bbbbbbbbbb");
+  screen.access({ id: "room:bbbbbbbbbb", action: "activate" });
   assert.equal(screen.view, "door");
   screen.press("select", false);
   assert.equal(typing.active, "password");
@@ -207,14 +207,14 @@ test("a visit offers Go home, sharing on supported hosts, and browsing while sea
     state.table = EVERYONE_TABLE;
     step();
     assert.equal(screen.view, "room");
-    assert.equal(screen.accessItems().some((item) => item.id === "share"), canShare);
-    screen.access("rooms");
+    assert.equal(screen.accessSurface.describe().some((item) => item.id === "share"), canShare);
+    screen.access({ id: "rooms", action: "activate" });
     step();
     assert.equal(screen.view, "rooms");
     assert.equal(state.table, EVERYONE_TABLE);
     screen.press("back", false);
     assert.equal(screen.view, "room");
-    screen.access("home");
+    screen.access({ id: "home", action: "activate" });
     assert.deepEqual(did, ["home"]);
     assert.equal(screen.view, "rooms");
   }
@@ -224,14 +224,14 @@ test("a removed participant's reused seat cannot inherit its old target", () => 
   const { screen, state, did, step } = world();
   state.table = { ...EVERYONE_TABLE, everyone: false, starting: true };
   step();
-  const old = screen.accessItems().find((item) => item.id.startsWith("remove:"))!.id;
+  const old = screen.accessSurface.describe().find((item) => item.id.startsWith("remove:"))!.id;
   const target = screen.surface.widgets.get(old)!;
   state.table = { ...state.table, others: [{ id: 1, colours: ["#ffffff"] }] };
   step();
   target.select();
-  screen.access(old);
+  screen.access({ id: old, action: "activate" });
   assert.deepEqual(did, []);
-  screen.access(screen.accessItems().find((item) => item.id.startsWith("remove:"))!.id);
+  screen.access({ id: screen.accessSurface.describe().find((item) => item.id.startsWith("remove:"))!.id, action: "activate" });
   assert.deepEqual(did, ["remove 1"]);
 });
 
@@ -239,26 +239,26 @@ test("the offline and departure dialogs preserve the route back to solo play", (
   const { screen, state, step, settle } = world();
   state.lobbyStatus = "lost";
   step();
-  screen.access("new");
+  screen.access({ id: "new", action: "activate" });
   assert.equal(screen.note, "offline");
-  screen.access("dialog-action");
+  screen.access({ id: "dialog-action", action: "activate" });
   settle();
   state.lobbyStatus = "open";
   for (const failure of ["unknown", "removed"] as const) {
     state.ended = failure;
     step();
     assert.equal(screen.note, failure);
-    screen.access("dialog-action");
+    screen.access({ id: "dialog-action", action: "activate" });
     settle();
   }
-  screen.access("new");
+  screen.access({ id: "new", action: "activate" });
   assert.equal(screen.view, "new");
 });
 
 test("the keypad stays inside the safe area, with its last row clear of Join", () => {
   for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames()]) {
     const { screen } = world(true, frame);
-    screen.access("code");
+    screen.access({ id: "code", action: "activate" });
     const panel = screen.pane!;
     const join = screen.surface.widgets.get("join")!.root;
     for (const key of "23456789abcdefghjkmnpqrstuvwxyz") {
@@ -271,7 +271,7 @@ test("the keypad stays inside the safe area, with its last row clear of Join", (
 
 test("the field being edited remains above a landscape phone keyboard", () => {
   const { screen } = world();
-  screen.access("new");
+  screen.access({ id: "new", action: "activate" });
   screen.typeNow("name");
   const frame = frameFor(844, 390, { top: 0, left: 0, right: 0, bottom: 200 }, true);
   screen.layout(frame);
@@ -301,7 +301,7 @@ test("a pending visit offers Go home before the room answers", () => {
   const { screen, shell, did, step } = world();
   shell.settings.visit = 0;
   step();
-  screen.access("home");
+  screen.access({ id: "home", action: "activate" });
   assert.deepEqual(did, ["home"]);
   assert.equal(shell.visiting, false);
 });

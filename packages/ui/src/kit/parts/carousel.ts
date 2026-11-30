@@ -26,6 +26,8 @@ export class Carousel extends Widget {
   #width = 0;
   onChange: ((index: number) => void) | null = null;
 
+  protected override describeContents() { return this.#items.length ? { kind: "choice" as const, value: this.index, options: this.#items.map((item) => item.label) } : { disabled: true }; }
+
   constructor(surface: Surface, id: string, options: CarouselOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#strip = options.strip ?? false;
@@ -122,6 +124,10 @@ export class Carousel extends Widget {
     const slot = { bubble, hit, label };
     this.#slots.push(slot);
     return slot;
+  }
+
+  override accessValue(index: number) {
+    if (Number.isInteger(index)) this.choose(index);
   }
 
   /** Slides to `index`, as if the player chose it; `quiet` doesn't call onChange (the game chose it). */

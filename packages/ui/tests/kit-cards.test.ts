@@ -14,6 +14,7 @@ import { PrintDrop, Sparkle, Toast } from "../src/kit/parts/toast.ts";
 import { COLOR, DIM, MOTION, SPACE, TYPE } from "../src/kit/tokens.ts";
 import { KIT_HIT, Kit, Surface } from "../src/kit/widget.ts";
 import type { KitPoint } from "../src/kit/widget.ts";
+import { uiPreferences } from "../src/preferences.ts";
 
 const TV = { width: 854, height: 480, safe: { top: 24, right: 43, bottom: 24, left: 43 } };
 const PHONE = { width: 376, height: 816, safe: { top: 48, right: 8, bottom: 34, left: 16 } };
@@ -88,6 +89,26 @@ for (const screen of [TV, PHONE]) {
     assert.ok(text.every((line) => line.align === "center" && line.width <= card.w));
   });
 }
+
+test("larger text is measured and drawn within a narrow dialog's safe area", () => {
+  const { layer, kit } = fixture(PHONE);
+  const dialog = new Dialog(kit, "screen");
+  uiPreferences.textScale = 1.2;
+  try {
+    dialog.layout(PHONE.width, PHONE.height, PHONE.safe);
+    dialog.open({ icon: "need-hungry", text: "You can put food on the table and watch what the fly decides to do next." });
+    const panel = dialog.action.root.parent;
+    assert.ok(panel);
+    inside(panel, PHONE.width, PHONE.height, PHONE.safe);
+    layer.update(DT);
+    const card = child(layer, panel, Card);
+    const text = writtenOn(layer.atlas.pages[card.image.page].g).filter((line) => line.size === TYPE.body * 1.2);
+    assert.ok(text.length > 0 && text.length <= 3);
+    assert.ok(text.every((line) => line.width <= card.w));
+  } finally {
+    uiPreferences.textScale = 1;
+  }
+});
 
 test("dialog shields the scene, closes by Back, tap or Select, and calls back after exit", () => {
   const { layer, kit } = fixture();

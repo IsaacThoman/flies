@@ -3,6 +3,7 @@
 // and any of them can be interrupted by another, from wherever the card is.
 
 import type { Quad } from "./quad.ts";
+import { uiPreferences } from "../preferences.ts";
 
 /** Comes in from `dx`, `dy` (design units) away, fading up. */
 export function slideIn(q: Quad, dx: number, dy: number, response = 0.4) {
@@ -16,8 +17,8 @@ export function slideIn(q: Quad, dx: number, dy: number, response = 0.4) {
 /** Goes `dx`, `dy` away from where it is, fading out. */
 export function slideOut(q: Quad, dx: number, dy: number, response = 0.4) {
   const m = q.motion();
-  m.dx.tune(response).to(dx);
-  m.dy.tune(response).to(dy);
+  m.dx.tune(response).to(uiPreferences.reduceMotion ? 0 : dx);
+  m.dy.tune(response).to(uiPreferences.reduceMotion ? 0 : dy);
   m.opacity.tune(response * 0.6).to(0);
   return q;
 }
@@ -33,7 +34,7 @@ export function popIn(q: Quad, from = 0.6, response = 0.38, bounce = 0.55) {
 /** Shrinks away. */
 export function popOut(q: Quad, to = 0.8, response = 0.25) {
   const m = q.motion();
-  m.scale.tune(response).to(to);
+  m.scale.tune(response).to(uiPreferences.reduceMotion ? 1 : to);
   m.opacity.tune(response * 0.8).to(0);
   return q;
 }
@@ -46,6 +47,6 @@ export function fadeTo(q: Quad, opacity: number, response = 0.3) {
 
 /** A nudge of its scale, as a press: it springs back by itself. */
 export function press(q: Quad, kick = -2.5) {
-  q.motion().scale.tune(0.3, 0.5).to(1, kick);
+  q.motion().scale.tune(0.3, 0.5).to(1, uiPreferences.reduceMotion ? 0 : kick);
   return q;
 }

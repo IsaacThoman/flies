@@ -74,11 +74,11 @@ class Badge extends Widget {
   readonly #mates: Scrim[] = [];
   readonly #mateHits: Target[] = [];
   #width = 0;
-  #nameWidth = 0;
   #text = "";
   #colour = "";
   #activityShown: Activity | "" = "";
   #needCount = 0;
+  #shownNeeds: readonly IconId[] = [];
   #mateCount = 0;
   /** Pressed: 0 on the followed fly's part of it, 1 to 3 on another fly's dot. */
   onFollow: ((index: number) => void) | null = null;
@@ -112,6 +112,7 @@ class Badge extends Widget {
       this.#mateHits.push(hit);
     }
     this.glass.motion();
+    this.onActivate = () => this.onFollow?.(0);
   }
 
   sync(state: BadgeState) {
@@ -122,7 +123,6 @@ class Badge extends Widget {
     }
     if (state.name !== this.#text) {
       this.#text = state.name;
-      this.#nameWidth = state.name ? Math.min(NAME_MOST, Math.ceil(measure(this.kit.g, state.name, TYPE.label))) : 0;
       this.#name.invalidate();
       relayout = true;
     }
@@ -130,6 +130,7 @@ class Badge extends Widget {
       this.#activityShown = state.activity;
       this.#activity.image = this.kit.icon(ACTIVITY_ICONS[state.activity]);
     }
+    this.#shownNeeds = state.needs;
     const needs = Math.min(NEEDS, state.needs.length);
     for (let i = 0; i < NEEDS; i++) {
       const s = this.#needs[i];
@@ -162,6 +163,11 @@ class Badge extends Widget {
     if (relayout) this.layout(this.root.w, this.root.h);
   }
 
+  protected override describeContents() {
+    const needs = this.#shownNeeds.map((icon) => icon.slice("need-".length));
+    return { name: this.#text ? `Open ${this.#text}’s fly book` : "Open fly book", description: [this.#activityShown, ...needs].filter(Boolean).join(", ") };
+  }
+
   /** Its width now, for what sits beside it. */
   get width() {
     return this.#width;
@@ -178,12 +184,13 @@ class Badge extends Widget {
     this.#dot.place(x, cy - DOT / 2, DOT, DOT);
     this.#dot.radius = DOT / 2;
     x += DOT + SPACE.sm;
-    if (this.#nameWidth > 0) {
-      this.resize(this.#name, this.#nameWidth, h);
-      this.#name.place(x, 0, this.#nameWidth, h);
-      x += this.#nameWidth + SPACE.sm;
+    const nameWidth = this.#text ? Math.min(NAME_MOST, Math.ceil(measure(this.kit.g, this.#text, TYPE.label))) : 0;
+    if (nameWidth > 0) {
+      this.resize(this.#name, nameWidth, h);
+      this.#name.place(x, 0, nameWidth, h);
+      x += nameWidth + SPACE.sm;
     }
-    this.#name.visible = this.#nameWidth > 0;
+    this.#name.visible = nameWidth > 0;
     this.#activity.place(x, cy - ICON / 2, ICON, ICON);
     x += ICON;
     for (let i = 0; i < this.#needCount; i++) {
@@ -232,6 +239,7 @@ export class PlayHud {
     const s = (this.surface = new Surface(kit, "play"));
     this.badge = new Badge(s, null);
     this.inHand = new Carousel(s, "in-hand", { items: [], index: 0 });
+    this.inHand.semantic = { name: "In hand" };
     this.weather = new IconBubble(s, "weather", { icon: "weather-now" });
     this.home = new IconBubble(s, "home", { icon: "home" });
     this.visit = new Button(s, "visit-table", { labelSize: TYPE.min, icon: "home-visit" });
@@ -281,7 +289,11 @@ export class PlayHud {
   /** The Sky's weather beside its times of day, or nothing for any other slot. */
   showWeather(icon: IconId | null) {
     this.weather.root.visible = icon !== null;
-    if (icon) this.weather.icon = icon;
+    if (icon) {
+      this.weather.icon = icon;
+      this.weather.semantic ??= { name: "Change weather" };
+      this.weather.semantic.description = icon.slice("weather-".length).replace(/-/g, " ");
+    }
   }
 
   showVisit(place: PlaceId | null, flies: number) {

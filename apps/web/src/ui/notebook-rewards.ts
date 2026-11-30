@@ -66,12 +66,16 @@ export class NotebookRewards {
   #sparkle?: Sparkle;
   #active: NotebookReward | null = null;
   #elapsed = 0;
+  #announcement = "";
+  #announcementId = 0;
   #scale = 1;
 
   constructor(kit: Kit, store: Storage | null = null) {
     this.#kit = kit;
     this.#store = store;
   }
+
+  get announcement() { return this.showing ? { id: this.#announcementId, text: this.#announcement } : undefined; }
 
   get pending() { return this.#queue.length > 0 || this.#active !== null; }
   get showing() { return this.#root?.visible ? this.#active?.kind ?? "" : ""; }
@@ -172,10 +176,12 @@ export class NotebookRewards {
       this.#root.clipChildren = true;
     }
     this.#elapsed = 0;
+    this.#announcementId++;
     if (this.#print) this.#print.root.visible = false;
     if (this.#ornament) this.#ornament.visible = false;
     if (reward.kind === "sighting") {
       const entry = ENTRY_BY_ID[reward.id]!;
+      this.#announcement = `Notebook sighting: ${entry.name}`;
       this.#print ??= new PrintDrop(this.#kit, "notebook-reward", { corner: "top-left", captionSize: CAPTION }, this.#root);
       this.#print.place(PAD, PAD, LANE_HEIGHT);
       this.#print.drop({ icon: entryIcon(entry), caption: entry.name });
@@ -186,6 +192,7 @@ export class NotebookRewards {
       .find(({ id }) => id === reward.id || (id === "day" && reward.id.startsWith("day:"))) : undefined;
     const item = stamp ?? unlock(reward.id);
     this.#caption = item.name;
+    this.#announcement = reward.kind === "stamp" ? `Stamp earned: ${item.name}` : `Unlocked: ${item.name}`;
     this.#line = reward.kind === "stamp" ? WORDS.earned : WORDS.unlocked;
     this.#card!.invalidate();
     this.#ornament!.visible = true;

@@ -1,7 +1,9 @@
 import { KIT_HIT, Scrim, Target, TYPE, Widget, drawIcon, measure, roundedRect, write } from "@fly/ui";
 import type { Card, Quad, Surface } from "@fly/ui";
 import type { Entry } from "../../journal/store.ts";
-import { printDate, printIcon, printSighting } from "./album-model.ts";
+import { printDate, printIcon, printSighting, printTitle } from "./album-model.ts";
+import { STRINGS } from "../strings.ts";
+import { isPlaceId, placeInfo } from "../../places/catalog.ts";
 
 export class AlbumPrint extends Widget {
   readonly #shadow: Scrim;
@@ -15,6 +17,7 @@ export class AlbumPrint extends Widget {
   constructor(surface: Surface, id: string, parent: Quad, style: "thumbnail" | "detail" | "preview" = "thumbnail") {
     super(surface, id, parent);
     this.#style = style;
+    this.semanticVisible = () => this.#entry !== undefined;
     this.#shadow = this.layer.add(new Scrim(0.13, 0.27, 0.38, 0.19), this.root);
     this.#shadow.visible = false;
     this.#shadow.feather = 2;
@@ -27,6 +30,23 @@ export class AlbumPrint extends Widget {
   get entry() { return this.#entry; }
 
   get ready() { return !!this.#image; }
+
+  protected override describeContents() {
+    const entry = this.#entry;
+    if (!entry) return {};
+    const score = entry.assessment?.score;
+    const location = isPlaceId(entry.place) ? placeInfo(entry.place).name : entry.place;
+    return {
+      name: this.#style === "preview" ? STRINGS.photo.openPrint : printTitle(entry),
+      kind: this.#detail ? "text" as const : "action" as const,
+      description: [
+        printDate(entry.at),
+        location,
+        score ? STRINGS.album.score(score.stars) : "",
+        entry.size ? "" : STRINGS.album.noPicture,
+      ].filter(Boolean).join(". "),
+    };
+  }
 
   show(entry: Entry | undefined, picture?: (entry: Entry) => Promise<string | null>) {
     if (entry === this.#entry) return;

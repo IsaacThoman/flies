@@ -102,9 +102,12 @@ Decided by a spike in the iPhone 18 Pro simulator (iOS 27.0, on an M5 Pro), Nove
   room server other than the site's when one was asked for (`?rooms=`); a link that reaches the
   running app is handed to the game as `INVITE_EVENT` (`packages/contracts/src/invite.ts`). See
   [Tables with others](#tables-with-others).
-- **Nothing else.** The app defines no `globalThis.__native`: the game takes its presence to mean
-  the Apple TV's host (its brain, and no browser input), so a future native bridge on iOS must
-  come with a narrower test in `apps/web/src/main.ts`.
+- **Accessibility settings.** UIKit tells the page when VoiceOver is running and when Reduce
+  Motion or Dynamic Type changes. While VoiceOver is on, WebKit exposes a hidden semantic mirror of
+  the canvas. It includes the current screen and controls, the fly's badge and tool ring, notebook
+  sightings and rewards, postcard requirements, and camera framing. Buttons use the corresponding
+  game actions, and room fields use WebKit text entry. The game caps text growth at 120% to fit
+  the canvas layout. Direct VoiceOver interaction on iPhone and iPad still needs verification.
 - **What it reads**: `data-ready` (the world and the loading screen are drawn: the launch image
   fades, as the Apple TV's does), `data-wallpaper` (the power policy), and for haptics
   `data-screen`, `data-tool`, `data-touch` and `data-takeoffs`. A `MutationObserver` posts them

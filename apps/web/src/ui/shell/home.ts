@@ -4,11 +4,10 @@
 // the Apple TV, Back here leaves for the system, as tvOS expects: the host
 // takes it before the game sees it).
 
-import { DIM, Glass, MOTION, SPACE, Scrim, Tile, Tween, easeInOut } from "@fly/ui";
+import { DIM, Glass, MOTION, SPACE, Scrim, Tile, Tween, easeInOut, uiPreferences } from "@fly/ui";
 import type { IconId, Kit } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
-import type { AccessibleItem } from "../../accessibility/model.ts";
 import type { ScreenId, Shell } from "../screens/types.ts";
 import { KitScreen } from "./screen.ts";
 import type { SoonScreen } from "./soon.ts";
@@ -157,7 +156,8 @@ export class HomeScreen extends KitScreen {
   override update(dt: number): boolean {
     const g = this.#grow;
     if (!g.settled) {
-      g.step(dt);
+      if (uiPreferences.reduceMotion) g.snap(g.target);
+      else g.step(dt);
       const k = g.value;
       const grower = this.#grower;
       grower.place(this.#x0 + (this.#x1 - this.#x0) * k, this.#y0 + (this.#y1 - this.#y0) * k, this.#w0 + (this.#w1 - this.#w0) * k, this.#h0 + (this.#h1 - this.#h0) * k);
@@ -175,19 +175,6 @@ export class HomeScreen extends KitScreen {
       }
     }
     return super.update(dt);
-  }
-
-  accessItems(): AccessibleItem[] {
-    return TILES.map((t) => ({ id: t.id, name: STRINGS.home[t.id], kind: "action" as const }));
-  }
-
-  access(id: string) {
-    const i = TILES.findIndex((t) => t.id === id);
-    if (i >= 0) this.#choose(i);
-  }
-
-  focusItem(id: string) {
-    this.surface.focusOn(id);
   }
 
   #choose(i: number) {
@@ -228,6 +215,12 @@ export class HomeScreen extends KitScreen {
   }
 
   #start(i: number, opening: boolean) {
+    if (uiPreferences.reduceMotion) {
+      this.#grow.snap(opening ? 1 : 0);
+      this.#grower.visible = false;
+      if (opening && this.#opening) this.#open(this.#opening);
+      return;
+    }
     const tile = this.tiles[i].root;
     this.#x0 = tile.x;
     this.#y0 = tile.y;
