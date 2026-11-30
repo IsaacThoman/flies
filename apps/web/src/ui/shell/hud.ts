@@ -6,7 +6,7 @@
 // away. All cards and springs: nothing here is drawn again unless the kind in
 // hand changes its name.
 
-import { Carousel, Glass, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
+import { Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
 import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
@@ -157,6 +157,15 @@ class Badge extends Widget {
     if (relayout) this.layout(this.root.w, this.root.h);
   }
 
+  /** Where another fly's dot is on the screen (its middle, design units), into `out`: false if it isn't shown. */
+  mateAt(index: number, out: [number, number]) {
+    const dot = this.#mates[index];
+    if (!dot?.visible) return false;
+    out[0] = dot.wx + dot.w / 2;
+    out[1] = dot.wy + dot.h / 2;
+    return true;
+  }
+
   /** Its width now, for what sits beside it. */
   get width() {
     return this.#width;
@@ -208,6 +217,10 @@ export class PlayHud {
   readonly weather: IconBubble;
   readonly home: IconBubble;
   readonly toast: Toast;
+  /** Once, after the first entry: a halo round the Home button, or (for buttons) the glyph of Back where it would be. */
+  readonly #halo = new Scrim(0.5, 0.92, 1, 0);
+  readonly #beckon: WorldHint;
+  #beckonFor = 0;
   /** The remote's button that opens the Ring, shown beside what's in hand until the Ring has been opened once. */
   readonly #hint: Sprite;
   readonly #name: LabelPill;
@@ -231,6 +244,10 @@ export class PlayHud {
     this.#hint.opacity = 0;
     this.#hint.motion().opacity.tune(MOTION.fade);
     this.toast = new Toast(kit, "play", s.content);
+    kit.layer.add(this.#halo, s.content);
+    this.#halo.feather = 10;
+    this.#halo.motion().opacity.tune(0.9, 1);
+    this.#beckon = new WorldHint(kit, s.content);
   }
 
   /** Where everything goes (ui/layout.ts, which the pictures in the corners keep clear of too). */
@@ -243,6 +260,8 @@ export class PlayHud {
     this.#name.placeAt(L.cx, L.nameY);
     this.#hint.place(L.hint.x, L.hint.y, L.hint.w, L.hint.h);
     this.home.place(L.home.x, L.home.y, L.home.w, L.home.h);
+    this.#halo.place(L.home.x - 6, L.home.y - 6, L.home.w + 12, L.home.h + 12);
+    this.#halo.radius = L.home.w / 2 + 6;
     this.toast.layout(width, height, safe);
   }
 
@@ -292,7 +311,29 @@ export class PlayHud {
     this.#hint.motion().opacity.to(on ? 0.9 : 0);
   }
 
+  /**
+   * Shows the way Home, once: the Home button glows (for a pointer), or the
+   * glyph of the button that goes there floats where the Home button would
+   * be (`back`), and goes after a few seconds by itself.
+   */
+  beckonHome(back: IconId | null) {
+    if (back) {
+      const r = this.home.root;
+      // Where the Home button sits for a pointer (WorldHint.show puts it up and to the right of the point it is given).
+      this.#beckon.show(back, r.x + (r.w - HINT) / 2 - SPACE.lg, r.y + (r.h - HINT) / 2 + HINT + SPACE.sm);
+      this.#beckonFor = 4.5;
+    } else {
+      this.#halo.motion().opacity.snap(0.9).to(0);
+      this.home.root.motion().scale.snap(1.25).to(1);
+    }
+  }
+
   update(dt: number, badge: BadgeState) {
+    if (this.#beckonFor > 0) {
+      this.#beckonFor -= dt;
+      if (this.#beckonFor <= 0) this.#beckon.show(null);
+    }
+    this.#beckon.update(dt);
     this.badge.sync(badge);
     if (this.#nameFor > 0) {
       this.#nameFor -= dt;
@@ -314,4 +355,164 @@ export class PlayHud {
     const r = this.inHand.root;
     return [r.x + r.w / 2, r.y + r.h / 2];
   }
+}
+
+const HINT = 46;
+const HINT_ICON = 32;
+
+/**
+ * A button shown where its action happens (docs/design.md, "Look":
+ * teaching is better as a hint drawn in the world): one glass bubble with
+ * the glyph of whatever the player holds, beside the point it is about (the
+ * hand, a piece about to be built), bobbing a little. No words.
+ */
+export class WorldHint {
+  readonly root = new Group();
+  readonly #glass = new Glass();
+  readonly #icon: Sprite;
+  readonly #kit: Kit;
+  #shown: IconId | null = null;
+  #time = 0;
+  #x = 0;
+  #y = 0;
+
+  constructor(kit: Kit, parent: Quad | null = null) {
+    this.#kit = kit;
+    kit.layer.add(this.root, parent);
+    this.root.visible = false;
+    this.root.opacity = 0;
+    this.root.originX = this.root.originY = 0.5;
+    kit.layer.add(this.#glass, this.root);
+    this.#glass.radius = HINT / 2;
+    this.#glass.shadow = 0.6;
+    this.#icon = kit.layer.sprite(kit.icon("remote-click"), this.root);
+    const m = this.root.motion();
+    m.opacity.tune(MOTION.fade);
+    m.scale.tune(MOTION.spring.response, MOTION.spring.damping);
+    this.root.place(0, 0, HINT, HINT);
+    this.#glass.place(0, 0, HINT, HINT);
+    this.#icon.place((HINT - HINT_ICON) / 2, (HINT - HINT_ICON) / 2, HINT_ICON, HINT_ICON);
+  }
+
+  /** The glyph, beside (above and to the right of) `x`, `y` on the screen, design units; or null to let it go. */
+  show(icon: IconId | null, x = this.#x, y = this.#y) {
+    this.#x = x;
+    this.#y = y;
+    if (icon !== this.#shown) {
+      const m = this.root.motion();
+      if (icon) {
+        this.#icon.image = this.#kit.icon(icon);
+        this.root.visible = true;
+        // It comes as a bubble does: from small, with a little spring.
+        if (!this.#shown) m.scale.snap(0.5);
+        m.scale.to(1);
+        m.opacity.to(1);
+        this.#time = 0;
+      } else m.opacity.to(0);
+      this.#shown = icon;
+    }
+  }
+
+  get shown() {
+    return this.#shown;
+  }
+
+  update(dt: number) {
+    if (!this.root.visible) return;
+    this.#time += dt;
+    // A slow bob, as something floating would.
+    const bob = Math.sin(this.#time * 2.4) * 3;
+    this.root.x = Math.round(this.#x + SPACE.lg);
+    this.root.y = Math.round(this.#y - HINT - SPACE.sm + bob);
+    if (!this.#shown && this.root.opacity < 0.01) this.root.visible = false;
+  }
+}
+
+const WAKE_W = 132;
+const WAKE_H = 36;
+const WAKE_ICON = 26;
+const BAR_H = 6;
+
+/**
+ * The fly's brain on its way (a browser downloads it, then builds it): a
+ * small glass pill at the bottom with the waiting icon the badge also shows,
+ * and a bar of the bytes come so far, measured; while it is being built
+ * there is nothing to measure, so a bead moves along instead. No words, and
+ * the world and the fly stay in view the whole time.
+ */
+export class WakingPill {
+  readonly root = new Group();
+  readonly #glass = new Glass();
+  readonly #icon: Sprite;
+  readonly #track = new Scrim(0.04, 0.24, 0.47, 0.18);
+  readonly #fill = new Scrim(0.47, 0.85, 0.36, 1);
+  #shown = false;
+  #time = 0;
+  #progress = -1;
+  #barX = 0;
+  #barW = 0;
+
+  constructor(kit: Kit, parent: Quad | null = null) {
+    kit.layer.add(this.root, parent);
+    this.root.visible = false;
+    this.root.opacity = 0;
+    this.root.motion().opacity.tune(MOTION.fade);
+    kit.layer.add(this.#glass, this.root);
+    this.#glass.radius = WAKE_H / 2;
+    this.#glass.shadow = 0.6;
+    this.#icon = kit.layer.sprite(kit.icon("act-waiting"), this.root);
+    kit.layer.add(this.#track, this.root);
+    kit.layer.add(this.#fill, this.root);
+    this.#track.radius = this.#fill.radius = BAR_H / 2;
+    this.root.place(0, 0, WAKE_W, WAKE_H);
+    this.#glass.place(0, 0, WAKE_W, WAKE_H);
+    this.#icon.place(SPACE.sm, (WAKE_H - WAKE_ICON) / 2, WAKE_ICON, WAKE_ICON);
+    this.#barX = SPACE.sm + WAKE_ICON + SPACE.sm;
+    this.#barW = WAKE_W - this.#barX - SPACE.md;
+    this.#track.place(this.#barX, (WAKE_H - BAR_H) / 2, this.#barW, BAR_H);
+  }
+
+  /** Bottom centre, over where what's in hand will be. */
+  layout(cx: number, bottom: number) {
+    this.root.x = Math.round(cx - WAKE_W / 2);
+    this.root.y = Math.round(bottom - WAKE_H);
+  }
+
+  /** Shown or not, and how much has come: 0 to 1, or -1 while it is being built and can't be measured. */
+  show(on: boolean, progress: number) {
+    if (on !== this.#shown) {
+      this.#shown = on;
+      if (on) this.root.visible = true;
+      this.root.motion().opacity.to(on ? 1 : 0);
+    }
+    this.#progress = progress;
+  }
+
+  update(dt: number) {
+    if (!this.root.visible) return;
+    this.#time += dt;
+    const y = (WAKE_H - BAR_H) / 2;
+    if (this.#progress >= 0) {
+      const w = Math.max(BAR_H, this.#barW * Math.min(1, this.#progress));
+      this.#fill.tint(0.47, 0.85, 0.36);
+      this.#fill.place(this.#barX, y, w, BAR_H);
+    } else {
+      // A bead going to and fro means work, without promising how much is left.
+      const bead = 18;
+      const at = (0.5 + 0.5 * Math.sin(this.#time * 2)) * (this.#barW - bead);
+      this.#fill.tint(0.62, 0.91, 1);
+      this.#fill.place(this.#barX + at, y, bead, BAR_H);
+    }
+    if (!this.#shown && this.root.opacity < 0.01) this.root.visible = false;
+  }
+}
+
+/** The glyph of the button that uses what's in hand, on whatever the player holds; a finger or a mouse shows itself. */
+export function selectGlyph(device: string): IconId {
+  return device === "remote" ? "remote-click" : device === "keys" ? "key-enter" : device === "pad" ? "pad-a" : device === "touch" ? "touch" : "mouse";
+}
+
+/** The glyph of the button that goes Home (Back), on whatever the player holds, or null for a pointer, which has the Home button. */
+export function backGlyph(device: string): IconId | null {
+  return device === "remote" ? "remote-back" : device === "keys" ? "key-escape" : device === "pad" ? "pad-b" : null;
 }

@@ -58,8 +58,11 @@ export type Shot = {
   across?: number;
 };
 
-/** Behind the loading screen and the title: the fly small and to the left, clear of the wordmark and the menu on the right. */
+/** At the launch and behind the title's pages: the fly from its side, where the layout leaves room for it (`across` and `low` come from there). */
 const TITLE: Shot = { around: "fly", distance: 18, height: 2.2, side: 1.75, low: 0.1, fov: 30, settle: 3, orbit: 0.01, scout: true, across: -0.56 };
+
+/** The launch, once the camera has found the fly: near and low, a little from the side of its head, settling slowly enough for the move from the whole place to read as one. */
+const NEAR: Shot = { around: "fly", distance: 8.5, height: 1.2, side: 1.25, low: 0, fov: 28, settle: 2.4, orbit: 0.012, scout: true, across: 0 };
 
 /** How the screensaver films: one framing that follows the fly, a round of shots held for a long or a shorter while, or the whole place. */
 export type WallpaperStyle = "follow" | "calm" | "lively" | "whole";
@@ -121,8 +124,10 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export class Cameraman {
   style: WallpaperStyle = "follow";
-  /** On the loading screen and the title, which have their own shot. */
+  /** At the launch and the title (the fly's book, the notebook), which have their own shot. */
   title = false;
+  /** The launch's own shots: the whole place (the first launch's opening), then the fly, near. */
+  launch: "wide" | "near" | null = null;
   /** How many times the screensaver has moved on to its next shot by itself, for things that move with it. */
   shotChanges = 0;
   readonly #camera: THREE.PerspectiveCamera;
@@ -173,6 +178,7 @@ export class Cameraman {
   #ray = { x: 0, y: 0, z: 0 };
   #raw = Infinity;
   #title: Shot = { ...TITLE };
+  #near: Shot = { ...NEAR };
   /** Seconds the fly has been in the air, 0 on its feet. */
   #aloft = 0;
   /** Just taken over: take the best place round the fly at once. */
@@ -193,6 +199,12 @@ export class Cameraman {
 
   /** The shot being taken now. */
   get shot(): Shot {
+    if (this.launch === "wide") return this.#scene.whole;
+    if (this.launch === "near") {
+      this.#near.across = this.#room.across;
+      this.#near.low = this.#room.low;
+      return this.#near;
+    }
     if (this.title) {
       this.#title.across = this.#room.across;
       this.#title.low = this.#room.low;
@@ -251,7 +263,7 @@ export class Cameraman {
         this.shotChanges++;
       }
     }
-    const table = !this.title && this.style === "whole" ? 1 : 0;
+    const table = this.launch === "wide" || (!this.title && this.style === "whole") ? 1 : 0;
     const shot = this.shot;
     this.#orbit += (shot.orbit ?? 0) * dt;
     const airborne = body.mode === "airborne";

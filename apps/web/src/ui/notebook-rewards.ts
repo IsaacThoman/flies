@@ -88,6 +88,17 @@ export class NotebookRewards {
   }
 
   get pending() { return this.#queue.length > 0 || this.#active !== null; }
+
+  /** Whether this sighting's print is still to come, or showing. */
+  awaits(id: string) {
+    return this.#active?.id === id || this.#queue.some((r) => r.kind === "sighting" && r.id === id);
+  }
+
+  /** This sighting's print goes first, ahead of any that came before it (the arrival's first meal, before the steps it took on the way). */
+  lead(id: string) {
+    const i = this.#queue.findIndex((r) => r.kind === "sighting" && r.id === id);
+    if (i > 0) this.#queue.unshift(...this.#queue.splice(i, 1));
+  }
   get showing() { return this.#root?.visible ? this.#active?.kind ?? "" : ""; }
 
   watch(notebook: Notebook) {

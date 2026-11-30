@@ -52,7 +52,8 @@ export const flySlotKey = (slot: number) => "flies.fly." + slot;
 export const FLY_NAME_MAX = 24;
 
 const SUGGESTED_NAMES = ["Pip", "Clover", "Dot", "Miso", "Poppy", "Wren", "Juniper", "Cocoa"];
-const suggestedName = (id: string) => SUGGESTED_NAMES[(parseInt(id.slice(-8), 16) || 0) % SUGGESTED_NAMES.length];
+/** The name a fly is given until the player gives it another. */
+export const suggestedName = (id: string) => SUGGESTED_NAMES[(parseInt(id.slice(-8), 16) || 0) % SUGGESTED_NAMES.length];
 
 function flyName(value: unknown) {
   if (typeof value !== "string") return "";

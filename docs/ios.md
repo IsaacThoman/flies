@@ -105,7 +105,7 @@ Decided by a spike in the iPhone 18 Pro simulator (iOS 27.0, on an M5 Pro), Nove
 - **Nothing else.** The app defines no `globalThis.__native`: the game takes its presence to mean
   the Apple TV's host (its brain, and no browser input), so a future native bridge on iOS must
   come with a narrower test in `apps/web/src/main.ts`.
-- **What it reads**: `data-ready` (the world and the loading screen are drawn: the launch image
+- **What it reads**: `data-ready` (the world is drawn, at first under black, from which the launch fades up: the launch image
   fades, as the Apple TV's does), `data-wallpaper` (the power policy), and for haptics
   `data-screen`, `data-tool`, `data-touch` and `data-takeoffs`. A `MutationObserver` posts them
   to the app only when they change.

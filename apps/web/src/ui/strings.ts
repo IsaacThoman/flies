@@ -67,6 +67,10 @@ export const STRINGS = {
     metres: (n: string) => `${n} m`,
     centimetres: (n: string) => `${n} cm`,
   },
+  launch: {
+    /** The brain woke but couldn't be kept in this browser for next time. */
+    notKept: "Storage full",
+  },
   ring: {
     food: "Food",
     feather: "Feather",

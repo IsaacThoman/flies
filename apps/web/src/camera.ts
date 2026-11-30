@@ -90,6 +90,15 @@ export class CameraDirector {
     this.#cameraman.title = title;
   }
 
+  /** The launch's shots: the whole place (the first launch's opening), then the fly, near; null for the others. From one to the next the camera eases, never cuts. */
+  get launch() {
+    return this.#cameraman.launch;
+  }
+
+  set launch(shot: "wide" | "near" | null) {
+    this.#cameraman.launch = shot;
+  }
+
   get wallpaperStyle(): WallpaperStyle {
     return this.#cameraman.style;
   }

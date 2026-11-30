@@ -1,8 +1,9 @@
-// Download bytes are measured. Wiring has no intermediate progress signal, so
-// it uses an indeterminate bead. The player may explore the world during both.
+// When the fly's brain can't wake: why, in a few words, and Try again. While
+// it is still on its way nothing here is drawn: the world and the fly are the
+// screen, with a small pill measuring the download (ui/shell/hud.ts).
 
 import type { BrainDriver } from "@fly/contracts";
-import { INK, INK_SOFT, font, glassPanel, pill, roundedRect, text, wrap } from "@fly/ui";
+import { INK, INK_SOFT, font, glassPanel, pill, text, wrap } from "@fly/ui";
 import type { HitMap } from "@fly/ui";
 import { unmirrored } from "../brain/mirror.ts";
 import type { BrainFailure, BrainSource } from "../brain/worker-driver.ts";
@@ -22,54 +23,16 @@ export function arrival(brain: BrainDriver): Arriving | null {
 export type PageFailure = "webgl";
 
 /** What "Try again" is, as recorded in the hit map. */
-export const LOADING_HITS = { retry: "retry", explore: "explore" } as const;
+export const LOADING_HITS = { retry: "retry" } as const;
 
-const format = (n: number) => Math.round(n).toLocaleString("en-US");
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
 
-export function drawLoading(g: CanvasRenderingContext2D, t: number, brain: BrainDriver, layout: LoadingLayout, hits: HitMap) {
+/** A brain that couldn't wake, over the world: the name, why, and Try again. While it is on its way the world itself is the screen (the waking pill, ui/shell/hud.ts). */
+export function drawBrainFailure(g: CanvasRenderingContext2D, brain: BrainDriver, layout: LoadingLayout, hits: HitMap) {
   const loading = arrival(brain);
-  const phase = loading?.phase ?? (brain.status === "running" ? "done" : "build");
-  const progress = loading?.progress ?? 0;
   const { wordmark } = layout;
   drawWordmark(g, wordmark.x, wordmark.y, wordmark.size);
-  if (brain.status === "failed") {
-    drawFailure(g, loading?.failure ?? "brain", brain.error ?? "", loading?.source ?? null, layout, hits);
-    return;
-  }
-  const { x, y, w, h } = layout.panel;
-  const cx = x + w / 2;
-  glassPanel(g, x, y, w, h, 26);
-  const running = brain.status === "running";
-  const downloading = phase === "download";
-  const title = running ? (loading?.source.storageFull ? "Awake · storage full" : "Awake") : downloading ? "Downloading brain" : "Waking brain";
-  text(g, title, cx, y + 27, { size: 18, align: "center", color: INK_SOFT });
-  // Bytes are measurable; initialization is not. Never turn elapsed time into
-  // a neuron count or imply that a partial connectome can already decide.
-  const amount = running ? `${format(brain.neurons)} neurons` : downloading && loading ? `${megabytes(loading.source.received)} / ${megabytes(loading.source.total)} MB` : "";
-  text(g, amount, cx, y + 56, { size: 24, align: "center", color: INK });
-  const bx = x + 32;
-  const by = y + 69;
-  const bw = w - 64;
-  roundedRect(g, bx, by, bw, 8, 4);
-  g.fillStyle = "rgba(10,60,120,0.2)";
-  g.fill();
-  if (downloading || running) {
-    const fill = running ? 1 : Math.max(0, Math.min(1, progress));
-    if (fill > 0) {
-      roundedRect(g, bx, by, bw * fill, 8, Math.min(4, bw * fill / 2));
-      g.fillStyle = "#78d85b";
-      g.fill();
-    }
-  } else {
-    // A moving bead means work, without promising how much is left.
-    const at = (0.5 + 0.5 * Math.sin(t * 2)) * (bw - 18);
-    roundedRect(g, bx + at, by, 18, 8, 4);
-    g.fillStyle = "#9ee8ff";
-    g.fill();
-  }
-  pill(g, cx - 65, y + 90, 130, 32, "Explore", { focused: true });
-  hits.add(LOADING_HITS.explore, cx - 65, y + 90, 130, 32);
+  drawFailure(g, loading?.failure ?? "brain", brain.error ?? "", loading?.source ?? null, layout, hits);
 }
 
 /** What to say for each way it can fail: a heading, and a line on what happens next. */
