@@ -266,8 +266,8 @@ export const STRINGS = {
   sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
-    hintSweet: "Drop sugar in the dotted ring",
-    hintFright: "Swoop the ball at the dotted ring",
+    hintSweet: "Sugar on the dashes",
+    hintFright: "Ball at the dashes",
     linked: "Also moved",
     reading: "Reading its wiring",
     tiny: "A tiny change",
