@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_PIECES, PICNIC, PIECE_KINDS, RESTAURANT, World, covers, createSurface, fits, keepPieces, keptPieces, pieceAt, pieceSolid, restingHeight, topHeight, topNormal, withPieces } from "../src/index.ts";
+import { MAX_PIECES, PICNIC, PIECE_KINDS, PlacementReason, RESTAURANT, World, covers, createSurface, fits, keepPieces, keptPieces, pieceAt, pieceSolid, restingHeight, topHeight, topNormal, withPieces } from "../src/index.ts";
 import type { Piece, PieceKind, Place } from "../src/index.ts";
 
 const bare: Place = { floor: { kind: "circle", r: 200 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 320 };
@@ -10,7 +10,7 @@ const piece = (kind: PieceKind, x: number, z: number, turns = 0, y = 0): Piece =
 test("every piece fits on a bare table, and each is a solid the world can stand on", () => {
   for (const kind of PIECE_KINDS) {
     const p = piece(kind, 40, 40);
-    assert.ok(fits(base, [], p), kind);
+    assert.equal(fits(base, [], p), PlacementReason.Ok, kind);
     const world = new World(withPieces(bare, [p]));
     const s = world.surface(40, 40, createSurface());
     assert.equal(s.solid, 0, kind);
@@ -20,19 +20,19 @@ test("every piece fits on a bare table, and each is a solid the world can stand 
 
 test("pieces don't go into one another, but walls may meet end to end", () => {
   const tile = piece("tile-blue", 0, 50);
-  assert.equal(fits(base, [tile], piece("tile-red", 5, 50)), false);
-  assert.equal(fits(base, [tile], piece("tile-red", 14, 50)), true, "side by side");
+  assert.equal(fits(base, [tile], piece("tile-red", 5, 50)), PlacementReason.Overlap);
+  assert.equal(fits(base, [tile], piece("tile-red", 14, 50)), PlacementReason.Ok, "side by side");
   const wall = piece("wall", 0, 80);
   // A wall at right angles, its middle line at the first one's end: a corner.
-  assert.equal(fits(base, [wall], piece("wall", 10, 90, 2)), true);
-  assert.equal(fits(base, [wall], piece("wall", 0, 80, 2)), false, "crossing");
+  assert.equal(fits(base, [wall], piece("wall", 10, 90, 2)), PlacementReason.Ok);
+  assert.equal(fits(base, [wall], piece("wall", 0, 80, 2)), PlacementReason.Overlap, "crossing");
 });
 
 test("a piece doesn't go into the place's own things, off its edge, or onto a slope", () => {
   const world = new World(PICNIC);
   const jam = PICNIC.solids.find((s) => s.name === "jam")!.footprint as { x: number; z: number; r: number };
-  assert.equal(fits(world, [], piece("tile-blue", jam.x + jam.r, jam.z)), false);
-  assert.equal(fits(world, [], piece("tile-blue", 315, 0)), false, "over the edge");
+  assert.equal(fits(world, [], piece("tile-blue", jam.x + jam.r, jam.z)), PlacementReason.Overlap);
+  assert.equal(fits(world, [], piece("tile-blue", 315, 0)), PlacementReason.Edge, "over the edge");
   const apple = PICNIC.solids.find((s) => s.name === "apple")!.footprint as { x: number; z: number; r: number };
   assert.equal(restingHeight(world, apple.x + 10, apple.z, 200), null, "the apple's side is no floor");
 });
@@ -43,7 +43,7 @@ test("on a slab a piece rests on it, a slab itself", () => {
   const y = restingHeight(world, start.x + 30, start.z, start.y ?? Infinity);
   assert.ok(y !== null && y > 500, `on the table top: ${y}`);
   const p = piece("dish-blue", start.x + 30, start.z, 0, y);
-  assert.ok(fits(world, [], p));
+  assert.equal(fits(world, [], p), PlacementReason.Ok);
   assert.equal(pieceSolid(p).bottom, y);
   const built = new World(withPieces(RESTAURANT, [p]));
   const s = built.surface(p.x, p.z, createSurface(), y + 5);
@@ -91,7 +91,7 @@ test("the piece under the hand, on it or just beside it", () => {
 test("pieces are kept and come back as they were, and a save that doesn't fit the place loses only what doesn't", () => {
   const world = new World(PICNIC);
   const pieces = [piece("tile-blue", -60, -150), piece("wall", 20, -150, 2), piece("dish-yellow", 60, -160)];
-  for (const p of pieces) assert.ok(fits(world, [], p));
+  for (const p of pieces) assert.equal(fits(world, [], p), PlacementReason.Ok);
   const kept = JSON.parse(JSON.stringify(keepPieces(pieces)));
   assert.deepEqual(keptPieces(kept, world), pieces);
   // Into the jam jar (a place changed by a later build), on top of another, and nonsense: dropped.

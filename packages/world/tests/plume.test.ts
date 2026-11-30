@@ -1,11 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_ODOR, ODORANTS, PLUME, TASTES, smellAt } from "../src/index.ts";
-import type { OdorSource } from "../src/index.ts";
+import { NO_ODOR, ODORANTS, PLUME, SCENT_DROPS, Pantry, TASTES, World, smellAt } from "../src/index.ts";
+import type { OdorSource, ScentDropKind } from "../src/index.ts";
 
 const STILL = { x: 0, y: 0, z: 0 };
 const out = () => new Float64Array(ODORANTS.length);
 const source = (over: Partial<OdorSource> = {}): OdorSource => ({ x: 0, y: 0, z: 0, r: 2, amount: 1, odor: TASTES.flyFood.odor, ...over });
+
+test("scent drops emit their recipes but cannot be tasted, eaten or mask a drink", () => {
+  const world = new World({ floor: { kind: "circle", r: 50 }, ceiling: 30, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 } });
+  const pantry = new Pantry(world);
+  for (const kind of Object.keys(SCENT_DROPS) as ScentDropKind[]) {
+    const drop = pantry.drop(kind, 10, 10);
+    const { x, y, z } = drop;
+    assert.deepEqual([...smellAt(pantry.foods, STILL, x, y, z, out())], SCENT_DROPS[kind].odor);
+    assert.deepEqual([drop.sweet, drop.water, drop.bitter], [0, 0, 0]);
+    assert.equal(pantry.touching(x, y, z, 0.1), null);
+    assert.equal(pantry.eat(drop, 1, 4), 0);
+    assert.equal(drop.amount, 1);
+    const water = pantry.drop("water", x, z);
+    assert.equal(pantry.touching(x, y, z, 0.1), water);
+    pantry.clearDropped();
+  }
+});
 
 test("in still air a food smells as diffusion spreads it: full at its edge, its radius over the distance beyond", () => {
   const s = [source()];

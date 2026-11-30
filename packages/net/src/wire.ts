@@ -5,6 +5,7 @@
 // every number finite. A message that doesn't is dropped, never half-used,
 // so the game can't throw on it or make something for each of a million ids.
 
+import { isFoodKind } from "@fly/world";
 import { MAX_FLIES, MAX_OWN, isTableCode } from "./protocol.ts";
 import type { BallWire, FoodWire, HappeningWire, PlayerWire, Refusal, RoomWire, SeatedFly, ServerMessage, Spot, V3 } from "./protocol.ts";
 import { LISTED_MAX, roomName } from "./limits.ts";
@@ -40,7 +41,7 @@ const isSeated = (v: unknown): v is SeatedFly[] =>
 const isBall = (v: unknown): v is BallWire => obj(v) && player(v.by) && num(v.at) && isV3(v.from) && isV3(v.via) && isV3(v.to);
 const isHappening = (v: unknown): v is HappeningWire => obj(v) && text(v.kind) && num(v.seed) && num(v.at);
 const isFood = (v: unknown): v is FoodWire =>
-  Array.isArray(v) && (v.length === 9 || v.length === 10) && num(v[0]) && text(v[1]) && text(v[2]) && near(v[3]) && near(v[4]) && num(v[5]) && num(v[6]) && num(v[7]) &&
+  Array.isArray(v) && (v.length === 9 || v.length === 10) && num(v[0]) && (v[1] === "patch" || v[1] === "found" || isFoodKind(v[1])) && text(v[2]) && near(v[3]) && near(v[4]) && num(v[5]) && num(v[6]) && num(v[7]) &&
   (v[8] === 0 || v[8] === 1) && (v[9] === undefined || near(v[9]));
 const isBubble = (v: unknown) => obj(v) && int(v.slot, 0, LIST_MAX) && int(v.cycle, 0, 2 ** 31) && num(v.t0) && num(v.poppedAt) && num(v.goneAt);
 const isRoom = (v: unknown): v is RoomWire =>
@@ -75,7 +76,7 @@ function valid(m: Obj): boolean {
     case "left":
       return player(m.id);
     case "drop":
-      return player(m.by) && num(m.id) && text(m.kind) && near(m.x) && near(m.z) && near(m.y) && num(m.at);
+      return player(m.by) && num(m.id) && isFoodKind(m.kind) && near(m.x) && near(m.z) && near(m.y) && num(m.at);
     case "ball":
       return isBall(m);
     case "world":

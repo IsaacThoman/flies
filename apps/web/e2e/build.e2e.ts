@@ -131,11 +131,26 @@ try {
   const after = await kitDraws(page);
   assert.equal(after, 3, `the ghost, the pieces and their shadows: ${after} draws`);
 
+  const foodHeights = await page.evaluate(({ x, z }) => {
+    const { builder, life } = (globalThis as unknown as { __fly: Game }).__fly;
+    const food = life.pantry.drop("sugar", x, z);
+    const before = food.y;
+    builder.pickUp(0);
+    const held = food.y;
+    builder.cancelMove();
+    const restored = food.y;
+    life.pantry.remove(food);
+    return [before, held, restored];
+  }, tile);
+  assert.deepEqual(foodHeights, [0.5, 0, 0.5], "canceling a move restores the food's support");
+
   // Its body on the tile: what it stands on is the tile, half a millimetre up.
   await setDown(page, tile.x, tile.z, Math.PI);
   await waitFor(page, "standsOn=blue tile", 5_000);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.body.position.y), 0.5);
 
+  // Exercise a wall from the unlocked kit without waiting on notebook sightings.
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock("wall"));
   // A wall across its way: a walking fly doesn't get through it.
   await choose(page, "wall");
   await build(page, "wall", 2, { x: -40, z: -150 });

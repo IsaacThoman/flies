@@ -17,8 +17,8 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { Navigator, UiLayer, sameTarget } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap } from "@fly/ui";
-import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, isDropped } from "@fly/world";
-import type { RayHit, Vec3 } from "@fly/world";
+import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
+import type { Piece, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
@@ -40,6 +40,7 @@ import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./i
 import { Life } from "./life.ts";
 import { canHandOn, handOn } from "./journal/hand-on.ts";
 import type { HandedOn } from "./journal/hand-on.ts";
+import { photoSight, scoreFraming } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import { journalShelf } from "./journal/store.ts";
 import type { Entry, Journal } from "./journal/store.ts";
@@ -422,7 +423,7 @@ export class Game implements Shell {
     this.builder = new Builder(world);
     this.builder.enter(this.#here, scene.place);
     this.#shelf = loadShelf(Date.now());
-    this.hands = new Hands(world, this.#shelf);
+    this.hands = new Hands(world, this.#shelf, (id) => this.notebook.isUnlocked(id));
     // The light and the weather are already as chosen, or as the clock (and an answer kept from the
     // last run, if it is still fresh) has them, when the game appears.
     this.outside.enabled = this.settings.realWeather;
@@ -462,6 +463,7 @@ export class Game implements Shell {
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
     this.builder.keepOut = (piece) => this.finger.blocks(piece);
+    this.builder.onChange = (restored) => this.#rebuilt(restored);
     this.fingerView = new FingerView(this.stage.scene);
     this.eyes = new Eyes(this.stage, this.life);
     this.eyes.standIns = this.others;
@@ -486,7 +488,8 @@ export class Game implements Shell {
     // The followed fly's journal: its firsts are its own, by its record's id.
     const fly = this.remembered.get(0)!;
     this.notebook = new Notebook(storage(), fly.id);
-    this.photos = new Photos(journalShelf(), fly.id, (journal) => this.#openNotebook(journal, fly.id));
+    this.builder.isUnlocked = (id) => this.notebook.isUnlocked(id);
+    this.photos = new Photos(journalShelf(), fly.id, { notebook: this.notebook, onOpen: (journal) => this.#openNotebook(journal, fly.id) });
     this.#notebookArrival(this.#here);
     this.remembered.onMemory = (life, place, at, bytes) => {
       if (this.notebook.state.grants["memory:changed"]) return;
@@ -890,23 +893,30 @@ export class Game implements Shell {
   /** The pieces built here are in the world at home, and put away on a visit or at a table (docs/online.md). */
   #buildHere() {
     const home = this.#atHome;
-    if (home !== this.builder.active) {
-      this.builder.setActive(home);
-      this.#rebuilt();
-    }
+    this.builder.setActive(home);
     if (this.hands.fixed !== this.#fixedTools()) this.#lockTools();
   }
 
   /** What is built has changed: each fly stands on what is under it now, and food lies on it, or falls to it. */
-  #rebuilt() {
+  #rebuilt(restored?: Readonly<Piece>) {
     const world = this.life.world;
     const bodies = this.company.list;
+    const solid = restored && pieceSolid(restored);
+    const bottom = restored?.y ?? 0;
     for (let i = -1; i < bodies.length; i++) {
       const body = i < 0 ? this.life.body : bodies[i].life.body;
       const p = body.position;
+      if (solid && p.y + TOUCH >= bottom && inside(solid.footprint, p.x, p.z)) {
+        p.y = Math.max(p.y, topHeight(solid, p.x, p.z));
+      }
       world.surface(p.x, p.z, body.surface, p.y + TOUCH);
     }
-    for (const food of this.life.pantry.foods) food.y = world.heightAt(food.x, food.z, food.y + TOUCH);
+    for (const food of this.life.pantry.foods) {
+      // Returning a piece also returns the support for any food that fell while it was held.
+      const below = solid && food.y + TOUCH >= bottom && inside(solid.footprint, food.x, food.z)
+        ? Math.max(food.y, topHeight(solid, food.x, food.z)) : food.y;
+      food.y = world.heightAt(food.x, food.z, below + TOUCH);
+    }
     for (const f of this.hands.falling) f.floor = world.heightAt(f.x, f.z, f.y);
   }
 
@@ -917,7 +927,6 @@ export class Game implements Shell {
     const aim = action && !hands.fixed.has("build") ? this.#pointBuild() : null;
     if (action && aim && this.builder.use(action, this.#fliesAt, this.life.pantry.foods)) {
       hands.events.built = true;
-      this.#rebuilt();
       this.#learn("build");
       this.haptics.feel("drop");
       return;
@@ -1486,7 +1495,10 @@ export class Game implements Shell {
       const shot = this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
       stage.render(director.camera, dt);
-      if (shot) this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here);
+      if (shot) {
+        const assessment = shot === "own" ? this.#assessPhoto() : undefined;
+        this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+      }
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
       const showEyes = this.#showEyes();
       const showWhy = this.#showWhy();
@@ -2094,6 +2106,25 @@ export class Game implements Shell {
     }
     this.#learn("photo");
     this.haptics.feel("shutter");
+  }
+
+  #assessPhoto() {
+    const { life, director, stage } = this;
+    const camera = director.camera;
+    const v = life.body.velocity;
+    const carrySpeed = this.finger.carries(life.body) ? this.finger.speed : 0;
+    const speed = Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
+    const score = scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil);
+    const witness = this.#witnesses.get(life);
+    let matches: string[] = [];
+    if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
+      const visible = photoSight(camera, life.world);
+      matches = witness.photoMatches(this.#notebookFrame, (position, peer) => {
+        const p = peer ? this.others.companyPosition(this.company.list.findIndex((c) => c.life === peer)) : position;
+        return !!p && visible({ x: p.x, y: p.y + FLY_LENGTH * 0.3, z: p.z });
+      });
+    }
+    return { score, matches };
   }
 
   /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */

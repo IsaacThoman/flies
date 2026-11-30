@@ -5,7 +5,7 @@ import type { FlyBody } from "@fly/body";
 import { World, createPicnic } from "@fly/world";
 import { picnic } from "../src/places/picnic/index.ts";
 import { SCENES } from "../src/places/index.ts";
-import { CameraDirector, NEAREST, PITCH, PRESETS } from "../src/camera.ts";
+import { BUILD_VIEW, CameraDirector, NEAREST, PITCH, PRESETS } from "../src/camera.ts";
 import type { View } from "../src/camera.ts";
 import { DRAG_ROUND, DRAG_UP, NOTCH_ZOOM, PlayControls } from "../src/controls.ts";
 import type { PlayTarget } from "../src/controls.ts";
@@ -364,4 +364,39 @@ test("on every shape of screen the field of view is the same at every zoom and t
       assert.ok(Math.abs(at.x) < 1e-3 && Math.abs(at.y) < 1e-3);
     }
   }
+});
+
+test("Build eases to a turnable three-quarter view and back to the player's exact orbit", () => {
+  const director = new CameraDirector(world, 16 / 9, picnic.camera);
+  const body = fakeBody(world, 0, 120, 0.6);
+  director.turnBy(2.5, 0.31);
+  director.zoomBy(1.7);
+  settle(director, body, 6);
+  const before = { yaw: director.yaw, pitch: director.pitch, reach: director.reach, view: director.view };
+  const eye = director.camera.position.clone();
+  director.enterBuild();
+  director.enterBuild();
+  assert.equal(director.pitch, BUILD_VIEW.pitch);
+  assert.equal(director.reach, BUILD_VIEW.distance);
+  assert.deepEqual(director.camera.position, eye, "entering leaves the current frame alone");
+  director.update(body, 1 / 60);
+  assert.ok(placeOf(director, body).distance < BUILD_VIEW.distance);
+  settle(director, body, 7);
+  assert.ok(Math.abs(placeOf(director, body).pitch - BUILD_VIEW.pitch) < 1e-6);
+  director.turnBy(1.5, 0.12);
+  director.zoomBy(0.75);
+  settle(director, body, 7);
+  assert.ok(Math.abs(wrap(director.yaw - before.yaw) - 1.5) < 1e-9);
+  const inBuild = director.camera.position.clone();
+  director.leaveBuild();
+  director.leaveBuild();
+  assert.deepEqual(director.camera.position, inBuild, "leaving leaves the current frame alone");
+  assert.ok(Math.abs(wrap(director.yaw - before.yaw)) < 1e-9);
+  assert.equal(director.pitch, before.pitch);
+  assert.equal(director.reach, before.reach);
+  assert.equal(director.view, before.view);
+  director.update(body, 1 / 60);
+  assert.ok(director.camera.position.distanceTo(inBuild) < inBuild.distanceTo(eye) / 2);
+  settle(director, body, 7);
+  assert.ok(director.camera.position.distanceTo(eye) < 1e-5);
 });

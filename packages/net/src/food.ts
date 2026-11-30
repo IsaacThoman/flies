@@ -6,8 +6,8 @@
 // room last heard from it. So two flies at the same sugar eat it down
 // together, and between them never eat more than there was.
 
-import { EAT_RATE, FOODS, MAX_DROPPED, NO_ODOR, PATCH_RECOVERY, TASTE_HEIGHT, otherTastes } from "@fly/world";
-import type { Food, FoodKind, FoodPatch, Pantry, World } from "@fly/world";
+import { EAT_RATE, FOODS, MAX_DROPPED, NO_ODOR, PATCH_RECOVERY, TASTE_HEIGHT, isFoodKind, isScentDrop, otherTastes } from "@fly/world";
+import type { Food, FoodPatch, Pantry, World } from "@fly/world";
 import type { FoodWire } from "./protocol.ts";
 import { FOUND_ID, dropOwner, seqAtOrAfter } from "./protocol.ts";
 
@@ -96,11 +96,11 @@ export class TableFood {
    * table. The oldest dropped goes past MAX_DROPPED.
    */
   drop(by: number, id: number, kind: string, x: number, z: number, y?: number): Food | null {
-    if (dropOwner(id) !== by || !Object.hasOwn(FOODS, kind) || this.find(id) || !this.#world.onTable(x, z)) return null;
+    if (!Number.isSafeInteger(id) || dropOwner(id) !== by || !isFoodKind(kind) || this.find(id) || !this.#world.onTable(x, z)) return null;
     const dropped = this.foods.filter((f) => f.kind !== "patch" && f.kind !== "found");
     if (dropped.length >= MAX_DROPPED) this.#remove(dropped[0]);
-    const spec = FOODS[kind as FoodKind];
-    const food: Food = { id, kind: kind as FoodKind, name: spec.name, x, y: this.#world.heightAt(x, z, y), z, r: spec.r, sweet: spec.sweet, water: spec.water, bitter: spec.bitter, amount: 1, pool: false, odor: spec.odor };
+    const spec = FOODS[kind];
+    const food: Food = { id, kind, name: spec.name, x, y: this.#world.heightAt(x, z, y), z, r: spec.r, sweet: spec.sweet, water: spec.water, bitter: spec.bitter, amount: 1, pool: false, odor: spec.odor };
     this.foods.push(food);
     return food;
   }
@@ -138,7 +138,7 @@ export class TableFood {
     if (!food) return this.#refuse("unknown");
     // Even a refused bite needs an authoritative amount and an acknowledgement.
     this.#changed.add(id);
-    if (!(amount > 0) || flies.length === 0) return this.#refuse("unknown");
+    if (isScentDrop(food.kind) || !(amount > 0) || flies.length === 0) return this.#refuse("unknown");
     if (!flies.some((f) => Math.hypot(food.x - f.x, food.z - f.z) <= food.r + BITE_REACH && Math.abs(food.y - f.y) <= TASTE_HEIGHT + BITE_REACH)) return this.#refuse("far");
     const rate = EAT_RATE * APPETITE_SLACK * flies.length;
     const appetite = this.#appetite.get(by) ?? { stored: rate * APPETITE_STORE, at: now };

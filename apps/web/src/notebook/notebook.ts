@@ -17,7 +17,7 @@ export const UNLOCKS: readonly { count: number; ids: readonly string[] }[] = [
   { count: 11, ids: ["banana", "tile-red"] },
   { count: 14, ids: ["windowsill", "blueprint-path"] },
   { count: 17, ids: ["twig"] },
-  { count: 20, ids: ["greenhouse", "dish-yellow"] },
+  { count: 20, ids: ["greenhouse", "dish-yellow", "blueprint-feeding-station"] },
   { count: 23, ids: ["ramp", "blueprint-garden"] },
   { count: 26, ids: ["lab"] },
   { count: 29, ids: ["scent-drops", "wall"] },
@@ -27,6 +27,7 @@ export const UNLOCKS: readonly { count: number; ids: readonly string[] }[] = [
 
 export type PictureRef = readonly [album: string, id: string];
 export type PhotoUpgrade = readonly [id: string, stars: number];
+export type PhotographChange = Readonly<{ entryId: string; photo: PhotoUpgrade | null }>;
 /** The map key holds the entry ID. Tuples keep the small document free of repeated property names. */
 export type Grant = readonly [firstSeen: number, fly: string, place: PlaceId, picture?: PictureRef | null, photo?: PhotoUpgrade];
 
@@ -241,6 +242,7 @@ export class Notebook {
   readonly #store: Storage | null;
   readonly #doc: MutableDocument;
   readonly #listeners = new Set<(id: string) => void>();
+  readonly #photographs = new Set<(change: PhotographChange) => void>();
   readonly #unlocked = new Set<string>();
   #count = 0;
   #latest = "";
@@ -321,15 +323,46 @@ export class Notebook {
     this.#save();
   }
 
-  /** Keep the strongest framing score for a seen entry, available to the Photo screen. */
+  /** Emitted after a best photo is kept, replaced, or removed. */
+  onPhotograph(listener: (change: PhotographChange) => void) {
+    this.#photographs.add(listener);
+    return () => this.#photographs.delete(listener);
+  }
+
+  hasPhoto(id: string) {
+    return Object.values(this.#doc.grants).some((grant) => grant[4]?.[0] === id);
+  }
+
+  /** Called when the journal loses a photo, so the original sightings stay. */
+  forgetPhoto(id: string) {
+    const changes: string[] = [];
+    for (const [entryId, grant] of Object.entries(this.#doc.grants)) {
+      if (grant[4]?.[0] !== id) continue;
+      this.#doc.grants[entryId] = makeGrant(grant[0], grant[1], grant[2], grant[3]);
+      changes.push(entryId);
+    }
+    if (!changes.length) return;
+    this.#save();
+    for (const entryId of changes) this.#photographChanged(entryId, null);
+  }
+
+  /** Records a photo already validated against its capture by Photos.attach. */
   photograph(id: string, picture: string, stars: number) {
     const grant = this.#doc.grants[id];
     if (!grant || !isToken(picture) || !isStars(stars)) return false;
     const photo = bestPhoto(grant[4], [picture, stars]);
-    if (photo === grant[4]) return false;
+    if (!photo || photo === grant[4] || (grant[4]?.[0] === picture && grant[4][1] === stars)) return false;
     this.#doc.grants[id] = makeGrant(grant[0], grant[1], grant[2], grant[3], photo);
-    this.#save();
+    if (!this.#save()) {
+      this.#doc.grants[id] = grant;
+      return false;
+    }
+    this.#photographChanged(id, photo);
     return true;
+  }
+
+  #photographChanged(entryId: string, photo: PhotoUpgrade | null) {
+    for (const listener of this.#photographs) listener({ entryId, photo });
   }
 
   /** Used when restoring things the player already had before the notebook. */
@@ -373,7 +406,7 @@ export class Notebook {
   }
 
   #save() {
-    if (!this.#store) return;
+    if (!this.#store) return true;
     // An ID alone refers to that fly's album. A companion's picture taken for
     // the followed fly's journal also needs the album's record ID.
     const grants = Object.fromEntries(Object.entries(this.#doc.grants).map(([id, grant]) => {
@@ -381,6 +414,6 @@ export class Notebook {
       if (!picture || picture[0] !== fly) return [id, grant];
       return [id, photo ? [at, fly, place, picture[1], photo] : [at, fly, place, picture[1]]];
     }));
-    write(this.#store, NOTEBOOK_KEY, { ...this.#doc, grants });
+    return write(this.#store, NOTEBOOK_KEY, { ...this.#doc, grants });
   }
 }

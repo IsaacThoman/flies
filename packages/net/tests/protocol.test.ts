@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DINING_ROOM, PASS, RESTAURANT, TABLE_TOPS, WORLDS } from "@fly/world";
 import {
-  AIRBORNE, BITES, CLOSE, EATING, FLIES, FLY, FLY_MAX, HANDS, MAX_OWN, OWN_MAX, HOLDING, PROTOCOL, createFlyState, decodeBites, decodeFlies, dropOwner,
+  AIRBORNE, BITES, CLOSE, EATING, FLIES, FLY, FLY_MAX, HANDS, MAX_FLIES, MAX_OWN, OWN_MAX, HOLDING, PROTOCOL, createFlyState, decodeBites, decodeFlies, dropOwner,
   AIR_BEYOND, BITES_MAX, MAX_BITES, ROOM_SCALE, TABLETOP_SCALE, bitesEpoch, bitesLength, roomTime, encodeBites, encodeFlies, encodeFly, encodeOwn, foundId, isTableCode, readState, seqAtOrAfter, stateLength, tableCode, wireScale,
 } from "../src/index.ts";
 import type { FlyState } from "../src/index.ts";
@@ -188,8 +188,9 @@ test("sequence numbers compare across their wrap", () => {
   assert.ok(seqAtOrAfter(7, 7));
 });
 
-test("protocol 6 seats 128 flies a table", () => {
-  assert.equal(PROTOCOL, 6);
+test("protocol 7 retains 128 seats and the locked-room refusal", () => {
+  assert.equal(PROTOCOL, 7);
+  assert.equal(MAX_FLIES, 128);
   assert.equal(CLOSE.locked, 4008);
 });
 

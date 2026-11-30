@@ -280,11 +280,19 @@ try {
 
   step("bitter: sugar spoiled with coffee at its mouth is tasted bitter, and the brain leaves it");
   // Clear the honey first: on two foods as sweet, the one dropped first is the one tasted.
-  await press("ArrowDown", 5);
+  const feedKind = async (kind: string, key: "ArrowDown" | "ArrowUp") => {
+    for (let i = 0; i < 12; i++) {
+      const before = (await readState(page)).variant;
+      if (before === kind) return;
+      await press(key);
+      await waitFor(page, `variant~^(?!${before}$)`);
+    }
+  };
+  await feedKind("clear", "ArrowDown");
   await waitFor(page, "tool=feed,variant=clear");
   await press("Enter");
   await waitFor(page, "food=0");
-  await press("ArrowUp");
+  await feedKind("laced", "ArrowUp");
   await waitFor(page, "tool=feed,variant=laced");
   await refuseBitterSugar(page, () => dropFood(page, () => press("Enter")));
 

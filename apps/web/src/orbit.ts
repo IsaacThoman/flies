@@ -19,6 +19,9 @@ export const PRESETS: Record<Exclude<View, "table">, { distance: number; pitch: 
   above: { distance: 13.4, pitch: 1.4 },
 };
 
+/** Frames the work area from a three-quarter angle, with room for a blueprint. */
+export const BUILD_VIEW = { distance: 112, pitch: Math.PI / 4 } as const;
+
 /** The vertical field of view in play, degrees, framed for the TV's 16:9 (fieldOfView). */
 export const PLAY_FOV = 30;
 /** The nearest the camera comes to the fly's middle when zoomed (mm): the fly fills the picture. */
@@ -54,6 +57,7 @@ export class OrbitRig {
   #farthest = 800;
   /** Where the player has put the camera: yaw, pitch, distance. */
   readonly #goal = { yaw: 0, pitch: PRESETS.follow.pitch, distance: PRESETS.follow.distance };
+  #beforeBuild: { yaw: number; pitch: number; distance: number; view: View; behind: boolean } | null = null;
   /** Where it is, on its way there, and how quickly each is going (the time constant of its ease, s). */
   #yaw = 0;
   #pitch = PRESETS.follow.pitch;
@@ -89,6 +93,7 @@ export class OrbitRig {
 
   /** A new place: as far out as it goes there, starting afresh. */
   useScene(scene: SceneCamera) {
+    this.leaveBuild();
     this.#scene = scene;
     const whole = scene.whole;
     this.#farthest = Math.hypot(whole.distance, whole.height) * (Math.tan((whole.fov * Math.PI) / 360) / Math.tan((PLAY_FOV * Math.PI) / 360));
@@ -135,6 +140,29 @@ export class OrbitRig {
       goal.pitch = PRESETS[view].pitch;
       goal.yaw = this.#yaw + wrap(goal.yaw - this.#yaw);
     }
+    this.#turnEase = this.#distanceEase = VIEW_EASE;
+  }
+
+  enterBuild() {
+    if (this.#beforeBuild) return;
+    const goal = this.#goal;
+    this.#beforeBuild = { ...goal, view: this.view, behind: this.#behind };
+    goal.distance = Math.min(BUILD_VIEW.distance, this.#farthest);
+    goal.pitch = BUILD_VIEW.pitch;
+    goal.yaw = this.#yaw + wrap(goal.yaw - this.#yaw);
+    this.#behind = false;
+    this.#turnEase = this.#distanceEase = VIEW_EASE;
+  }
+
+  leaveBuild() {
+    const before = this.#beforeBuild;
+    if (!before) return;
+    this.#beforeBuild = null;
+    this.view = before.view;
+    this.#behind = before.behind;
+    this.#goal.yaw = this.#yaw + wrap(before.yaw - this.#yaw);
+    this.#goal.pitch = before.pitch;
+    this.#goal.distance = before.distance;
     this.#turnEase = this.#distanceEase = VIEW_EASE;
   }
 
