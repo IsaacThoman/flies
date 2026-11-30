@@ -89,8 +89,20 @@ try {
     (globalThis as unknown as { __fly: Game }).__fly.company.list[0].life.meals += 3;
   });
   await waitFor(page, "flyBookSlot=1,focus=fly-book-fly-1");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => {
+    const book = (globalThis as unknown as { __fly: Game }).__fly.flyBook;
+    return book?.accessSurface?.describe().some((item) => item.id === "fly-book-follow" && !item.disabled);
+  });
+  const down = async () => {
+    await page.keyboard.press("ArrowDown");
+    return page.evaluate(async () => {
+      const game = (globalThis as unknown as { __fly: Game }).__fly;
+      const before = game.time;
+      while (game.time === before) await new Promise(requestAnimationFrame);
+      return game.flyBook?.focusId;
+    });
+  };
+  if (await down() === "fly-book-fly-1") await down();
   await waitFor(page, "focus=fly-book-follow");
   await click(page, "fly-book-follow");
   await waitFor(page, "flyBookDialog=confirm");
