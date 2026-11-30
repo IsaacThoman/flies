@@ -72,7 +72,7 @@ export const STRINGS = {
     memoryEmpty: "No smells met yet",
     sweet: "Sugar",
     fright: "Fright",
-    smells: { fruit: "Fruit", banana: "Banana", ketchup: "Ketchup", soda: "Soda", "fly food": "Fly food" },
+    smells: { fruit: "Fruit", banana: "Banana", ketchup: "Vinegar", soda: "Soda", "fly food": "Fly food" },
     colourNames: ["Gold", "Blue", "Pink", "Green", "Orange", "Pearl", "Violet", "Red"],
     unavailable: "—",
     elapsed: (state: string, time: string) => `${state} · ${time}`,
@@ -107,6 +107,14 @@ export const STRINGS = {
     clear: "Clear",
   },
   breeze: { gentle: "Gentle", strong: "Strong" },
+  lessons: {
+    opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
+    waking: "Waking up",
+    atHome: "Not at a table",
+    /** A lesson's name, under its button while it has focus. */
+    sweet: (smell: string) => `${smell} + sugar`,
+    fright: (smell: string) => `${smell} + ball`,
+  },
   build: {
     dishes: "Dishes & tiles",
     nature: "Nature",
@@ -328,5 +336,27 @@ export const STRINGS = {
     return `${days} ${days === 1 ? "day" : "days"}`;
   },
   sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
+  /** A lesson in Play and what it shows at its end. */
+  lesson: {
+    /** What assistive technology says of a lesson in Play. */
+    spoken: {
+      smelling: "Smell at its antennae",
+      tasting: "Tasting sugar",
+      swooping: "Ball swooping",
+      dopamine: "Dopamine neurons firing",
+      eligible: "Kenyon cells eligible",
+      progress: "Lesson progress",
+      end: "End lesson",
+      kenyon: "Kenyon cells",
+    },
+    hintSweet: "Sugar on the dashes",
+    hintFright: "Ball at the dashes",
+    linked: "Also moved",
+    reading: "Reading its wiring",
+    tiny: "A tiny change",
+    none: "No change",
+    again: "Again",
+    done: "Done",
+  },
   soon: "Coming soon",
 } as const;

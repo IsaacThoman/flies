@@ -142,7 +142,7 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
 });
 
 test("Home tiles grow before opening their screen, shrink on return, and Watch acts immediately", () => {
-  const targets = { fly: "fly-book", notebook: "notebook", album: "album", places: "places", lessons: "soon", visit: "online", watch: "watch", settings: "settings" } as const;
+  const targets = { fly: "fly-book", notebook: "notebook", album: "album", places: "places", lessons: "lessons", visit: "online", watch: "watch", settings: "settings" } as const;
   for (const [id, target] of [...Object.entries(targets), ["visit", "soon"]] as [HomeTileId, string][]) {
     const { kit, layer, step, tap } = kitRig();
     const calls: string[] = [];

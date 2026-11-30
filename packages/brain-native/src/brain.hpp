@@ -96,6 +96,7 @@ class Brain {
   void remember(std::span<const uint8_t> memory);
 
  private:
+  void add_display_readout(const std::string& name, std::span<const uint32_t> neurons, double tau);
   void modulate();
   uint32_t neurons_;
   uint32_t connections_;
@@ -140,8 +141,14 @@ class Brain {
   // The regions, which follow the readouts in rates(): each one's size and its spikes in a chunk.
   std::vector<double> region_sizes_;
   std::vector<uint32_t> region_counts_;
-  // The vision.<stage> readouts, which follow the regions in rates(): each one's size.
-  std::vector<double> vision_sizes_;
+  // Vision and teaching follow the regions in rates(), and the commands in the simulation's counts.
+  struct DisplayReadout {
+    size_t rate;
+    uint32_t count;
+    double size;
+    double tau;
+  };
+  std::vector<DisplayReadout> display_readouts_;
 };
 
 }  // namespace fly

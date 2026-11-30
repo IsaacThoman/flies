@@ -119,8 +119,9 @@ try {
   await waitFor(page, "screen=home");
   assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).evaluate((node) => node === document.activeElement), true);
   await activate("Lessons");
-  await waitFor(page, "screen=soon");
+  await waitFor(page, "screen=lessons");
   await page.getByRole("heading", { name: "Lessons", exact: true }).waitFor();
+  await audit("lessons");
   await activate("Back");
 
   // Walk the new screens using the same kit projection as Home and Visit.

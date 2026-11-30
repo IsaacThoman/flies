@@ -38,7 +38,7 @@ const COUNTS = [
 const SCENTS = [
   ["fruit", "food-berry"],
   ["banana", "food-banana"],
-  ["ketchup", "food-ketchup"],
+  ["ketchup", "food-vinegar"],
   ["soda", "food-soda"],
   ["fly food", "food-scent-drops"],
 ] as const;

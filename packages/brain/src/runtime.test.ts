@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ConnectomeFormatError, loadConnectome } from "./format.ts";
 import { BACKGROUND, BRISTLE_RATE, LEG_RATE, LEG_STEPPING, READOUTS, SCALES, SENSES, SLEEP_GATE, THIRST, WINGBEAT_RATE, backgroundRates, balanceFactor, decode, hungerOf, intensity, outputSynapses, regionRate, senseRates, smooth, thirstOf, waterOutputGain, wire } from "./io.ts";
+import { TEACHING_READOUTS } from "./learning.ts";
 import { RECEPTORS, STAND_INS, standInLevel } from "./modulation.ts";
 import { OPERATING_POINT, buildWeights, completenessFactors } from "./params.ts";
 import { REGIONS, REGION_RATE_NAMES } from "./regions.ts";
@@ -19,6 +20,7 @@ import { VISION_STAGES } from "./vision.ts";
 const synthetic = syntheticConnectome();
 const load = () => loadConnectome(bufferOf(synthetic.bytes));
 const close = (a: number, b: number, tolerance = 1e-9) => Math.abs(a - b) <= tolerance;
+const teachingNames = TEACHING_READOUTS.map(({ name }) => name);
 
 test("decode turns readout rates into commands with the documented scales", () => {
   const zero = decode({});
@@ -238,7 +240,7 @@ test("createBrain runs the synthetic connectome end to end", () => {
   let state = brain.tick(16, RESTING_SENSES);
   assert.equal(state.stats.simMs, 16);
   assert.ok(state.stats.wallMs >= 0);
-  assert.deepEqual(Object.keys(state.stats.rates), [...READOUTS.map((r) => r.name), ...REGION_RATE_NAMES]);
+  assert.deepEqual(Object.keys(state.stats.rates), [...READOUTS.map((r) => r.name), ...REGION_RATE_NAMES, ...teachingNames]);
   for (const [key, value] of Object.entries(state.command)) {
     assert.ok(Number.isFinite(value), key);
     assert.ok(value >= (key === "turn" ? -1 : 0) && value <= 1, `${key} ${value}`);
@@ -405,7 +407,8 @@ test("the eyes: shut, the brain is the same as one without them; open, darkness 
   const names = Object.keys(brain.tick(10, RESTING_SENSES).stats.rates);
   assert.deepEqual(names.slice(0, READOUTS.length), READOUTS.map((r) => r.name));
   assert.deepEqual(names.slice(READOUTS.length, READOUTS.length + REGIONS.length), REGION_RATE_NAMES);
-  assert.deepEqual(names.slice(READOUTS.length + REGIONS.length), ["lamina", "lobula", "looming"].flatMap((stage) => [`vision.${stage} left`]).concat(["lamina", "lobula", "looming"].map((stage) => `vision.${stage} right`)));
+  const visionNames = ["left", "right"].flatMap((side) => ["lamina", "lobula", "looming"].map((stage) => `vision.${stage} ${side}`));
+  assert.deepEqual(names.slice(READOUTS.length + REGIONS.length), [...visionNames, ...teachingNames]);
   assert.ok(VISION_STAGES.every(({ stage }) => stage !== "lamina" || names.includes(`vision.${stage} left`)));
 
   // Shut eyes: spike for spike the brain without eyes, whatever else is going

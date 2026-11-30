@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { loadConnectome } from "./format.ts";
-import { COMPARTMENTS, DAN_COMPARTMENTS, MBON_COMPARTMENTS, MEMORY, MushroomBody } from "./learning.ts";
+import { decode } from "./io.ts";
+import { COMPARTMENTS, DAN_COMPARTMENTS, KENYON_CELLS_RATE, MBON_COMPARTMENTS, MEMORY, MushroomBody, PAM_SWEET_RATE, PPL1_FRIGHT_RATE, TEACHING_READOUTS } from "./learning.ts";
 import { DEFAULT_CONNECTOME_PATH, readConnectomeFile } from "./node.ts";
+import { ODORANTS } from "./olfaction.ts";
 import { FlyBrain } from "./runtime.ts";
 import { bufferOf, syntheticConnectome } from "./test-helpers.ts";
 import { RESTING_SENSES } from "./types.ts";
@@ -124,6 +126,30 @@ test("what it learned goes into a memory a few bytes a synapse, and another brai
 
 const path = DEFAULT_CONNECTOME_PATH;
 const real = existsSync(path);
+
+test("the teaching readouts report the mushroom body's response to sugar, a loom, and odour", { skip: real ? false : `no ${path}` }, (t) => {
+  const connectome = readConnectomeFile(path);
+  const isoamyl = ODORANTS.map((odour) => Number(odour === "isoamylAcetate"));
+  const trials = [
+    { name: PAM_SWEET_RATE, stimulus: { sweet: 1 }, minHz: 10 },
+    { name: PPL1_FRIGHT_RATE, stimulus: { loomLeft: 1, loomRight: 1 }, minHz: 10 },
+    { name: KENYON_CELLS_RATE, stimulus: { odor: { left: isoamyl, right: isoamyl } }, minHz: 0 },
+  ];
+  const seed = 1;
+  for (const { name, stimulus, minHz } of trials) {
+    const brain = new FlyBrain(connectome, { seed });
+    const rest = brain.tick(1000, RESTING_SENSES).stats.rates;
+    for (const readout of TEACHING_READOUTS) {
+      assert.ok(rest[readout.name] >= 0 && rest[readout.name] < 0.1, `${readout.name} at rest: ${rest[readout.name]} Hz`);
+    }
+    const { command, stats: { rates } } = brain.tick(1000, { ...RESTING_SENSES, ...stimulus });
+    t.diagnostic(`Seed ${seed}, ${name}: ${rest[name].toFixed(3)} Hz at rest, ${rates[name].toFixed(3)} Hz under stimulus`);
+    assert.ok(rates[name] > Math.max(rest[name], minHz), `${name} under stimulus: ${rates[name]} Hz`);
+    const commandsOnly = { ...rates };
+    for (const readout of TEACHING_READOUTS) delete commandsOnly[readout.name];
+    assert.deepEqual(decode(commandsOnly), command);
+  }
+});
 
 test("on the real connectome an odour paired with a loom depresses its own KCs' synapses where PPL1 teaches, and an unpaired odour's hardly", { skip: real ? false : `no ${path}` }, () => {
   // As scripts/learning.ts's assay: DM1's ORNs as the paired odour, VA2's as

@@ -60,7 +60,7 @@ for (const target of BUILDS) {
       const ticks = scenario(70, seed, eyes);
       const { expected, difference } = compare(dir, synthetic.bytes, seed, ticks, columns);
       assert.equal(difference, null, `seed ${seed}: ${difference}`);
-      assert.match(expected[0], /\|vision\.lamina left\|.*\|vision\.looming right$/);
+      assert.match(expected[0], /\|vision\.lamina left\|.*\|vision\.looming right\|Kenyon cells\|PAM sweet\|PPL1 fright$/);
       // The eyes did something: their rates changed many times, and light that doesn't fit was refused.
       assert.ok(retinaDigests(expected).size > 100, `${retinaDigests(expected).size} different retina states`);
       assert.ok(expected.includes("error The left eye has 4 facets, but the light gives 3"));

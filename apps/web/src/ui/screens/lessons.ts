@@ -1,0 +1,257 @@
+import { CounterChip, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, slideIn, write } from "@fly/ui";
+import type { Card, Kit, KitPoint, Sprite } from "@fly/ui";
+import type { Frame } from "../../display.ts";
+import { LESSON_KINDS, LESSON_SMELLS, LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import type { LessonKind } from "../../lessons/catalog.ts";
+import type { SmellMemoryReading } from "../../smell-memory.ts";
+import { KitScreen } from "../shell/screen.ts";
+import { SmellRow, smellPercent, smellRowColumns } from "../smell-row.ts";
+import { STRINGS } from "../strings.ts";
+import { lessonsLayout, lessonsState } from "./lessons-model.ts";
+import type { LessonReadiness } from "./lessons-model.ts";
+import type { Point, Shell } from "./types.ts";
+
+export interface LessonsHost {
+  readonly notebook: { isUnlocked(id: string): boolean; readonly count: number; readonly revision: number };
+  smellMemory(): readonly SmellMemoryReading[] | null;
+  metSmells(): readonly string[];
+  /** Lessons use the followed fly's live brain at its own place. */
+  lessonReady(): LessonReadiness;
+  startLesson(smell: string, kind: LessonKind): void;
+}
+
+const WORDS = STRINGS.lessons;
+const MEMORY = STRINGS.flyBook;
+const ACTIONS = {
+  sweet: { icon: "food-sugar", tint: [1, 0.88, 0.71] },
+  fright: { icon: "slot-ball", tint: [0.83, 0.80, 0.99] },
+} as const;
+const LEAVE: KitPoint = { type: "leave", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
+
+export class LessonsScreen extends KitScreen {
+  readonly id = "lessons" as const;
+  readonly #scrim: Scrim;
+  readonly #panel: Panel;
+  readonly #back: IconBubble;
+  readonly #heading: Card;
+  readonly #status: LabelPill;
+  readonly #lockGlass = new Glass();
+  readonly #lockIcon: Sprite;
+  readonly #lockText: Card;
+  readonly #count: CounterChip;
+  readonly #legends: readonly (readonly [Card, Card])[];
+  readonly #note: Card;
+  readonly #host: LessonsHost;
+  readonly #rows: { row: SmellRow; buttons: IconBubble[] }[];
+  #state = lessonsState(false, "brain");
+  #revision = -1;
+  #countNow = -1;
+  #met: readonly string[] | null = null;
+  #readings: readonly SmellMemoryReading[] | null = null;
+  #percentList = "";
+
+  constructor(shell: Shell, kit: Kit, host: LessonsHost) {
+    super(shell, kit, "lessons");
+    this.#host = host;
+    const { surface } = this;
+    const { layer } = kit;
+    this.#scrim = layer.add(new Scrim(0.035, 0.12, 0.20, 0.23), surface.content);
+    this.#panel = new Panel(surface, "panel", { radius: 28 });
+    this.#panel.glass.solid = true;
+    const parent = this.#panel.root;
+    this.#back = new IconBubble(surface, "back", { icon: "back" }, parent);
+    this.#back.onActivate = () => shell.back();
+    this.#heading = this.#text("title", STRINGS.home.lessons, TYPE.heading);
+    this.#status = new LabelPill(kit, this.id, "status", parent);
+    this.#lockGlass.radius = 12;
+    this.#lockGlass.shadow = 0.25;
+    layer.add(this.#lockGlass, parent);
+    this.#lockIcon = layer.sprite(kit.icon("lock"), parent);
+    this.#lockText = layer.card("lessons:locked", 1, 1, (g, w, h) => {
+      write(g, WORDS.opensAt(LESSONS_SIGHTINGS), 0, h / 2, { size: w < 180 ? TYPE.min : TYPE.caption, width: w });
+    }, parent);
+    this.#lockText.hittable = false;
+    this.#count = new CounterChip(surface, "sightings", { text: `0/${LESSONS_SIGHTINGS}` }, parent);
+    this.#count.semantic = { name: WORDS.opensAt(LESSONS_SIGHTINGS) };
+    this.#legends = [0, 1].map((i) => [
+      this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
+      this.#text(`fright-heading-${i}`, MEMORY.fright, TYPE.min, true),
+    ]);
+    this.#note = this.#text("note", MEMORY.memoryExplanation, TYPE.min, true);
+    this.#rows = LESSON_SMELLS.map((scent) => ({
+      row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent),
+      buttons: LESSON_KINDS.map((kind) => {
+        const name = MEMORY.smells[scent.smell as keyof typeof MEMORY.smells] ?? scent.smell;
+        const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true, label: WORDS[kind](name) }, parent);
+        button.semantic = { group: name };
+        button.onActivate = () => {
+          if (host.notebook.isUnlocked(LESSONS_UNLOCK) && host.lessonReady() === "ready") host.startLesson(scent.smell, kind);
+        };
+        return button;
+      }),
+    }));
+    this.#syncState();
+  }
+
+  override get pane() {
+    this.#refresh();
+    return super.pane;
+  }
+
+  override enter() {
+    this.#refresh();
+    this.#focusFirst();
+    slideIn(this.#panel.root, 0, 18);
+  }
+
+  override hide() {
+    this.surface.point(LEAVE);
+    super.hide();
+  }
+
+  override point(point: Point) {
+    if (point.type === "hover") this.surface.showFocus(false);
+    if (point.type === "down" && point.hit?.id) {
+      const widget = this.surface.widgets.get(point.hit.id);
+      if (widget?.focusable) this.surface.focusOn(widget);
+    }
+    super.point(point);
+    if (point.type === "up" && this.shell.shape.coarse) this.surface.point(LEAVE);
+  }
+
+  override update(dt: number) {
+    if (!this.surface.root.visible) return false;
+    if (this.shown) this.#refresh();
+    return super.update(dt);
+  }
+
+  layout(frame: Frame) {
+    const locked = !!this.#state.locked;
+    const { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, footer } = lessonsLayout(frame, locked);
+    const inset = narrow ? 4 : portrait || short ? 10 : 20;
+    const body = w - 2 * inset;
+    const target = portrait || short ? SIZE.target : 42;
+    const actionGap = narrow || short ? 4 : portrait ? 6 : 10;
+    const columnGap = 12;
+    const columnWidth = (body - (columns - 1) * columnGap) / columns;
+    const rowWidth = Math.max(1, columnWidth - (locked ? 0 : 2 * (target + actionGap) + 2));
+    this.#scrim.place(0, 0, frame.design.width, frame.design.height);
+    this.#scrim.opacity = side ? 0.14 : 0.23;
+    this.#panel.place(x, y, w, h);
+    this.#back.place(inset, (header - target) / 2, target, target);
+    this.#placeText(this.#heading, inset + target + 10, 0, Math.max(1, body - target - 10), header);
+    if (!locked && this.#state.ready !== "ready") this.#status.placeAt(w - inset - this.#status.width / 2, (header - SIZE.labelPill) / 2);
+
+    if (locked) {
+      this.#lockGlass.place(inset, header, body, banner - 4);
+      const labelX = narrow ? 29 : 36;
+      this.#lockIcon.place(inset + 5, header + 8, 22, 22);
+      this.#placeText(this.#lockText, inset + labelX, header, Math.max(1, body - labelX - 86), banner - 4);
+      this.#count.place(w - inset - 82, header + 5, 78, 29);
+    }
+    const { name, gauge } = smellRowColumns(rowWidth);
+    for (const [i, [sugar, fright]] of this.#legends.entries()) {
+      sugar.visible = fright.visible = i < columns;
+      const left = inset + i * (columnWidth + columnGap) + name;
+      if (sugar.visible) {
+        this.#placeText(sugar, left, header + banner, gauge, legend);
+        this.#placeText(fright, left + gauge, header + banner, gauge, legend);
+      }
+    }
+    for (const [i, { row: item, buttons }] of this.#rows.entries()) {
+      const top = header + banner + legend + (i % rows) * (row + gap);
+      const left = inset + Math.floor(i / rows) * (columnWidth + columnGap);
+      item.place(left, top, rowWidth, row);
+      const diameter = Math.min(target, row);
+      const actionX = left + columnWidth - 2 * target - actionGap;
+      for (let i = 0; i < buttons.length; i++) {
+        buttons[i].place(actionX + i * (target + actionGap), top + (row - diameter) / 2, target, diameter);
+      }
+    }
+    this.#placeText(this.#note, inset, h - footer, body, footer);
+  }
+
+  publish(data: DOMStringMap) {
+    data.lessonsLocked = this.#state.locked;
+    data.lessonsReady = this.#state.ready;
+    data.lessonsFocus = this.focusedId;
+    data.lessonsReadings = this.#percentList;
+  }
+
+  /** What assistive technology reads: why the lessons can't start yet, if they can't, then each smell's reading. */
+  get accessBody() {
+    const status = this.#state.locked ? `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.` : this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
+    return [status, ...LESSON_SMELLS.map(({ smell }) => {
+      const reading = this.#readings?.find((item) => item.smell === smell);
+      return `${this.#smellName(smell)}. ${MEMORY.sweet} ${smellPercent(reading?.sweet ?? null)}. ${MEMORY.fright} ${smellPercent(reading?.fright ?? null)}.`;
+    }), MEMORY.memoryExplanation].filter(Boolean).join(" ");
+  }
+
+  #smellName(smell: string) {
+    return MEMORY.smells[smell as keyof typeof MEMORY.smells] ?? smell;
+  }
+
+  #refresh() {
+    const { notebook } = this.#host;
+    // Restoring an unlock may leave the sightings revision unchanged.
+    const locked = !notebook.isUnlocked(LESSONS_UNLOCK);
+    const ready = this.#host.lessonReady();
+    const availabilityChanged = locked !== !!this.#state.locked || ready !== this.#state.ready;
+    if (availabilityChanged) {
+      this.#state = lessonsState(!locked, ready);
+      this.#syncState();
+      this.layout(this.shell.shape);
+      if (!this.surface.focus.current?.focusable) this.#focusFirst();
+    }
+
+    const readings = this.#host.smellMemory();
+    const met = this.#host.metSmells();
+    if (notebook.revision === this.#revision && notebook.count === this.#countNow && readings === this.#readings && met === this.#met) {
+      if (availabilityChanged && this.shown) this.shell.menuChanged?.();
+      return;
+    }
+    this.#revision = notebook.revision;
+    this.#countNow = notebook.count;
+    this.#readings = readings;
+    this.#met = met;
+    this.#count.text = `${notebook.count}/${LESSONS_SIGHTINGS}`;
+    const summary: string[] = [];
+    for (const [i, { smell }] of LESSON_SMELLS.entries()) {
+      const reading = readings?.find((item) => item.smell === smell) ?? null;
+      this.#rows[i].row.set(reading, met.includes(smell));
+      summary.push(`${smell}:${smellPercent(reading?.sweet ?? null)}/${smellPercent(reading?.fright ?? null)}`);
+    }
+    this.#percentList = summary.join(",");
+    if (this.shown) this.shell.menuChanged?.();
+  }
+
+  #syncState() {
+    const { locked, ready, canStart } = this.#state;
+    this.#lockGlass.visible = this.#lockIcon.visible = this.#lockText.visible = this.#count.root.visible = !!locked;
+    if (ready !== "ready") this.#status.text = ready === "brain" ? WORDS.waking : WORDS.atHome;
+    this.#status.show(!locked && ready !== "ready");
+    for (const { buttons } of this.#rows) {
+      for (const button of buttons) {
+        button.root.visible = !locked;
+        button.enabled = canStart;
+      }
+    }
+  }
+
+  #focusFirst() {
+    this.surface.focusOn(this.#state.canStart ? this.#rows[0].buttons[0] : this.#back);
+  }
+
+  #text(id: string, text: string, size: number, centered = false) {
+    const card = this.kit.layer.card(`lessons:${id}`, 1, 1, (g, w, h) => write(g, text, centered ? w / 2 : 0, h / 2, {
+      align: centered ? "center" : "left", size, width: w, ink: centered ? "soft" : "ink",
+    }), this.#panel.root);
+    card.hittable = false;
+    return card;
+  }
+
+  #placeText(card: Card, x: number, y: number, w: number, h: number) {
+    this.kit.layer.resizeCard(card, w, h);
+    card.place(x, y, w, h);
+  }
+}

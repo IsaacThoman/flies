@@ -203,6 +203,29 @@ export const foods = {
     oval(g, red, 50, 63, 8, 6);
     gloss(g, 37, 47, 3, 6, 0.2);
   },
+  // A cruet of pale vinegar with a cork: the smell of acetic acid, which ketchup gives off too.
+  "food-vinegar": (g: Ctx) => {
+    const glass = { fill: "#e8f6f2", edge: "#5d8f86" };
+    g.beginPath();
+    g.moveTo(43, 24);
+    g.lineTo(43, 40);
+    g.quadraticCurveTo(29, 50, 29, 68);
+    g.quadraticCurveTo(29, 88, 50, 88);
+    g.quadraticCurveTo(71, 88, 71, 68);
+    g.quadraticCurveTo(71, 50, 57, 40);
+    g.lineTo(57, 24);
+    g.closePath();
+    paint(g, glass);
+    g.beginPath();
+    g.moveTo(32, 62);
+    g.quadraticCurveTo(50, 57, 68, 62);
+    g.quadraticCurveTo(70, 84, 50, 84);
+    g.quadraticCurveTo(30, 84, 32, 62);
+    g.closePath();
+    paint(g, { fill: "#f1d27a", edge: "#b08a2c" }, 2.5);
+    box(g, { fill: "#c99a62", edge: "#7c5a32" }, 41, 12, 18, 14, 4);
+    gloss(g, 38, 58, 3, 8, 0.25);
+  },
   "food-soda": (g: Ctx) => {
     box(g, AQUA, 29, 16, 42, 70, 8);
     oval(g, SUGAR, 50, 18, 20, 7);

@@ -89,11 +89,7 @@ Brain::Brain(const Connectome& connectome, uint32_t seed, const eyes::Columns& c
           select[kSide] = [side_name](std::string_view s) { return s == side_name; };
           neurons = connectome.find(select);
         }
-        if (neurons.empty()) continue;
-        sim_.add_readout(vision::stage_name(stage, side), neurons);
-        rate_names_.push_back(vision::stage_name(stage, side));
-        rates_.push_back(0);
-        vision_sizes_.push_back(static_cast<double>(neurons.size()));
+        if (!neurons.empty()) add_display_readout(vision::stage_name(stage, side), neurons, vision::kTau);
       }
     }
   }
@@ -127,11 +123,25 @@ Brain::Brain(const Connectome& connectome, uint32_t seed, const eyes::Columns& c
   // runtime.ts finds the learning connections only when first needed, to keep building quick; natively building
   // them takes a few ms, so they are found at once, which gives the same results.
   learning::MushroomBody body(connectome);
+  // learning.ts's TEACHING_READOUTS, also reported without eyes or matching neurons.
+  NeuronQuery fright;
+  fright[kType] = [](std::string_view type) { return type == "PPL101" || type == "PPL102" || type == "PPL103" || type == "PPL106"; };
+  add_display_readout("Kenyon cells", body.kcs(), 100);
+  add_display_readout("PAM sweet", connectome.find(io::sweet_reward_selection()), 100);
+  add_display_readout("PPL1 fright", connectome.find(fright), 100);
   if (!body.kcs().empty()) {
     sim_.set_plastic_edges(body.edges());
     sim_.set_spike_log(body.watched());
     learning_.emplace(std::move(body));
   }
+}
+
+void Brain::add_display_readout(const std::string& name, std::span<const uint32_t> neurons, double tau) {
+  if (!neurons.empty()) {
+    display_readouts_.push_back({rates_.size(), sim_.add_readout(name, neurons), static_cast<double>(neurons.size()), tau});
+  }
+  rate_names_.push_back(name);
+  rates_.push_back(0);
 }
 
 std::vector<uint8_t> Brain::memory() const {
@@ -247,10 +257,9 @@ io::Command Brain::tick(double dt_ms, const io::Senses& senses, const Light& lig
       double& rate = rates_[first + r];
       rate = io::smooth(rate, (region_counts_[r] / region_sizes_[r] / ran) * 1000, ran, regions::kTau);
     }
-    // The vision readouts follow the regions in rates() but the readouts in the simulation's counts.
-    const size_t vision_first = first + region_sizes_.size();
-    for (size_t v = 0; v < vision_sizes_.size(); v++) {
-      rates_[vision_first + v] = io::smooth(rates_[vision_first + v], (counts_[first + v] / vision_sizes_[v] / ran) * 1000, ran, vision::kTau);
+    for (const DisplayReadout& group : display_readouts_) {
+      double& rate = rates_[group.rate];
+      rate = io::smooth(rate, (counts_[group.count] / group.size / ran) * 1000, ran, group.tau);
     }
   }
   stats.sim_ms = sim_.time() - time_before;

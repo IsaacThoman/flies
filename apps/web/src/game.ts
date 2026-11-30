@@ -118,6 +118,15 @@ import { notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
 import { PlacesScreen } from "./ui/screens/places.ts";
+import { LessonsScreen } from "./ui/screens/lessons.ts";
+import { lessonsLayout } from "./ui/screens/lessons-model.ts";
+import { LESSONS_UNLOCK } from "./lessons/catalog.ts";
+import type { LessonKind } from "./lessons/catalog.ts";
+import { Lessons } from "./lessons/lessons.ts";
+import { LessonMark } from "./lessons/mark.ts";
+import { BrainLens } from "./nerves/lens.ts";
+import { LessonResultScreen, lessonResultLayout } from "./ui/screens/lesson-result.ts";
+import { LensBars, LessonStrip } from "./ui/shell/lesson-strip.ts";
 import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
 import { AlbumScreen } from "./ui/screens/album.ts";
@@ -352,7 +361,9 @@ export class Game implements Shell {
   readonly outside = new Outside(nativeWeather());
   /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
   readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; sync: MenuScreen; soon: SoonScreen };
+  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; lessons: LessonsScreen; lesson: LessonResultScreen; sync: MenuScreen; soon: SoonScreen };
+  /** The lesson under way, and what shows it in Play (docs/design.md, "Lessons"). */
+  readonly lessons: Lessons;
   /** Play's few things on screen, and the Ring. */
   readonly hud: PlayHud;
   readonly ring: Ring;
@@ -648,12 +659,39 @@ export class Game implements Shell {
     // The badge opens the followed fly's book; a companion's dot follows that fly.
     this.hud.badge.onFollow = (i) => (i === 0 ? this.openFlyBook() : this.#follow(this.#mateSlots[i - 1]));
     const soon = new SoonScreen(this, this.uiKit);
+    const notebook = () => this.notebook;
+    const lessons = () => this.lessons;
+    const strip = new LessonStrip(this.hud.surface, null);
+    strip.close.onActivate = () => this.lessons.stop();
+    const lens = new BrainLens(this.fly.model.nerves);
+    this.overlay.scene.add(lens.mesh);
+    this.lessons = new Lessons({
+      fly: () => this.life,
+      rates: () => this.life.brain.state?.stats.rates ?? null,
+      ballActive: () => this.hands.ball.active,
+      eye: () => this.#eye,
+      readMemory: () => this.remembered.save(this.#followed.slot, this.life, this.#here, Date.now()),
+      holdFor: (kind) => this.#holdFor(kind),
+      play: () => this.play(),
+      showResult: () => this.open("lesson"),
+    }, strip, new LessonMark(this.stage.scene), lens, new LensBars(this.uiKit));
     this.screens = {
       home: new HomeScreen(this, this.uiKit, soon),
       settings: new SettingsScreen(this, this.uiKit),
       about: new AboutScreen(this, this.uiKit),
       online: new VisitScreen(this, this.uiKit, loadPostcard),
       album: new AlbumScreen(this.uiKit, this),
+      lessons: new LessonsScreen(this, this.uiKit, {
+        get notebook() { return notebook(); },
+        smellMemory: () => this.smellMemory(),
+        metSmells: () => this.remembered.metSmells(this.#followed.slot),
+        lessonReady: () => this.online ? "table" : this.brain.status === "running" ? "ready" : "brain",
+        startLesson: (smell, kind) => this.lessons.start(smell, kind),
+      }),
+      lesson: new LessonResultScreen(this, this.uiKit, {
+        get lesson() { return lessons().run; },
+        again: () => this.lessons.again(),
+      }),
       sync: syncScreen(this),
       soon,
     };
@@ -1498,6 +1536,7 @@ export class Game implements Shell {
     this.eyes.layout(frame, this.#hudLayout);
     this.#layCorners(true);
     this.hud.layout(this.#hudLayout, frame.design.width, frame.design.height, frame.safe);
+    this.lessons.layout(frame, this.#hudLayout, pixels);
     this.ring.layout(frame.design.width, frame.design.height);
     this.buildPalette.layout(frame, this.devices.pointing);
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
@@ -1517,6 +1556,7 @@ export class Game implements Shell {
       this.#pointingLaid = pointing;
       this.#hudLayout = hudLayout(this.display.frame, pointing);
       this.hud.layout(this.#hudLayout, this.display.frame.design.width, this.display.frame.design.height, this.display.frame.safe);
+      this.lessons.layout(this.display.frame, this.#hudLayout, this.display.pixels);
       now = true;
     }
     const laid = this.#laidOut;
@@ -1555,13 +1595,30 @@ export class Game implements Shell {
         room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
       }
     }
-    if (!this.#loading && this.nav.current === "places") {
-      const layout = placesLayout(this.shape);
-      if (layout.side) room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
+    if (!this.#loading && (this.nav.current === "places" || this.nav.current === "lessons")) {
+      const layout = this.nav.current === "places"
+        ? placesLayout(this.shape)
+        : lessonsLayout(this.shape, !this.notebook.isUnlocked(LESSONS_UNLOCK));
+      if (layout.side || (this.nav.current === "lessons" && !layout.portrait)) {
+        room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
+      }
       if (layout.portrait) {
         room.across = 0;
         const sky = this.shape.safe.top;
         room.low = 2 * ((sky + (layout.y - sky) * 0.68) / this.shape.design.height) - 1;
+      }
+    }
+    // A lesson's card at the side, and while it settles its brain lens at the other: the fly between them.
+    const lens = this.lessons.lens;
+    const { width: W, height: H } = this.shape.design;
+    if (!this.#loading && this.nav.current === "lesson") {
+      const card = lessonResultLayout(this.shape);
+      // Between the lens, while it settles, and the card.
+      const left = lens.layoutNow.side && this.lessons.run?.phase !== "result" ? lens.layoutNow.x + lens.layoutNow.w : card.a.x;
+      if (card.side) room.across = (left + card.x) / W - 1;
+      else if (lens.layoutNow.y + lens.layoutNow.h < H * 0.5) {
+        room.across = 0;
+        room.low = (lens.layoutNow.y + lens.layoutNow.h + H * 0.5) / H - 1;
       }
     }
     if (!this.#loading && this.nav.current === "online" && this.screens.online.sideSheet) {
@@ -2176,6 +2233,8 @@ export class Game implements Shell {
    */
   back() {
     if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
+    // A lesson's card stays until the brain has answered: what it waits for is the lesson's point.
+    if (this.nav.current === "lesson" && this.lessons.run?.after === undefined) return;
     if (this.ring.isOpen) this.ring.close();
     else if (this.buildPalette.away.isOpen) this.buildPalette.away.close();
     else if (this.#building) this.#leaveBuild();
@@ -2210,6 +2269,11 @@ export class Game implements Shell {
 
   /** Home, from Play. */
   #toHome() {
+    // Back during a lesson ends it, and its card shows what it taught so far.
+    if (this.lessons.running && !this.ring.isOpen) {
+      this.lessons.stop();
+      return;
+    }
     this.ring.close();
     this.nav.reset("home");
     this.#entered();
@@ -2457,9 +2521,9 @@ export class Game implements Shell {
   }
 
   #syncCamera() {
-    // Loading, the fly is filmed beside the loading panel, and in its book and the notebook beside their pages; Home and what else it opens keep Play's camera, the world living on behind them.
+    // The fly stays in view beside sheets that reserve part of the frame for it.
     const current = this.nav.current;
-    const framed = this.#loading || current === "fly-book" || current === "notebook";
+    const framed = this.#loading || current === "fly-book" || current === "notebook" || current === "lessons" || current === "lesson";
     const playing = !framed;
     this.director.title = framed;
     if (!playing || this.wallpaper) {
@@ -2592,6 +2656,7 @@ export class Game implements Shell {
     this.peaks.loom = Math.max(this.peaks.loom * fade, life.sensed.loomLeft, life.sensed.loomRight);
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
     this.glow.update(life.brain.regionRates, dt, rates);
+    this.lessons.update(dt, playing && !this.#moving && !this.#loading, this.devices.pointing, life, this.#here, !!this.online);
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
@@ -2647,7 +2712,7 @@ export class Game implements Shell {
       const showEyes = this.#showEyes();
       const showWhy = this.#showWhy();
       // Either fills the middle of the screen: the corner pictures make way.
-      const full = showEyes || showWhy || this.nav.current === "photo";
+      const full = showEyes || showWhy || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
       const screen = this.#loading ? "loading" : this.nav.current;
       const settings = this.settings;
       const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
@@ -3083,7 +3148,7 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.ring.isOpen && !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
+    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.lessons.running && !this.ring.isOpen && !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       // Not while a finger or a button is still down on something, however still.
       if (current === "photo") this.back();
       this.#startWallpaper();
@@ -3255,6 +3320,21 @@ export class Game implements Shell {
   get #heldKind(): number {
     const hands = this.hands;
     return this.#kinds.findIndex((k) => k.tool === hands.tool && (k.photo ? this.#cameraFraming() : k.variant === hands.variants[k.tool]));
+  }
+
+  /** Where a running lesson's mark is on the canvas, as shares across and down, for scripts to tap it. */
+  #lessonMark() {
+    const run = this.lessons.run;
+    if (run?.phase !== "running") return "";
+    const ndc = this.#ndc.set(run.mark.x, run.mark.y, run.mark.z).project(this.director.camera);
+    return `${((ndc.x + 1) / 2).toFixed(4)},${((1 - ndc.y) / 2).toFixed(4)}`;
+  }
+
+  /** A lesson's sugar or ball in hand. */
+  #holdFor(kind: LessonKind) {
+    this.#takeSlot(SLOTS.findIndex((s) => s.id === (kind === "sweet" ? "food" : "ball")));
+    const sugar = this.#kinds.findIndex((k) => TOOLS[k.tool].id === "feed" && TOOLS[k.tool].variants[k.variant].id === "sugar");
+    if (kind === "sweet" && sugar >= 0) this.#holdKind(sugar);
   }
 
   /** Takes a slot of the Ring into the hand (the Ring, or a number key), with the kind it last held. */
@@ -4183,6 +4263,10 @@ export class Game implements Shell {
     this.#photoMode?.publish(d);
     if (shown === "notebook") this.#notebookScreen?.publish(d);
     if (shown === "places") this.#placesScreen?.publish(d);
+    if (shown === "lessons") this.screens.lessons.publish(d);
+    this.screens.lesson.publish(d);
+    this.lessons.publish(d);
+    d.lessonMark = this.#lessonMark();
     const reward = this.#notebookRewards.showing;
     if (d.notebookReward !== reward) d.notebookReward = reward;
     // The journal: whether it is open and taking a picture, and its entries, oldest first, each a first's key (or "photo"), "+" with a picture.

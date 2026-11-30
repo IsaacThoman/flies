@@ -15,7 +15,7 @@ const DT = 1 / 60;
 const geometry = buildNerves();
 const position = geometry.getAttribute("position"), normal = geometry.getAttribute("normal");
 const joint = geometry.getAttribute("aJoint"), info = geometry.getAttribute("aInfo");
-const ROLES = ["sensory", "central", "motor"];
+const ROLES = ["sensory", "central", "motor", "dopamine"];
 
 /** Each vertex's part id, or null for the panel's backdrop. */
 const partOf = (i: number) => (info.getX(i) < 0 ? null : NERVE_PARTS[Math.round(info.getX(i))].id);

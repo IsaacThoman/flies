@@ -18,7 +18,8 @@
 // DANs' spikes, and each KC's eligibility a trace of its own; the rule reads
 // nothing else, so either could later come from a slower model of dopamine.
 
-import type { Connectome } from "./format.ts";
+import type { Connectome, NeuronQuery } from "./format.ts";
+import { SWEET_REWARD_SELECTION } from "./io.ts";
 import type { Simulation } from "./sim.ts";
 
 /** The compartments of one hemisphere's mushroom body lobes, by lobe (Aso et al. 2014a; the peduncle's, `ped`, is the α/β lobe's). */
@@ -164,6 +165,18 @@ export type LearningParameters = {
 export const LEARNING: LearningParameters = { tau: 2000, window: 14000, depression: 0.3, potentiation: 0.1 };
 
 const HEMISPHERES = ["left", "right"] as const;
+const KENYON_CELLS = { type: (t: string) => kcLobe(t) !== null, side: HEMISPHERES } satisfies NeuronQuery;
+
+export const KENYON_CELLS_RATE = "Kenyon cells";
+export const PAM_SWEET_RATE = "PAM sweet";
+export const PPL1_FRIGHT_RATE = "PPL1 fright";
+
+/** Display only. The DAN groups follow the compartments used by the game's smell memory. */
+export const TEACHING_READOUTS = [
+  { name: KENYON_CELLS_RATE, select: KENYON_CELLS, tau: 100 },
+  { name: PAM_SWEET_RATE, select: SWEET_REWARD_SELECTION, tau: 100 },
+  { name: PPL1_FRIGHT_RATE, select: { type: ["PPL101", "PPL102", "PPL103", "PPL106"] }, tau: 100 },
+] as const satisfies readonly { name: string; select: NeuronQuery; tau: number }[];
 
 /**
  * What a mushroom body has learned, as bytes to keep (MushroomBody.memory),
@@ -332,7 +345,7 @@ export class MushroomBody {
     const per = COMPARTMENTS.length;
     this.compartments = HEMISPHERES.flatMap((h) => COMPARTMENTS.map((c) => `${c.id} ${h}`));
 
-    const kcs = connectome.find({ type: (t) => kcLobe(t) !== null, side: HEMISPHERES });
+    const kcs = connectome.find(KENYON_CELLS);
     const dans = connectome.find({ type: (t) => Object.hasOwn(DAN_COMPARTMENTS, t) });
     this.kcs = kcs;
     this.dans = dans;

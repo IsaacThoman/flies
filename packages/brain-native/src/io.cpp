@@ -295,11 +295,15 @@ std::vector<ReadoutSpec> readouts() {
   };
 }
 
+NeuronQuery sweet_reward_selection() {
+  return query({{kType, one_of({"PAM02", "PAM07", "PAM08"})}});
+}
+
 // io.ts's REINFORCEMENT, which says why.
 std::vector<InputSpec> reinforcement() {
   return {
       {"sweet reward", "Reward dopaminergic neurons of the mushroom body's β'2a and γ4 compartments (PAM02, PAM07, PAM08), which sugar excites",
-       query({{kType, one_of({"PAM02", "PAM07", "PAM08"})}}), 20, "", kSweet, kLeft},
+       sweet_reward_selection(), 20, "", kSweet, kLeft},
   };
 }
 

@@ -306,27 +306,34 @@ export class Remembered {
    * Saves the fly in `slot` as `life` is now, with what its brain had learned
    * when last asked; and asks it again, saving once more when it answers. Its
    * brain answers a moment later, off this thread, so what is saved now is at
-   * most one save behind (KEEP_EVERY).
+   * most one save behind (KEEP_EVERY). Resolves, once its brain has answered,
+   * with the reading of what it answered (a lesson's before and after), even
+   * if a newer save has the record by then; or the last reading, if it had
+   * nothing to answer with.
    */
-  save(slot: number, life: Life, here: PlaceId, now: number) {
+  save(slot: number, life: Life, here: PlaceId, now: number): Promise<readonly SmellMemoryReading[] | null> {
     const fly = this.#flies.get(slot);
     const epoch = this.sync?.epoch(slot);
-    if (!fly || (this.sync && epoch === null)) return;
+    if (!fly || (this.sync && epoch === null)) return Promise.resolve(null);
     note(fly, life, here, now);
     this.#save(slot, fly);
     const exported = {};
     this.#exports.set(slot, exported);
-    void life.brain.exportMemory?.().then((memory) => {
-      // Not if another fly, or this one come again, has the slot by now: its record is newer.
+    const asked = life.brain.exportMemory?.().then((memory) => {
+      if (!memory) return null;
+      const reading = readMemory(memory, smellMemoryMap());
+      // Not into the record if another fly, or this one come again, has the slot by now: its record is newer.
       const current = this.#flies.get(slot);
-      if (!memory || this.#exports.get(slot) !== exported || (current && current !== fly) || this.sync?.epoch(slot) !== epoch) return;
+      if (this.#exports.get(slot) !== exported || (current && current !== fly) || this.sync?.epoch(slot) !== epoch) return reading;
       const data = toBase64(memory);
       const changed = fly.learned?.data !== data;
       fly.learned = { v: LEARNED_VERSION, data };
-      this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
+      this.#smells.set(fly, reading);
       this.#save(slot, fly);
       if (changed) this.onMemory?.(life, here, now, memory);
-    }).catch(() => {});
+      return reading;
+    }).catch(() => null);
+    return (asked ?? Promise.resolve(null)).then((reading) => reading ?? this.smellMemory(slot));
   }
 
   #save(slot: number, fly: FlyRecord) {

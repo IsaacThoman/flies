@@ -86,6 +86,7 @@ export class MenuAccess {
       });
       if (g.statsPanel.state !== "hidden") items.push({ id: "stats-lens", kind: "text", name: "Fly stats", description: g.accessStats });
       items.push(...g.why.accessItems());
+      items.push(...g.lessons.accessItems());
       items.push({ id: "open-ring", name: "Open tool ring", kind: "action", expanded: false });
       if (table?.joined && g.online) {
         const visit = items.find((item) => item.id === "visit-table");
@@ -104,7 +105,7 @@ export class MenuAccess {
     else if (id !== "fly-book" || surface) {
       if (!items.some((item) => item.name === "Back" || item.id === "exit" || (item.id === "home" && owner === "play"))) items.push({ id: "back", name: back, kind: "action", expanded: ring || undefined });
     }
-    const name = id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? ring ? "Tool ring" : build || owner === "build-away" ? "Build" : "Playing" : id === "photo" ? STRINGS.photo.mode : id === "about" ? g.screens.about.accessName : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "sync" ? "iCloud and transfer" : g.screens.soon.accessName;
+    const name = id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? ring ? "Tool ring" : build || owner === "build-away" ? "Build" : "Playing" : id === "photo" ? STRINGS.photo.mode : id === "about" ? g.screens.about.accessName : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "lessons" ? STRINGS.home.lessons : id === "lesson" ? g.screens.lesson.accessName : id === "sync" ? "iCloud and transfer" : g.screens.soon.accessName;
     const focus = surface?.semanticFocusId ?? (id === "sync" ? g.screens.sync.menu.focused?.id : undefined) ?? "back";
     const key = id === "online" ? `online:${online.view}` : id === "album" ? `album:${g.screens.album.accessView}` : id === "play" ? owner ?? id : id;
     return { key, surface, name, status, focus, items, body: source?.accessBody ?? context,

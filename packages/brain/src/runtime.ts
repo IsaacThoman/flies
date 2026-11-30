@@ -9,7 +9,7 @@ import { ConnectomeFormatError, loadConnectome } from "./format.ts";
 import { SLEEP_EYES, backgroundRates, decode, hungerOf, intensity, regionRate, senseRates, smooth, stateOf, thirstOf, waterOutputGain, wire } from "./io.ts";
 import type { Wiring } from "./io.ts";
 import { Modulation, releaseName } from "./modulation.ts";
-import { LEARNING, EMPTY_LAYOUT_HASH, MushroomBody, emptyMemory, readMemory } from "./learning.ts";
+import { LEARNING, EMPTY_LAYOUT_HASH, MushroomBody, TEACHING_READOUTS, emptyMemory, readMemory } from "./learning.ts";
 import type { LearningParameters } from "./learning.ts";
 import { ODORANTS, odorOf, ornRate, wireOlfaction } from "./olfaction.ts";
 import type { OrnGroup } from "./olfaction.ts";
@@ -78,7 +78,7 @@ export class FlyBrain implements Brain {
   /** Smoothed mean rate of each readout group, Hz. */
   readonly rates: Record<string, number> = {};
   #counts: Record<string, number> = {};
-  #vision: { name: string; size: number }[] = [];
+  #displayReadouts: { name: string; size: number; tau: number }[] = [];
   #regionSizes = new Uint32Array(REGIONS.length);
   // The groups of touch regions, each one input of a rate per neuron, and each region's rate last set.
   #regional: Regional[] = [];
@@ -165,13 +165,11 @@ export class FlyBrain implements Brain {
       for (const side of ["left", "right"] as const) {
         for (const { stage, select } of VISION_STAGES) {
           const neurons = select === "lamina" ? retina[side].neurons : connectome.find({ ...select, side });
-          if (neurons.length === 0) continue;
-          this.sim.addReadout(stageName(stage, side), neurons);
-          this.#vision.push({ name: stageName(stage, side), size: neurons.length });
-          this.rates[stageName(stage, side)] = 0;
+          if (neurons.length > 0) this.#addDisplayReadout(stageName(stage, side), neurons, VISION_TAU);
         }
       }
     }
+    for (const { name, select, tau } of TEACHING_READOUTS) this.#addDisplayReadout(name, connectome.find(select), tau);
     for (const { spec, neurons } of this.wiring.senses) if (spec.afterEyes) this.sim.addInput(spec.name, neurons);
     // After those, so they too leave every other input's stream as it was.
     for (const { spec, neurons } of this.wiring.state) this.sim.addInput(spec.name, neurons);
@@ -291,8 +289,8 @@ export class FlyBrain implements Brain {
         const name = REGION_RATE_NAMES[r];
         this.rates[name] = smooth(this.rates[name], (this.#regionCounts[r] / size / ran) * 1000, ran, REGION_TAU);
       }
-      for (const { name, size } of this.#vision) {
-        this.rates[name] = smooth(this.rates[name], (this.#counts[name] / size / ran) * 1000, ran, VISION_TAU);
+      for (const { name, size, tau } of this.#displayReadouts) {
+        this.rates[name] = smooth(this.rates[name], (this.#counts[name] / size / ran) * 1000, ran, tau);
       }
     }
     return {
@@ -305,6 +303,13 @@ export class FlyBrain implements Brain {
         rates: { ...this.rates },
       },
     };
+  }
+
+  #addDisplayReadout(name: string, neurons: ArrayLike<number>, tau: number) {
+    this.rates[name] = 0;
+    if (neurons.length === 0) return;
+    this.sim.addReadout(name, neurons);
+    this.#displayReadouts.push({ name, size: neurons.length, tau });
   }
 
   /** Sets each antenna's heating and cooling cells' rates for the next `ms`, and adapts them that much further (thermo.ts). */

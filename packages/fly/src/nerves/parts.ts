@@ -11,10 +11,11 @@
 // and the tectulum over them, so that whatever lights it can be as fine as
 // that.
 
-/** Sensory neurons bring news in, motor (and neurosecretory) neurons send commands out, central ones are everything between. */
+import type { FlyNerves } from "@fly/contracts";
 import { SOMA_GROUPS } from "./somata.ts";
 
-export type NerveRole = "sensory" | "central" | "motor";
+/** Dopamine somata have their own glow so the teaching signals stand out in the central brain. */
+export type NerveRole = FlyNerves["parts"][number]["role"];
 
 /**
  * How a part is drawn. A neuropil is a solid volume of synapses; the rind is
