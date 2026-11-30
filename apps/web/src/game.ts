@@ -3141,6 +3141,7 @@ export class Game implements Shell {
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;
     if (playing) this.#syncHud();
+    hud.behindRing(this.ring.isOpen);
     hud.update(dt, this.#badge);
     if (!playing && this.ring.isOpen) this.ring.close();
     this.ring.update(dt);

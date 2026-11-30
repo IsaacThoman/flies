@@ -202,6 +202,7 @@ export class PlayHud {
   readonly #name: LabelPill;
   #nameFor = 0;
   #hintShown = false;
+  #behind = false;
   #homeShown = false;
   #cx = 0;
   #nameY = 0;
@@ -260,6 +261,15 @@ export class PlayHud {
     this.home.root.visible = true;
     this.home.root.motion().opacity.to(on ? 1 : 0);
     if (!on) this.home.hovered = false;
+  }
+
+  /** The Ring is open over it: what's in hand steps back, out of its way. */
+  behindRing(on: boolean) {
+    if (on === this.#behind) return;
+    this.#behind = on;
+    for (const q of [this.inHand.root, this.weather.root]) q.motion().opacity.tune(MOTION.fade).to(on ? 0 : 1);
+    this.#name.show(false);
+    this.#nameFor = 0;
   }
 
   /** Which button opens the Ring, while it should be shown. */

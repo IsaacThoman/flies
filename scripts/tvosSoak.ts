@@ -40,13 +40,11 @@ function remoteDrive() {
   const press = (key: string, times = 1) => { for (let i = 0; i < times; i++) drive.push(["press", key]); };
   const phase = (name: string, ms: number) => { drive.push(["log", name], ["sleep", ms]); };
 
-  // Home remembers the last tile. The first arrow only reveals it.
+  // Home remembers the last tile and Settings reopens on its chosen tab.
   let tile: "fly" | "settings" | "watch" = "fly";
   let tab: "screensaver" | "display" = "screensaver";
   const home = () => {
     press("Escape");
-    wait({ screen: "home" });
-    press("ArrowUp");
     wait({ screen: "home", focus: tile });
   };
   const homeTile = (target: "settings" | "watch") => {
@@ -66,9 +64,7 @@ function remoteDrive() {
   const openSettings = (target: typeof tab) => {
     home();
     homeTile("settings");
-    wait({ screen: "settings", tab });
-    press("ArrowDown");
-    wait({ focus: `page:${tab}` });
+    wait({ screen: "settings", tab, focus: `page:${tab}` });
     if (target !== tab) {
       press(target === "display" ? "ArrowRight" : "ArrowLeft");
       tab = target;

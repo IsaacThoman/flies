@@ -55,7 +55,7 @@ const BUBBLE = 64;
 const HAND_H = BUBBLE + 10;
 const NAME_ROOM = 30 + 8;
 const SIDE = 48;
-const HINT = 36;
+const HINT = 44;
 /**
  * The picture through the fly's eyes, as the TV has it: the share of the
  * width its panel takes, its top and bottom as shares of the height, the
@@ -74,8 +74,8 @@ export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const bottom = a.y + a.h - EDGE;
   const badge = { x: left, y: top, w: Math.min(240, a.w - 2 * EDGE - HOME - EDGE), h: BADGE_H };
   const home = { x: right - HOME, y: top - 2, w: HOME, h: HOME };
-  // The kinds either side of the bubble: two each way where there's room, fewer on a phone held upright.
-  const strip = Math.min(a.w - 2 * EDGE - 2 * (SIDE + 12), BUBBLE * (1 + 1.72 * 2));
+  // The bubble and one kind either side, a little apart (the carousel shrinks the neighbours to about three quarters).
+  const strip = Math.min(a.w - 2 * EDGE - 2 * (HINT + 12), BUBBLE * 2.9);
   const hy = bottom - HAND_H - NAME_ROOM;
   const hand = { x: cx - strip / 2, y: hy, w: strip, h: HAND_H };
   const weather = { x: cx + strip / 2 + 12, y: hy + (HAND_H - SIDE) / 2, w: SIDE, h: SIDE };
