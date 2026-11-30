@@ -11,6 +11,7 @@ import type { NotebookEntry } from "./catalog.ts";
 export type NotebookContext = {
   place: PlaceId;
   dayKey: string;
+  night?: boolean;
   kit: readonly Piece[];
   rain: boolean;
   leaf: boolean;
@@ -57,6 +58,8 @@ export class NotebookObserver {
   readonly #found = new Set<string>();
   #placement = -1;
   #day = "";
+  #place: PlaceId | null = null;
+  #night = false;
   #walked = 0;
   #rest = 0;
   #near = 0;
@@ -91,6 +94,12 @@ export class NotebookObserver {
       this.#asleep = this.#launched = this.#powered = false;
       this.#edge = onEdge;
       this.#onFeet = false;
+    }
+    const night = !!context.night;
+    if (this.#place !== context.place || this.#night !== night) {
+      this.#place = context.place;
+      this.#night = night;
+      this.#found.clear();
     }
     if (this.#day !== context.dayKey) {
       this.#day = context.dayKey;

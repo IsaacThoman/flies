@@ -61,7 +61,13 @@ const PREVIEW: Shot = { ...SPLASH, camera: { ...SPLASH.camera, distance: 10, shi
 // depends on the screen.
 const IOS_LAUNCH: Shot = { ...ICON, layer: "all", camera: { ...ICON.camera, distance: 16, height: 3.4, fov: 30, aimAbove: 0.9 } };
 
-const jobs: { file: string; shot: ArtShot }[] = [];
+const jobs: { file: string; shot: ArtShot }[] = [{
+  file: "fly-portrait.png",
+  shot: {
+    ...ICON, layer: "fly", width: 320, height: 320,
+    camera: { ...ICON.camera, distance: 5.7, height: 4.15, aimAbove: 0.48 },
+  },
+}];
 for (const [file, size] of [["icon-512", 512], ["icon-192", 192], ["apple-touch-icon", 180]] as const) jobs.push({ file: `web/${file}.png`, shot: { ...WEB_ICON, width: size, height: size } });
 jobs.push({ file: "web/icon-maskable-512.png", shot: { ...WEB_MASKABLE, width: 512, height: 512 } });
 jobs.push({ file: "web/favicon.png", shot: { ...FAVICON, width: 64, height: 64 } });

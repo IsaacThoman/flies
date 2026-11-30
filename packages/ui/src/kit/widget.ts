@@ -260,7 +260,8 @@ export class Surface {
   update(dt: number) {
     for (const w of this.widgets.values()) w.update(dt);
     const f = this.#semanticFocus ?? this.focus.current;
-    if (!this.#showing || !f || !f.focusable) return;
+    this.ring.visible = !f?.drawsFocus;
+    if (!this.#showing || !f || !f.focusable || f.drawsFocus) return;
     // The ring is drawn in the surface's space, which may itself be moved or scaled (a dialog rising).
     const b = f.bounds(this.#box);
     const layer = this.kit.layer;
@@ -311,6 +312,8 @@ export abstract class Widget implements Focusable {
   semanticVisible?: () => boolean;
   /** The focus ring's corner radius, at the widget's laid-out size, and how far inside its edge the ring sits. */
   ringRadius = 14;
+  /** A moving book page can draw its focus ring inside its own clip. */
+  get drawsFocus() { return false; }
   ringInset = 0;
   /** Used: by Select, a tap, or a click (the index says which part, for widgets with several). */
   onActivate: ((index: number) => void) | null = null;
