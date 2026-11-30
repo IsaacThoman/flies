@@ -119,7 +119,7 @@ export class NotebookDetail {
     const print = !this.#detail || !!this.#detail.facts;
     const stamp = this.#detail?.stamp !== undefined;
     const maxWidth = stamp ? 382 : book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
-    const maxHeight = stamp ? 231 : print ? (wide ? 308 : 420) : wide ? 198 : 256;
+    const maxHeight = stamp ? 246 : print ? (wide ? 308 : 420) : wide ? 198 : 256;
     const w = Math.max(1, Math.min(maxWidth, safe.w - 24));
     const h = Math.max(1, Math.min(maxHeight, safe.h - 20));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
@@ -135,7 +135,7 @@ export class NotebookDetail {
     const image = this.#picture.image;
     const scale = Math.min(width / image.w, height / image.h, this.#openPhoto ? Infinity : this.#detail?.silhouette ? 1.25 : 1.75);
     const cx = wide && !stamp ? w * 0.257 : w / 2;
-    const cy = stamp ? 62 : wide ? (h - 63) / 2 : height / 2 + (print ? 20 : 10);
+    const cy = stamp ? 55 : wide ? (h - 63) / 2 : height / 2 + (print ? 20 : 10);
     const pw = image.w * scale;
     const ph = image.h * scale;
     this.#print.place(cx - pw / 2, cy - ph / 2, pw, ph);
@@ -155,8 +155,7 @@ export class NotebookDetail {
     const albumW = Math.min(154, w - closeW - 3 * SPACE.sm);
     const gap = SPACE.lg;
     const x = two ? (w - closeW - gap - albumW) / 2 : (w - closeW) / 2;
-    if (stamp) this.#close.place(w - 52, 14, 36, 36);
-    else this.#close.place(x, y, closeW, SIZE.pill);
+    this.#close.place(x, y, closeW, SIZE.pill);
     this.#album.place(x + closeW + gap, y, albumW, SIZE.pill);
   }
 
@@ -189,7 +188,7 @@ export class NotebookDetail {
     const stamp = detail.stamp !== undefined;
     const wide = !stamp && this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
     const x = wide ? w * 0.73 : w / 2;
-    const y = stamp ? 124 : wide ? (detail.facts ? 65 : h * 0.28) : h * 0.46;
+    const y = stamp ? 109 : wide ? (detail.facts ? 65 : h * 0.28) : h * 0.46;
     const width = wide ? w * 0.46 : w - 36;
     const size = wide || stamp ? TYPE.heading : TYPE.emphasis;
     const titleH = paragraph(g, detail.title, x, y, width, { size, align: "center", lines: 2, leading: 1.1 });
@@ -211,7 +210,7 @@ export class NotebookDetail {
     } else {
       g.strokeStyle = "rgba(52, 109, 139, 0.10)";
       g.beginPath();
-      const y = stamp ? h - 38.5 : h - 67.5;
+      const y = stamp ? 169.5 : h - 67.5;
       g.moveTo(x - width / 2, y);
       g.lineTo(x + width / 2, y);
       g.stroke();

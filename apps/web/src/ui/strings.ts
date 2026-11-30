@@ -126,7 +126,10 @@ export const STRINGS = {
     sightings: "Today’s sightings",
     stamps: "Stamps",
     emptyToday: "No sightings to look for today.",
-    shortChapters: { feet: "Feet", air: "Air", memories: "Memory" },
+    shortChapters: {
+      today: "Today", meals: "Meals", feet: "Feet", air: "Air", resting: "Rest",
+      weather: "Sky", hand: "Hand", together: "Flies", places: "Places", memories: "Scents",
+    },
     seen: "Seen",
     earned: "Earned",
     unearned: "To earn",

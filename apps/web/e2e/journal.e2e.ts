@@ -226,8 +226,12 @@ try {
   step("the journal from the menu: newest first, the pictures drawn, one opened big");
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=title");
-  await toRow(page, "notebook");
-  await page.keyboard.press("Enter");
+  const notebookIndex = await page.evaluate(() =>
+    (globalThis as unknown as { __fly: Game }).__fly.screens.title.menu.items.findIndex(({ id }) => id === "notebook"),
+  );
+  assert.ok(notebookIndex >= 0, "the menu has a Notebook row");
+  const notebookRow = await canvasPoint(page, await targetOf(page, "row", notebookIndex));
+  await page.mouse.click(notebookRow.x, notebookRow.y);
   await waitFor(page, "screen=notebook");
   await clickAlbum(page);
   await waitFor(page, "screen=journal,journalShown>2");

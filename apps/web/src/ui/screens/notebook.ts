@@ -339,7 +339,7 @@ export class NotebookScreen implements Screen {
     const stampX = wide ? half + 10 : 0;
     const stampTop = stampY + (wide ? 0 : titleH);
     const available = h - stampTop - 14;
-    const rows = available >= 206 ? 4 : 2;
+    const rows = available >= 206 ? 4 : available >= 151 ? 3 : 2;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
       const index = current ? this.#stamps.cells.indexOf(current) : -1;
