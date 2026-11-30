@@ -57,7 +57,7 @@ test("a naive export gives zero for mapped groups and no value for an empty grou
   ]);
 });
 
-test("memory cards link only encountered smells that share a measured edge", () => {
+test("memory cards link only encountered smells that share most of a measured group's edges", () => {
   const linked: SmellMemoryMap = {
     ...map,
     smells: [
@@ -71,6 +71,15 @@ test("memory cards link only encountered smells that share a measured edge", () 
     { from: "banana", to: "fruit" },
     { from: "banana", to: "ketchup" },
     { from: "soda", to: "fruit" },
+  ]);
+});
+
+test("on the real map, soda stands alone and the fruity, vinegary and fermenting smells move together", () => {
+  assert.deepEqual(smellLinks(["fruit", "banana", "ketchup", "soda", "fly food"]), [
+    { from: "fruit", to: "fly food" },
+    { from: "banana", to: "ketchup" },
+    { from: "banana", to: "fly food" },
+    { from: "ketchup", to: "fly food" },
   ]);
 });
 

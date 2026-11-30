@@ -299,11 +299,14 @@ export class FlyBook {
     const [profile, needs, today, memories, roster] = pages;
     this.#heading = this.#card("heading", this.#pane, (g, w, h) => {
       const section = this.#tabs.selected;
-      const fly = section > 0 && section < 4 ? this.#headingFly : undefined;
       const size = w < 275 ? TYPE.title : TYPE.heading;
-      write(g, section === 0 ? WORDS.title : TABS[section].label, 0, h / 2, { size, width: fly ? w * 0.6 : w });
+      const title = section === 0 ? WORDS.title : TABS[section].label;
+      // The title is never cut for the name: the name gets what is left, and is left out when that is too little to read.
+      const left = w - measure(g, title, size) - 18;
+      const fly = section > 0 && section < 4 && left >= 48 ? this.#headingFly : undefined;
+      write(g, title, 0, h / 2, { size, width: w });
       if (fly) {
-        const nameWidth = Math.min(w * 0.35, measure(g, fly.name, TYPE.caption));
+        const nameWidth = Math.min(left - 10, measure(g, fly.name, TYPE.caption));
         tintDot(g, w - nameWidth - 10, h / 2, 4, fly.colour);
         write(g, fly.name, w, h / 2, { size: TYPE.caption, ink: "soft", align: "right", width: nameWidth });
       }

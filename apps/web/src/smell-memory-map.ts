@@ -53,7 +53,7 @@ export function smellMemoryMap(): SmellMemoryMap {
 export type SmellLink = { readonly from: string; readonly to: string };
 const linksByMap = new WeakMap<SmellMemoryMap, readonly SmellLink[]>();
 
-/** A link marks shared measured edges that can change both readings together. */
+/** A link marks smells whose measured edges are largely the same, so that training one changes the other's reading too. */
 export function smellLinks(met: readonly string[], map = smellMemoryMap()): readonly SmellLink[] {
   let links = linksByMap.get(map);
   if (!links) {
@@ -61,7 +61,7 @@ export function smellLinks(met: readonly string[], map = smellMemoryMap()): read
     for (const [i, from] of map.smells.entries()) {
       for (let j = i + 1; j < map.smells.length; j++) {
         const to = map.smells[j];
-        if (overlap(from.sweet, to.sweet) || overlap(from.fright, to.fright)) found.push({ from: from.smell, to: to.smell });
+        if (shares(from.sweet, to.sweet) || shares(from.fright, to.fright)) found.push({ from: from.smell, to: to.smell });
       }
     }
     linksByMap.set(map, links = found);
@@ -69,12 +69,22 @@ export function smellLinks(met: readonly string[], map = smellMemoryMap()): read
   return links.filter(({ from, to }) => met.includes(from) && met.includes(to));
 }
 
-function overlap(a: Uint16Array, b: Uint16Array) {
-  let i = 0, j = 0;
+/**
+ * Two smells are linked when at least half the edges of the smaller one are
+ * also the other's: then training either visibly moves both readings. Almost
+ * every pair shares a few edges, which moves neither reading much.
+ */
+function shares(a: Uint16Array, b: Uint16Array) {
+  const least = Math.min(a.length, b.length);
+  if (!least) return false;
+  let i = 0, j = 0, shared = 0;
   while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) return true;
-    if (a[i] < b[j]) i++;
+    if (a[i] === b[j]) {
+      shared++;
+      i++;
+      j++;
+    } else if (a[i] < b[j]) i++;
     else j++;
   }
-  return false;
+  return shared * 2 >= least;
 }
