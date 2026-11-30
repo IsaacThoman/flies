@@ -7,8 +7,6 @@ import type { RoomWire } from "@fly/net";
 import type { GlyphSet, Hit, HitMap, MenuItem } from "@fly/ui";
 import type { BrainMeter } from "../../brain/meter.ts";
 import type { Frame } from "../../display.ts";
-import type { HandedOn } from "../../journal/hand-on.ts";
-import type { Entry, Journal } from "../../journal/store.ts";
 import type { Life } from "../../life.ts";
 import type { Ended } from "../../online/online.ts";
 import type { PlaceId } from "../../places/catalog.ts";
@@ -18,7 +16,7 @@ import type { SmellMemoryReading } from "../../smell-memory.ts";
 /** The settings' groups. */
 export type SettingsPage = "screensaver" | "display" | "controls" | "about";
 /** Play, Home (the tiles over the world), what Home opens, and a placeholder for what doesn't exist yet. */
-export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "journal" | "notebook" | "fly-book" | "places" | "sync" | "soon";
+export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "album" | "notebook" | "fly-book" | "places" | "sync" | "soon";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {
@@ -70,7 +68,7 @@ export interface Shell {
   open(screen: ScreenId): void;
   openFlyBook?(slot?: number): void;
   /** Opens the album, the photos taken for the notebook. */
-  openAlbum?(): void;
+  openAlbum?(photoId?: string): void;
   /** Back one screen (leaving the app at the root). */
   back(): void;
   /** Starts playing, or carries on. */
@@ -79,12 +77,6 @@ export interface Shell {
   watch(): void;
   /** The settings changed: apply and save them. */
   applySettings(): void;
-  /** The fly's journal, once it is open; whether a picture can be handed on here (not on the Apple TV); and handing one on (from a press). */
-  readonly journal: Journal | null;
-  readonly canSavePictures: boolean;
-  savePicture(entry: Entry): Promise<HandedOn>;
-  canAttachPicture?(entry: Entry): boolean;
-  attachPicture?(entry: Entry): Promise<boolean>;
   /** Playing with others online: whether this device can at all, and the room it is at (null alone). */
   readonly canPlayOnline: boolean;
   readonly table: TableNow | null;

@@ -12,6 +12,11 @@ export function canHandOn(): boolean {
   return typeof document !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
 }
 
+/** Whether this browser offers file sharing from a touch screen. */
+export function canSharePhoto(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof File !== "undefined";
+}
+
 /** The picture's bytes, from its data URL. */
 export function pictureBlob(url: string): Blob {
   const comma = url.indexOf(",");

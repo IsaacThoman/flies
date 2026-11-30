@@ -29,9 +29,6 @@ function shell(frame: Frame, glyphs: Shell["glyphs"] = null, online = true): She
     meter: { history: new Float32Array(120), head: 0, spikesPerSecond: 0, active: 0, speed: 1 } as unknown as Shell["meter"],
     life: { sensed: { loomLeft: 0, loomRight: 0, touch: 0, bumpLeft: 0, bumpRight: 0, wind: 0, sweet: 0, grounded: true, light: null }, activity: "resting" } as unknown as Shell["life"],
     smellMemory: () => null,
-    journal: null,
-    canSavePictures: false,
-    savePicture: async () => "failed",
     weatherOutside: false,
     weatherAttribution: () => null,
     shape: frame,
@@ -244,7 +241,7 @@ test("About keeps its reading and notice controls safe and every notice reachabl
 });
 
 test("Home makes the fly's book, Notebook and Album reachable by remote", () => {
-  const destinations = ["fly-book", "notebook", "journal"];
+  const destinations = ["fly-book", "notebook", "album"];
   for (const [steps, target] of destinations.entries()) {
     const game = shell(TV_FRAME, "remote");
     const opened: string[] = [];
