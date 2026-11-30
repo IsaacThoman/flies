@@ -2662,7 +2662,7 @@ export class Game implements Shell {
       return;
     }
     this.#copyEye();
-    hands.update(0, { use: true, holding: true, eye: this.#eye }, this.life.body, this.life.pantry);
+    hands.update(0, { use: true, holding: true, eye: this.#eye, mirrored: this.life.mirrored }, this.life.body, this.life.pantry);
     if (hands.events.blocked) this.#refuse();
   }
 
