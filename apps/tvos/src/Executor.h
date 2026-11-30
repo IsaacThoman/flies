@@ -35,7 +35,7 @@ class Executor {
  private:
   void runGL(int op, const int32_t *w, int words);
   void resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, int overlayWidth, int overlayHeight);
-  void beginOverlay();
+  void beginOverlay(bool smooth = true);
   void present();
   void readPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *dst);
   void texImage(const int32_t *w);

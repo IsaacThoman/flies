@@ -206,22 +206,28 @@ the game composites the menus and HUD. Elsewhere (`apps/web/src/display.ts`) the
 screen's shape with square pixels between aspect ratios 1:4 and 4:1
 (more extreme shapes stretch), with rounded dimensions near 640×480 =
 307,200 pixels: 739×416 in a 16:9 window, exactly 640×480 at 4:3, 376×815 on a phone
-held upright, 853×360 on an ultrawide. So the pixels are as chunky for the
-size of the screen as on the TV (each covers about the same area of it), the
-GPU fills approximately as many; visible geometry and layout costs can still vary. Settings → Display →
-Pixels renders the world at a half or a third of the frame each way (on the
-TV 320×240 or 214×160) under the full-resolution menus. Resizing or
-turning the screen lays the frame and every layout out again at the start of
-the next frame; nothing in the world is built again.
+held upright, 853×360 on an ultrawide. The GPU fills approximately the same
+number of world pixels across screen sizes. Visible geometry and layout
+costs can still vary.
+
+Settings → Display → Pixels uses up to four hardware coverage samples per
+world pixel in Classic, at the same frame dimensions. The renderer selects a
+sample count supported by both the color and depth attachments. Linear
+upscaling also works on devices without multisampling. Chunky and Chunkier
+use one sample and render at a half or a third of the frame each way (on the
+TV 320×240 or 214×160). Adaptive quality uses those same modes when it needs
+to save work. Resizing or turning the screen lays the frame and every layout
+out again at the start of the next frame; nothing in the world is built again.
 
 The menus and HUD are composited at more pixels than the world: 1280×720 on
 the TV, and in a browser the window's own device pixels (at most 2 to a CSS
-pixel and 2560×1600 in all, `uiPixelsFor`). There the world is drawn into a
-target the frame's size, which photos and the touch loupe read back, and
-scaled up into the canvas with linear filtering before the UI is drawn over
-it (`apps/web/src/stage.ts`, `beginUi`). Chunky settings use nearest sampling
-at the world enlargement step to keep the blocks visible. The design units (854×480 on
-the TV) are the same at any number of pixels, and so is where a pointer lands.
+pixel and 2560×1600 in all, `uiPixelsFor`). The world is resolved into the
+canvas at the frame's size for photos and the touch loupe, then scaled up
+before the UI is drawn over it (`apps/web/src/stage.ts`, `beginUi`). Chunky
+settings use nearest sampling at both enlargement steps to keep the
+blocks visible. The fly's eyes render into their own targets. The design
+units (854×480 on the TV) stay the same at any number of pixels, and so does
+where a pointer lands.
 
 ## The UI layer
 

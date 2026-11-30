@@ -4179,13 +4179,18 @@ export class Game implements Shell {
   }
 
   #shootBuildMoment() {
-    const { renderer, frame } = this.stage;
+    const stage = this.stage;
+    const { renderer, frame } = stage;
     const { w, h } = pictureSize(frame.aspect, this.photos.keeping.auto);
-    const target = this.#momentTarget ??= new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    if (this.#momentTarget?.samples !== stage.worldSamples) {
+      this.#momentTarget?.dispose();
+      this.#momentTarget = stage.createWorldTarget(w, h);
+    }
+    const target = this.#momentTarget!;
     target.setSize(w, h);
     renderer.setRenderTarget(target);
     renderer.clear(true, true, false);
-    this.stage.renderPasses(this.#momentCamera!);
+    stage.renderPasses(this.#momentCamera!);
     this.photos.shoot(renderer, w, h, frame.aspect, this.#here);
     renderer.setRenderTarget(null);
   }
