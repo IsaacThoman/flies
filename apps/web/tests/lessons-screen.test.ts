@@ -9,7 +9,10 @@ import { lessonsLayout, lessonsState } from "../src/ui/screens/lessons-model.ts"
 import { LessonsScreen } from "../src/ui/screens/lessons.ts";
 import type { LessonsHost } from "../src/ui/screens/lessons.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
-import { smellPercent } from "../src/ui/smell-row.ts";
+import { SmellRow, smellPercent } from "../src/ui/smell-row.ts";
+import { LessonStrip } from "../src/ui/shell/lesson-strip.ts";
+import { Objective } from "../src/lessons/objective.ts";
+import { Surface } from "@fly/ui";
 import { kitRig } from "./shell-rig.ts";
 
 test("smell memory percentages keep small readings visible", () => {
@@ -120,4 +123,27 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.deepEqual(calls, [`${second.smell}:fright`, `${first.smell}:sweet`]);
   access.send({ id: `${first.smell}:fright`, action: "activate" });
   assert.equal(calls.at(-1), `${first.smell}:fright`);
+});
+
+test("the lesson strip and the smell rows say what they show to assistive technology", () => {
+  const { kit } = kitRig();
+  const surface = new Surface(kit, "play");
+  const strip = new LessonStrip(surface, null);
+  strip.placeAt(400, 20, 800);
+  strip.begin("food-banana", "sweet", "Banana");
+  const o = new Objective("sweet");
+  o.step({ dt: 0.1, smell: 0.5, kc: 0.4, dan: 20, sugar: 1, ball: false });
+  strip.sync(o, 0.1);
+  const items = surface.describe();
+  const lesson = items.find(({ id }) => id === "lesson");
+  assert.equal(lesson?.name, "Banana + sugar");
+  assert.equal(lesson?.description, "Smell at its antennae. Tasting sugar. Dopamine neurons firing");
+  assert.equal(items.find(({ id }) => id === "lesson-progress-sweet")?.kind, "meter");
+  assert.ok(!items.some(({ id }) => id === "lesson-progress-fright"), "only the lesson's own bar is read");
+
+  const row = new SmellRow(surface, "row", LESSON_SMELLS[0], null);
+  row.compare({ smell: "banana", kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0, fright: 0 }, { smell: "banana", kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.31, fright: 0.004 });
+  const sugar = surface.describe().find(({ id }) => id === "row:sugar");
+  assert.equal(sugar?.name, "Banana, Sugar");
+  assert.equal(sugar?.valueText, "0% → 31%");
 });

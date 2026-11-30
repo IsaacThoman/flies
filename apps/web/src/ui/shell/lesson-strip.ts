@@ -16,6 +16,7 @@
 import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, Sparkle, Surface, TYPE, Widget, press, write } from "@fly/ui";
 import type { Card, IconId, Kit, Quad, Sprite } from "@fly/ui";
 import type { LessonKind } from "../../lessons/catalog.ts";
+import { LESSON } from "../../lessons/objective.ts";
 import type { Objective } from "../../lessons/objective.ts";
 import { STRINGS } from "../strings.ts";
 
@@ -33,6 +34,8 @@ const rgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1, 7), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
+
+const SPOKEN = STRINGS.lesson.spoken;
 
 export const LESSON_COLOR: Readonly<Record<LessonKind, string>> = { sweet: COLOR.hunger, fright: COLOR.sleep };
 
@@ -53,6 +56,8 @@ export class LessonStrip extends Widget {
   #hintFor = 0;
   #progressShown = 0;
   #closable = false;
+  /** What the strip last said it was showing (bits: smelling, the sugar or ball, dopamine). */
+  #spoken = -1;
   #width = 0;
   /** On a narrow screen: a shorter bar, closer to the rest. */
   #compact = false;
@@ -66,6 +71,7 @@ export class LessonStrip extends Widget {
     this.#smellGlow.motion().opacity.tune(MOTION.fade);
     this.#smell = layer.sprite(this.kit.icon("food-banana"), this.root);
     this.#eligibility = new Gauge(surface, "lesson-eligibility", { color: COLOR.aqua, value: 0 }, this.root);
+    this.#eligibility.semantic = { name: SPOKEN.eligible };
     this.#plus = this.card("plus", 16, 24, (g, w, h) => write(g, "+", w / 2, h / 2, { size: TYPE.emphasis, ink: "soft", align: "center" }));
     this.#plus.hittable = false;
     this.#stimulusGlow = layer.add(new Scrim(1, 1, 1, 0), this.root);
@@ -74,8 +80,12 @@ export class LessonStrip extends Widget {
       sweet: new Gauge(surface, "lesson-progress-sweet", { color: LESSON_COLOR.sweet, value: 0 }, this.root),
       fright: new Gauge(surface, "lesson-progress-fright", { color: LESSON_COLOR.fright, value: 0 }, this.root),
     };
+    for (const bar of Object.values(this.#bars)) bar.semantic = { name: SPOKEN.progress };
     this.#done = layer.sprite(this.kit.icon("check"), this.root);
     this.close = new IconBubble(surface, "lesson-close", { icon: "close" }, this.root);
+    this.close.semantic = { name: SPOKEN.end };
+    // The strip itself is read as the lesson's name and what is happening now.
+    this.semantic = { kind: "text", name: "", description: "" };
     this.close.root.visible = false;
     // For a pointer only: the remote, keys and a pad end a lesson with Back, and Select in Play is the hand's.
     surface.focus.remove(this.close);
@@ -93,8 +103,10 @@ export class LessonStrip extends Widget {
     return this.#width + (this.#closable ? 0 : CLOSE + SPACE.sm);
   }
 
-  /** A lesson begins: its smell, sugar or the ball. */
-  begin(icon: IconId, kind: LessonKind) {
+  /** A lesson begins: its smell (named `name`), sugar or the ball. */
+  begin(icon: IconId, kind: LessonKind, name: string) {
+    this.semantic!.name = kind === "sweet" ? STRINGS.lessons.sweet(name) : STRINGS.lessons.fright(name);
+    this.#spoken = -1;
     this.#smell.image = this.kit.icon(icon);
     this.#stimulus.image = this.kit.icon(kind === "sweet" ? "food-sugar" : "slot-ball");
     this.#stimulusGlow.tint(...rgb(LESSON_COLOR[kind]));
@@ -135,6 +147,12 @@ export class LessonStrip extends Widget {
 
   /** Once a frame, from the objective. */
   sync(o: Objective, dt: number) {
+    // What is happening, for assistive technology, put in words only when it changes.
+    const now = (o.smelling ? 1 : 0) | (o.stimulus ? 2 : 0) | (o.dopamine * LESSON.danFull > LESSON.danOn ? 4 : 0);
+    if (now !== this.#spoken) {
+      this.#spoken = now;
+      this.semantic!.description = [o.smelling && SPOKEN.smelling, o.stimulus && (o.kind === "sweet" ? SPOKEN.tasting : SPOKEN.swooping), now & 4 && SPOKEN.dopamine].filter(Boolean).join(". ");
+    }
     this.#smellGlow.opacity = o.smelling ? 0.22 + 0.3 * o.eligibility : 0.3 * o.eligibility;
     this.#eligibility.value = o.eligibility;
     const lit = o.stimulus ? 0.28 : 0;
@@ -227,6 +245,9 @@ export class LensBars {
     this.#kc = new Gauge(surface, "lens-kc", { color: COLOR.gold, value: 0 }, null);
     this.#pam = new Gauge(surface, "lens-pam", { color: LESSON_COLOR.sweet, value: 0 }, null);
     this.#ppl = new Gauge(surface, "lens-ppl1", { color: LESSON_COLOR.fright, value: 0 }, null);
+    this.#kc.semantic = { name: SPOKEN.kenyon, group: "Brain lens" };
+    this.#pam.semantic = { name: "PAM", group: "Brain lens" };
+    this.#ppl.semantic = { name: "PPL1", group: "Brain lens" };
     this.#all = [this.#kc, this.#pam, this.#ppl];
     for (const g of this.#all) {
       g.root.visible = false;

@@ -338,6 +338,17 @@ export const STRINGS = {
   sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
+    /** What assistive technology says of a lesson in Play. */
+    spoken: {
+      smelling: "Smell at its antennae",
+      tasting: "Tasting sugar",
+      swooping: "Ball swooping",
+      dopamine: "Dopamine neurons firing",
+      eligible: "Kenyon cells eligible",
+      progress: "Lesson progress",
+      end: "End lesson",
+      kenyon: "Kenyon cells",
+    },
     hintSweet: "Sugar on the dashes",
     hintFright: "Ball at the dashes",
     linked: "Also moved",

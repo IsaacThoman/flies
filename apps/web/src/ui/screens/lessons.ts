@@ -72,6 +72,7 @@ export class LessonsScreen extends KitScreen {
     }, parent);
     this.#lockText.hittable = false;
     this.#count = new CounterChip(surface, "sightings", { text: `0/${LESSONS_SIGHTINGS}` }, parent);
+    this.#count.semantic = { name: WORDS.opensAt(LESSONS_SIGHTINGS) };
     this.#legends = [0, 1].map((i) => [
       this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
       this.#text(`fright-heading-${i}`, MEMORY.fright, TYPE.min, true),
@@ -82,6 +83,7 @@ export class LessonsScreen extends KitScreen {
       buttons: LESSON_KINDS.map((kind) => {
         const name = MEMORY.smells[scent.smell as keyof typeof MEMORY.smells] ?? scent.smell;
         const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true, label: WORDS[kind](name) }, parent);
+        button.semantic = { group: name };
         button.onActivate = () => {
           if (host.notebook.isUnlocked(LESSONS_UNLOCK) && host.lessonReady() === "ready") host.startLesson(scent.smell, kind);
         };

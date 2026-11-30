@@ -86,6 +86,7 @@ export class MenuAccess {
       });
       if (g.statsPanel.state !== "hidden") items.push({ id: "stats-lens", kind: "text", name: "Fly stats", description: g.accessStats });
       items.push(...g.why.accessItems());
+      items.push(...g.lessons.accessItems());
       items.push({ id: "open-ring", name: "Open tool ring", kind: "action", expanded: false });
       if (table?.joined && g.online) {
         const visit = items.find((item) => item.id === "visit-table");

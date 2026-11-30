@@ -14,6 +14,7 @@ import type { Frame, Pixels } from "../display.ts";
 import type { HudLayout } from "../ui/layout.ts";
 import type { LessonKind } from "./catalog.ts";
 import type { LessonMark } from "./mark.ts";
+import { STRINGS } from "../ui/strings.ts";
 import { LESSON } from "./objective.ts";
 import { LessonRun } from "./run.ts";
 import type { LessonFly, LessonHost } from "./run.ts";
@@ -53,6 +54,11 @@ export class Lessons {
     return this.#lens;
   }
 
+  /** The brain lens's three rates, for assistive technology, while it shows: it is drawn apart from Play's own surface. */
+  accessItems() {
+    return this.#lens.alpha > 0 ? this.#bars.surface.describe() : [];
+  }
+
   /** At the top in the middle, level with the badge where there's room beside it, else under it; the lens beside the fly. */
   layout(frame: Frame, hud: HudLayout, pixels: Pixels) {
     const half = this.#strip.widest / 2 || 160;
@@ -78,7 +84,7 @@ export class Lessons {
     game.holdFor(kind);
     this.#resultShown = false;
     this.#place = "";
-    this.#strip.begin(run.smell.icon, kind);
+    this.#strip.begin(run.smell.icon, kind, STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell);
   }
 
   /** Back in Play: the lesson ends here, and its card shows what it taught so far. */

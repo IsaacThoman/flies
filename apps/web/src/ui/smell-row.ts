@@ -58,6 +58,9 @@ export class SmellRow extends Widget {
     this.#title = this.card("name", 1, 1, (g, w, h) => write(g, title, 0, h / 2, { size: w < 68 ? TYPE.min : TYPE.label, width: w }));
     this.#sweet = new Gauge(surface, `${id}:sugar`, { color: COLOR.hunger, value: 0 }, this.root);
     this.#fright = new Gauge(surface, `${id}:fright`, { color: COLOR.sleep, value: 0 }, this.root);
+    // Read out as the row shows them: the smell's two readings, in its words ("0% → 31%"), grouped under its name.
+    this.#sweet.semantic = { name: `${title}, ${WORDS.sweet}`, group: title, valueText: WORDS.unavailable };
+    this.#fright.semantic = { name: `${title}, ${WORDS.fright}`, group: title, valueText: WORDS.unavailable };
     this.#sweetLabel = this.card("sugar-label", 1, 1, (g, w, h) => this.#writeValue(g, w, h, this.#sweetText));
     this.#frightLabel = this.card("fright-label", 1, 1, (g, w, h) => this.#writeValue(g, w, h, this.#frightText));
     this.#title.hittable = this.#sweetLabel.hittable = this.#frightLabel.hittable = false;
@@ -85,10 +88,12 @@ export class SmellRow extends Widget {
     if (sweet !== this.#sweetText) {
       this.#sweetText = sweet;
       this.#sweetLabel.invalidate();
+      this.#sweet.semantic!.valueText = sweet;
     }
     if (fright !== this.#frightText) {
       this.#frightText = fright;
       this.#frightLabel.invalidate();
+      this.#fright.semantic!.valueText = fright;
     }
   }
 
