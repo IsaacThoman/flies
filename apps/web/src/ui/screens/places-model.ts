@@ -1,3 +1,4 @@
+import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import { UNLOCKS } from "../../notebook/notebook.ts";
 import { PLACES } from "../../places/catalog.ts";
@@ -25,7 +26,8 @@ export function placesLayout(frame: Frame) {
   const safe = safeRect(frame);
   const portrait = safe.w < safe.h * 0.9;
   const short = safe.h < 360;
-  const margin = frame.coarse ? 10 : 36;
+  // The TV's safe area is its title-safe area, already well in from the edge.
+  const margin = frame === TV_FRAME ? 8 : frame.coarse ? 10 : 36;
   const side = !portrait;
   const w = side ? sheetWidth(safe.w, margin, 570) : Math.max(1, Math.min(364, safe.w - 2 * margin));
   const columns = portrait ? 1 : short || w < 490 ? 2 : 3;
