@@ -13,8 +13,8 @@
 // A pairing pops the progress bar. Only quads move: nothing here is drawn
 // again while a lesson runs.
 
-import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, TYPE, Widget, press, write } from "@fly/ui";
-import type { Card, IconId, Quad, Sprite, Surface } from "@fly/ui";
+import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, Surface, TYPE, Widget, press, write } from "@fly/ui";
+import type { Card, IconId, Kit, Quad, Sprite } from "@fly/ui";
 import type { LessonKind } from "../../lessons/catalog.ts";
 import type { Objective } from "../../lessons/objective.ts";
 import { STRINGS } from "../strings.ts";
@@ -23,6 +23,7 @@ const H = 52;
 const BUBBLE = 40;
 const ICON = 30;
 const BAR = 88;
+const BAR_COMPACT = 52;
 const ELIGIBLE_H = 6;
 /** Seconds the hint under the strip shows at the start. */
 const HINT_FOR = 6;
@@ -52,6 +53,8 @@ export class LessonStrip extends Widget {
   #progressShown = 0;
   #closable = false;
   #width = 0;
+  /** On a narrow screen: a shorter bar, and no arrow before it. */
+  #compact = false;
 
   constructor(surface: Surface, parent: Quad | null) {
     super(surface, "lesson", parent, false);
@@ -74,6 +77,8 @@ export class LessonStrip extends Widget {
     this.#done = layer.sprite(this.kit.icon("check"), this.root);
     this.close = new IconBubble(surface, "lesson-close", { icon: "close" }, this.root);
     this.close.root.visible = false;
+    // For a pointer only: the remote, keys and a pad end a lesson with Back, and Select in Play is the hand's.
+    surface.focus.remove(this.close);
     this.#hint = new LabelPill(this.kit, surface.owner, "lesson:hint", this.root);
     this.root.visible = false;
     this.root.motion().opacity.tune(MOTION.fade);
@@ -160,10 +165,14 @@ export class LessonStrip extends Widget {
     this.#stimulusGlow.radius = BUBBLE / 2;
     this.#stimulus.place(x + (BUBBLE - ICON) / 2, cy - ICON / 2, ICON, ICON);
     x += BUBBLE + SPACE.xs;
-    this.#arrow.place(x, cy - 10, 20, 20);
-    x += 20 + SPACE.xs;
-    for (const bar of Object.values(this.#bars)) bar.place(x, cy - 7, BAR, 14);
-    x += BAR + SPACE.xs;
+    this.#arrow.visible = !this.#compact;
+    if (!this.#compact) {
+      this.#arrow.place(x, cy - 10, 20, 20);
+      x += 20 + SPACE.xs;
+    }
+    const bar = this.#compact ? BAR_COMPACT : BAR;
+    for (const b of Object.values(this.#bars)) b.place(x, cy - 7, bar, 14);
+    x += bar + SPACE.xs;
     this.#done.place(x, cy - 12, 24, 24);
     x += 24 + SPACE.sm;
     if (this.#closable) {
@@ -184,8 +193,9 @@ export class LessonStrip extends Widget {
     this.place(Math.round(cx - this.#width / 2), r.y, this.#width, H);
   }
 
-  /** Centred on `cx`, its top at `y`. */
-  placeAt(cx: number, y: number) {
+  /** Centred on `cx`, its top at `y`, in a screen `room` wide. */
+  placeAt(cx: number, y: number, room: number) {
+    this.#compact = room < 400;
     this.layout(0, H);
     this.place(Math.round(cx - this.#width / 2), Math.round(y), this.#width, H);
   }
@@ -199,12 +209,15 @@ export const LESSON_STRIP_H = H;
  * display's 20 Hz. Springs move them; nothing is drawn again.
  */
 export class LensBars {
+  /** Their own, for the lens shows over a lesson's card as well as in Play. */
+  readonly surface: Surface;
   readonly #kc: Gauge;
   readonly #pam: Gauge;
   readonly #ppl: Gauge;
   readonly #all: readonly Gauge[];
 
-  constructor(surface: Surface) {
+  constructor(kit: Kit) {
+    const surface = (this.surface = new Surface(kit, "lens"));
     this.#kc = new Gauge(surface, "lens-kc", { color: COLOR.aqua, value: 0 }, null);
     this.#pam = new Gauge(surface, "lens-pam", { color: LESSON_COLOR.sweet, value: 0 }, null);
     this.#ppl = new Gauge(surface, "lens-ppl1", { color: LESSON_COLOR.fright, value: 0 }, null);
@@ -215,9 +228,10 @@ export class LensBars {
     }
   }
 
-  /** Under the lens's picture: each row's top, its left and width, design units. */
-  place(bars: { x: number; y: number; w: number; row: number }) {
-    this.#all.forEach((g, i) => g.place(bars.x, bars.y + i * bars.row + bars.row * 0.2, bars.w, bars.row * 0.55));
+  /** By the lens's picture: each row's top, its left and width, design units, and whether its name is before it or over it. */
+  place(bars: { x: number; y: number; w: number; row: number; names: "before" | "over" }) {
+    const thick = Math.min(10, bars.row * 0.55);
+    this.#all.forEach((g, i) => g.place(bars.x, bars.y + (i + 1) * bars.row - thick - (bars.names === "over" ? 4 : (bars.row - thick) / 2), bars.w, thick));
   }
 
   /** Each a 0 to 1 share, as the lens glows; `alpha` the lens's own. */
@@ -229,5 +243,9 @@ export class LensBars {
       g.root.visible = alpha > 0.01;
       g.root.opacity = alpha;
     }
+  }
+
+  update(dt: number) {
+    this.surface.update(dt);
   }
 }

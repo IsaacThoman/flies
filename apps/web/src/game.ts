@@ -645,7 +645,7 @@ export class Game implements Shell {
       holdFor: (kind) => this.#holdFor(kind),
       play: () => this.play(),
       showResult: () => this.open("lesson"),
-    }, strip, new LessonMark(this.stage.scene), lens, new LensBars(this.hud.surface));
+    }, strip, new LessonMark(this.stage.scene), lens, new LensBars(this.uiKit));
     this.screens = {
       home: new HomeScreen(this, this.uiKit, soon),
       settings: new SettingsScreen(this, this.uiKit),
@@ -1413,15 +1413,25 @@ export class Game implements Shell {
     }
     // A lesson's brain lens, and then its card, at the side: the fly a little the other way, clear of them.
     const lens = this.lessons.lens;
-    if (!this.#loading && this.nav.current === "play" && this.lessons.running && lens.layoutNow.side) {
-      const free = lens.layoutNow.x + lens.layoutNow.w;
-      room.across = (free + this.shape.design.width) / this.shape.design.width - 1;
+    const { width: W, height: H } = this.shape.design;
+    if (!this.#loading && this.nav.current === "play" && this.lessons.running) {
+      const at = lens.layoutNow;
+      // Beside it on a wide screen; under it, above what's in hand, on one held upright.
+      if (at.side) room.across = (at.x + at.w + W) / W - 1;
+      else {
+        room.across = 0;
+        room.low = (at.y + at.h + this.#hudLayout.handZone.y) / H - 1;
+      }
     }
     if (!this.#loading && this.nav.current === "lesson") {
       const card = lessonResultLayout(this.shape);
       // Between the lens, while it settles, and the card.
       const left = lens.layoutNow.side && this.lessons.run?.phase !== "result" ? lens.layoutNow.x + lens.layoutNow.w : card.a.x;
-      if (card.side) room.across = (left + card.x) / this.shape.design.width - 1;
+      if (card.side) room.across = (left + card.x) / W - 1;
+      else if (lens.layoutNow.y + lens.layoutNow.h < H * 0.5) {
+        room.across = 0;
+        room.low = (lens.layoutNow.y + lens.layoutNow.h + H * 0.5) / H - 1;
+      }
     }
     const play = playRoom(this.shape);
     room.lower = play.lower;

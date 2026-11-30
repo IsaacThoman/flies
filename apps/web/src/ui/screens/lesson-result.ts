@@ -6,7 +6,7 @@
 // smaller. A change too small to see says so, with its numbers. Nothing here
 // says what the fly will do next.
 
-import { Button, IconBubble, LabelPill, Panel, SPACE, Sparkle, TYPE, slideIn, write } from "@fly/ui";
+import { Button, IconBubble, LabelPill, Panel, SPACE, Sparkle, TYPE, measure, slideIn, write } from "@fly/ui";
 import type { Card, Kit, Sprite } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { LESSON_SMELLS } from "../../lessons/catalog.ts";
@@ -106,8 +106,10 @@ export class LessonResultScreen extends KitScreen {
     this.#complete = layer.sprite(kit.icon("check"), pane);
     this.#legend = layer.card("lesson:legend", 1, 1, (g, w, h) => {
       const { name, gauge } = smellRowColumns(w);
-      write(g, WORDS.sugarLinked, name + gauge / 2, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
-      write(g, WORDS.frightLinked, name + gauge * 1.5, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
+      // Narrow, the fly book's own short words.
+      const short = measure(g, WORDS.frightLinked, TYPE.min) > gauge - 4;
+      write(g, short ? STRINGS.flyBook.sweet : WORDS.sugarLinked, name + gauge / 2, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
+      write(g, short ? STRINGS.flyBook.fright : WORDS.frightLinked, name + gauge * 1.5, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
     }, pane);
     this.#plus.hittable = this.#legend.hittable = false;
     for (const smell of LESSON_SMELLS) {
@@ -181,9 +183,12 @@ export class LessonResultScreen extends KitScreen {
     }
     this.kit.layer.resizeCard(this.#note, inner, 24);
     this.#note.place(SPACE.lg, top, inner, 24);
-    const buttonW = Math.min(150, (inner - SPACE.md) / 2);
-    this.#again.place(w / 2 - buttonW - SPACE.sm, h - 52, buttonW, 40);
-    this.#done.place(w / 2 + SPACE.sm, h - 52, buttonW, 40);
+    // Again as wide as its words need, Done the rest, up to a pair of equal buttons.
+    const again = Math.min(Button.widthFor(this.kit, { label: WORDS.again, icon: "undo" }), (inner - SPACE.md) / 2 + 30);
+    const done = Math.min(Math.max(again, 150), inner - SPACE.md - again);
+    const left = (w - again - SPACE.md - done) / 2;
+    this.#again.place(left, h - 52, again, 40);
+    this.#done.place(left + again + SPACE.md, h - 52, done, 40);
   }
 
   override update(dt: number): boolean {
@@ -196,7 +201,7 @@ export class LessonResultScreen extends KitScreen {
     const run = this.#run;
     d.lessonResult = this.shown ? this.#shown : "";
     d.lessonLinked = this.#linked.join(",");
-    d.lessonFocus = this.shown ? this.focusId : "";
+    d.lessonFocus = this.shown ? this.focusedId : "";
     if (run) {
       const fmt = (r: SmellMemoryReading | null) => (r ? `${(r.sweet ?? NaN).toFixed(4)}/${(r.fright ?? NaN).toFixed(4)}` : "");
       d.lessonBefore = fmt(run.reading("before"));
@@ -225,6 +230,7 @@ export class LessonResultScreen extends KitScreen {
       row.set(run.reading("before"), true);
       this.#status.text = WORDS.reading;
       this.#status.show((this.#statusShown = true));
+      if (this.#frame) this.layout(this.#frame);
     }
     if (this.#shown !== "after" && run.after !== undefined && run.before !== undefined) {
       this.#shown = "after";

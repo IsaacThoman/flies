@@ -32,14 +32,37 @@ export const LENS_DIM = 0.3;
  */
 export const kcGlow = (hz: number) => Math.min(1, Math.max(0, Math.log10(1 + hz / 0.01) / 2));
 
-/** The picture in the panel and the panel, in the lens's design units at full size, and where the bars go under it. */
-const PICTURE = { x: 10, y: 42, w: 220, h: Math.round((220 * (VIEW.top - VIEW.bottom)) / (2 * VIEW.half)) };
-/** A row for a name under the picture, and the bars' rows. */
+const ASPECT = (VIEW.top - VIEW.bottom) / (2 * VIEW.half);
+/** A row for a group's name over or under the picture. */
 const TAG = 18;
-const ROW = 18;
-const BARS = PICTURE.y + PICTURE.h + TAG + 6;
-export const LENS_PANEL = { w: PICTURE.x * 2 + PICTURE.w, h: BARS + 3 * ROW + 8, radius: 16 };
-const SCALE = PICTURE.w / (2 * VIEW.half);
+
+/**
+ * Where everything is in the lens, in its design units at full size: tall,
+ * beside the fly on a wide screen, the bars under the picture with their
+ * names before them; or wide, over the fly on a phone held upright, the bars
+ * beside the picture with their names over them.
+ */
+type LensShape = {
+  w: number;
+  h: number;
+  picture: { x: number; y: number; w: number; h: number };
+  /** The bars' left, first row's top, width and row height, and where their names are. */
+  bars: { x: number; y: number; w: number; row: number; names: "before" | "over" };
+};
+
+function tall(): LensShape {
+  const picture = { x: 10, y: 42, w: 220, h: Math.round(220 * ASPECT) };
+  const top = picture.y + picture.h + TAG + 6;
+  return { w: 240, h: top + 3 * 18 + 8, picture, bars: { x: 96, y: top, w: 240 - 96 - 14, row: 18, names: "before" } };
+}
+
+function wide(width: number): LensShape {
+  const picture = { x: 10, y: 42, w: 150, h: Math.round(150 * ASPECT) };
+  const x = picture.x + picture.w + 16;
+  return { w: width, h: picture.y + picture.h + TAG + 4, picture, bars: { x, y: picture.y - 4, w: width - x - 12, row: 34, names: "over" } };
+}
+
+export const LENS_PANEL = tall();
 
 export type LensLayout = {
   /** Where the panel is, design units. */
@@ -49,8 +72,9 @@ export type LensLayout = {
   h: number;
   /** Its size as a share of full. */
   scale: number;
-  /** Where the bars go, design units: each row's top, its left, its width. */
-  bars: { x: number; y: number; w: number; row: number };
+  /** Where the bars go, design units: each bar's row's top, its left, its width; the bar is in the row's lower part. */
+  bars: { x: number; y: number; w: number; row: number; names: "before" | "over" };
+  shape: LensShape;
   /** Beside the fly (a wide screen) rather than over it. */
   side: boolean;
 };
@@ -65,12 +89,15 @@ export function lensLayout(frame: Frame, hud: HudLayout): LensLayout {
   const side = a.w > a.h * 1.05;
   const top = hud.topClear + 4;
   const foot = hud.handZone.y - 8;
+  // Its words are drawn into it at 14 design units: at less than full size only where there is no room for that.
+  const shape = side ? tall() : wide(Math.min(360, a.w - 24));
   const room = side ? Math.min(a.w * 0.33, 300) : a.w - 24;
-  const scale = Math.max(0.4, Math.min(1.25, room / LENS_PANEL.w, (side ? foot - top : (foot - top) * 0.55) / LENS_PANEL.h));
-  const w = LENS_PANEL.w * scale, h = LENS_PANEL.h * scale;
+  const scale = Math.max(0.5, Math.min(side ? 1.25 : 1, room / shape.w, (side ? foot - top : (foot - top) * 0.5) / shape.h));
+  const w = shape.w * scale, h = shape.h * scale;
   const x = side ? a.x + Math.max(12, a.w * 0.03) : a.x + (a.w - w) / 2;
-  const y = side ? top + (foot - top - h) / 2 : top + 58;
-  return { x, y, w, h, scale, side, bars: { x: x + 96 * scale, y: y + BARS * scale, w: (LENS_PANEL.w - 96 - 14) * scale, row: ROW * scale } };
+  const y = side ? top + (foot - top - h) / 2 : top;
+  const b = shape.bars;
+  return { x, y, w, h, scale, side, shape, bars: { x: x + b.x * scale, y: y + b.y * scale, w: b.w * scale, row: b.row * scale, names: b.names } };
 }
 
 const partIndex = (id: string) => NERVE_PARTS.findIndex((p) => p.id === id);
@@ -126,8 +153,8 @@ export class BrainLens {
 
   layout(frame: Frame, hud: HudLayout) {
     const layout = (this.#layout = lensLayout(frame, hud));
-    const ppu = pixelsPerUnit(frame), k = layout.scale;
-    const width = Math.round(LENS_PANEL.w * k * ppu.x), height = Math.round(LENS_PANEL.h * k * ppu.y);
+    const ppu = pixelsPerUnit(frame), k = layout.scale, shape = layout.shape;
+    const width = Math.round(shape.w * k * ppu.x), height = Math.round(shape.h * k * ppu.y);
     if (this.#canvas.width !== width || this.#canvas.height !== height) {
       this.#canvas.width = width;
       this.#canvas.height = height;
@@ -135,12 +162,12 @@ export class BrainLens {
       this.#texture = this.#makeTexture();
       this.#uniforms.uBackdrop.value = this.#texture;
     }
-    const p = PICTURE;
+    const p = shape.picture, scale = p.w / (2 * VIEW.half);
     this.#uniforms.uFrame.value.set(frame.width, frame.height);
     this.#uniforms.uPanel.value.set(Math.round(layout.x * ppu.x), Math.round(layout.y * ppu.y), width, height);
-    this.#uniforms.uView.value.set((p.x + p.w / 2) * k * ppu.x, (p.y + VIEW.top * SCALE) * k * ppu.y, SCALE * k * ppu.x, SCALE * k * ppu.y);
+    this.#uniforms.uView.value.set((p.x + p.w / 2) * k * ppu.x, (p.y + VIEW.top * scale) * k * ppu.y, scale * k * ppu.x, scale * k * ppu.y);
     this.#uniforms.uPicture.value.set(p.x * k * ppu.x, p.y * k * ppu.y, (p.x + p.w) * k * ppu.x, (p.y + p.h) * k * ppu.y);
-    this.#draw(ppu, k);
+    this.#draw(ppu, k, shape);
   }
 
   /** It comes or goes. */
@@ -178,24 +205,24 @@ export class BrainLens {
   }
 
   /** The glass, the picture's well and the names of the groups, in the lens's design units. */
-  #draw(ppu: { x: number; y: number }, k: number) {
+  #draw(ppu: { x: number; y: number }, k: number, shape: LensShape) {
     const g = this.#canvas.getContext("2d");
     if (!g) throw new Error("No 2D canvas for the brain lens");
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
     g.setTransform(ppu.x * k, 0, 0, ppu.y * k, 0, 0);
-    const { w, h, radius } = LENS_PANEL;
-    glassPanel(g, 1, 1, w - 2, h - 2, radius, { tint: "night", shadow: false });
-    const p = PICTURE;
+    const { w, h } = shape;
+    glassPanel(g, 1, 1, w - 2, h - 2, 16, { tint: "night", shadow: false });
+    const p = shape.picture, scale = p.w / (2 * VIEW.half);
     // A dark well, as the X-ray's, so that what fires shines.
     roundedRect(g, p.x - 2, p.y - 2, p.w + 4, p.h + 4, 8);
     g.fillStyle = "#0b1730";
     g.fill();
-    text(g, "Mushroom body", w / 2, 16, { size: 14, color: "#e4eefb", align: "center", baseline: "middle" });
+    text(g, "Mushroom body", p.x + p.w / 2, 16, { size: 14, color: "#e4eefb", align: "center", baseline: "middle" });
     // Each group's name at the picture's edge by its somata, with a tick toward them: PAM's in front of the lobes (the top), PPL1's behind the calyces (the bottom).
     g.fillStyle = "#ffb08a";
     for (const n of this.#names) {
-      const x = p.x + p.w / 2 - n.x * SCALE;
+      const x = p.x + p.w / 2 - n.x * scale;
       const front = n.name === "PAM";
       const y = front ? p.y - 9 : p.y + p.h + 9;
       text(g, n.name, x, y, { size: 14, color: "#ffc7aa", align: "center", baseline: "middle" });
@@ -207,7 +234,11 @@ export class BrainLens {
       g.fill();
     }
     const labels = ["Kenyon cells", "PAM", "PPL1"];
-    labels.forEach((label, i) => text(g, label, 88, BARS + i * ROW + ROW / 2, { size: 14, color: "#e4eefb", align: "right", baseline: "middle" }));
+    const b = shape.bars;
+    labels.forEach((label, i) => {
+      if (b.names === "before") text(g, label, b.x - 8, b.y + i * b.row + b.row / 2, { size: 14, color: "#e4eefb", align: "right", baseline: "middle" });
+      else text(g, label, b.x, b.y + i * b.row + 9, { size: 14, color: "#e4eefb", baseline: "middle" });
+    });
     this.#texture.needsUpdate = true;
   }
 }

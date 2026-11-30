@@ -5,6 +5,7 @@
 // brain for its memory; everything it shows comes from those.
 
 import { KENYON_CELLS_RATE, PAM_SWEET_RATE, PPL1_FRIGHT_RATE } from "@fly/brain";
+import { SIZE, SPACE } from "@fly/ui";
 import { kcGlow } from "../nerves/lens.ts";
 import type { BrainLens } from "../nerves/lens.ts";
 import type { LensBars, LessonStrip } from "../ui/shell/lesson-strip.ts";
@@ -56,8 +57,9 @@ export class Lessons {
   layout(frame: Frame, hud: HudLayout) {
     const half = this.#strip.width / 2 || 150;
     const beside = hud.badge.x + hud.badge.w + 8 < hud.cx - half && hud.home.x - 8 > hud.cx + half;
-    this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear);
-    this.#lens.layout(frame, { ...hud, topClear: beside ? hud.topClear : hud.topClear + LESSON_STRIP_H + 8 });
+    this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear, hud.width);
+    // Under the strip and its hint, where the strip is under the badge.
+    this.#lens.layout(frame, { ...hud, topClear: beside ? hud.topClear : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm });
     this.#bars.place(this.#lens.layoutNow.bars);
   }
 
@@ -123,6 +125,7 @@ export class Lessons {
     this.#lens.update(dt, rates);
     if (this.#lens.alpha > 0) this.#bars.sync(kcGlow(rates?.[RATES.kc] ?? 0), (rates?.[RATES.sweet] ?? 0) / LESSON.danFull, (rates?.[RATES.fright] ?? 0) / LESSON.danFull, this.#lens.alpha);
     else this.#bars.sync(0, 0, 0, 0);
+    this.#bars.update(dt);
     if (run && run.phase !== "running" && !this.#resultShown) {
       this.#resultShown = true;
       this.#game.showResult();

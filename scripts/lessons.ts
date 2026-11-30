@@ -19,6 +19,7 @@ import { LESSON_SMELLS } from "../apps/web/src/lessons/catalog.ts";
 import type { LessonKind } from "../apps/web/src/lessons/catalog.ts";
 import type { Game } from "../apps/web/src/game.ts";
 import type { SmellMemoryReading } from "../apps/web/src/smell-memory.ts";
+import { STRINGS } from "../apps/web/src/ui/strings.ts";
 
 const { values } = parseArgs({ options: {
   url: { type: "string" },
@@ -69,6 +70,7 @@ async function lesson(page: Page, smell: string, kind: LessonKind, round: number
   return { smell, kind, round, uses, ...result };
 }
 
+const named = (smell: string) => STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell;
 const pct = (x: number | null | undefined) => (x == null ? "—" : `${(x * 100).toFixed(1)}%`);
 const reading = (all: Readings, smell: string) => all?.find((r) => r.smell === smell) ?? null;
 
@@ -107,7 +109,7 @@ for (const r of results) {
   const others = (r.after ?? []).filter((x) => x.smell !== r.smell).map((x) => {
     const y = reading(r.before, x.smell);
     const by = Math.max(Math.abs((x.sweet ?? 0) - (y?.sweet ?? 0)), Math.abs((x.fright ?? 0) - (y?.fright ?? 0)));
-    return by >= 0.005 ? `${x.smell} ${pct(y?.sweet)}→${pct(x.sweet)} / ${pct(y?.fright)}→${pct(x.fright)}` : "";
+    return by >= 0.005 ? `${named(x.smell)} ${pct(y?.sweet)}→${pct(x.sweet)} / ${pct(y?.fright)}→${pct(x.fright)}` : "";
   }).filter(Boolean).join("; ");
-  console.log(`| ${r.smell}, ${r.kind} | ${r.round} | ${r.end} | ${r.seconds.toFixed(0)} | ${pct(b?.sweet)} → ${pct(a?.sweet)} | ${pct(b?.fright)} → ${pct(a?.fright)} | ${others || "—"} |`);
+  console.log(`| ${named(r.smell)}, ${r.kind} | ${r.round} | ${r.end} | ${r.seconds.toFixed(0)} | ${pct(b?.sweet)} → ${pct(a?.sweet)} | ${pct(b?.fright)} → ${pct(a?.fright)} | ${others || "—"} |`);
 }
