@@ -86,3 +86,9 @@ test("what one moment unlocks shares an envelope; a place already gone to needs 
   assert.deepEqual(queue.next(2), { kind: "unlock", ids: ["windowsill", "blueprint-path"], at: 0 });
   assert.equal(queue.pending, false);
 });
+
+test("a chapter finished by a quiet sighting is kept in the book, not pressed", () => {
+  const queue = new RewardQueue();
+  queue.add(moment("memory:changed", ["chapter:Memories"]), true, 0);
+  assert.equal(queue.pending, false);
+});

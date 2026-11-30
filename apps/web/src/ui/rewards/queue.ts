@@ -40,7 +40,8 @@ export class RewardQueue {
   /** A grant as it happened. `quiet` sightings are kept in the book without a print. */
   add(reward: NotebookReward, quiet: boolean, now: number) {
     if (!quiet) this.#items.push({ kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0 });
-    for (const stamp of reward.stamps) this.#stamps.push({ stamp, at: now });
+    // A quiet sighting can complete a chapter of quiet things: that stamp is kept in the book. Count milestones still get their press.
+    for (const stamp of reward.stamps) if (!quiet || stamp === "first" || stamp.startsWith("entries:")) this.#stamps.push({ stamp, at: now });
     if (reward.unlocks.length) this.#items.push({ kind: "unlock", ids: [...reward.unlocks], at: now });
   }
 
