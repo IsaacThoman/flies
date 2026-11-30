@@ -458,6 +458,28 @@ test("overlapping sightings can hold different frames in the same window", async
   ]);
 });
 
+test("an excellent frame can be held while another picture is still reading back", async () => {
+  const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const { gpu, renderer } = countingRenderer();
+  const excellent = () => assessment(3).score;
+  photos.record(arrival, 1, 0, "picnic", null);
+  photos.record({ kind: "meal", key: "meal:sugar", label: "Sugar" }, 2, 3, "picnic", null);
+  for (const time of [3, 3.02]) {
+    assert.equal(photos.wants(time, "picnic", excellent), "moment");
+    photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
+  }
+  assert.deepEqual(gpu, { copies: 2, draws: 2, reads: 1 });
+  for (let f = 0; f < 60; f++) {
+    photos.wants(3.04 + f / 60, "picnic", no);
+    await Promise.resolve();
+    photos.update();
+  }
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(gpu, { copies: 2, draws: 2, reads: 2 });
+  assert.deepEqual(photos.journal!.entries.map(({ key }) => key), ["place:picnic", "meal:sugar"]);
+});
+
 test("a saved shutter result offers only its matches, uses its own stars and emits the best link", async () => {
   const shelf = memoryShelf();
   const book = new Notebook(null, "fly");

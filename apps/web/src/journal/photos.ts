@@ -35,6 +35,7 @@ type Pending = {
   held: HeldFrame | null;
   holds: number;
   best: number;
+  ready: boolean;
 };
 
 type Shot = "own" | "moment" | "hold" | null;
@@ -98,7 +99,7 @@ export class Photos {
       moment, at, place, target, onPicture, onMissed,
       due: time + (arrival ? ARRIVAL_DELAY : 0),
       until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
-      held: null, holds: 0, best: -Infinity,
+      held: null, holds: 0, best: -Infinity, ready: false,
     });
   }
 
@@ -123,20 +124,23 @@ export class Photos {
     const pending = this.#pending;
     if (!pending.length && !this.#own) return null;
     this.#expire(time);
-    if (!this.#photographer || this.#photographer.busy) return null;
-    if (this.#own > 0) return this.#shooting = "own";
+    const photographer = this.#photographer;
+    if (!photographer) return null;
+    const busy = photographer.busy;
+    if (!busy && this.#own > 0) return this.#shooting = "own";
     let followed: Frame | null = null;
     for (let i = 0; i < pending.length; i++) {
       const p = pending[i];
       const phase = momentFrame(time, p.due, p.until, p.holds);
-      if (phase === "develop") {
+      if (p.ready || phase === "develop") {
+        if (busy) continue;
         this.#develop(p);
         return null;
       }
       if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
       const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
       if (!score) continue;
-      const rank = score === true ? "develop" : rankMomentFrame(score, p.best);
+      const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
       if (!rank) continue;
       this.#shootingMoment = p;
       if (score !== true) this.#candidate = framingQuality(score);
@@ -166,7 +170,10 @@ export class Photos {
     p.held = photographer.hold(renderer, width, height, w, h, p.held);
     p.holds++;
     p.best = this.#candidate;
-    if (shot === "moment") this.#develop(p);
+    if (shot === "moment") {
+      p.ready = true;
+      if (!photographer.busy) this.#develop(p);
+    }
   }
 
   /** Once a frame: a little more of a picture encoded. */
@@ -190,7 +197,7 @@ export class Photos {
     return false;
   }
 
-  /** Pictures taken from frames so far: the only frames the journal draws anything in. */
+  /** Frame copies, including candidates that a better frame replaced. */
   get shots() {
     return this.#photographer?.shots ?? 0;
   }
@@ -212,6 +219,7 @@ export class Photos {
       p.held = null;
       p.holds = 0;
       p.best = -Infinity;
+      p.ready = false;
     }
   }
 
@@ -237,7 +245,12 @@ export class Photos {
   }
 
   async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: Pending["onPicture"], onMissed?: Pending["onMissed"]) {
-    const kept = await this.journal?.add({ ...what, picture });
+    let kept: Entry | null | undefined;
+    try {
+      kept = await this.journal?.add({ ...what, picture });
+    } catch (error) {
+      console.warn("A journal entry couldn't be saved", error);
+    }
     if (kept?.size && picture) onPicture?.(kept.id, picture);
     else onMissed?.();
     if (!kept) return;

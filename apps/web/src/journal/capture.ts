@@ -41,6 +41,7 @@ export class Photographer {
   #renderer: THREE.WebGLRenderer | null = null;
   #pixels = new Uint8Array(0);
   readonly #spread = new THREE.Vector2();
+  readonly #geometry = new THREE.PlaneGeometry(2, 2);
   readonly #material: THREE.ShaderMaterial;
   readonly #scene: THREE.Scene;
   readonly #camera = new THREE.Camera();
@@ -50,13 +51,13 @@ export class Photographer {
   #done: ((picture: Picture | null) => void) | null = null;
   /** Encoding time spent, ms, for the frame stats and the budgets. */
   costMs = 0;
-  /** Pictures taken from the frame: each one copy of it and one draw, on that frame alone. */
+  /** Each candidate costs one framebuffer copy and one draw on its frame. */
   shots = 0;
 
   constructor(quality: number) {
     this.#encoder = new JpegEncoder(quality);
     this.#material = new THREE.ShaderMaterial({ uniforms: { frame: { value: null }, spread: { value: this.#spread } }, vertexShader: VERTEX, fragmentShader: FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false });
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.#material);
+    const quad = new THREE.Mesh(this.#geometry, this.#material);
     quad.frustumCulled = false;
     this.#scene = new THREE.Scene().add(quad);
   }
@@ -188,6 +189,7 @@ export class Photographer {
     this.#copy?.dispose();
     for (const target of this.#available) target.dispose();
     this.#ownTarget?.dispose();
+    this.#geometry.dispose();
     this.#material.dispose();
     this.#copy = this.#ownTarget = null;
     this.#available.length = 0;

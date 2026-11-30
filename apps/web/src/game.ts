@@ -519,7 +519,7 @@ export class Game implements Shell {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
     if (!ranked || target) return this.#framedWell(target);
     const { life } = this;
-    return this.#photoPreview.score(this.director.camera, this.fly.model, life.world, !life.body.onFeet, 0, this.#foodOcclusion, this.#photoSpeed(), life.body.turnRate);
+    return this.#photoPreview.score(this.director.camera, this.fly.model, life.world, !life.body.onFeet, 0, this.#foodOcclusion, this.#photoSpeed(), life.body.turnRate, true) ?? false;
   };
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
@@ -4458,7 +4458,7 @@ export class Game implements Shell {
     if (this.time >= this.#photoHintAt) {
       this.#photoHintAt = this.time + FRAMING_INTERVAL;
       const { life } = this;
-      photo.hint(framingHint(this.#photoPreview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
+      photo.hint(framingHint(this.#photoPreview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)!));
     }
     this.#projectRewardFly(camera, photo.hasPrint);
     const { x, y, radius } = this.#rewardFly;

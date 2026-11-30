@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
+import type { FlyModelWithRig } from "@fly/fly";
 import { WORLDS, World, withPieces } from "@fly/world";
-import { photoSight, scoreFraming } from "../src/journal/framing.ts";
+import { FramingPreview, photoSight, scoreFraming } from "../src/journal/framing.ts";
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const open = { raycast: () => null };
@@ -93,4 +94,16 @@ test("opaque rendered geometry can block a sight line even when the collision wo
   assert.equal(photoSight(view, open, occluded)(v(0, 1, 0)), false);
   assert.equal(photoSight(view, open, occluded)(v(0, 1, 4)), true);
   assert.equal(photoSight(view, open, occluded)(v(1, 1, 0)), true);
+});
+
+test("an automatic preview rejects a hidden face even with the rest of the fly visible", () => {
+  const fly = {
+    object: new THREE.Group(),
+    anchor: (name, out) => out.set(0, 0.4, name === "head" ? 0.5 : 0),
+  } satisfies Pick<FlyModelWithRig, "object" | "anchor">;
+  const view = camera();
+  const preview = new FramingPreview();
+  const cube = (_eye: THREE.Vector3, _ray: THREE.Vector3, distance: number) => distance < 4.6;
+  assert.equal(preview.score(view, fly, open, false, 0, cube, 0, 0, true), null);
+  assert.equal(preview.score(view, fly, open, false, 0, cube)?.visibility, 2 / 3);
 });

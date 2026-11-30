@@ -70,7 +70,7 @@ export function scoreFraming(
   veil = 0,
   occluded?: PhotoOcclusion,
 ): FramingScore {
-  return measureFraming(camera, fly, world, speed, turn, veil, occluded, new Sight(), emptyScore());
+  return measureFraming(camera, fly, world, speed, turn, veil, occluded, new Sight(), emptyScore())!;
 }
 
 function measureFraming(
@@ -83,7 +83,8 @@ function measureFraming(
   occluded: PhotoOcclusion | undefined,
   sight: Sight,
   out: Score,
-): FramingScore {
+  ranked = false,
+): FramingScore | null {
   sight.view(camera);
   const { projection, ndc, eye, ray } = sight;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -105,10 +106,15 @@ function measureFraming(
   const fill = unit(Math.max(maxX - minX, maxY - minY) / 2);
   // Wide shots can read well. Leave some breathing room at the large end.
   const size = Math.min(unit((fill - 0.035) / 0.215), unit((0.98 - fill) / 0.28));
+  if (ranked && (!inFrame || size <= 0)) return null;
   ray.subVectors(eye, fly.head).normalize();
   const facing = unit(0.5 + 0.5 * ray.dot(fly.forward));
   let clear = 0;
-  for (let i = 0; i < fly.samples.length; i++) if (sight.visible(fly.samples[i], world, occluded)) clear++;
+  for (let i = 0; i < fly.samples.length; i++) {
+    if (sight.visible(fly.samples[i], world, occluded)) clear++;
+    // For an automatic print the face needs to read, even if the body is clear.
+    else if (ranked && i === 0) return null;
+  }
   const visibility = clear / Math.max(1, fly.samples.length) * (1 - unit(veil));
   // Translation is in body lengths per second and rotation in radians per second.
   const sharpness = unit((26 - Math.hypot(speed, turn)) / 22);
@@ -137,7 +143,7 @@ export class FramingPreview {
   readonly #pose = { bounds: this.#bounds, head: this.#head, forward: this.#forward, samples: [this.#head, this.#back, this.#abdomen] };
 
   /** Read before the next preview reuses the score's storage. */
-  score(camera: THREE.Camera, fly: FlyModelWithRig, world: Pick<World, "raycast">, airborne: boolean, veil: number, occluded?: PhotoOcclusion, speed = 0, turn = 0) {
+  score(camera: THREE.Camera, fly: Pick<FlyModelWithRig, "object" | "anchor">, world: Pick<World, "raycast">, airborne: boolean, veil: number, occluded?: PhotoOcclusion, speed = 0, turn = 0, ranked = false) {
     fly.anchor("head", this.#head);
     fly.anchor("back", this.#back);
     const matrix = fly.object.matrixWorld;
@@ -148,6 +154,6 @@ export class FramingPreview {
     for (let i = 0; i < this.#bounds.length; i++) {
       this.#bounds[i].set(i & 1 ? halfWidth : -halfWidth, i & 2 ? 0.58 : 0.03, i & 4 ? 0.55 : -0.63).applyMatrix4(matrix);
     }
-    return measureFraming(camera, this.#pose, world, speed, turn, veil, occluded, this.#sight, this.#score);
+    return measureFraming(camera, this.#pose, world, speed, turn, veil, occluded, this.#sight, this.#score, ranked);
   }
 }
