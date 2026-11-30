@@ -117,7 +117,7 @@ export class NotebookDetail {
     const book = notebookLayout(frame);
     const print = !this.#detail || !!this.#detail.facts;
     const maxWidth = book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
-    const maxHeight = print ? (wide ? 308 : 420) : wide ? 220 : 305;
+    const maxHeight = print ? (wide ? 308 : 420) : wide ? 198 : 256;
     const w = Math.max(1, Math.min(maxWidth, safe.w - 24));
     const h = Math.max(1, Math.min(maxHeight, safe.h - 20));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
@@ -170,13 +170,6 @@ export class NotebookDetail {
     g.fillStyle = sheen;
     g.fillRect(0, 0, w, h);
     const wide = this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
-    g.strokeStyle = "rgba(52, 109, 139, 0.12)";
-    g.beginPath();
-    for (let y = wide ? 38 : h * 0.46; y < h - 64; y += 22) {
-      g.moveTo(wide ? w * 0.48 : 16, y + 0.5);
-      g.lineTo(w - 16, y + 0.5);
-    }
-    g.stroke();
     const x = wide ? w * 0.73 : w / 2;
     const y = wide ? (detail.facts ? 65 : h * 0.28) : h * 0.46;
     const width = wide ? w * 0.46 : w - 36;
@@ -184,7 +177,26 @@ export class NotebookDetail {
     const titleH = paragraph(g, detail.title, x, y, width, { size, align: "center", lines: 2, leading: 1.1 });
     if (detail.note) paragraph(g, detail.note, x, y + titleH / 2 + (wide ? 30 : 24), width,
       { size: TYPE.label, align: "center", lines: 4, ink: "soft", weight: 400 });
-    detail.facts?.forEach((fact, i) => write(g, fact, x, y + titleH / 2 + 18 + i * 26,
-      { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 }));
+    const facts = detail.facts;
+    if (facts) {
+      const baseline = y + titleH / 2 + 18;
+      g.strokeStyle = "rgba(52, 109, 139, 0.14)";
+      g.beginPath();
+      for (let i = 0; i < facts.length; i++) {
+        const rule = baseline + i * 26 + 12.5;
+        g.moveTo(x - width / 2 + 4, rule);
+        g.lineTo(x + width / 2 - 4, rule);
+      }
+      g.stroke();
+      for (let i = 0; i < facts.length; i++) write(g, facts[i], x, baseline + i * 26,
+        { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 });
+    } else {
+      g.strokeStyle = "rgba(52, 109, 139, 0.10)";
+      g.beginPath();
+      const y = h - 67.5;
+      g.moveTo(x - width / 2, y);
+      g.lineTo(x + width / 2, y);
+      g.stroke();
+    }
   }
 }

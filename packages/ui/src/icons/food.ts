@@ -176,6 +176,15 @@ export const foods = {
     }
     gloss(g, 32, 41, 5, 2.3, -0.56);
   },
+  "food-lemonade": (g: Ctx) => {
+    poly(g, SUGAR, [24, 25, 78, 25, 69, 84, 33, 84]);
+    poly(g, HONEY, [30, 46, 72, 46, 67, 80, 35, 80]);
+    line(g, AQUA.edge, 3, [25, 24, 76, 24]);
+    oval(g, HONEY, 73, 29, 14, 14);
+    oval(g, SUGAR, 73, 29, 8, 8);
+    line(g, HONEY.edge, 2.5, [68, 25, 78, 34]);
+    gloss(g, 32, 55, 2.5, 10, -0.16);
+  },
   "food-scent-drops": vial,
   "food-clear": (g: Ctx) => {
     box(g, COFFEE, 59, 11, 14, 48, 7);

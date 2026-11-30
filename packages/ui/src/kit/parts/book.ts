@@ -77,7 +77,7 @@ export class EntryCell extends Widget {
     if (this.#paperMount) this.#paperMount.visible = !unseen;
     this.#mat.visible = this.#mounted ? !unseen : photo;
     this.#mat.tint(...color);
-    this.#badge.visible = this.#mark.visible = photo;
+    this.#badge.visible = this.#mark.visible = photo && !this.#mounted;
     this.#picture.image = (!unseen && entry.photo) || this.kit.icon(entry.icon);
     this.#picture.tint(unseen ? 0.035 : 1, unseen ? 0.07 : 1, unseen ? 0.13 : 1);
     this.#picture.opacity = unseen ? (this.#mounted ? 0.64 : 0.36) : 1;
@@ -119,9 +119,9 @@ export class EntryCell extends Widget {
       const { w: width, h: height } = this.#unseenWord.image;
       this.#unseenWord.place((w - width) / 2, tileH + (labelHeight - height) / 2 - 6, width, height);
     }
-    const star = Math.min(TYPE.body, labelHeight, w / 4);
+    const star = Math.min(this.#mounted ? TYPE.min : TYPE.body, labelHeight, w / 4);
     for (let i = 0; i < this.#starCount; i++) {
-      const y = this.#entry.metadata ? tileH - star : tileH + (labelHeight - star) / 2;
+      const y = this.#entry.metadata ? tileH - star * 0.67 : tileH + (labelHeight - star) / 2;
       this.#stars[i].place((w - this.#starCount * star) / 2 + i * star, y, star, star);
     }
     this.#target.place(0, 0, w, h);
@@ -135,7 +135,7 @@ export class EntryCell extends Widget {
 
 export type BookSpreadOptions = {
   chapters: readonly TabItem[];
-  /** Show the chapter name and count on the paper, leaving the full rail for tabs. */
+  /** Print the chapter name on the paper, leaving the full rail for tabs. */
   paperHeading?: boolean;
   firstHeading?: string;
   unseenLabel?: string;
@@ -222,8 +222,8 @@ export class BookSpread extends Widget {
     this.tabs = new Tabs(surface, `${id}:chapters`, { tabs: options.chapters, selected: 0, labelAbove: options.paperHeading }, this.root);
     this.#heading = options.paperHeading ? this.card("heading", 1, 1, (g, w, h) => {
       const chapter = this.#chapters[this.tabs.selected];
-      write(g, (this.tabs.selected === 0 && options.firstHeading) || chapter.label, SPACE.lg, h / 2, { size: w < 310 ? TYPE.caption : TYPE.emphasis, width: w - 2 * SPACE.md - 88 });
-      write(g, this.#count.text, w - SPACE.lg, h / 2, { size: TYPE.label, align: "right", ink: "soft", width: 94 });
+      write(g, (this.tabs.selected === 0 && options.firstHeading) || chapter.label, SPACE.lg, h / 2,
+        { size: w < 310 ? TYPE.label : TYPE.emphasis, width: w - 2 * SPACE.lg });
     }) : null;
     if (this.#heading) this.#heading.hittable = false;
     this.#unseen = options.unseenLabel ? this.card("unseen-word", 48, 20, (g, w, h) => {
@@ -253,8 +253,7 @@ export class BookSpread extends Widget {
   set count(text: string) {
     if (text === this.#count.text) return;
     this.#count.text = text;
-    if (this.#heading) this.#heading.invalidate();
-    else if (this.root.w > 0) this.#placeCount(this.root.w);
+    if (!this.#heading && this.root.w > 0) this.#placeCount(this.root.w);
   }
 
   setEntries(entries: readonly BookEntry[], count?: string) {

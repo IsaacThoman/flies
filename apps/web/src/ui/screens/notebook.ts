@@ -96,6 +96,8 @@ export class NotebookScreen implements Screen {
   readonly #detail: NotebookDetail;
   readonly #scrim: Scrim;
   readonly #sheet: Group;
+  readonly #title: Card;
+  readonly #total: Card;
   readonly #book: BookSpread;
   readonly #today: Group;
   readonly #stampsTitle: Card;
@@ -117,6 +119,7 @@ export class NotebookScreen implements Screen {
   #rows: ReturnType<typeof dailyRows> = [];
   #entries: readonly NotebookEntry[] = [];
   #entriesLabel = "";
+  #totalLabel = "";
   #layout;
   #dirty = true;
 
@@ -128,13 +131,18 @@ export class NotebookScreen implements Screen {
     this.#scrim = kit.layer.add(new Scrim(0.04, 0.12, 0.19, 0.28), this.surface.content);
     this.#sheet = kit.layer.add(new Group(), this.surface.content);
     this.#sheet.originX = 0.5;
-    const title = kit.layer.card("notebook:title", 142, 36, (g, w, h) => {
-      const heading = { size: TYPE.heading, width: w - 4 };
+    this.#title = kit.layer.card("notebook:title", 142, 36, (g, w, h) => {
+      const heading = { size: w < 118 ? TYPE.emphasis : TYPE.heading, width: w - 4 };
       write(g, STRINGS.home.notebook, 1, h / 2 + 1.5, { ...heading, color: "#18334f" });
       write(g, STRINGS.home.notebook, 0, h / 2, { ...heading, color: "#fbfdff" });
     }, this.#sheet);
-    title.hittable = false;
-    title.place(48, 0, 142, 36);
+    this.#title.hittable = false;
+    this.#total = kit.layer.card("notebook:total", 96, 36, (g, w, h) => {
+      const summary = { size: TYPE.min, align: "right" as const, width: w };
+      write(g, this.#totalLabel, w, h / 2 + 1, { ...summary, color: "#18334f" });
+      write(g, this.#totalLabel, w - 1, h / 2, { ...summary, color: "#fbfdff" });
+    }, this.#sheet);
+    this.#total.hittable = false;
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
     this.#back.onActivate = () => this.#host.back();
     this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, unseenLabel: WORDS.unseen, columns: 4 }, this.#sheet);
@@ -214,6 +222,11 @@ export class NotebookScreen implements Screen {
     this.#album.icon = "home-album";
     this.#album.label = w < 320 ? "" : STRINGS.home.album;
     this.#album.place(w - albumWidth, 0, albumWidth, SIZE.target);
+    const totalX = w - albumWidth - 107;
+    const titleWidth = Math.max(80, Math.min(142, totalX - 48));
+    this.surface.kit.layer.resizeCard(this.#title, titleWidth, 36);
+    this.#title.place(48, 0, titleWidth, 36);
+    this.#total.place(totalX, 0, 96, 36);
     this.#book.place(0, header, w, h);
     this.#layoutToday();
     this.#book.grid.onPage = () => this.#loadPage();
@@ -298,7 +311,7 @@ export class NotebookScreen implements Screen {
     const { w, h } = this.#book.paper;
     const wide = this.#layout.wide || w >= h * 1.45 && w >= 360;
     const half = wide ? w / 2 : w;
-    const rowH = h < 300 ? 36 : 44;
+    const rowH = wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? 36 : 44;
     const step = rowH + (h < 260 ? 4 : 6);
     const titleH = h < 260 ? 22 : 29;
     const stampY = wide ? 0 : 3 * step + 6;
@@ -388,13 +401,18 @@ export class NotebookScreen implements Screen {
   #setEntries() {
     const notebook = this.#host.notebook;
     this.#entriesLabel = this.#entries.map(({ id }) => `${id}=${bookEntryState(notebook, id)}`).join(" ");
+    const total = WORDS.total(notebook.count, CATALOG.length);
+    if (total !== this.#totalLabel) {
+      this.#totalLabel = total;
+      this.#total.invalidate();
+    }
     this.#book.setEntries(this.#entries.map((entry): BookEntry => {
       const grant = notebook.state.grants[entry.id];
       const row = bookEntry(entry, grant, (id) => this.#host.notebookFlyName(id));
       const picture = grant && this.#kept(entry.id);
       if (picture) row.photo = picture.card.image;
       return row;
-    }), WORDS.total(notebook.count, CATALOG.length));
+    }));
     this.#book.grid.root.visible = this.#tab > 0;
     this.#book.grid.onPage = () => this.#loadPage();
   }

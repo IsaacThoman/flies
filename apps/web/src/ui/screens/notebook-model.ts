@@ -37,7 +37,7 @@ export function notebookLayout(frame: Frame) {
 
 const MEAL_ICONS: Readonly<Record<string, IconId>> = {
   sugar: "food-sugar", honey: "food-honey", raspberry: "food-berry", jam: "food-jam",
-  "strawberry-juice": "food-strawberry", lemonade: "food-water", orange: "food-orange", banana: "food-banana",
+  "strawberry-juice": "food-strawberry", lemonade: "food-lemonade", orange: "food-orange", banana: "food-banana",
   "peach-juice": "food-jam", "grape-juice": "food-berry", "orange-juice": "food-jam", crumbs: "piece-crumb",
   "plum-juice": "food-berry", "fig-flesh": "food-jam", "tomato-juice": "food-jam", "grape-agar": "piece-dish-blue",
   "fly-food": "food-sugar", ketchup: "food-jam", bar: "food-coffee", dessert: "piece-crumb",
