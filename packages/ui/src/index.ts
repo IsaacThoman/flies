@@ -18,3 +18,5 @@ export * from "./cards/quad.ts";
 export * from "./cards/layer.ts";
 export * from "./cards/shader.ts";
 export * from "./cards/transitions.ts";
+export * from "./icons/index.ts";
+export * from "./kit/index.ts";

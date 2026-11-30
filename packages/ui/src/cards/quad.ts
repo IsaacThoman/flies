@@ -6,6 +6,7 @@
 // the rest are drawn by the shader alone: the soap-bubble focus ring, glass,
 // a dimming scrim.
 
+import { HitMap } from "../hits.ts";
 import { Spring } from "./motion.ts";
 import type { AtlasImage } from "./atlas.ts";
 
@@ -137,6 +138,11 @@ export class Quad {
   get param() {
     return 0;
   }
+
+  /** A third: which variant of its shape. */
+  get style() {
+    return 0;
+  }
 }
 
 /** Draws nothing itself: holds other quads, to move, fade or clip them together. */
@@ -169,6 +175,47 @@ export class Card extends Quad {
 
   get hits() {
     return this.image.hits;
+  }
+}
+
+/**
+ * Draws nothing: takes a pointer over its whole rectangle, as one target. A
+ * bubble or a tile is shader glass and a shared icon, with no card of its own
+ * to record a target on.
+ */
+export class Target extends Quad {
+  readonly hits = new HitMap();
+  hittable = true;
+  owner = "";
+  #kind = "";
+  #index = 0;
+  #value = 0;
+  #id = "";
+
+  constructor() {
+    super(QuadKind.group);
+    this.originX = this.originY = 0;
+  }
+
+  /** What it is to a pointer. */
+  is(kind: string, index = 0, value = 0, id = "") {
+    this.#kind = kind;
+    this.#index = index;
+    this.#value = value;
+    this.#id = id;
+    this.#record();
+    return this;
+  }
+
+  override place(x: number, y: number, w: number, h: number) {
+    super.place(x, y, w, h);
+    this.#record();
+    return this;
+  }
+
+  #record() {
+    this.hits.begin(this.owner);
+    this.hits.add(this.#kind, 0, 0, this.w, this.h, this.#index, this.#value, this.#id);
   }
 }
 
@@ -289,18 +336,24 @@ export class Scrim extends Quad {
 export const GLASS_PAD = 14;
 
 /**
- * A pane of glass, drawn by the shader: a cool gradient body, a gloss over its
- * top and bright rims, with a soft shadow. It frosts nothing behind it (that
- * would mean reading the world back), so it reads as glass by its light.
- * The tint colours its body; `shadow` 0 to 1.
+ * A pane of glass, drawn by the shader: a near-white body lighter at the top,
+ * a soft gloss, a thin aqua rim and a bright inner edge, with a soft shadow;
+ * or, as `jelly`, the primary action's aqua. It frosts nothing behind it
+ * (that would mean reading the world back), so it reads as glass by its
+ * light. The tint colours its body; `shadow` 0 to 1.
  */
 export class Glass extends Quad {
   shadow = 1;
+  jelly = false;
 
   constructor() {
     super(QuadKind.glass);
-    this.tint(0.83, 0.93, 1);
+    this.tint(0.97, 0.99, 1);
     this.radius = 16;
+  }
+
+  override get style() {
+    return this.jelly ? 1 : 0;
   }
 
   override get pad() {

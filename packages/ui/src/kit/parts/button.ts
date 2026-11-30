@@ -1,0 +1,69 @@
+// A jelly pill button: the primary action in aqua jelly, anything else in
+// clear glass. A few words and, if it helps, an icon before them, or only an
+// icon (a chevron to go on).
+
+import { Glass, Sprite } from "../../cards/quad.ts";
+import type { Card, Quad } from "../../cards/quad.ts";
+import type { IconId } from "../../icons/index.ts";
+import { measure, write } from "../type.ts";
+import { GLASS, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { Widget } from "../widget.ts";
+import type { Kit, Surface } from "../widget.ts";
+
+export type ButtonOptions = { label?: string; icon?: IconId; primary?: boolean };
+
+const ICON = 28;
+
+export class Button extends Widget {
+  readonly glass = new Glass();
+  readonly #card: Card;
+  readonly #icon: Sprite | null;
+  #label: string;
+  readonly primary: boolean;
+
+  /** The width a button with these contents wants, design units. */
+  static widthFor(kit: Kit, options: ButtonOptions) {
+    const text = options.label ? Math.ceil(measure(kit.g, options.label, TYPE.emphasis)) : 0;
+    const icon = options.icon ? ICON + (text ? SPACE.sm : 0) : 0;
+    return Math.max(SIZE.pill, text + icon + 2 * SPACE.xl);
+  }
+
+  constructor(surface: Surface, id: string, options: ButtonOptions, parent: Quad | null = null) {
+    super(surface, id, parent);
+    this.#label = options.label ?? "";
+    this.primary = options.primary ?? false;
+    this.glass.jelly = this.primary;
+    if (this.primary) this.glass.tint(...GLASS.jelly);
+    this.layer.add(this.glass, this.root);
+    this.#icon = options.icon ? this.layer.sprite(this.kit.icon(options.icon), this.root) : null;
+    this.#card = this.card("label", 1, 1, (g, w, h, hits) => {
+      if (this.#label) {
+        const x = this.#icon ? ICON + SPACE.sm : 0;
+        write(g, this.#label, (w + x) / 2, h / 2 + 1, { size: TYPE.emphasis, ink: this.primary ? "onJelly" : "ink", align: "center", width: w - x - 2 * SPACE.lg });
+      }
+      this.target(hits, 0, 0, w, h);
+    });
+  }
+
+  get label() {
+    return this.#label;
+  }
+  set label(value: string) {
+    if (value === this.#label) return;
+    this.#label = value;
+    this.#card.invalidate();
+  }
+
+  protected layout(w: number, h: number) {
+    this.ringRadius = h / 2;
+    this.glass.place(0, 0, w, h);
+    this.glass.radius = h / 2;
+    this.resize(this.#card, w, h);
+    this.#card.place(0, 0, w, h);
+    if (this.#icon) {
+      const text = this.#label ? Math.ceil(measure(this.kit.g, this.#label, TYPE.emphasis)) + SPACE.sm : 0;
+      const x = this.#label ? (w - ICON - text) / 2 : (w - ICON) / 2;
+      this.#icon.place(Math.round(x), Math.round((h - ICON) / 2), ICON, ICON);
+    }
+  }
+}
