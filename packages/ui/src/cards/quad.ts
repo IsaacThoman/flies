@@ -27,7 +27,7 @@ export class QuadMotion {
     this.dy = new Spring(q.dy);
     this.scale = new Spring(q.scale);
     this.rotation = new Spring(q.rotation);
-    this.opacity = new Spring(q.opacity);
+    this.opacity = new Spring(q.opacity, undefined, undefined, true);
   }
 }
 

@@ -531,6 +531,23 @@ export class StatsPanel {
     return this.mesh.visible ? (this.#layout.across ? across(this.placement.corner) : this.placement.corner) : "hidden";
   }
 
+  accessDescription(s: StatsState) {
+    const kind = this.#kind;
+    if (kind === "signals") {
+      const values = this.#signalsDrawn;
+      let at = SENSES.length + COMMANDS.length;
+      const senses = SENSES.map(([, name], index) => `${name} ${Math.round(values[index] * 100)} percent`);
+      const commands = COMMANDS.map(({ label, rates }, index) =>
+        `${label} ${Math.round(values[SENSES.length + index] * 100)} percent. ${rates.map((rate) => `${rate} ${values[at++]} hertz`).join(", ")}`);
+      return [`Inputs: ${senses.join(", ")}`, `Commands: ${commands.join(". ")}`].join(". ");
+    }
+    const day = s.day;
+    return [
+      kind !== "day" ? `${figures(s.spikes)} spikes per second. ${figures(s.active)} active neurons. ${s.speed.toFixed(2)} times real time` : "",
+      kind !== "brain" ? `Walked ${distance(day.walked)}. ${day.meals} meals. ${day.takeOffs} take-offs. Flying ${duration(day.flown)}. Grooming ${duration(day.groomed)}` : "",
+    ].filter(Boolean).join(". ");
+  }
+
   /** Where it is with the deck at a corner, at its place there (statsSlot). */
   at(corner: Corner, slot: number) {
     const slots = this.#layout.rects[corner];

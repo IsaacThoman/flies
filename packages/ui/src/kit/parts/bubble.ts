@@ -22,6 +22,8 @@ export class IconBubble extends Widget {
   readonly #labelAbove: boolean;
   #icon: IconId;
 
+  protected override describeContents() { return { name: this.label }; }
+
   constructor(surface: Surface, id: string, options: BubbleOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#icon = options.icon;

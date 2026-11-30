@@ -22,6 +22,8 @@ export class CounterChip extends Widget {
     return 2 * SPACE.md + (icon ? iconSize + SPACE.sm : 0) + Math.ceil(measure(kit.g, text, TYPE.label));
   }
 
+  protected override describeContents() { return { name: this.text, value: this.semantic?.name ? this.text : undefined, kind: "text" as const }; }
+
   constructor(surface: Surface, id: string, { icon, iconSize = CHIP_ICON, text }: CounterChipOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
     this.#text = text;

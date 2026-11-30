@@ -32,6 +32,8 @@ export class Button extends Widget {
     return Math.max(SIZE.pill, text + icon + 2 * SPACE.xl);
   }
 
+  protected override describeContents() { return { name: this.label }; }
+
   constructor(surface: Surface, id: string, options: ButtonOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#label = options.label ?? "";

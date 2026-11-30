@@ -204,7 +204,12 @@ running. Going through it is the camera's gesture: a swipe on the remote with
 Why? in hand, Q and E, a pad's right stick across, or a drag with a mouse
 or finger. A drag to the right goes later, and the screen's width covers
 the whole replay. You can also tap or click the timeline to jump to a
-recorded moment. It holds for a moment and plays on. Change kinds or slots,
+recorded moment. It holds for a moment and plays on. The accessibility mirror
+reads the highlighted activity and recorded signals. Its Replay timeline
+pauses at the selected sample, and Play replay resumes from there. Reduce
+Motion opens the replay paused.
+
+Change kinds or slots,
 or press Down to return to the camera. Coming back to Why? takes a fresh copy.
 The replay is never kept between launches. It is this device's own: nobody else at a table
 sees it, and it sends nothing.

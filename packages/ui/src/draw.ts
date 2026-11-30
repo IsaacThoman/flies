@@ -3,6 +3,8 @@
 // little glyphs. Only paths, fills, strokes, gradients and text, which the
 // Apple TV host's 2D canvas draws too: no shadows, filters or images.
 
+import { uiPreferences } from "./preferences.ts";
+
 type Ctx = CanvasRenderingContext2D;
 
 /** Friendly rounded type, with fallbacks. */
@@ -11,7 +13,7 @@ export const INK = "#0d3b66";
 export const INK_SOFT = "rgba(13, 59, 102, 0.72)";
 export const TAU = Math.PI * 2;
 
-export const font = (size: number, weight = 700) => `${weight} ${Math.round(size)}px ${FONT}`;
+export const font = (size: number, weight = 700) => `${weight} ${Math.round(size * uiPreferences.textScale)}px ${FONT}`;
 
 export function roundedRect(g: Ctx, x: number, y: number, w: number, h: number, r: number) {
   const k = Math.max(0, Math.min(r, w / 2, h / 2));

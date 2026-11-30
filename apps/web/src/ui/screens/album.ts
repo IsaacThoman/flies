@@ -1,6 +1,6 @@
 import {
   Button, COLOR, Dialog, Glass, Grid, Group, IconBubble, ListRow, MOTION, RADIUS,
-  SIZE, Scrim, StarRow, Surface, Tabs, Toast, TYPE, drawIcon, popIn, roundedRect, slideIn, slideOut, write,
+  SHORT_FADE, SIZE, Scrim, StarRow, Surface, Tabs, Toast, TYPE, drawIcon, popIn, roundedRect, slideIn, slideOut, uiPreferences, write,
 } from "@fly/ui";
 import type { Card, HitMap, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
@@ -13,7 +13,7 @@ import { isPlaceId, placeInfo } from "../../places/catalog.ts";
 import { STRINGS } from "../strings.ts";
 import { entryIcon, notebookDate } from "./notebook-model.ts";
 import type { NotebookPicture } from "./notebook.ts";
-import { ALBUM_TABS, adjacentPrint, albumEntries, albumLayout, attachChoices, printLinks, printSighting } from "./album-model.ts";
+import { ALBUM_TABS, adjacentPrint, albumEntries, albumLayout, attachChoices, printCriteria, printLinks, printTitle } from "./album-model.ts";
 import { AlbumPrint } from "./album-print.ts";
 import type { Point, Screen } from "./types.ts";
 
@@ -120,6 +120,7 @@ export class AlbumScreen implements Screen {
     this.#caption = this.#card("capacity", this.#sheet, (g, w, h) =>
       write(g, this.#counter, w - 2, h / 2, { size: TYPE.min, ink: "soft", align: "right", width: w }));
     this.#back = new IconBubble(surface, "album:back", { icon: "back" }, this.#sheet);
+    this.#back.semantic = { name: "Back" };
     this.#back.onActivate = () => this.back();
 
     this.#tabs = new Tabs(surface, "album:filter", {
@@ -137,6 +138,7 @@ export class AlbumScreen implements Screen {
       write(g, this.#emptyLabel, w / 2, h / 2, { size: TYPE.body, ink: "soft", align: "center", width: w }));
 
     this.#picture = new AlbumPrint(surface, "album:print", this.#viewer, "detail");
+    this.#picture.semanticVisible = () => !!this.#picture.entry && !this.#picker.visible;
     this.#picture.arrow = (direction) => {
       if (direction !== "down") return false;
       const next = this.#link.cells.find((cell) => cell.focusable) ?? this.#viewerActions[0];
@@ -146,6 +148,8 @@ export class AlbumScreen implements Screen {
     };
     this.#previous = this.#arrow("previous", "chevron-left", () => this.#step(-1));
     this.#next = this.#arrow("next", "chevron-right", () => this.#step(1));
+    this.#previous.semantic = { name: WORDS.previousPrint };
+    this.#next.semantic = { name: WORDS.nextPrint };
     this.#position = this.#card("position", this.#viewer, (g, w, h) =>
       write(g, this.#positionText, w / 2, h / 2, { size: TYPE.min, align: "center", ink: "soft", width: w }));
     this.#facts = this.#card("facts", this.#details, (g, w, h) => {
@@ -173,10 +177,13 @@ export class AlbumScreen implements Screen {
       },
     }, this.#details);
     this.#attach = new Button(surface, "album:attach", { label: WORDS.attach, icon: "home-notebook", primary: true, labelSize: TYPE.min, iconSize: 16 }, this.#viewer);
+    this.#attach.semantic = { name: WORDS.attach };
     this.#attach.onActivate = () => this.#pick();
     this.#save = new Button(surface, "album:save", { icon: "save", labelSize: TYPE.min, iconSize: 16 }, this.#viewer);
+    this.#save.semantic = { name: host.canSharePictures ? WORDS.share : WORDS.save };
     this.#save.onActivate = () => this.#handOn();
     this.#remove = new Button(surface, "album:remove", { label: WORDS.remove, icon: "bin", labelSize: TYPE.min, iconSize: 16 }, this.#viewer);
+    this.#remove.semantic = { name: WORDS.remove };
     this.#remove.onActivate = () => this.#confirm();
 
     this.#pickerTitle = this.#card("pick", this.#picker, (g, w, h) =>
@@ -186,6 +193,25 @@ export class AlbumScreen implements Screen {
   }
 
   get active() { return this.#surface.root.visible; }
+
+  get accessSurface() { return this.#dialog.isOpen ? this.#dialog.accessSurface : this.#surface; }
+
+  get accessView() { return this.#picker.visible ? "picker" : this.#entry ? "print" : "grid"; }
+
+  get accessBody() {
+    if (this.#dialog.isOpen) return this.#dialog.accessBody;
+    if (this.#picker.visible) return WORDS.chooseEntry;
+    const entry = this.#entry;
+    if (!entry) return [this.#counter, this.#empty.visible ? this.#emptyLabel : ""].filter(Boolean).join(". ");
+    const score = entry.assessment?.score;
+    return [
+      this.#heading, this.#date, this.#placeName, this.#flyName,
+      score ? WORDS.score(score.stars) : "",
+      ...(score ? printCriteria(score).map((value, i) => `${WORDS.criteria[i]} ${Math.round(value * 100)} percent`) : []),
+      this.#position.visible ? this.#positionText : "",
+      entry.size ? "" : WORDS.noPicture,
+    ].filter(Boolean).join(". ");
+  }
 
   showing(id: string, album: string) {
     return this.#viewId === id && (this.#reference?.album ?? this.#host.notebookAlbum) === album;
@@ -503,13 +529,13 @@ export class AlbumScreen implements Screen {
     this.#gallery.visible = true;
     this.#loadPage();
     const anchor = this.#anchor(entry);
-    this.#returning = MOTION.rise;
+    this.#returning = uiPreferences.reduceMotion ? SHORT_FADE : MOTION.rise;
     const print = this.#picture.root;
     if (anchor) {
       const dx = anchor.x - print.x - print.w / 2;
       const dy = anchor.y - print.y - print.h / 2;
       slideOut(print, dx, dy, MOTION.rise);
-      print.motion().scale.tune(MOTION.rise, 0.9).to(Math.min(0.88, anchor.w / print.w));
+      if (!uiPreferences.reduceMotion) print.motion().scale.tune(MOTION.rise, 0.9).to(Math.min(0.88, anchor.w / print.w));
     }
     this.#viewer.motion().opacity.tune(MOTION.fade).to(0);
   }
@@ -533,8 +559,7 @@ export class AlbumScreen implements Screen {
     this.#links = printLinks(entry, album, doc);
     this.#link.setCount(this.#links.length);
     const own = entry.kind === "photo";
-    const sighting = printSighting(entry);
-    this.#heading = own ? WORDS.photo : sighting?.name ?? entry.label ?? WORDS.firsts;
+    this.#heading = printTitle(entry);
     const fly = this.#links[0];
     const flyId = !own && fly ? doc.grants[fly.id]?.[1] ?? album : album;
     this.#date = notebookDate(entry.at);
@@ -645,7 +670,7 @@ export class AlbumScreen implements Screen {
   #drawScore(g: CanvasRenderingContext2D, w: number, h: number) {
     const score = this.#entry?.assessment?.score;
     if (!score) return;
-    const values = [Number(score.inFrame), score.size, score.facing, score.visibility, score.sharpness];
+    const values = printCriteria(score);
     const column = w / values.length;
     const d = h <= 30 ? 15 : 20;
     const y = d + (h <= 30 ? 0 : 2);

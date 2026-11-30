@@ -38,6 +38,8 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     let configuration = WKWebViewConfiguration()
     configuration.setURLSchemeHandler(schemeHandler, forURLScheme: BundleSchemeHandler.scheme)
     configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.host, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    configuration.userContentController.addUserScript(WKUserScript(
+      source: "window.__flyVoiceOver = \(UIAccessibility.isVoiceOverRunning);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     #if FLIES_ICLOUD
       configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.save, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     #endif
@@ -91,6 +93,13 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    NotificationCenter.default.addObserver(self, selector: #selector(tellVoiceOver),
+      name: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(motionPreferenceChanged(_:)),
+      name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: GameViewController, _: UITraitCollection) in
+      controller.tellUiPreferences()
+    }
     webView.load(URLRequest(url: page))
     // A page that never draws (a script error while loading) isn't hidden for good.
     DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.reveal() }
@@ -124,7 +133,11 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
                    touch: body["touch"] as? Double ?? 0, takeoffs: body["takeoffs"] as? Int ?? 0)
   }
 
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { tellSafeArea() }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    tellSafeArea()
+    tellVoiceOver()
+    tellUiPreferences()
+  }
 
   /// A keyboard (an iPad's, or one paired with a phone) types into the first responder: the page,
   /// where the game reads its keys as the remote's buttons.
@@ -150,12 +163,27 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     action.request.url?.scheme == BundleSchemeHandler.scheme ? .allow : .cancel
   }
 
+  @objc private func tellVoiceOver() {
+    webView.evaluateJavaScript("window.__flyVoiceOver = \(UIAccessibility.isVoiceOverRunning); dispatchEvent(new Event('flyvoiceoverchange'));")
+  }
+
   /// What the notch, the home indicator, rounded corners and a window's controls cover, in CSS
   /// pixels (the page is a point to a pixel). The game reads `__flySafeArea` on the next `resize`
   /// (packages/contracts/src/screen.ts).
   private func tellSafeArea() {
     let inset = view.safeAreaInsets
     let js = "window.\(PageScripts.safeAreaProperty) = { top: \(inset.top), right: \(inset.right), bottom: \(inset.bottom), left: \(inset.left) }; dispatchEvent(new Event(\"resize\"));"
+    webView.evaluateJavaScript(js)
+  }
+
+  @objc private func motionPreferenceChanged(_ notification: Notification) { tellUiPreferences() }
+
+  private func tellUiPreferences() {
+    let scale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 20, compatibleWith: traitCollection) / 20
+    let js = """
+    window.__flyUiPreferences = { reduceMotion: \(UIAccessibility.isReduceMotionEnabled), textScale: \(scale) };
+    dispatchEvent(new Event("flies-ui-preferences"));
+    """
     webView.evaluateJavaScript(js)
   }
 
@@ -166,6 +194,7 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
       view.insertSubview(webView, at: 0)
       still?.removeFromSuperview()
       still = nil
+      tellUiPreferences()
       webView.becomeFirstResponder()
     } else {
       let still = webView.snapshotView(afterScreenUpdates: false) ?? UIView()
@@ -181,7 +210,8 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     guard !shown else { return }
     shown = true
     report?.log("first screen")
-    UIView.animate(withDuration: 0.4, animations: { self.splash.alpha = 0 }, completion: { _ in self.splash.removeFromSuperview() })
+    UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.4,
+                   animations: { self.splash.alpha = 0 }, completion: { _ in self.splash.removeFromSuperview() })
   }
 }
 

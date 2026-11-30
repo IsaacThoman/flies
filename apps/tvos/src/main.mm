@@ -25,6 +25,7 @@ static NSDictionary *LaunchConfig() {
 @property(nonatomic, strong) JSHost *host;
 @property(nonatomic, strong) Remote *remote;
 @property(nonatomic, strong) DisplayTarget *display;
+- (void)tellUiPreferences;
 @end
 
 @implementation GameViewController
@@ -32,7 +33,11 @@ static NSDictionary *LaunchConfig() {
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.view.backgroundColor = UIColor.blackColor;
-  NSDictionary *config = LaunchConfig();
+  NSMutableDictionary *config = [LaunchConfig() mutableCopy];
+  config[@"uiPreferences"] = @{
+    @"reduceMotion": @(UIAccessibilityIsReduceMotionEnabled()),
+    @"textScale": @([self textScale]),
+  };
   // Keep unattended measurements free of the console debugger's overhead.
   if ([config[@"logFile"] boolValue]) {
     NSString *dir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
@@ -57,7 +62,8 @@ static NSDictionary *LaunchConfig() {
   splash.contentMode = UIViewContentModeScaleAspectFill;
   [self.view addSubview:splash];
   void (^hideSplash)(void) = ^{
-    [UIView animateWithDuration:0.4 animations:^{ splash.alpha = 0; } completion:^(BOOL) { [splash removeFromSuperview]; }];
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0.12 : 0.4
+                     animations:^{ splash.alpha = 0; } completion:^(BOOL) { [splash removeFromSuperview]; }];
   };
 
   self.host = [[JSHost alloc] initWithConfig:config display:self.display];
@@ -65,6 +71,9 @@ static NSDictionary *LaunchConfig() {
   self.host.remote = self.remote;
   self.host.onReady = hideSplash;
   [self.host start];
+  [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(uiPreferencesChanged:)
+      name:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil];
+  [self registerForTraitChanges:@[UITraitPreferredContentSizeCategory.class] withTarget:self action:@selector(uiPreferencesChanged:)];
   // A page that never says it's ready (a script error while loading) isn't hidden for good.
   __weak JSHost *host = self.host;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -82,6 +91,19 @@ static NSDictionary *LaunchConfig() {
     swipe.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:swipe];
   }
+}
+
+- (CGFloat)textScale {
+  return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledValueForValue:20
+      compatibleWithTraitCollection:self.traitCollection] / 20;
+}
+
+- (void)uiPreferencesChanged:(id)sender {
+  [self tellUiPreferences];
+}
+
+- (void)tellUiPreferences {
+  [self.host setReduceMotion:UIAccessibilityIsReduceMotionEnabled() textScale:[self textScale]];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -132,7 +154,9 @@ static NSDictionary *LaunchConfig() {
   [((GameViewController *)self.window.rootViewController).host setActive:NO];
 }
 - (void)sceneDidBecomeActive:(UIScene *)scene {
-  [((GameViewController *)self.window.rootViewController).host setActive:YES];
+  GameViewController *game = (GameViewController *)self.window.rootViewController;
+  [game tellUiPreferences];
+  [game.host setActive:YES];
 }
 - (void)sceneDidEnterBackground:(UIScene *)scene {
   // The game hears it is hidden (at a table, it says its fly is away), then every line to a room

@@ -28,6 +28,7 @@ class Renderer;
 /** A remotetouch event: the finger on the touch surface, -1 to 1 with y up. */
 - (void)sendTouchX:(float)x y:(float)y touching:(BOOL)touching;
 - (void)setHidden:(BOOL)hidden;
+- (void)setReduceMotion:(BOOL)reduceMotion textScale:(CGFloat)textScale;
 /** Pauses frames (and finishes GL work) while the app isn't active. Main thread. */
 - (void)setActive:(BOOL)active;
 @end

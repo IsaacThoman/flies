@@ -3,8 +3,8 @@ import { REGIONS } from "@fly/brain";
 import { COMMAND_ORDER } from "@fly/contracts";
 import { NERVE_PARTS, SOMA_GROUPS, createNervesPanelMaterial, somaPlaces } from "@fly/fly";
 import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
-import { COLOR, Group, RADIUS, Scrim, SlideTrack, TYPE, frostedPane, measure, roundedRect, write } from "@fly/ui";
-import type { Card, Sprite, UiLayer } from "@fly/ui";
+import { COLOR, Group, RADIUS, Scrim, SlideTrack, TYPE, frostedPane, measure, roundedRect, uiPreferences, write } from "@fly/ui";
+import type { Card, SemanticCommand, Sprite, UiLayer, WidgetSemantics } from "@fly/ui";
 import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 import { NerveGlow, glowTarget } from "../nerves/glow.ts";
@@ -16,7 +16,7 @@ import type { HudLayout, Rect } from "../ui/layout.ts";
 import { AFTER, explain } from "./pick.ts";
 import type { Why } from "./pick.ts";
 import { AT, CAPACITY, Clip, SAMPLE_HZ } from "./recorder.ts";
-import type { Recorder } from "./recorder.ts";
+import type { Action, Recorder } from "./recorder.ts";
 
 export const SLOW = 0.25;
 const END_HOLD = 1.2;
@@ -47,6 +47,10 @@ const OUTPUT_RGB = [0.604, 0.314, 0.129] as const;
 const LABEL = { size: TYPE.min } as const;
 const RATE = { size: TYPE.min, align: "right" } as const;
 const ORDER = COMMANDS.map((c) => COMMAND_ORDER.indexOf(c.key));
+const ACTION_LABEL: Record<Action, string> = {
+  takeoff: "Take-off", feed: "Feeding", back: "Backing up", groom: "Grooming", sing: "Singing",
+  turnLeft: "Turning left", turnRight: "Turning right", walk: "Walking",
+};
 const RATE_GROUPS = COMMANDS.map((c) => c.rates.map((rate) => SOMA_GROUPS.findIndex((g) => g.rate === rate)));
 
 type Column = { x: number; y: number; from: number; count: number };
@@ -193,6 +197,7 @@ export class ReplayView {
   #why = explain(this.#clip);
   #at = 0;
   #hold = 0;
+  #playback: boolean | undefined;
   #sample = -1;
   #clock = "";
   readonly #rates = Array.from(COMMANDS, () => "");
@@ -240,6 +245,48 @@ export class ReplayView {
     return (this.#at - (why.onset >= 0 ? why.onset : why.from)) / SAMPLE_HZ;
   }
 
+  get #playing() { return this.#playback ?? !uiPreferences.reduceMotion; }
+
+  accessItems(): WidgetSemantics[] {
+    if (!this.card.visible) return [];
+    const why = this.#why;
+    const items: WidgetSemantics[] = [{
+      id: "why-summary", kind: "text", name: "Why? Recorded replay",
+      description: why.action ? [
+        ACTION_LABEL[why.action],
+        why.senses.length ? `Highlighted senses: ${why.senses.map((i) => SENSES[i][1]).join(", ")}` : "",
+        why.groups.length ? `Highlighted neurons: ${why.groups.map((i) => SOMA_GROUPS[i].rate).join(", ")}` : "",
+        why.regions.length ? `Highlighted input regions: ${why.regions.map((i) => REGIONS[i].id.replace(/-/g, " ")).join(", ")}` : "",
+      ].filter(Boolean).join(". ") : "No action in this recording",
+    }];
+    if (why.to <= why.from + 1) return items;
+    const offset = why.onset >= 0 ? why.onset : why.from;
+    items.push(
+      { id: "why-playback", kind: "action", name: this.#playing ? "Pause replay" : "Play replay" },
+      { id: "why-timeline", kind: "slider", name: "Replay timeline",
+        min: why.from - offset, max: why.to - 1 - offset, step: 1, value: Math.round(this.#at) - offset,
+        valueText: `${fromOnset(this.at)} ${why.onset >= 0 ? "from the action" : "from the start"}` },
+    );
+    const sample = Math.round(this.#at);
+    const bar = (field: number) => `${Math.round(Math.max(-1, Math.min(1, this.#clip.at(sample, field))) * 100)} percent`;
+    items.push({ id: "why-senses", kind: "text", name: "Recorded senses",
+      description: SENSES.map(([, label], i) => `${label} ${bar(AT.senses + i)}`).join(", ") });
+    items.push({ id: "why-commands", kind: "text", name: "Recorded commands and neuron rates",
+      description: COMMANDS.map(({ label, rates }, i) => `${label} ${bar(AT.commands + ORDER[i])}. ${rates.map((rate, j) =>
+        `${rate} ${Math.round(this.#clip.at(sample, AT.rates + RATE_GROUPS[i][j]))} hertz`).join(", ")}`).join(". ") });
+    return items;
+  }
+
+  access(command: SemanticCommand) {
+    if (!this.card.visible || this.#why.to <= this.#why.from + 1) return;
+    if (command.id === "why-playback" && command.action === "activate") this.#playback = !this.#playing;
+    else if (command.id === "why-timeline" && command.action === "value" && Number.isFinite(Number(command.value))) {
+      const why = this.#why;
+      this.#seekSample((why.onset >= 0 ? why.onset : why.from) + Number(command.value));
+      this.#playback = false;
+    }
+  }
+
   open(recorder: Recorder) {
     recorder.copyTo(this.#clip);
     const why = (this.#why = explain(this.#clip));
@@ -249,6 +296,7 @@ export class ReplayView {
     for (const g of why.groups) this.#shown[this.#somaPart[g]] = 1;
     this.#at = why.from;
     this.#hold = 0;
+    this.#playback = undefined;
     if (!this.#still) this.#makeCard();
     for (let gi = 0; gi < this.#rings.length; gi++) for (const ring of this.#rings[gi]) ring.visible = why.groups.includes(gi);
     this.#still?.invalidate();
@@ -269,17 +317,21 @@ export class ReplayView {
   /** Relative scrubbing preserves the camera gesture for remote, keys and drags. */
   scrub(share: number) {
     const why = this.#why;
-    const last = Math.max(why.from, why.to - 1);
-    this.#at = Math.min(last, Math.max(why.from, this.#at + share * (last - why.from)));
-    this.#hold = SCRUB_HOLD;
+    const span = Math.max(0, why.to - 1 - why.from);
+    this.#seekSample(this.#at + share * span);
   }
 
   seek(x: number, y: number) {
     const sample = replaySeek(this.#layout, this.#why, x, y);
     if (sample === null) return false;
-    this.#at = sample;
-    this.#hold = SCRUB_HOLD;
+    this.#seekSample(sample);
     return true;
+  }
+
+  #seekSample(sample: number) {
+    const { from, to } = this.#why;
+    this.#at = Math.max(from, Math.min(to - 1, sample));
+    this.#hold = SCRUB_HOLD;
   }
 
   update(dt: number, shown: boolean) {
@@ -294,8 +346,8 @@ export class ReplayView {
     const why = this.#why;
     const last = Math.max(why.from, why.to - 1);
     if (this.#hold > 0) this.#hold -= dt;
-    else if (this.#at >= last) this.#at = why.from;
-    else {
+    else if (this.#playing && this.#at >= last) this.#at = why.from;
+    else if (this.#playing) {
       this.#at = Math.min(last, this.#at + dt * SAMPLE_HZ * SLOW);
       if (this.#at >= last) this.#hold = END_HOLD;
     }

@@ -57,6 +57,14 @@ export function printSighting(entry: Entry) {
   return ENTRY_BY_ID[entry.key.replace(/^notebook:/, "")] ?? entryForMoment(entry.key);
 }
 
+export function printTitle(entry: Entry) {
+  return entry.kind === "photo" ? WORDS.photo : printSighting(entry)?.name ?? entry.label ?? WORDS.firsts;
+}
+
+export function printCriteria(score: NonNullable<Entry["assessment"]>["score"]) {
+  return [Number(score.inFrame), score.size, score.facing, score.visibility, score.sharpness];
+}
+
 export function printIcon(entry: Entry): IconId {
   if (entry.kind === "photo") return "slot-camera";
   const item = printSighting(entry);

@@ -1,6 +1,5 @@
-import { Button, Group, IconBubble, LabelPill, Scrim, Sparkle, Surface, TYPE, slideIn } from "@fly/ui";
-import type { Kit, KitButton, KitPoint, Sprite, Widget } from "@fly/ui";
-import type { AccessibleItem } from "../../accessibility/model.ts";
+import { Button, Group, IconBubble, KIT_HIT, LabelPill, Scrim, Sparkle, Surface, Target, TYPE, Widget, slideIn } from "@fly/ui";
+import type { Kit, KitButton, KitPoint, Sprite } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { TV_FRAME } from "../../display.ts";
 import type { Photos } from "../../journal/photos.ts";
@@ -35,6 +34,25 @@ type Actions = {
   changed(): void;
 };
 
+class PhotoZoom extends Widget {
+  readonly #icon: Sprite;
+  readonly #hit: Target;
+
+  constructor(surface: Surface, id: string, label: string, icon: "minus" | "plus", parent: Group, action: () => void) {
+    super(surface, id, parent);
+    this.#icon = this.layer.sprite(this.kit.icon(icon), this.root);
+    this.#hit = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, id);
+    this.#hit.owner = surface.owner;
+    this.semantic = { name: label, group: "Photo zoom" };
+    this.onActivate = action;
+  }
+
+  protected layout(w: number, h: number) {
+    this.#icon.place((w - 20) / 2, (h - 20) / 2, 20, 20);
+    this.#hit.place(0, 0, w, h);
+  }
+}
+
 export class PhotoMode {
   readonly surface: Surface;
   readonly #actions: Actions;
@@ -53,8 +71,8 @@ export class PhotoMode {
   readonly #result: Group;
   readonly #print: AlbumPrint;
   readonly #new: LabelPill;
-  readonly #zoomOut: Sprite;
-  readonly #zoomIn: Sprite;
+  readonly #zoomOut: PhotoZoom;
+  readonly #zoomIn: PhotoZoom;
   readonly #offerButton: Button;
   readonly #reward: Sparkle;
   #frame: Frame | null = null;
@@ -66,7 +84,6 @@ export class PhotoMode {
   #journalVersion = -1;
   #attaching = false;
   #shutterReady = true;
-  #focus: PhotoFocus = "shutter";
   #zoom = 0;
   #hint: ReturnType<typeof framingHint> = "hidden";
   #warmth = 0;
@@ -103,15 +120,17 @@ export class PhotoMode {
     this.#track = layer.add(new Scrim(0.05, 0.17, 0.25, 0.62), this.#finder);
     this.#fill = layer.add(new Scrim(0.52, 0.92, 0.95, 0.95), this.#finder);
     this.#knob = layer.add(new Scrim(0.92, 1, 1, 1), this.#finder);
-    this.#zoomOut = layer.sprite(kit.icon("minus"), this.#finder);
-    this.#zoomIn = layer.sprite(kit.icon("plus"), this.#finder);
+    this.#zoomOut = new PhotoZoom(surface, "photo-far", WORDS.far, "minus", this.#finder, () => actions.zoom(1));
+    this.#zoomIn = new PhotoZoom(surface, "photo-near", WORDS.near, "plus", this.#finder, () => actions.zoom(-1));
     this.#track.radius = this.#fill.radius = 2;
     this.#knob.radius = 4;
     this.#flash = layer.add(new Scrim(0.93, 1, 1, 0), surface.content);
     this.#flash.motion().opacity.tune(0.22, 1);
     this.#back = new IconBubble(surface, "photo-back", { icon: "back" });
+    this.#back.semantic = { name: "Back" };
     this.#back.onActivate = actions.back;
     this.#shutter = new IconBubble(surface, "photo-shutter", { icon: "slot-camera", jelly: true, tint: [0.26, 0.78, 0.89] });
+    this.#shutter.semantic = { name: WORDS.shutter };
     this.#shutter.onActivate = actions.snap;
 
     this.#printLane = layer.add(new Group(), surface.content);
@@ -222,8 +241,8 @@ export class PhotoMode {
     this.#shutter.place(shutterX - shutter / 2, controlsY, shutter, shutter);
 
     this.#track.place(mid - 45, top + 16, 90, 4);
-    this.#zoomOut.place(mid - 71, top + 8, 20, 20);
-    this.#zoomIn.place(mid + 51, top + 8, 20, 20);
+    this.#zoomOut.place(mid - 83, top, 44, 36);
+    this.#zoomIn.place(mid + 39, top, 44, 36);
     this.#setZoom();
     const offerY = portrait ? bottom - 46 : stack ? controlsY - 58 : controlsY + 2;
     this.#offerButton.place(portrait ? mid - offerW / 2 : offerX, offerY, offerW, 44);
@@ -244,7 +263,11 @@ export class PhotoMode {
   }
 
   point(point: KitPoint) {
-    if (point.type === "down") this.#select("shutter", false);
+    if (point.type === "down") {
+      const widget = point.hit?.id && this.surface.widgets.get(point.hit.id);
+      this.surface.focusOn(widget || this.#shutter);
+      this.surface.showFocus(false);
+    }
     return this.surface.point(point);
   }
 
@@ -258,12 +281,12 @@ export class PhotoMode {
     if (button === "back") this.#actions.back();
     else if (button === "select") {
       this.surface.showFocus(true);
-      this.#widget().select();
+      this.surface.focus.current?.select();
     }
     else if (button === "right" && this.#print.entry) {
-      this.#select(this.#focus === "shutter" && this.#offerButton.focusable ? "offer" : "print");
+      this.#select(this.surface.focus.current === this.#shutter && this.#offerButton.focusable ? "offer" : "print");
     } else if (button === "left") {
-      this.#select(this.#focus === "print" && this.#offerButton.focusable ? "offer" : "shutter");
+      this.#select(this.surface.focus.current === this.#print && this.#offerButton.focusable ? "offer" : "shutter");
     }
   }
 
@@ -303,6 +326,19 @@ export class PhotoMode {
     this.surface.update(dt);
   }
 
+  // The print can move out of the reward lane while the fly crosses it.
+  get accessPrint() {
+    return this.hasPrint ? { id: this.#print.id, name: WORDS.openPrint, kind: "action" as const } : undefined;
+  }
+
+  openPrint() {
+    if (this.hasPrint) this.#print.select();
+  }
+
+  get accessBody() {
+    return WORDS.framingHint[this.#hint];
+  }
+
   #placePrint(ndcX: number, ndcY: number, radius: number) {
     if (!this.hasPrint) return;
     const lane = this.#lane;
@@ -322,35 +358,7 @@ export class PhotoMode {
     const visible = lane.place(width, height, true, true);
     this.#printLane.visible = visible;
     if (visible) this.#printLane.place(lane.x, lane.y, width, height);
-    else if (this.#focus === "print") this.#select(this.#offerButton.focusable ? "offer" : "shutter");
-  }
-
-  get focusedId() {
-    return this.#widget().id;
-  }
-
-  accessItems(): AccessibleItem[] {
-    const items: AccessibleItem[] = [
-      { id: this.#shutter.id, kind: "action", name: WORDS.shutter, disabled: !this.#shutterReady },
-      { id: "photo-near", kind: "action", name: WORDS.near },
-      { id: "photo-far", kind: "action", name: WORDS.far },
-    ];
-    if (this.#offer) items.push({ id: this.#offerButton.id, kind: "action", name: WORDS.add(this.#offer.entry.name), disabled: this.#attaching });
-    if (this.#print.entry) items.push({ id: this.#print.id, kind: "action", name: WORDS.openPrint });
-    return items;
-  }
-
-  focusItem(id: string) {
-    if (id === this.#shutter.id) this.#select("shutter");
-    if (id === this.#offerButton.id && this.#offer) this.#select("offer");
-    if (id === this.#print.id && this.#print.entry) this.#select("print");
-  }
-
-  access(id: string) {
-    if (id === this.#shutter.id) this.#shutter.select();
-    if (id === this.#offerButton.id && this.#offer) this.#offerButton.select();
-    if (id === this.#print.id && this.#print.entry) this.#print.select();
-    if (id === "photo-near" || id === "photo-far") this.#actions.zoom(id === "photo-near" ? -1 : 1);
+    else if (this.surface.focus.current === this.#print) this.#select(this.#offerButton.focusable ? "offer" : "shutter", this.surface.showingFocus);
   }
 
   publish(data: DOMStringMap) {
@@ -358,7 +366,9 @@ export class PhotoMode {
     data.photoReady = String(this.#print.ready);
     data.photoOffer = this.#offer?.entry.id ?? "";
     data.photoNew = String(!!this.#offer?.fresh);
-    data.photoFocus = this.#focus;
+    const focus = this.surface.focus.current;
+    data.photoFocus = focus === this.#print ? "print" : focus === this.#offerButton ? "offer"
+      : focus === this.#shutter ? "shutter" : focus?.id ?? "";
     data.photoHint = this.#hint;
     data.photoZoom = this.#zoom.toFixed(3);
   }
@@ -367,6 +377,7 @@ export class PhotoMode {
     const ready = this.#photos?.canSnap ?? false;
     if (ready === this.#shutterReady) return;
     this.#shutterReady = ready;
+    this.#shutter.semantic!.disabled = !ready;
     this.#shutter.root.motion().opacity.tune(0.14).to(ready ? 1 : 0.45);
     this.#actions.changed();
   }
@@ -377,15 +388,10 @@ export class PhotoMode {
     this.#knob.place(x + w * this.#zoom - 4, y - 2, 8, 8);
   }
 
-  #widget(): Widget {
-    if (this.#focus === "print") return this.#print;
-    return this.#focus === "offer" ? this.#offerButton : this.#shutter;
-  }
-
   #select(focus: PhotoFocus, visible = true) {
-    const changed = focus !== this.#focus;
-    this.#focus = focus;
-    this.surface.focusOn(this.#widget());
+    const widget = focus === "print" ? this.#print : focus === "offer" ? this.#offerButton : this.#shutter;
+    const changed = this.surface.focus.current !== widget;
+    this.surface.focusOn(widget);
     this.surface.showFocus(visible);
     if (changed && this.surface.root.visible) this.#actions.changed();
   }
@@ -421,9 +427,10 @@ export class PhotoMode {
     this.#new.show(!!offer?.fresh);
     this.#offerButton.root.visible = !!offer || linked;
     this.#offerButton.label = linked ? WORDS.added : offer ? WORDS.add(offer.entry.name) : "";
+    this.#offerButton.semantic = offer ? { name: WORDS.add(offer.entry.name) } : undefined;
     this.#offerButton.icon = linked ? "check" : undefined;
     this.#offerButton.enabled = !!offer && !this.#attaching;
-    if (this.#focus === "offer" && !offer) this.#select("shutter", this.surface.showingFocus);
+    if (this.surface.focus.current === this.#offerButton && !offer) this.#select("shutter", this.surface.showingFocus);
     if (this.#frame) this.layout(this.#frame);
     if (this.surface.root.visible) this.#actions.changed();
   }

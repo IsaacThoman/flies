@@ -51,6 +51,7 @@ class StampRow extends Widget {
     this.#rule = this.layer.add(new Scrim(0.23, 0.33, 0.44, 0.16), this.root);
     this.restyle();
     this.#stamp = new StampEmblem(surface, `${this.id}:emblem`, { icon: stamp.icon, earned: stamp.earned, focusable: false }, this.root);
+    this.#stamp.semanticVisible = () => false;
     this.#label = this.card("name", 1, 1, (g, w, h) => {
       write(g, this.#model.name, 0, h / 2, { size: w < 130 ? TYPE.caption : TYPE.label, width: w, ink: this.#model.earned ? "ink" : "soft" });
     });
@@ -68,6 +69,14 @@ class StampRow extends Widget {
   }
 
   get stamp() { return this.#model; }
+
+  protected override describeContents() {
+    return {
+      name: this.#model.name,
+      value: this.#model.earned ? WORDS.earned : WORDS.unearned,
+      description: this.#model.rule,
+    };
+  }
 
   protected override restyle() {
     this.#glass.visible = this.hovered || this.focused;
@@ -163,6 +172,7 @@ export class NotebookScreen implements Screen {
     }, this.#sheet);
     this.#total.hittable = false;
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
+    this.#back.semantic = { name: "Back" };
     this.#back.onActivate = () => this.#host.back();
     this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, unseenLabel: WORDS.unseen, columns: 4 }, this.#sheet);
     this.#book.onChapter = (tab) => this.#chapter(tab);
@@ -173,6 +183,7 @@ export class NotebookScreen implements Screen {
     this.#emptyToday = this.#heading("empty", WORDS.emptyToday, TYPE.min);
     this.#stamps = this.#makeStamps(2);
     this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album }, this.#sheet);
+    this.#album.semantic = { name: STRINGS.home.album };
     this.#album.onActivate = () => host.openAlbum();
     for (let i = 0; i < 3; i++) {
       const row = new SightingLine(this.surface, `today:${i}`, this.#today);
@@ -181,6 +192,16 @@ export class NotebookScreen implements Screen {
       this.#daily.push(row);
     }
     this.#detail = new NotebookDetail(kit, host.shape, () => this.closeDetail());
+  }
+
+  get accessSurface() { return this.#detail.open ? this.#detail.surface : this.surface; }
+
+  get accessBody() {
+    if (this.#detail.open) return this.#detail.accessBody;
+    const sections = this.#tab === 0
+      ? [WORDS.sightings, this.#rows.length ? "" : WORDS.emptyToday, WORDS.stamps]
+      : [NOTEBOOK_TABS[this.#tab].label];
+    return [this.#totalLabel, ...sections].filter(Boolean).join(". ");
   }
 
   enter() {
@@ -411,6 +432,7 @@ export class NotebookScreen implements Screen {
       if (!today) continue;
       row.label = today.entry.name;
       row.value = today.checked ? "✓" : "";
+      row.semantic = { value: today.checked ? WORDS.seen : WORDS.unseenSighting, description: today.checked ? undefined : today.entry.hint };
       row.icon = entryIcon(today.entry);
     }
     const stamps = notebookStamps(notebook.state);

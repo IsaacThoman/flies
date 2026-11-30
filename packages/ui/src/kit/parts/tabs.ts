@@ -33,6 +33,8 @@ class Tab extends Widget {
   #chosen = false;
   onFocusStyle: (() => void) | null = null;
 
+  protected override describeContents() { return { name: this.#label.text, kind: "tab" as const, selected: this.#chosen }; }
+
   constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad, options: TabsOptions) {
     super(surface, id, parent);
     this.group = group;

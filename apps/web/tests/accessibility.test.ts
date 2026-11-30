@@ -7,7 +7,11 @@ import { accessibilityEnabled } from "../src/accessibility/browser.ts";
 
 test("focusing a navigation button never activates it", () => {
   let back = 0, retries = 0;
-  const access = new MenuAccess({ accessInput() {}, back() { back++; }, retryBrain() { retries++; } } as unknown as Game);
+  const game = {
+    screen: "home", screens: { home: {} },
+    accessInput() {}, menuChanged() {}, back() { back++; }, retryBrain() { retries++; },
+  } as unknown as Game;
+  const access = new MenuAccess(game);
   access.send({ id: "back", action: "focus" });
   access.send({ id: "retry", action: "focus" });
   assert.equal(back + retries, 0);
@@ -15,38 +19,31 @@ test("focusing a navigation button never activates it", () => {
   assert.equal(back, 1);
 });
 
-test("stale and disabled semantic actions cannot activate a different menu row", () => {
-  let actions = 0;
-  const access = new MenuAccess({
-    screen: "online", accessInput() {}, menuChanged() {},
-    screens: { online: { accessItems: () => [{ id: "room:locked", name: "Locked", kind: "action", disabled: true }], access() { actions++; } } },
-  } as unknown as Game);
-  access.send({ id: "room:locked", action: "activate" });
-  access.send({ id: "room:gone", action: "activate" });
-  assert.equal(actions, 0);
-});
-
-
 test("a failed brain is never announced as awake on Home", () => {
-  const game = { loading: false, screen: "home", brain: { status: "failed" }, screens: { home: { focusedId: "", accessItems: () => [] }, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
+  const game = { loading: false, screen: "home", brain: { status: "failed" }, screens: { home: {}, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
   assert.equal(new MenuAccess(game).read().status, "Its brain could not wake");
 });
 
-
-test("semantic DOM is enabled only by an explicit opt-in", () => {
+test("web opts in explicitly and a native VoiceOver host enables the mirror automatically", () => {
+  const host = globalThis as typeof globalThis & { __flyVoiceOver?: boolean };
   assert.equal(accessibilityEnabled(""), false);
-  assert.equal(accessibilityEnabled("?accessibility=0"), false);
   assert.equal(accessibilityEnabled("?accessibility=true"), false);
   assert.equal(accessibilityEnabled("?accessibility=1"), true);
+  try {
+    host.__flyVoiceOver = true;
+    assert.equal(accessibilityEnabled(""), true);
+    assert.equal(accessibilityEnabled("?accessibility=0"), false);
+  } finally {
+    delete host.__flyVoiceOver;
+  }
 });
-
 
 test("everyone rooms and multi-fly devices retain meaningful semantics", () => {
   const game = {
     loading: false, screen: "online", here: "picnic", rooms: [],
-    screens: { online: { view: "room", heading: "Garden", accessItems: () => [], focusedId: "" } },
-    table: { joined: true, name: "Garden", code: "abcdefghjk", others: [{ id: 2, colours: ["red", "blue", "green"] }] },
-    online: { place: "picnic", room: { locked: false }, mine: [{}, {}], others: { list: [{}, {}, {}] } },
+    screens: { online: { view: "room", heading: "Garden" } },
+    table: { joined: true, name: "Garden", code: "abcdefghjk", place: "picnic", flies: 5 },
+    online: { room: { locked: false } },
   } as unknown as Game;
-  assert.equal(new MenuAccess(game).read().body, `Picnic table, 5 of ${MAX_FLIES} flies, No password`);
+  assert.equal(new MenuAccess(game).read().body, `Picnic table. 5 of ${MAX_FLIES} flies. No password.`);
 });

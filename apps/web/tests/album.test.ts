@@ -108,6 +108,9 @@ test("a short landscape viewer keeps notebook links and removal apart, and a lin
     }
   };
   advance();
+  assert.match(screen.accessBody, /Picnic table. Clover. 2 of 3 stars/);
+  assert.match(screen.accessBody, /Steady 60 percent/);
+  assert.ok(screen.accessSurface.describe().some(({ name }) => name === "Next print"));
   const hit = (id: string) => {
     for (const quad of layer.quads) {
       if (quad.culled || (quad as Card).hits?.at(quad.w / 2, quad.h / 2)?.id !== id) continue;
