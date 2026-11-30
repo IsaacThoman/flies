@@ -430,7 +430,7 @@ export class NotebookScreen implements Screen {
       const image = new Image();
       image.onload = () => {
         if (epoch !== this.#epoch || this.#pictures.get(key)) return;
-        const scale = Math.min(1, 224 / Math.max(picture.entry.w, picture.entry.h));
+        const scale = Math.min(1, 176 / Math.max(picture.entry.w, picture.entry.h));
         const card = this.surface.kit.layer.card(`notebook:picture:${key}`, picture.entry.w * scale, picture.entry.h * scale,
           (g, w, h) => g.drawImage(image, 0, 0, w, h), this.surface.root);
         card.visible = false;
@@ -447,7 +447,7 @@ export class NotebookScreen implements Screen {
   #trimPictures() {
     let count = 0;
     for (const loaded of this.#pictures.values()) if (loaded) count++;
-    if (count <= 20) return;
+    if (count <= 12) return;
     for (const [key, loaded] of this.#pictures) {
       if (!loaded || loaded === this.#kept(this.#detailId)) continue;
       this.surface.kit.layer.remove(loaded.card);

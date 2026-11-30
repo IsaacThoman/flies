@@ -110,7 +110,6 @@ export class NotebookDetail {
 
   layout(frame: Frame) {
     this.#frame = frame;
-    if (!this.open) return;
     const safe = safeRect(frame);
     const layer = this.surface.kit.layer;
     const wide = safe.w >= 510;
@@ -148,7 +147,7 @@ export class NotebookDetail {
     const gap = SPACE.lg;
     const x = two ? (w - closeW - gap - albumW) / 2 : (w - closeW) / 2;
     this.#close.place(x, y, closeW, SIZE.pill);
-    if (two) this.#album.place(x + closeW + gap, y, albumW, SIZE.pill);
+    this.#album.place(x + closeW + gap, y, albumW, SIZE.pill);
   }
 
   #paint(g: CanvasRenderingContext2D, w: number, h: number) {

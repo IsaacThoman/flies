@@ -144,6 +144,38 @@ export const foods = {
     stroke(g, HONEY.edge, 3);
     gloss(g, 55, 64, 8, 2.5, -0.45);
   },
+  "food-orange": (g: Ctx) => {
+    g.beginPath();
+    g.moveTo(9, 43);
+    g.lineTo(91, 43);
+    g.bezierCurveTo(89, 91, 12, 91, 9, 43);
+    g.closePath();
+    paint(g, { fill: "#f8a44e", edge: "#b8732c" });
+    const flesh = { fill: "#ffd083", edge: "#e79a46" };
+    g.beginPath();
+    g.moveTo(17, 47);
+    g.lineTo(83, 47);
+    g.bezierCurveTo(77, 79, 22, 79, 17, 47);
+    g.closePath();
+    paint(g, flesh, 2);
+    line(g, "#fff4cf", 2.5, [31, 69, 49, 47, 50, 75]);
+    line(g, "#fff4cf", 2.5, [50, 47, 68, 69]);
+    gloss(g, 38, 51, 9, 1.8);
+  },
+  "food-strawberry": (g: Ctx) => {
+    g.beginPath();
+    g.moveTo(24, 28);
+    g.bezierCurveTo(5, 39, 33, 83, 50, 88);
+    g.bezierCurveTo(68, 82, 94, 39, 75, 27);
+    g.bezierCurveTo(64, 21, 41, 23, 24, 28);
+    g.closePath();
+    paint(g, { fill: "#ed747d", edge: "#9e3c58" });
+    poly(g, LEAF, [25, 22, 45, 23, 50, 13, 56, 23, 76, 23, 59, 38, 48, 29, 35, 37]);
+    for (const [x, y] of [[33, 48], [51, 45], [66, 46], [42, 62], [58, 63], [50, 75]]) {
+      oval(g, { fill: "#ffe7a0", edge: "#9e3c58" }, x, y, 2, 3, -0.24);
+    }
+    gloss(g, 32, 41, 5, 2.3, -0.56);
+  },
   "food-scent-drops": vial,
   "food-clear": (g: Ctx) => {
     box(g, COFFEE, 59, 11, 14, 48, 7);

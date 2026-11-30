@@ -189,7 +189,8 @@ try {
   step("the Album offers a scored picture of the actual bite for the sugar entry");
   const scored = await page.evaluate(() => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
-    return game.journal?.entries.find((entry) => entry.kind === "photo")?.assessment ?? null;
+    const photo = game.journal?.entries.find((entry) => entry.kind === "photo");
+    return photo?.assessment ? { id: photo.id, ...photo.assessment } : null;
   });
   assert.ok(scored, "a photo was taken while the fly ate");
   assert.equal(scored.matches[0], "meal:sugar");
