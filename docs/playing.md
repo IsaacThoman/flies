@@ -109,7 +109,10 @@ table with others.
 A lesson runs in Play. The game sets the smell's scent drop beside the fly,
 puts sugar or the ball in your hand, and marks the spot just ahead of its
 mouth with a ring of dashes that follows it: drop the sugar there, or swoop
-the ball at it. Should the fly walk off, the drop is set down by it again.
+the ball at it. With the lesson’s tool in hand, the remote’s clickpad
+centre acts at the mark. The camera keeps the fly and mark together and
+makes room for the ball as it gets close. Should the fly walk off, the
+drop is set down by it again.
 A strip at the top shows the smell, plus the sugar or the ball, and the
 lesson's progress. The smell's bubble lights while the smell is at the
 antennae, and the bar under it is the Kenyon cells' eligibility in the
@@ -129,7 +132,8 @@ Beside the fly (over it, on a phone held upright), a brain lens shows its
 mushroom bodies from above. They glow with its Kenyon cells' firing, on a
 log scale from 0.01 to 1 Hz since one smell fires a hundred times as many as
 another, and the PAM and PPL1 dopamine neurons glow at their true cell
-bodies with their own rates. Bars beside the picture show the three rates.
+bodies with their own rates. The lens labels the three rates Smell, Reward
+and Fright. Press Down or tap Brain lens to see the cell names.
 These are display-only readouts of the brain. Under sugar, PAM fires from a
 labelled stand-in, sugar's taste driving it as the wiring here doesn't
 ([Learning](../packages/brain/README.md#learning), Reward and punishment);
@@ -139,11 +143,11 @@ When the lesson ends, its drop is taken away, and with a sweet lesson the
 sugar dropped during it: sugar left under the mouth while the smell's cells
 are still eligible would go on teaching, many times what the lesson did, so
 that one lesson would be the whole climb rather than a step of it. The lesson
-settles for 5
-seconds, the lens still showing, before the game asks the brain for its
+settles for 5 seconds before the game asks the brain for its
 memory: the smell's cells stay eligible for a few seconds, and a smell going
-away makes PPL1-γ1 fire for 2 to 5 seconds, which teaches as well. Its card
-shows "Reading its wiring" until then and can't be put away. It then shows
+away makes PPL1-γ1 fire for 2 to 5 seconds, which teaches as well. The lens
+fades as the result card rises. The card shows the measured progress and
+"Reading its wiring" while it waits. It then shows
 the smell's reading before the lesson and after it, and under it any other
 smells whose readings moved too, which happens when smells share Kenyon
 cells. A change of less than a point in the taught reading is called a tiny

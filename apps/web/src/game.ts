@@ -1858,7 +1858,9 @@ export class Game implements Shell {
             framing.block(0, hud.handZone.y, width, height - hud.handZone.y);
           } else {
             // On a short screen the gap can be narrower than the fly, but the lens still has space alongside it.
-            framing.cover(this.lessons.stripPane);
+            const strip = this.lessons.stripPane, hint = this.lessons.hintPane;
+            framing.cover(strip);
+            if (hint && strip) framing.block(strip.x + hint.x, strip.y + hint.y, hint.w, hint.h);
             framing.cover(hud.badge);
             if (this.devices.pointing) framing.cover(hud.home);
             this.hud.reserveRewardSpace(framing);
@@ -1876,6 +1878,10 @@ export class Game implements Shell {
         if (this.devices.pointing && !(replaying && replayUsesTop(shape))) framing.cover(this.#hudLayout.home);
       }
     }
+    const run = current === "play" && !this.#building && this.lessons.running ? this.lessons.run : null;
+    const ball = this.hands.ball;
+    director.frameLesson(run && this.life.body.onFeet ? run.mark : null,
+      run?.kind === "fright" && ball.active && ball.t <= SWOOP_DIVE + SWOOP_HOLD ? ball : null);
     director.frameFor(width, height);
   }
 
@@ -2960,7 +2966,7 @@ export class Game implements Shell {
     this.peaks.loom = Math.max(this.peaks.loom * fade, life.sensed.loomLeft, life.sensed.loomRight);
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
     this.glow.update(life.brain.regionRates, dt, rates);
-    this.lessons.update(dt, playing && !this.#moving && !this.#loading, this.devices.pointing, life, this.#here, !!this.online, this.#projectLessonMark());
+    this.lessons.update(dt, playing && !this.#moving && !this.#loading, this.glyphs, life, this.#here, !!this.online, this.#projectLessonMark());
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
@@ -4438,7 +4444,10 @@ export class Game implements Shell {
         p.dx = p.dy = 0;
         p.hit = hit;
         if (this.nav.current === "photo") this.#photoMode?.point(p);
-        else this.hud.surface.point(p);
+        else {
+          this.hud.surface.point(p);
+          this.lessons.point(p);
+        }
       },
       // What's in hand takes a swipe along it, through its kinds.
       swipes: (hit) => hit.kind === KIT_HIT && hit.id === this.hud.inHand.id,
@@ -4650,6 +4659,7 @@ export class Game implements Shell {
           if (this.#hasReadyCompanion()) this.#switchFlyHold = 0;
           else this.#openRing(false);
         }
+        else if (this.lessons.running) this.lessons.toggleDetails();
         else this.#nextFraming();
         break;
       case "playPause":
@@ -4661,7 +4671,10 @@ export class Game implements Shell {
         if (hands.current.id === "sky") this.#stepWeather();
         else if (this.#showWhy()) this.why.toggleDetails();
         else if (hands.current.id === "view" && this.#cameraFraming()) this.open("photo");
-        else if (hands.current.id !== "view") {
+        else if (this.lessons.running && !this.devices.pointing &&
+          (this.lessons.run?.kind === "fright" ? hands.current.id === "swoop" : hands.variant.id === "sugar")) {
+          this.accessUseLessonMark();
+        } else if (hands.current.id !== "view") {
           this.#useTool();
         }
         break;

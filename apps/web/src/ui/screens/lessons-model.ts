@@ -24,13 +24,14 @@ export function lessonsLayout(frame: Frame, locked: boolean) {
   const header = compact ? 42 : short ? 45 : portrait ? 49 : 65;
   const banner = locked ? 43 : 0;
   const legend = locked ? 0 : compact ? 18 : 24;
+  const caption = locked ? 0 : compact ? 24 : 34;
   const footer = locked ? 60 : compact ? 18 : 35;
   const rows = locked ? 0 : Math.ceil(LESSON_SMELLS.length / columns);
-  const fixed = header + banner + legend + footer + Math.max(0, rows - 1) * gap;
+  const fixed = header + banner + legend + caption + footer + Math.max(0, rows - 1) * gap;
   const room = portrait ? sheetHeight(safe.h, margin, Infinity) : safe.h - 2 * margin;
   const row = rows ? Math.max(1, Math.min(portrait ? 42 : 48, Math.floor((room - fixed) / rows))) : 0;
   const h = fixed + rows * row;
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - margin : (safe.h - h) / 2);
-  return { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, footer };
+  return { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, caption, footer };
 }

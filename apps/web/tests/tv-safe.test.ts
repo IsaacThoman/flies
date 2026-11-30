@@ -233,7 +233,7 @@ test("TV Lessons and lesson result keep their quads inside title safe", () => {
   const result = lessonResultLayout(frame);
   assert.equal(outsideSafe({ x: result.x, y: result.a.y, w: result.w, h: result.a.h }, frame), false);
   const lesson = {
-    smell: LESSON_SMELLS[0], kind: "sweet", objective: { ended: "done" },
+    smell: LESSON_SMELLS[0], kind: "sweet", objective: { ended: "done", progress: 5, goal: 5 },
     before: null, after: null, reading: () => null,
   } as unknown as LessonRun;
   start(new LessonResultScreen(shell, kit, { lesson, again: noop }));
