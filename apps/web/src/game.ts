@@ -45,13 +45,16 @@ import { COLOURS, MAX_OWN, PROTOCOL, everyoneSeries, seriesPlace } from "@fly/ne
 import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
-import { Life, flyNeeds } from "./life.ts";
+import { Life, NOTABLE_NEEDS, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
 import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
+import { pictureSize } from "./journal/capture.ts";
+import { Cameraman } from "./cameraman.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
+import type { NotebookEntry } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
 import { NOTEBOOK_KEY, merge, readNotebook } from "./notebook/notebook.ts";
@@ -168,12 +171,6 @@ const SWIPE_GAIN = 0.9;
 /** With the View tool in hand, a swipe across the touch surface (2 units) turns the camera as far round as a drag across the screen, and one up it about as far up. */
 const SWIPE_ROUND = DRAG_ROUND / 2;
 const SWIPE_UP = DRAG_UP / 2;
-/**
- * When a need is notable enough for the badge to show it: hunger and thirst
- * from 0 (fed, quenched) to 1, sleep pressure 0 to 1 (packages/body). A new
- * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
- */
-const HUNGRY = 0.85;
 /** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
 const MEAL_SIDE = 1.35;
 /** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
@@ -190,6 +187,23 @@ const OFFER_HINT_AFTER = 0.55;
 /** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
 const QUIET_AFTER_ARRIVAL = 15;
 /** The Ring's food slot, which the arrival opens it on. */
+const NOTEBOOK_TRY: Readonly<Record<string, readonly [ToolId, string]>> = {
+  "meal:sugar": ["feed", "sugar"],
+  "meal:honey": ["feed", "honey"],
+  "meal:raspberry": ["feed", "berry"],
+  "meal:jam": ["feed", "jam"],
+  "meal:banana": ["feed", "banana"],
+  backing: ["feather", "feather"],
+  groom: ["blow", "gentle"],
+  escape: ["swoop", "ball"],
+  "takeoff:backward": ["swoop", "ball"],
+  swoop: ["swoop", "ball"],
+  "feather:face": ["feather", "feather"],
+  "finger:board": ["finger", "fingertip"],
+  "finger:ride": ["finger", "fingertip"],
+};
+
+const SWITCH_FLY_HOLD = 0.55;
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
 const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
@@ -197,8 +211,6 @@ const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
 const RING_ABOVE = 140;
 /** Away at least this long (ms), the fly is welcomed back. */
 const WELCOME_AFTER_MS = 20 * 60_000;
-const THIRSTY = 0.7;
-const SLEEPY = 0.75;
 /** The refresh cap for frame stats, Hz. */
 const HUD_SHIMMER_FPS = 10;
 /** Seconds the world takes to fade out before the fly is carried somewhere else, and to fade in after. */
@@ -348,6 +360,7 @@ export class Game implements Shell {
   #flyBook: FlyBook | null = null;
   #bookTyped = false;
   #bookRefresh = 0;
+  #switchFlyHold: number | null = null;
   #bookSlot = -1;
   readonly #bookSnapshot: FlyBookSnapshot = {
     flies: [], home: "", maxFlies: 1, adding: false, needs: null, today: null, met: [], readings: null, links: [],
@@ -516,6 +529,12 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
+  readonly #momentEye = new THREE.Vector3();
+  readonly #momentRay = new THREE.Vector3();
+  #momentCamera: THREE.PerspectiveCamera | null = null;
+  #momentCameraman: Cameraman | null = null;
+  #momentWorld: Life["world"] | null = null;
+  #momentTarget: THREE.WebGLRenderTarget | null = null;
   readonly #framed = (target: Life | null) => this.#framedWell(target);
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
@@ -704,7 +723,6 @@ export class Game implements Shell {
       this.#offerName();
     }
     this.remembered.onMemory = (life, place, at, bytes) => {
-      if (this.notebook.state.grants["memory:changed"]) return;
       const entry = entryForMemory(bytes);
       if (entry) this.#witnesses.get(life)?.note(entry, at, this.time, place);
     };
@@ -1041,6 +1059,49 @@ export class Game implements Shell {
     album.start(photoId, reference);
   }
 
+  notebookTry(entry: NotebookEntry) {
+    const kind = NOTEBOOK_TRY[entry.id];
+    if (kind && this.#availableKind(...kind) >= 0) {
+      return { label: STRINGS.notebook.try, run: () => this.#tryKind(...kind) };
+    }
+    if (this.#canBuild && entry.detector.kind === "piece") {
+      const pieces = entry.detector.pieces;
+      if (pieces.some((piece) => this.notebook.isUnlocked(piece))) {
+        return { label: STRINGS.notebook.try, run: () => {
+          const index = this.builder.availablePieces().findIndex((piece) => pieces.includes(piece));
+          if (index < 0 || !this.#canBuild) return;
+          this.play();
+          this.#enterBuild();
+          this.buildPalette.choose(index);
+        } };
+      }
+    }
+    const places = entry.places;
+    if (!places || places.includes(this.#here) || !this.placesAvailable) return;
+    const place = places.find((candidate) => this.#mayTravelTo(candidate)) ?? places[0];
+    return { label: STRINGS.home.places, run: () => {
+      this.open("places");
+      this.#placesScreen?.showPlace(place);
+    } };
+  }
+
+  #availableKind(tool: ToolId, variant: string) {
+    if (this.hands.fixed.has(tool)) return -1;
+    const slot = SLOTS[slotOf(tool)];
+    if (!slot) return -1;
+    return kindsOf(slot, (id) => this.notebook.isUnlocked(id)).findIndex((kind) =>
+      TOOLS[kind.tool].id === tool && TOOLS[kind.tool].variants[kind.variant].id === variant);
+  }
+
+  #tryKind(tool: ToolId, variant: string) {
+    const index = this.#availableKind(tool, variant);
+    if (index < 0) return;
+    this.play();
+    this.#slot = slotOf(tool);
+    this.#offer();
+    this.#holdKind(index);
+  }
+
   openNotebookEntry(id: string) {
     // When the Notebook brought us here, return to its existing chapter.
     if (this.nav.stack.at(-2) === "notebook") this.back();
@@ -1048,8 +1109,12 @@ export class Game implements Shell {
     this.#notebookScreen?.showEntry(id);
   }
 
+  openPhotoMode() {
+    this.open("photo");
+  }
+
   attachPicture(entry: Entry, id: string) {
-    return this.photos.attach(id, entry.id);
+    return this.photos.attach(id, entry.id, true);
   }
 
   get journal(): Journal | null {
@@ -2246,6 +2311,10 @@ export class Game implements Shell {
     if (this.#cloudBlocked || this.#loading) return;
     const book = this.#flyBook ??= new FlyBook(this.uiKit, this.typing, {
       close: () => this.back(),
+      offer: (slot, food) => {
+        this.#follow(slot);
+        this.#tryKind("feed", food);
+      },
       rename: (slot, name) => {
         const fly = this.#roster.find((c) => c.slot === slot);
         if (fly) this.remembered.rename(slot, name, fly.life, this.#here, Date.now());
@@ -2257,7 +2326,7 @@ export class Game implements Shell {
       rest: (slot) => this.#restBookFly(slot),
     });
     this.#bookRefresh = 0;
-    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot);
+    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot, !!this.glyphs);
     if (this.nav.current !== "fly-book") {
       this.nav.push("fly-book");
       this.#entered();
@@ -2482,6 +2551,8 @@ export class Game implements Shell {
   contextLost() {
     this.glLost = true;
     this.photos.contextLost();
+    this.#momentTarget?.dispose();
+    this.#momentTarget = null;
   }
 
   /** three.js rebuilds its own state; what was drawn into textures (the reflections) has to be drawn again. */
@@ -2608,7 +2679,7 @@ export class Game implements Shell {
       this.#notebookScreen ??= new NotebookScreen(this.uiKit, this);
       this.#notebookScreen.enter();
     } else {
-      if (current === "album") this.#notebookScreen?.leave();
+      if (this.nav.stack.includes("notebook")) this.#notebookScreen?.leave();
       else if (this.#notebookScreen) {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
@@ -2808,8 +2879,11 @@ export class Game implements Shell {
       } else stage.render(camera, dt);
       if (shot) {
         // Score the world pass's projection before the eyes or UI draw.
-        const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
-        this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        if (shot === "moment" && this.#building) this.#shootBuildMoment();
+        else {
+          const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
+          this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        }
         if (shot === "own" && this.nav.current === "photo") {
           this.#photoMode?.flash();
           this.haptics.feel("shutter");
@@ -2934,14 +3008,14 @@ export class Game implements Shell {
   #watchCompanion(life: Life, slot: number, at: number) {
     const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false);
     this.#witnesses.set(life, witness);
-    witness.arrived(this.#here, at, this.time);
+    witness.arrived(this.#here, at, this.time, this.#nightFor(life));
   }
 
   #notebookArrival(place: PlaceId) {
     if (this.#cloudBlocked) return;
     const at = Date.now();
     if (!this.#witnesses.size) this.#visits.push({ place, at, time: this.time });
-    else for (const witness of this.#witnesses.values()) witness.arrived(place, at, this.time);
+    else for (const [life, witness] of this.#witnesses) witness.arrived(place, at, this.time, this.#nightFor(life));
   }
 
   #watchNotebook(dt: number, at: number) {
@@ -2979,9 +3053,16 @@ export class Game implements Shell {
     }
   }
 
+  #nightFor(life: Life) {
+    const hours = life.rhythm?.hours ?? 12;
+    const sun = this.outside.sunTimes ?? SUMMER;
+    return hours < sun.sunrise || hours >= sun.sunset;
+  }
+
   #watchFly(witness: Witness, life: Life, felt: Felt, bubble: boolean, dt: number, at: number) {
     const frame = this.#notebookFrame;
     const { body } = life;
+    frame.night = this.#nightFor(life);
     frame.rain = !!felt.rain;
     frame.leaf = !!felt.leaf;
     frame.shadow = !!felt.shadow;
@@ -2999,7 +3080,7 @@ export class Game implements Shell {
 
   /** Reads the feather's contribution before it is mixed with other contacts. */
   #featherFace(body: FlyBody, contacts: Contacts, index: number) {
-    if (contacts.count === index || this.notebook.state.grants["feather:face"]) return false;
+    if (contacts.count === index) return false;
     const parts = this.#featherParts;
     parts.fill(0);
     press(body, contacts.x[index], contacts.y[index], contacts.z[index], contacts.reach[index], contacts.strength[index], parts);
@@ -3319,6 +3400,7 @@ export class Game implements Shell {
       this.#buildUndoHeld = false;
       if (!this.builder.cancelMove()) this.#buildHistory(true);
     }
+    this.#stepCompanionShortcut(dt);
     const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : this.nav.current === "album" ? this.screens.album : null;
     if (paging && remote.touch.touching) {
       this.#pageSwipe += remote.dx;
@@ -3853,18 +3935,52 @@ export class Game implements Shell {
     return { score, matches };
   }
 
-  /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */
+  /** Use the same camera for the visibility check and the resulting print. */
   #framedWell(target: Life | null): boolean {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
-    const camera = this.director.camera;
     if (target && !this.#witnesses.has(target)) return false;
-    const at = target?.body.position;
-    const p = at ? this.#photoAt.set(at.x, at.y, at.z) : this.fly.root.position;
-    const ndc = this.#ndc.set(p.x, p.y, p.z).project(camera);
-    if (!(ndc.z < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
+    const life = target ?? this.life;
+    const camera = this.#building ? this.#frameBuildMoment(life) : this.director.camera;
+    const at = life.body.position;
+    const p = this.#photoAt.set(at.x, at.y + FLY_LENGTH * 0.3, at.z);
+    const ndc = this.#ndc.copy(p).project(camera);
+    if (!(Math.abs(ndc.z) < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
     const rows = this.stage.worldRows;
     const long = pixelsLong(camera, p, FLY_LENGTH, rows);
-    return long >= 12 && long <= rows * 0.8;
+    if (long < 12 || long > rows * 0.8) return false;
+    this.#foodOcclusion ??= this.handsView.photoOcclusion();
+    const eye = this.#momentEye.setFromMatrixPosition(camera.matrixWorld);
+    const ray = this.#momentRay.subVectors(p, eye);
+    const distance = ray.length();
+    ray.multiplyScalar(1 / distance);
+    return !life.world.raycast(eye, ray, this.#hit, distance) && !this.#foodOcclusion(eye, ray, distance);
+  }
+
+  #frameBuildMoment(life: Life) {
+    const camera = this.#momentCamera ??= new THREE.PerspectiveCamera();
+    const scene = this.stage.current.camera;
+    if (life.world !== this.#momentWorld) {
+      this.#momentCameraman = new Cameraman(life.world, camera, scene, { across: 0, low: 0 });
+      this.#momentWorld = life.world;
+    }
+    camera.aspect = this.stage.frame.aspect;
+    camera.near = 0.5;
+    camera.far = scene.reach ?? 4000;
+    camera.updateProjectionMatrix();
+    this.#momentCameraman!.still(life.body, scene);
+    return camera;
+  }
+
+  #shootBuildMoment() {
+    const { renderer, frame } = this.stage;
+    const { w, h } = pictureSize(frame.aspect, this.photos.keeping.auto);
+    const target = this.#momentTarget ??= new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    target.setSize(w, h);
+    renderer.setRenderTarget(target);
+    renderer.clear(true, true, false);
+    this.stage.renderPasses(this.#momentCamera!);
+    this.photos.shoot(renderer, w, h, frame.aspect, this.#here);
+    renderer.setRenderTarget(null);
   }
 
   get playHitOwner() {
@@ -4204,6 +4320,7 @@ export class Game implements Shell {
         snapshot.met = met;
         snapshot.links = smellLinks(met);
       }
+      snapshot.mealSmells = this.remembered.get(selected.slot)?.mealSmells;
       snapshot.readings = this.smellMemory(selected.slot);
     }
     book.update(dt, this.shape, snapshot);
@@ -4283,7 +4400,10 @@ export class Game implements Shell {
       case "up":
       case "down":
         if (repeat) break;
-        else if (button === "up") this.#openRing(false);
+        else if (button === "up") {
+          if (this.#hasReadyCompanion()) this.#switchFlyHold = 0;
+          else this.#openRing(false);
+        }
         else this.#nextFraming();
         break;
       case "playPause":
@@ -4301,6 +4421,35 @@ export class Game implements Shell {
       case "back":
         if (!repeat) this.#toHome();
         break;
+    }
+  }
+
+  #hasReadyCompanion() {
+    for (const fly of this.#roster) {
+      if (fly !== this.#followed && fly.life.brain.status === "running") return true;
+    }
+    return false;
+  }
+
+  #stepCompanionShortcut(dt: number) {
+    const heldFor = this.#switchFlyHold;
+    if (heldFor === null) return;
+    if (this.nav.current !== "play" || this.ring.isOpen || this.#building || this.nameCard.isOpen) {
+      this.#switchFlyHold = null;
+    } else if (!this.remote.held.has("up")) {
+      this.#switchFlyHold = null;
+      if (heldFor < SWITCH_FLY_HOLD && this.remote.released.has("up")) this.#openRing(false);
+    } else if (heldFor < SWITCH_FLY_HOLD) {
+      const elapsed = this.#switchFlyHold = heldFor + dt;
+      if (elapsed < SWITCH_FLY_HOLD) return;
+      const roster = this.#roster;
+      const start = roster.indexOf(this.#followed);
+      for (let i = 1; i < roster.length; i++) {
+        const next = roster[(start + i) % roster.length];
+        if (next.life.brain.status !== "running") continue;
+        this.#follow(next.slot);
+        return;
+      }
     }
   }
 
@@ -4490,10 +4639,10 @@ export class Game implements Shell {
       const { life } = this;
       photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
     }
-    this.#projectRewardFly(camera, photo.hasPrint);
-    const { x, y, radius } = this.#rewardFly;
+    this.#projectRewardFly(camera, false);
+    const { x, y } = this.#rewardFly;
     const { width, height } = this.shape.design;
-    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height, radius);
+    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height);
   }
 
   #projectRewardFly(camera: THREE.PerspectiveCamera, reserve: boolean) {
@@ -4552,10 +4701,10 @@ export class Game implements Shell {
     b.name = this.remembered.get(followed.slot)?.name ?? "";
     const needs = this.#needs;
     needs.length = 0;
-    if (life.hunger.level >= HUNGRY) needs.push("need-hungry");
-    if (life.thirst.level >= THIRSTY) needs.push("need-thirsty");
+    if (life.hunger.level >= NOTABLE_NEEDS.hunger) needs.push("need-hungry");
+    if (life.thirst.level >= NOTABLE_NEEDS.thirst) needs.push("need-thirsty");
     const r = life.rhythm;
-    if (r && life.activity !== "sleeping" && r.pressure >= SLEEPY) needs.push("need-sleepy");
+    if (r && life.activity !== "sleeping" && r.pressure >= NOTABLE_NEEDS.pressure) needs.push("need-sleepy");
     b.needs = needs;
     const mates = this.#mates;
     mates.length = 0;
@@ -4566,6 +4715,7 @@ export class Game implements Shell {
       this.#mateSlots.push(c.slot);
     }
     b.companions = mates;
+    b.switchCue = !!this.glyphs && !this.ring.isOpen && !this.nameCard.isOpen && this.#hasReadyCompanion();
   }
 
   /** The regions glowing now, brightest first, as id:glow, for scripts to read the nervous system's state. */

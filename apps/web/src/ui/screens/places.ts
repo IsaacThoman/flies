@@ -1,4 +1,4 @@
-import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, Scrim, Sparkle, Surface, Target, TYPE, Widget, measure, press, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
+import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, RADIUS, Scrim, Sparkle, Surface, Target, TYPE, Widget, measure, press, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
 import type { Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -260,6 +260,7 @@ export class PlacesScreen implements Screen {
   readonly #host: PlacesHost;
   readonly #scrim: Scrim;
   readonly #sheet: Group;
+  readonly #header: Panel;
   readonly #heading: Card;
   readonly #back: IconBubble;
   readonly #goHome: Button;
@@ -301,9 +302,9 @@ export class PlacesScreen implements Screen {
     this.surface.root.visible = false;
     this.#scrim = kit.layer.add(new Scrim(0.035, 0.12, 0.20, 0.26), this.surface.content);
     this.#sheet = kit.layer.add(new Group(), this.surface.content);
+    this.#header = new Panel(this.surface, "places:header", { radius: RADIUS.control }, this.#sheet);
     this.#heading = kit.layer.card("places:heading", 120, 40, (g, w, h) => {
-      write(g, STRINGS.home.places, 1, h / 2 + 1, { size: TYPE.heading, color: "#1b3650", width: w - 2 });
-      write(g, STRINGS.home.places, 0, h / 2, { size: TYPE.heading, color: "#fafdff", width: w - 2 });
+      write(g, STRINGS.home.places, 0, h / 2, { size: TYPE.heading, width: w - 2 });
     }, this.#sheet);
     this.#heading.hittable = false;
     this.#back = new IconBubble(this.surface, "places:back", { icon: "back" }, this.#sheet);
@@ -355,6 +356,13 @@ export class PlacesScreen implements Screen {
     slideIn(this.#sheet, 0, 24);
   }
 
+  showPlace(id: PlaceId) {
+    const index = this.#cards.findIndex((card) => card.id === id);
+    if (index < 0) return;
+    this.#grid?.focusIndex(index);
+    if (!this.#cards[index].locked) this.#show(index);
+  }
+
   dispose() {
     this.#disposed = true;
     this.#preview.dispose();
@@ -392,9 +400,10 @@ export class PlacesScreen implements Screen {
     this.#shade.place(0, 0, frame.design.width, frame.design.height);
     this.#shadeTarget.place(0, 0, frame.design.width, frame.design.height);
     this.#sheet.place(x, y, w, h);
+    this.#header.place(0, -4, w, 46);
     this.#heading.place(56, 0, 120, 40);
     this.#back.place(8, 0, 40, 40);
-    this.#goHome.place(w - 114, 0, 108, 40);
+    this.#goHome.place(w - 114, 1, 108, 36);
     this.#grid.place(0, HEADER, w, Math.max(1, h - HEADER));
     if (this.#selected >= 0 || this.#closing) this.#layoutDetail();
     this.#revealPage();

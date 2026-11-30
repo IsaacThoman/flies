@@ -479,7 +479,11 @@ export class SaveProgress {
       }));
       const photoCandidates = state.photoCandidates && Object.fromEntries(Object.entries(state.photoCandidates)
         .map(([id, candidates]) => [id, candidates.map(([photo, stars]) => [photoId(photo), stars])]));
-      this.#stage(changes, "Notebook:main", { ...original, ...state, grants, photoCandidates, removedPhotos: state.removedPhotos?.map(photoId) });
+      const photoSelections = state.photoSelections && Object.fromEntries(Object.entries(state.photoSelections)
+        .map(([id, [photo, at]]) => [id, [photoId(photo), at]]));
+      this.#stage(changes, "Notebook:main", {
+        ...original, ...state, grants, photoCandidates, photoSelections, removedPhotos: state.removedPhotos?.map(photoId),
+      });
     }
     if (changes.length && !await this.#commit(changes)) imported = false;
     if (!imported || !this.synced) return false;

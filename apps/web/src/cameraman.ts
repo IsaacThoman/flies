@@ -256,9 +256,15 @@ export class Cameraman {
     this.#started = true;
   }
 
+  /** Settle straight onto a collision-aware follow shot for a single print. */
+  still(body: FlyBody, scene: SceneCamera) {
+    this.useScene(scene);
+    this.update(body, 0, true);
+  }
+
   /** Moves the camera on by `dt` seconds, framing the fly. */
-  update(body: FlyBody, dt: number) {
-    if (uiPreferences.reduceMotion) {
+  update(body: FlyBody, dt: number, still = false) {
+    if (!still && uiPreferences.reduceMotion) {
       // The scene can keep living with a stationary camera. Whole-place shots
       // already fit the space, including a fly that leaves the table.
       const { focus, whole } = this.#scene;
@@ -290,7 +296,7 @@ export class Cameraman {
       }
     }
     const table = this.launch === "wide" || (!this.title && this.style === "whole") ? 1 : 0;
-    const shot = this.shot;
+    const shot = still ? FOLLOW : this.shot;
     this.#orbit += (shot.orbit ?? 0) * dt;
     const airborne = body.mode === "airborne";
     const p = body.position;
