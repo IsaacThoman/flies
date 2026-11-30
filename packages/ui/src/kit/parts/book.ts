@@ -195,7 +195,7 @@ function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 |
   if (edge !== 0) {
     const x = edge < 0 ? w : 0;
     const shadow = g.createLinearGradient(x, 0, x + edge * SPACE.xl, 0);
-    shadow.addColorStop(0, "rgba(66, 50, 39, 0.25)");
+    shadow.addColorStop(0, "rgba(66, 50, 39, 0.22)");
     shadow.addColorStop(0.36, "rgba(66, 50, 39, 0.07)");
     shadow.addColorStop(1, "rgba(66, 50, 39, 0)");
     g.fillStyle = shadow;
@@ -242,8 +242,9 @@ export class BookSpread extends Widget {
     this.#rows = this.#wide ? 2 : 3;
     this.#columns = this.#wide ? this.#wideColumns : 2;
     this.#backing.radius = RADIUS.panel;
+    if (options.paperHeading) this.#backing.shadow = 0.5;
     this.layer.add(this.#backing, this.root);
-    this.#binding = options.paperHeading ? this.layer.add(new Scrim(0.39, 0.50, 0.57, 0.57), this.root) : null;
+    this.#binding = options.paperHeading ? this.layer.add(new Scrim(0.53, 0.65, 0.69, 0.42), this.root) : null;
     if (this.#binding) {
       this.#binding.radius = RADIUS.control;
       this.#binding.feather = 2;

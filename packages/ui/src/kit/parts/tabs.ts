@@ -55,7 +55,10 @@ class Tab extends Widget {
     const short = item.shortLabel;
     this.#shortLabel = short ? this.card("short", 1, 1, (g, w, h) =>
       write(g, short, w / 2, h / 2, { size: TYPE.min, width: w, align: "center" })) : null;
-    if (this.#shortLabel) this.#shortLabel.hittable = false;
+    if (this.#shortLabel) {
+      this.#shortLabel.hittable = false;
+      this.#shortLabel.visible = !this.#quiet;
+    }
     this.root.motion().dy.tune(MOTION.spring.response, MOTION.spring.damping);
   }
 
@@ -82,7 +85,7 @@ class Tab extends Widget {
       this.#shortLabel.place(2, h - 17, w - 4, 15);
     }
     const mark = Math.min(this.#quiet ? 34 : 2 * SPACE.sm, w * (this.#quiet ? 0.58 : 1 / 3));
-    const thickness = this.#quiet ? 3 : 2;
+    const thickness = this.#quiet ? 4 : 2;
     this.#underline.place((w - mark) / 2, h - (this.#shortLabel ? 1 : SPACE.xs) - thickness, mark, thickness).radius = thickness / 2;
     this.#target.place(0, 0, w, h);
     if (this.#labelsAbove && this.root.parent) {
@@ -99,7 +102,10 @@ class Tab extends Widget {
   }
   #showLabel() {
     const pointed = this.focused || this.hovered;
-    if (this.#quiet) this.#glass.visible = pointed || this.#chosen;
+    if (this.#quiet) {
+      this.#glass.visible = pointed;
+      if (this.#shortLabel) this.#shortLabel.visible = pointed || this.#chosen;
+    }
     this.#label.show(this.enabled && pointed && (!this.#hideSelectedLabel || !this.#chosen));
   }
 }

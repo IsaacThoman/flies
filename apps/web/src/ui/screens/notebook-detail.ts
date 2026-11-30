@@ -42,7 +42,7 @@ export class NotebookDetail {
     this.#sheet.originX = 0.5;
     const backing = kit.layer.add(new Glass(), this.#sheet);
     backing.radius = RADIUS.panel;
-    backing.shadow = 1.2;
+    backing.shadow = 0.62;
     this.#paper = kit.layer.card("notebook:detail", 1, 1, (g, w, h) => this.#paint(g, w, h), backing);
     this.#paper.hittable = false;
     this.#print = kit.layer.add(new Group(), this.#sheet);
@@ -52,10 +52,12 @@ export class NotebookDetail {
     this.#picture = kit.layer.sprite(kit.icon("entry-unseen"), this.#print);
     this.#stars = Array.from({ length: 3 }, () => kit.layer.sprite(kit.icon("star"), this.#sheet));
     this.#close = new Button(this.surface, "detail:close", { icon: "close" }, this.#sheet);
+    this.#close.glass.shadow = 0.5;
     this.#close.onActivate = close;
     this.#album = new Button(this.surface, "detail:album", {
       label: STRINGS.home.album, icon: "home-album", primary: true,
     }, this.#sheet);
+    this.#album.glass.shadow = 0.66;
     this.#album.onActivate = () => this.#openPhoto?.();
   }
 
