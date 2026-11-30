@@ -198,6 +198,7 @@ try {
   await clickAlbum(page);
   await waitFor(page, "journalShown>1");
   await page.keyboard.press("Enter");
+  await waitFor(page, "journalOpen~.,journalFocus=0");
   await openPicture(page, "photo");
   const attach = await canvasPoint(page, await targetOf(page, "attach"));
   await page.mouse.click(attach.x, attach.y);
