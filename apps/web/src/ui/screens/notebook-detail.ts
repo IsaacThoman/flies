@@ -1,16 +1,21 @@
-import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, drawIcon, paragraph, roundedRect, slideIn, write } from "@fly/ui";
+import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, drawIcon, measure, paragraph, roundedRect, slideIn, write } from "@fly/ui";
 import type { AtlasImage, Kit, KitPoint, IconId, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
+import type { NotebookEntry } from "../../notebook/catalog.ts";
+import type { Seal } from "../../notebook/notebook.ts";
+import { drawSealedEnvelope, sealDescription, sealIcon, sealMomentIcon } from "../seals.ts";
 import { safeRect } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
-import { notebookLayout } from "./notebook-model.ts";
+import { momentLabel, notebookLayout } from "./notebook-model.ts";
 
 export type Detail = {
   title: string;
   icon: IconId;
   silhouette?: boolean;
   stamp?: boolean;
+  seal?: Seal;
+  tryMoment?: (entry: NotebookEntry) => Detail["action"];
   note?: string;
   facts?: readonly string[];
   stars?: number;
@@ -81,7 +86,7 @@ export class NotebookDetail {
     return [
       detail.silhouette ? STRINGS.notebook.unseenSighting : detail.title,
       detail.stamp === undefined ? "" : detail.stamp ? STRINGS.notebook.earned : STRINGS.notebook.unearned,
-      detail.note,
+      detail.seal ? sealDescription(detail.seal) : detail.note,
       ...(detail.facts ?? []),
       detail.stars === undefined ? "" : STRINGS.album.score(detail.stars),
       ...(detail.slots?.map((done, i) => `${SLOT_NAMES[i]}: ${done ? STRINGS.notebook.earned : STRINGS.notebook.unearned}`) ?? []),
@@ -92,15 +97,14 @@ export class NotebookDetail {
     this.#detail = detail;
     this.#openPhoto = null;
     this.#album.root.visible = false;
-    this.#try.root.visible = !!detail.action;
-    this.#try.label = detail.action?.label ?? "";
+    this.#syncTry(detail);
     this.#picture.image = this.surface.kit.icon(detail.icon);
     this.#shadow.visible = this.#mat.visible = false;
     this.#picture.silhouette = !!detail.silhouette;
     if (detail.silhouette) this.#picture.tint(0.42, 0.35, 0.31);
     else this.#picture.tint(1, 1, 1);
     this.#picture.opacity = detail.silhouette ? 0.62 : 1;
-    this.#picture.visible = detail.stamp === undefined;
+    this.#picture.visible = detail.stamp === undefined && !detail.seal;
     if (this.#stamp) this.surface.drop(this.#stamp);
     this.#stamp = detail.stamp === undefined ? null : new StampEmblem(this.surface, "detail:stamp",
       { icon: detail.icon, earned: detail.stamp, focusable: false }, this.#print);
@@ -112,6 +116,22 @@ export class NotebookDetail {
     this.surface.focusOn(detail.action ? this.#try : this.#close);
     this.surface.showFocus(showFocus);
     slideIn(this.#sheet, 0, 36);
+  }
+
+  updateSeal(seal: Seal) {
+    const detail = this.#detail;
+    if (!detail?.seal || detail.seal.have === seal.have && detail.seal.moment === seal.moment) return;
+    detail.seal = seal;
+    this.#syncTry(detail);
+    this.layout(this.#frame);
+    this.#paper.invalidate();
+    if (!this.surface.focus.current?.focusable) this.surface.focusOn(this.#close);
+  }
+
+  #syncTry(detail: Detail) {
+    if (detail.seal) detail.action = detail.seal.moment && detail.tryMoment?.(detail.seal.moment);
+    this.#try.root.visible = !!detail.action;
+    this.#try.label = detail.action?.label ?? "";
   }
 
   picture(image: AtlasImage, openPhoto: () => void) {
@@ -148,8 +168,9 @@ export class NotebookDetail {
     const book = notebookLayout(frame);
     const print = !this.#detail || !!this.#detail.facts;
     const stamp = this.#detail?.stamp !== undefined;
-    const maxWidth = stamp ? 382 : book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
-    const maxHeight = stamp ? 246 : print ? (wide ? 308 : 465) : wide ? 198 : 256;
+    const seal = this.#detail?.seal;
+    const maxWidth = stamp || seal ? 382 : book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
+    const maxHeight = seal ? 253 : stamp ? 246 : print ? (wide ? 308 : 465) : wide ? 198 : 256;
     const w = Math.max(1, Math.min(maxWidth, safe.w - 24));
     const h = Math.max(1, Math.min(maxHeight, safe.h - 20));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
@@ -215,6 +236,27 @@ export class NotebookDetail {
       g.closePath();
       g.fillStyle = "#e2edf1";
       g.fill();
+    }
+    if (detail.seal) {
+      const { seal } = detail;
+      const words = STRINGS.seals;
+      const cx = w / 2;
+      const top = h < 240 ? 6 : 13;
+      const envelopeH = h < 240 ? 41 : 54;
+      drawSealedEnvelope(g, detail.icon, cx - 45, top, 90, envelopeH);
+      const titleY = top + envelopeH + 21;
+      paragraph(g, detail.title, cx, titleY, w - 24, { size: TYPE.emphasis, align: "center", lines: 2 });
+      if (seal.moment) {
+        const label = momentLabel(seal.moment);
+        const size = TYPE.min;
+        const lineW = measure(g, label, size) + 26;
+        write(g, `${words.opensWhen}:`, cx, titleY + 26, { size, align: "center", ink: "soft" });
+        sealIcon(g, sealMomentIcon(seal), cx - lineW / 2 + 10, titleY + 49, 21);
+        write(g, label, cx - lineW / 2 + 26, titleY + 49, { size });
+      }
+      write(g, seal.moment ? words.orAtCount(seal.count, seal.have) : words.atCount(seal.count, seal.have),
+        cx, titleY + (seal.moment ? 72 : 39), { size: TYPE.min, align: "center", ink: "soft", width: w - 24 });
+      return;
     }
     const stamp = detail.stamp !== undefined;
     const safe = safeRect(this.#frame);

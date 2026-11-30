@@ -4,10 +4,11 @@ import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import { CATALOG, ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Chapter, NotebookEntry } from "../../notebook/catalog.ts";
-import { sightedToday } from "../../notebook/notebook.ts";
+import { nextSeals, sightedToday } from "../../notebook/notebook.ts";
 import type { Grant, NotebookDocument, PictureRef } from "../../notebook/notebook.ts";
-import { PLACES } from "../../places/catalog.ts";
+import { PLACES, isPlaceId, placeInfo } from "../../places/catalog.ts";
 import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
+import { unlock } from "../unlock.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.notebook;
@@ -30,7 +31,10 @@ export function notebookLayout(frame: Frame) {
   // The TV's safe area is its title-safe area, already well in from the edge.
   const margin = frame === TV_FRAME ? 8 : frame.coarse ? 8 : 28;
   const side = !portrait;
-  const w = side ? sheetWidth(safe.w, margin, 660) : Math.max(1, Math.min(740, safe.w - 2 * margin));
+  const sheet = sheetWidth(safe.w, margin, 660);
+  // A short landscape needs both pages and a single row of chapter tabs to keep the paper usable.
+  const shortSpread = safe.h < 360 ? Math.min(490, safe.w - 2 * margin) : 0;
+  const w = side ? Math.max(sheet, shortSpread) : Math.max(1, Math.min(740, safe.w - 2 * margin));
   const wide = w >= 490;
   const header = safe.h < 365 ? 38 : 48;
   const h = portrait ? Math.max(1, sheetHeight(safe.h, margin, 520 + header) - header) : Math.max(1, Math.min(408, safe.h - 2 * margin - header));
@@ -71,6 +75,22 @@ export function entryIcon(entry: NotebookEntry): IconId {
   if (specific) return specific;
   if (entry.chapter === "Places") return `place-${entry.icon}` as IconId;
   return (entry.chapter === "Meals" ? MEAL_ICONS : ENTRY_ICONS)[entry.icon] ?? "entry-unseen";
+}
+
+export function momentLabel(entry: NotebookEntry): string {
+  const words = STRINGS.seals;
+  if (entry.chapter === "Meals") return words.eats(entry.name.toLowerCase());
+  if (entry.id.startsWith("place:")) {
+    const id = entry.id.slice(6);
+    if (isPlaceId(id)) return words.atPlace(placeInfo(id).to);
+  }
+  if (entry.id === "spot:windowsill") return words.onSeaGlass;
+  if (entry.id === "spot:greenhouse") return words.onTrowel;
+  return entry.name;
+}
+
+export function roadRows(doc: NotebookDocument) {
+  return nextSeals(doc, 3).map((seal) => ({ ...unlock(seal.id), seal }));
 }
 
 export function bookEntry(entry: NotebookEntry, grant: Grant | undefined, flyName: (id: string) => string): BookEntry {

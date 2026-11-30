@@ -6,7 +6,6 @@
 import { SCENT_DROPS } from "@fly/world";
 import type { ScentDropKind } from "@fly/world";
 import type { IconId } from "@fly/ui";
-import { UNLOCKS } from "../notebook/notebook.ts";
 
 export type LessonKind = "sweet" | "fright";
 export const LESSON_KINDS: readonly LessonKind[] = ["sweet", "fright"];
@@ -35,6 +34,5 @@ export const LESSON_SMELLS: readonly LessonSmell[] = (Object.keys(SCENT_DROPS) a
 
 export const lessonSmell = (smell: string) => LESSON_SMELLS.find((s) => s.smell === smell);
 
-/** Lessons need their scent drops, which the notebook unlocks at this many sightings. */
+/** Lessons need the scent drops unlocked in the Notebook. */
 export const LESSONS_UNLOCK = "scent-drops";
-export const LESSONS_SIGHTINGS = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;

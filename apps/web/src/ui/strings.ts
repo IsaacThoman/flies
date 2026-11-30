@@ -27,8 +27,6 @@ export const STRINGS = {
     fresh: "New",
     play: "Play",
     backToFly: "Back to your fly",
-    lessonsLocked: "Locked",
-    lessonsProgress: (seen: number, required: number) => `${seen} of ${required} sightings`,
     count: (seen: number) => `${seen} sightings`,
   },
   photo: {
@@ -140,7 +138,6 @@ export const STRINGS = {
     ball: "Ball",
     showValues: "Show values",
     hideValues: "Hide values",
-    opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
     waking: "Waking up",
     atHome: "Not at a table",
     /** A lesson's name, under its button while it has focus. */
@@ -177,10 +174,21 @@ export const STRINGS = {
     goHome: "Go home",
     makeHome: "Make home",
     travel: "Travel",
-    opensAt: "Opens at",
-    count: (count: number) => `${count} sightings`,
-    sightings: (count: number) => `Opens at ${count} sightings`,
+  },
+  seals: {
+    next: "Next",
     locked: "Locked",
+    opensWhen: "Opens when",
+    atCount: (count: number, have: number) => `At ${count} sightings · ${have} now`,
+    orAtCount: (count: number, have: number) => `or at ${count} sightings · ${have} now`,
+    progress: (have: number, count: number) => `${have} of ${count} sightings`,
+    description: (moment: string, count: number, have: number) => moment
+      ? `Locked. Opens when: ${moment}, or at ${count} sightings. ${have} now.`
+      : `Locked. Opens at ${count} sightings. ${have} now.`,
+    eats: (meal: string) => `Eats ${meal}`,
+    atPlace: (place: string) => `At ${place}`,
+    onSeaGlass: "On the sea glass",
+    onTrowel: "On the trowel",
   },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },
   needs: { hungry: "Hungry", thirsty: "Thirsty", crop: "Full crop", sleepy: "Sleepy", awake: "Awake", asleep: "Asleep" },

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { MenuAccess } from "../src/accessibility/model.ts";
 import { frameFor, TV_FRAME } from "../src/display.ts";
 import type { Game } from "../src/game.ts";
-import { LESSON_SMELLS } from "../src/lessons/catalog.ts";
+import { LESSON_SMELLS, LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
+import { Notebook, UNLOCKS } from "../src/notebook/notebook.ts";
 import type { LessonRun } from "../src/lessons/run.ts";
 import type { SmellMemoryReading } from "../src/smell-memory.ts";
 import { lessonsLayout, lessonsState } from "../src/ui/screens/lessons-model.ts";
@@ -17,6 +18,8 @@ import { Objective } from "../src/lessons/objective.ts";
 import { Surface } from "@fly/ui";
 import { kitRig } from "./shell-rig.ts";
 
+const lessonCount = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
+
 test("smell memory percentages keep small readings visible", () => {
   assert.equal(smellPercent(null), "—");
   assert.equal(smellPercent(0), "0%");
@@ -29,10 +32,15 @@ test("smell memory percentages keep small readings visible", () => {
 });
 
 test("lessons require both the notebook unlock and a ready brain at home", () => {
-  assert.deepEqual(lessonsState(false, "ready"), { locked: "8", ready: "ready", canStart: false });
-  assert.deepEqual(lessonsState(true, "brain"), { locked: "", ready: "brain", canStart: false });
-  assert.deepEqual(lessonsState(true, "table"), { locked: "", ready: "table", canStart: false });
-  assert.deepEqual(lessonsState(true, "ready"), { locked: "", ready: "ready", canStart: true });
+  const { state } = new Notebook(null, "seed");
+  const locked = lessonsState(state, "ready");
+  assert.equal(locked.seal?.count, lessonCount);
+  assert.equal(locked.seal.moment?.id, "place:kitchen");
+  assert.equal(locked.canStart, false);
+  const open = { ...state, unlocks: [...state.unlocks, LESSONS_UNLOCK] };
+  for (const ready of ["brain", "table", "ready"] as const) {
+    assert.deepEqual(lessonsState(open, ready), { seal: undefined, ready, canStart: ready === "ready" });
+  }
 });
 
 test("the lessons sheet leaves room for the fly on TV, tablet and phone", () => {
@@ -64,13 +72,14 @@ test("the lessons sheet preserves readings through gates and activates the selec
   const { kit, step, tap } = kitRig();
   const [first, second] = LESSON_SMELLS;
   const shell = { shape: TV_FRAME, back() {} } as unknown as Shell;
-  let unlocked = false;
+  const notebook = new Notebook(null, "seed");
+  notebook.grant("meal:sugar", 1, "fly", "picnic");
   let readiness: ReturnType<LessonsHost["lessonReady"]> = "brain";
   let readings: readonly SmellMemoryReading[] | null = null;
   const met = [second.smell];
   const calls: string[] = [];
   const screen = new LessonsScreen(shell, kit, {
-    notebook: { isUnlocked: () => unlocked, count: 5, revision: 3 },
+    notebook,
     smellMemory: () => readings,
     metSmells: () => met,
     lessonReady: () => readiness,
@@ -89,10 +98,10 @@ test("the lessons sheet preserves readings through gates and activates the selec
     nameCard: { isOpen: false }, screen: "lessons", screens: { lessons: screen, online: { view: "" } }, brain: { status: "running" }, accessInput() {}, menuChanged() {},
   } as unknown as Game);
   assert.equal(d.lessonsFocus, "today");
-  assert.equal(d.lessonsLocked, "8");
+  assert.equal(d.lessonsLocked, String(lessonCount));
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:—/—,`));
   assert.equal(access.read().name, "Lessons");
-  assert.match(access.read().body ?? "", /Opens at 8 sightings\. 5\/8/);
+  assert.equal(access.read().body, `Locked. Opens when: At the kitchen counter, or at ${lessonCount} sightings. 1 now.`);
   const locked = access.read().items.map(({ id }) => id);
   assert.ok(locked.includes("back"));
   access.send({ id: "today", action: "activate" });
@@ -101,7 +110,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.ok(!locked.some((id) => lessonIds.includes(id)), `no lesson can be chosen while locked: ${locked}`);
 
   readings = [{ smell: first.smell, kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.004, fright: 0.31 }];
-  unlocked = true;
+  notebook.unlock(LESSONS_UNLOCK);
   tick();
   assert.equal(d.lessonsLocked, "");
   assert.equal(d.lessonsReady, "brain");

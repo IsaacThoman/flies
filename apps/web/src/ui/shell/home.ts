@@ -10,13 +10,15 @@ import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import type { Entry, Journal } from "../../journal/store.ts";
-import { LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import { LESSONS_UNLOCK } from "../../lessons/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
-import type { Notebook } from "../../notebook/notebook.ts";
+import { sealOf } from "../../notebook/notebook.ts";
+import type { Notebook, Seal } from "../../notebook/notebook.ts";
 import { PLACES, placeInfo } from "../../places/catalog.ts";
 import type { PlaceId } from "../../places/catalog.ts";
 import { read, write as save } from "../../settings.ts";
 import type { Storage } from "../../settings.ts";
+import { sealDescription, sealProgress } from "../seals.ts";
 import { dailyRows, entryIcon } from "../screens/notebook-model.ts";
 import { homeIcon, homePrint, homeRibbon, homeSeal } from "./home-previews.ts";
 import type { BadgeState } from "./hud.ts";
@@ -116,6 +118,7 @@ export class HomeScreen extends KitScreen {
   #notebook: Notebook | null = null;
   #revision = -1;
   #count = 0;
+  #lessonSeal?: Seal;
   /** The sightings that count towards the lessons opening (not the quiet ones every fly gives by itself). */
   #locked = true;
   #placesValue = "";
@@ -309,8 +312,8 @@ export class HomeScreen extends KitScreen {
   #paintTile(g: CanvasRenderingContext2D, w: number, h: number, id: HomeTileId) {
     const icon = TILES.find((tile) => tile.id === id)!.icon;
     const size = Math.min(w - 11, h * 0.74);
-    if (id === "lessons" && this.#locked) {
-      homeSeal(g, w, h, `${Math.min(this.#count, LESSONS_SIGHTINGS)}/${LESSONS_SIGHTINGS}`);
+    if (id === "lessons" && this.#lessonSeal) {
+      homeSeal(g, w, h, this.#lessonSeal);
     } else if (id === "album" && this.#print) {
       homePrint(g, this.#print, w, h);
     } else if (id === "places" && this.#postcard && this.#place) {
@@ -362,6 +365,7 @@ export class HomeScreen extends KitScreen {
       const countChanged = this.#count !== notebook.count;
       this.#count = notebook.count;
       this.#locked = locked;
+      this.#lessonSeal = sealOf(notebook.state, LESSONS_UNLOCK);
       this.#placesValue = PLACES.filter(({ id }) => id !== "picnic" && notebook.isUnlocked(id)).map(({ id }) => id).join(",");
       this.tile("notebook").semantic = { name: STRINGS.home.notebook, value: WORDS.count(this.#count), description: this.#ribbons.has("notebook") ? WORDS.fresh : undefined };
       const previous = this.#rows;
@@ -386,7 +390,10 @@ export class HomeScreen extends KitScreen {
       if (dayChanged) this.#dailyHeading.invalidate();
       if (dayChanged || countChanged) this.#previews.get("notebook")?.invalidate();
       if (countChanged || lockChanged || ownerChanged) this.#previews.get("lessons")?.invalidate();
-      this.tile("lessons").semantic = locked ? { name: STRINGS.home.lessons, description: WORDS.lessonsLocked, value: WORDS.lessonsProgress(Math.min(this.#count, LESSONS_SIGHTINGS), LESSONS_SIGHTINGS) } : undefined;
+      const lessonSeal = this.#lessonSeal;
+      this.tile("lessons").semantic = lessonSeal ? {
+        name: STRINGS.home.lessons, description: sealDescription(lessonSeal), value: sealProgress(lessonSeal),
+      } : undefined;
       if (opened) this.tile("lessons").glow();
       this.shell.menuChanged?.();
     }

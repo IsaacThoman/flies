@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Card, Glass, HitMap, ICON_IDS, MOTION, Sprite, Target, SIZE } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
+import { LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
 import { Notebook, UNLOCKS } from "../src/notebook/notebook.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
@@ -294,8 +295,9 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     assert.deepEqual(home.surface.describe().map(({ id }) => id), [...Object.keys(targets), "play"]);
     const locked = home.tile("lessons").describe();
     assert.equal(locked?.name, "Lessons");
-    assert.equal(locked?.description, "Locked");
-    assert.equal(locked?.value, "0 of 8 sightings");
+    const count = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
+    assert.equal(locked?.description, `Locked. Opens when: At the kitchen counter, or at ${count} sightings. 0 now.`);
+    assert.equal(locked?.value, `0 of ${count} sightings`);
     home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);
     if (id === "settings") {

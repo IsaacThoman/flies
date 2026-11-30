@@ -4,13 +4,15 @@ import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
-import { observationSlots, SIGHTINGS } from "../../notebook/notebook.ts";
+import { observationSlots, sealOf, SIGHTINGS } from "../../notebook/notebook.ts";
 import type { Notebook, PictureRef } from "../../notebook/notebook.ts";
 import { placeInfo } from "../../places/catalog.ts";
 import { STRINGS } from "../strings.ts";
 import { NotebookDetail } from "./notebook-detail.ts";
-import { CHAPTER_ENTRIES, NOTEBOOK_TABS, bookEntry, dailyRows, entryIcon, entryPictures, notebookDate, notebookLayout, notebookStamps } from "./notebook-model.ts";
+import { CHAPTER_ENTRIES, NOTEBOOK_TABS, bookEntry, dailyRows, entryIcon, entryPictures, notebookDate, notebookLayout, notebookStamps, roadRows } from "./notebook-model.ts";
 import type { Stamp } from "./notebook-model.ts";
+import { ROAD_STEP, RoadRow } from "./notebook-road.ts";
+import type { RoadItem } from "./notebook-road.ts";
 import type { Point, Screen, ScreenId } from "./types.ts";
 
 const WORDS = STRINGS.notebook;
@@ -132,11 +134,14 @@ export class NotebookScreen implements Screen {
   readonly #today: Group;
   readonly #stampsTitle: Card;
   readonly #emptyToday: Card;
+  readonly #nextTitle: Card;
+  readonly #road: RoadRow[];
   #stamps: Grid;
   #stampRows = 0;
   readonly #back: IconBubble;
   readonly #album: Button;
   readonly #daily: ListRow[] = [];
+  readonly #dailyCompact: Button[] = [];
   readonly #memory = new Map<number, ChapterFocus>();
   readonly #pictures = new Map<string, Loaded | null>();
   #notebook: Notebook | null = null;
@@ -187,7 +192,6 @@ export class NotebookScreen implements Screen {
     this.#today = kit.layer.add(new Group(), this.#book.paper);
     this.#stampsTitle = this.#heading("stamps", WORDS.stamps);
     this.#emptyToday = this.#heading("empty", WORDS.emptyToday, TYPE.min);
-    this.#stamps = this.#makeStamps(2);
     this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album, labelSize: TYPE.caption }, this.#sheet);
     this.#album.semantic = { name: STRINGS.home.album };
     this.#album.onActivate = () => host.openAlbum();
@@ -196,7 +200,19 @@ export class NotebookScreen implements Screen {
       row.group = "daily";
       row.onActivate = () => this.#showEntry(this.#rows[i]?.entry);
       this.#daily.push(row);
+      const compact = new Button(this.surface, `today:compact:${i}`, { icon: "entry-unseen", iconSize: 24, labelSize: TYPE.min }, this.#today);
+      compact.group = "daily";
+      compact.onActivate = row.onActivate;
+      this.#dailyCompact.push(compact);
     }
+    this.#nextTitle = this.#heading("next", STRINGS.seals.next);
+    this.#road = Array.from({ length: 3 }, (_, i) => {
+      const row = new RoadRow(this.surface, this.#today, i);
+      row.group = "next";
+      row.onActivate = () => { if (row.item) this.#showSeal(row.item); };
+      return row;
+    });
+    this.#stamps = this.#makeStamps(2);
     this.#detail = new NotebookDetail(kit, host.shape, () => this.closeDetail());
   }
 
@@ -205,7 +221,7 @@ export class NotebookScreen implements Screen {
   get accessBody() {
     if (this.#detail.open) return this.#detail.accessBody;
     const sections = this.#tab === 0
-      ? [WORDS.sightings, this.#rows.length ? "" : WORDS.emptyToday, WORDS.stamps]
+      ? [WORDS.sightings, this.#rows.length ? "" : WORDS.emptyToday, this.#nextTitle.visible ? STRINGS.seals.next : "", WORDS.stamps]
       : [NOTEBOOK_TABS[this.#tab].label];
     return [this.#totalLabel, ...sections].filter(Boolean).join(". ");
   }
@@ -360,10 +376,19 @@ export class NotebookScreen implements Screen {
     const { w, h } = this.#book.paper;
     const wide = this.#layout.wide || w >= h * 1.45 && w >= 360;
     const half = wide ? w / 2 : w;
-    const rowH = wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? 36 : 44;
-    const step = rowH + (h < 260 ? 4 : 6);
-    const titleH = h < 260 ? 22 : 29;
-    const stampY = wide ? 0 : 3 * step + 6;
+    const rowH = h < 310 || !wide ? 36 : 44;
+    const step = rowH + (h < 260 ? 2 : 6);
+    const titleH = h < 260 ? 20 : 29;
+    const compact = wide && this.#layout.side && h < 182;
+    const dailyEnd = this.#rows.length
+      ? rowH + (compact ? 0 : (this.#rows.length - 1) * step)
+      : rowH + 8;
+    const nextY = dailyEnd + 2;
+    const rowLimit = Math.floor((h - nextY - titleH - (wide ? 2 : 126)) / ROAD_STEP);
+    const shown = Math.max(0, Math.min(rowLimit, this.#road.filter((row) => row.item).length));
+    this.#nextTitle.visible = shown > 0;
+    const nextEnd = shown ? nextY + titleH + shown * ROAD_STEP : dailyEnd;
+    const stampY = wide ? 0 : nextEnd + 6;
     const stampX = wide ? half + 10 : 0;
     const stampTop = stampY + (wide ? 0 : titleH);
     const available = h - stampTop - (wide ? 26 : 38);
@@ -382,7 +407,24 @@ export class NotebookScreen implements Screen {
     place(this.#stampsTitle, stampX + 16, stampY - (wide ? titleH : 0), half - 40, titleH);
     place(this.#emptyToday, 16, 8, half - 32, rowH);
     for (let i = 0; i < this.#daily.length; i++) {
-      this.#daily[i].place(16, i * step, half - 32, rowH);
+      const row = this.#daily[i];
+      const button = this.#dailyCompact[i];
+      row.root.visible = !!this.#rows[i] && !compact;
+      button.root.visible = !!this.#rows[i] && compact;
+      if (row.root.visible) row.place(16, i * step, half - 32, rowH);
+      if (button.root.visible) {
+        const width = (half - 44) / 3;
+        button.place(16 + i * (width + 6), 0, width, rowH);
+      }
+      const current = this.surface.focus.current;
+      if (compact && current === row && button.focusable) this.surface.focusOn(button);
+      if (!compact && current === button && row.focusable) this.surface.focusOn(row);
+    }
+    place(this.#nextTitle, 16, nextY, half - 32, titleH);
+    for (let i = 0; i < this.#road.length; i++) {
+      const row = this.#road[i];
+      row.root.visible = i < shown;
+      if (row.root.visible) row.place(16, nextY + titleH + i * ROAD_STEP, half - 32, ROAD_STEP);
     }
     const stampH = Math.min(rows * step + 15, Math.max(52, available));
     this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
@@ -435,15 +477,38 @@ export class NotebookScreen implements Screen {
     for (let i = 0; i < this.#daily.length; i++) {
       const row = this.#daily[i];
       const today = this.#rows[i];
-      row.root.visible = !!today;
       if (!today) continue;
+      const icon = entryIcon(today.entry);
+      const value = today.checked ? "✓" : "";
+      const semantic = {
+        name: today.entry.name, value: today.checked ? WORDS.seen : WORDS.unseenSighting,
+        description: today.checked ? undefined : today.entry.hint,
+      };
       row.label = today.entry.name;
-      row.value = today.checked ? "✓" : "";
-      row.semantic = { value: today.checked ? WORDS.seen : WORDS.unseenSighting, description: today.checked ? undefined : today.entry.hint };
-      row.icon = entryIcon(today.entry);
+      row.value = value;
+      row.semantic = semantic;
+      row.icon = icon;
+      const button = this.#dailyCompact[i];
+      button.label = value;
+      button.icon = icon;
+      button.semantic = semantic;
     }
     const stamps = notebookStamps(notebook.state);
     for (let i = 0; i < stamps.length; i++) (this.#stamps.cells[i] as StampRow).stamp = stamps[i];
+    const road = roadRows(notebook.state);
+    for (let i = 0; i < this.#road.length; i++) this.#road[i].item = road[i];
+    if (this.#tab === 0 && this.#book.paper.w > 0) {
+      const focus = this.surface.focus.current;
+      this.#layoutToday();
+      if (focus instanceof RoadRow && !focus.focusable) {
+        this.surface.focusOn(this.#road.find((row) => row.focusable) ?? this.#book.tabs.widgets[0]);
+      }
+    }
+    if (this.#detailKey === "locked") {
+      const seal = sealOf(notebook.state, this.#detailId);
+      if (!seal) this.closeDetail();
+      else this.#detail.updateSeal(seal);
+    }
     this.#setEntries();
     this.#loadPage();
   }
@@ -557,6 +622,16 @@ export class NotebookScreen implements Screen {
   #detailPicture(id: string) {
     const loaded = this.#kept(id);
     if (loaded) this.#detail.picture(loaded.card.image, () => this.#host.openAlbum(loaded.picture.entry.id, loaded.picture));
+  }
+
+  #showSeal({ name, icon, seal }: RoadItem) {
+    this.#detailId = seal.id;
+    this.#detailKey = "locked";
+    if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
+    this.#detail.show({
+      title: name, icon, seal, tryMoment: (entry) => this.#host.notebookTry?.(entry),
+    }, this.surface.showingFocus);
+    this.surface.showFocus(false);
   }
 
   #showStamp(stamp: Stamp) {

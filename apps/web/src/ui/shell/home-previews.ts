@@ -1,5 +1,7 @@
 import { TYPE, drawIcon, roundedRect, write } from "@fly/ui";
 import type { IconId } from "@fly/ui";
+import type { Seal } from "../../notebook/notebook.ts";
+import { drawSealCount, drawSealedEnvelope, sealMomentIcon } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
 
 export function homeIcon(g: CanvasRenderingContext2D, id: IconId, x: number, y: number, size: number) {
@@ -24,31 +26,9 @@ export function homePrint(g: CanvasRenderingContext2D, image: HTMLImageElement, 
   if (caption) write(g, caption, w / 2, h - 9, { size: TYPE.min, align: "center", width });
 }
 
-export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, progress: string) {
-  const x = 5;
-  const y = 5;
-  const width = w - 2 * x;
-  const height = h - 2 * y;
-  const paper = g.createLinearGradient(0, y, 0, h);
-  paper.addColorStop(0, "#fff7df");
-  paper.addColorStop(1, "#e7c99c");
-  roundedRect(g, x, y, width, height, 8);
-  g.fillStyle = paper;
-  g.fill();
-  g.save();
-  g.clip();
-  g.beginPath();
-  g.moveTo(x, y);
-  g.lineTo(w / 2, y + height * 0.58);
-  g.lineTo(w - x, y);
-  g.closePath();
-  g.fillStyle = "#fff8e5";
-  g.fill();
-  g.strokeStyle = "#d5b58d";
-  g.stroke();
-  g.restore();
-  homeIcon(g, "lock", w / 2 - 12, h / 2 - 17, 24);
-  write(g, progress, w / 2, h - 14, { size: TYPE.min, align: "center", width });
+export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
+  drawSealedEnvelope(g, sealMomentIcon(seal), 6, 2, w - 12, h - 21);
+  drawSealCount(g, seal, w / 2, h - 10);
 }
 
 export function homeRibbon(g: CanvasRenderingContext2D, w: number) {
