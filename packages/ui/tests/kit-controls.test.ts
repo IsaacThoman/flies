@@ -199,8 +199,8 @@ test("tabs remember selection when returning from the grid and page edges keep l
   settle();
   part(...centre(grid.cells[4]), grid.cells[4].id);
   part(438, 150, grid.id);
-  part(423, 238, grid.id, 1);
-  tap(423, 238);
+  part(458, 238, grid.id, 1);
+  tap(458, 238);
   assert.equal(grid.page, 2);
   assert.equal(surface.focus.current, grid.cells[8]);
   settle();

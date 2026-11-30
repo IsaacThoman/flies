@@ -47,6 +47,7 @@ export class Dialog {
     this.#panel.motion();
     layer.add(this.#glass, this.#panel);
     this.#glass.radius = RADIUS.sheet;
+    this.#glass.solid = true;
     this.#icon = layer.sprite(kit.icon("chevron-down"), this.#panel);
     this.#icon.visible = false;
     this.#card = layer.card(`${owner}:dialog:text`, 1, 1, (g, w, h) => {
@@ -78,6 +79,8 @@ export class Dialog {
       m.opacity.snap(0);
     }
     this.#closing = 0;
+    // Over everything, whatever was added after it.
+    this.#surface.kit.layer.raise(this.root);
     this.root.visible = true;
     m.dy.tune(MOTION.rise, MOTION.spring.damping).to(0);
     m.opacity.tune(MOTION.fade).to(1);

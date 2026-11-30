@@ -345,6 +345,8 @@ export const GLASS_PAD = 14;
 export class Glass extends Quad {
   shadow = 1;
   jelly = false;
+  /** Nearly opaque, for a card read over a busy world (a dialog). */
+  solid = false;
 
   constructor() {
     super(QuadKind.glass);
@@ -353,7 +355,7 @@ export class Glass extends Quad {
   }
 
   override get style() {
-    return this.jelly ? 1 : 0;
+    return this.jelly ? 1 : this.solid ? 2 : 0;
   }
 
   override get pad() {

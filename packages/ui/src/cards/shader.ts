@@ -140,10 +140,12 @@ vec4 ring(vec2 p, vec2 hb, float r, float aa) {
 
 // Frosted white glass, calm so the world stays the colour (style 0), or the
 // primary action's aqua jelly (style 1): a body lighter at the top, a soft
-// gloss over its upper half, a thin rim and a bright inner edge.
+// gloss over its upper half, a thin rim and a bright inner edge; style 2 is the
+// frosted glass nearly opaque, for a card read over the world.
 vec4 glass(vec2 p, vec2 hb, float r, float aa) {
   vec3 tint = vColor.rgb / max(vColor.a, 1e-4);
-  bool jelly = vFx.z > 0.5;
+  bool jelly = vFx.z > 0.5 && vFx.z < 1.5;
+  bool solid = vFx.z > 1.5;
   float d = box(p, hb, r);
   float t = clamp((p.y + hb.y) / max(1.0, 2.0 * hb.y), 0.0, 1.0);
   // The shadow: soft, a little below, under the body.
@@ -153,7 +155,7 @@ vec4 glass(vec2 p, vec2 hb, float r, float aa) {
   vec3 bottom = jelly ? tint * vec3(0.72, 0.86, 0.94) : tint * vec3(0.93, 0.97, 0.995);
   vec3 body = t < 0.5 ? mix(top, tint, t * 2.0) : mix(tint, bottom, t * 2.0 - 1.0);
   float fill = inside(d, aa);
-  c = over(c, pm(body, (jelly ? 0.97 : 0.86) * fill));
+  c = over(c, pm(body, (jelly || solid ? 0.97 : 0.86) * fill));
   float gh = hb.y * 0.44;
   float dg = box(p - vec2(0.0, -hb.y + 2.5 + gh), vec2(hb.x - 2.5, gh), max(0.0, r - 2.5));
   float gt = clamp((p.y + hb.y - 2.5) / max(1.0, 2.0 * gh), 0.0, 1.0);

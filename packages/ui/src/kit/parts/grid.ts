@@ -189,6 +189,7 @@ export class Grid extends Widget {
     this.#viewport.place(0, 0, w, bodyHeight);
     this.#background.place(0, 0, w, bodyHeight);
     this.#dots.place(0, bodyHeight, w, dotsHeight);
+    this.#dots.visible = this.pages > 1;
     for (let p = 0; p < this.pages; p++) {
       const page = this.#pages[p];
       page.root.place(p * this.#stride, 0, this.#stride, bodyHeight);
@@ -207,8 +208,9 @@ export class Grid extends Widget {
     }
     const d = Math.min(SIZE.target, w / 5, bodyHeight / 3);
     const y = (bodyHeight - d) / 2;
-    this.#previous.bubble.place(0, y, d, d);
-    this.#next.bubble.place(w - d, y, d, d);
+    // Just outside its sides, clear of the cells (a pointer's way to turn the page; the remote turns it at the edge).
+    this.#previous.bubble.place(-d - SPACE.xs, y, d, d);
+    this.#next.bubble.place(w + SPACE.xs, y, d, d);
     this.#previous.hit.place(0, 0, d, d);
     this.#next.hit.place(0, 0, d, d);
     this.#strip.dx = this.#strip.motion().dx.snap(-this.#page * this.#stride).value;

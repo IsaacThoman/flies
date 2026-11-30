@@ -1,180 +1,538 @@
-// The UI layer's primitives on show, for developers and reviewers only
-// (`?ui=gallery`; nothing in the game leads here): a dimming scrim, a glass
-// panel sliding in with tiles popping up in it, each with an icon sprite, the
-// soap-bubble ring gliding between them, a toast coming and going, a
-// spinning icon, a strip of icons scrolling through a clip, and one card
-// whose content changes every second (its rectangle alone is uploaded). It
-// lays itself out again for any screen, so scripts/play.ts can capture it as
-// a TV, a phone either way up and a tablet. Over the living game; the legacy
-// overlay is hidden while it shows.
-
-import { FocusRing, Glass, Group, INK, Scrim, glassPanel, popIn, slideIn, slideOut, text } from "@fly/ui";
-import type { Card, Sprite, UiLayer } from "@fly/ui";
+import {
+  BookSpread, Button, Carousel, CHAPTER_COLOR, COLOR, CounterChip, Dialog, drawIcon, Gauge, GLASS, Grid, Group, ICON_GROUPS,
+  IconBubble, Kit, ListRow, Panel, PrintDrop, SIZE, SPACE, StampEmblem, StarRow, Stepper, Surface, Tabs, Tile,
+  Toast, Toggle, Tooltip, Slider, slideIn,
+} from "@fly/ui";
+import type { AtlasImage, BookEntry, Box, ButtonOptions, IconId, KitPoint, TabItem, ToastOptions, UiLayer, Widget } from "@fly/ui";
 import type { Display } from "../display.ts";
-import type { Icons } from "./icons.ts";
+import type { Gesture, Press } from "../input.ts";
+import { pageCanvas } from "./cards.ts";
+import { STRINGS } from "./strings.ts";
 
-const LABELS = ["Feed", "Finger", "Feather", "Blow", "Ball", "Build", "Sky", "Photo"];
-const ICONS = ["feed", "finger", "feather", "blow", "swoop", "build", "sky", "photo"] as const;
-const GAP = 12;
-const EDGE = 16;
-/** Seconds the ring stays on each tile, and between the toast's comings and goings and the panel's. */
-const FOCUS_EVERY = 0.9;
-const TOAST_EVERY = 2.5;
-const PANEL_EVERY = 7;
+const WORDS = STRINGS.gallery;
+const TABS: readonly TabItem[] = [
+  { id: "buttons", icon: "remote-click", label: WORDS.buttons },
+  { id: "rows", icon: "settings-controls", label: WORDS.rows },
+  { id: "grid", icon: "slot-build", label: WORDS.grid },
+  { id: "book", icon: "home-notebook", label: STRINGS.home.notebook },
+  { id: "rewards", icon: "star", label: WORDS.rewards },
+  { id: "icons", icon: "sparkle", label: WORDS.icons },
+];
+const CHAPTERS: TabItem[] = (["meals", "feet", "air", "resting", "places"] as const).map((id) => ({
+  id, icon: `chapter-${id}`, label: STRINGS.chapters[id], color: CHAPTER_COLOR[id],
+}));
+const FOODS = (Object.keys(STRINGS.food) as (keyof typeof STRINGS.food)[]).map((id) => ({
+  id, icon: `food-${id}` as const, label: STRINGS.food[id],
+}));
+const PALETTE = [...FOODS.map(({ icon }) => icon), ...Object.values(ICON_GROUPS).flat().filter((id) => id.startsWith("piece-"))];
+const ICONS = Object.values(ICON_GROUPS).flat();
+const WELCOME: ToastOptions = { icon: "clock-away", icons: ["need-hungry", "need-sleepy"] };
+const NEEDS = [
+  ["need-hungry", COLOR.hunger, 0.72],
+  ["need-thirsty", COLOR.thirst, 0.42],
+  ["need-crop", COLOR.crop, 0.59],
+  ["need-sleepy", COLOR.sleep, 0.83],
+] as const;
+const OWNER = "gallery";
+const MODAL = "gallery-dialog";
+const HEADER = SIZE.pill + SIZE.labelPill + 2 * SPACE.sm;
+
+type Page = {
+  root: Group;
+  layout(w: number, h: number): void;
+  enter?(): void;
+  update?(dt: number): void;
+};
 
 export class Gallery {
-  readonly #ui: UiLayer;
   readonly #display: Display;
   readonly #canvas: HTMLCanvasElement;
-  readonly #scrim = new Scrim(0.02, 0.08, 0.18, 0.35);
-  readonly #panel = new Group();
-  readonly #glass = new Glass();
-  readonly #title: Card;
-  readonly #tiles: Card[] = [];
-  readonly #icons: Sprite[] = [];
-  readonly #ring = new FocusRing();
-  readonly #toast: Card;
-  readonly #counter: Card;
-  readonly #spinner: Sprite;
-  readonly #strip = new Group();
-  readonly #stripIcons: Sprite[] = [];
+  readonly #surface: Surface;
+  readonly #tabs: Tabs;
+  readonly #dialog: Dialog;
+  readonly #tooltip: Tooltip;
+  readonly #pages: (Page | undefined)[] = [];
+  readonly #point: KitPoint = { type: "leave", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
+  readonly #box: Box = { x: 0, y: 0, w: 0, h: 0 };
+  #pointerTarget = "";
+  #tipTarget: Widget | null = null;
+  #downX = 0;
+  #downY = 0;
   #version = -1;
-  #focus = 0;
-  #clock = 0;
-  #nextFocus = FOCUS_EVERY;
-  #nextToast = 0.6;
-  #toastIn = false;
-  #nextPanel = PANEL_EVERY;
-  #seconds = 0;
+  #width = 0;
+  #bodyHeight = 0;
+  #page = 0;
 
-  constructor(ui: UiLayer, icons: Icons, display: Display, canvas: HTMLCanvasElement) {
-    this.#ui = ui;
+  constructor(ui: UiLayer, display: Display, canvas: HTMLCanvasElement, pointing: boolean) {
     this.#display = display;
     this.#canvas = canvas;
     ui.legacy.visible = false;
-    ui.add(this.#scrim);
-    ui.add(this.#panel);
-    ui.add(this.#glass, this.#panel);
-    this.#title = ui.card("gallery:title", 200, 40, (g, w, h) => text(g, "Cards", w / 2, h * 0.72, { size: 26, align: "center", color: INK }), this.#panel);
-    this.#title.owner = "gallery";
-    for (let i = 0; i < LABELS.length; i++) {
-      const label = LABELS[i];
-      const tile = ui.card(`gallery:tile${i}`, 92, 92, (g, w, h, hits) => {
-        glassPanel(g, 2, 2, w - 4, h - 4, 18, { shadow: false });
-        text(g, label, w / 2, h - 12, { size: Math.round(h * 0.17), align: "center" });
-        hits.add("tile", 0, 0, w, h, i);
-      }, this.#panel);
-      tile.owner = "gallery";
-      this.#tiles.push(tile);
-      this.#icons.push(ui.sprite(icons.get(ICONS[i])!, tile));
+    ui.hitsEnabled = pointing;
+    const kit = new GalleryKit(ui, pageCanvas);
+    this.#surface = new Surface(kit, OWNER);
+    this.#tabs = new Tabs(this.#surface, "page", { tabs: TABS, selected: 0, followFocus: true });
+    for (const tab of this.#tabs.widgets) tab.ringInset = 5;
+    this.#tabs.onChange = (index) => this.#show(index);
+    this.#tooltip = new Tooltip(this.#surface, "gallery");
+    this.#dialog = new Dialog(kit, MODAL);
+    this.#pages[0] = this.#buttons(this.#newRoot());
+    this.#surface.focusOn(this.#tabs.widgets[0]);
+    this.#surface.showFocus(true);
+  }
+
+  get modalOpen() { return this.#dialog.isOpen; }
+
+  input(presses: readonly Press[], gestures: readonly Gesture[] | undefined) {
+    if (this.#version < 0) return;
+    if (presses.length && this.#pointerTarget) {
+      this.#pointerTarget = "";
+      this.#point.type = "leave";
+      this.#point.hit = null;
+      this.#surface.point(this.#point);
     }
-    ui.add(this.#ring, this.#panel);
-    this.#toast = ui.card("gallery:toast", 220, 56, (g, w, h) => {
-      glassPanel(g, 2, 2, w - 4, h - 4, 18, { tint: "night", shadow: false });
-      text(g, "Only this moved", w / 2, h / 2 + 6, { size: 17, align: "center", color: "#ffffff" });
-    });
-    this.#toast.opacity = 0;
-    this.#counter = ui.card("gallery:counter", 140, 56, (g, w, h) => {
-      glassPanel(g, 2, 2, w - 4, h - 4, 18, { shadow: false });
-      text(g, `${this.#seconds} s`, w / 2, h / 2 + 8, { size: 24, align: "center" });
-    });
-    this.#spinner = ui.sprite(icons.get("sky")!);
-    this.#strip.clipChildren = true;
-    ui.add(this.#strip);
-    for (let i = 0; i < 12; i++) this.#stripIcons.push(ui.sprite(icons.get(ICONS[i % ICONS.length])!, this.#strip));
-    slideIn(this.#panel, 0, 60);
-    this.#tiles.forEach((t) => popIn(t, 0.5));
-    canvas.dataset.gallery = "ready";
+    for (const { button, repeat } of presses) {
+      if (this.#dialog.isOpen) this.#dialog.press(button, repeat);
+      else this.#surface.press(button, repeat);
+    }
+    if (gestures) for (const gesture of gestures) this.#gesture(gesture);
   }
 
   update(dt: number) {
     if (this.#display.version !== this.#version) this.#layout();
-    this.#clock += dt;
-    const t = this.#clock;
-    if (t >= this.#nextFocus) {
-      this.#nextFocus += FOCUS_EVERY;
-      this.#focusOn((this.#focus + 1) % this.#tiles.length);
-    }
-    if (t >= this.#nextToast) {
-      this.#nextToast += TOAST_EVERY;
-      this.#toastIn = !this.#toastIn;
-      if (this.#toastIn) slideIn(this.#toast, 120, 0);
-      else slideOut(this.#toast, 120, 0);
-    }
-    if (t >= this.#nextPanel) {
-      this.#nextPanel += PANEL_EVERY;
-      slideIn(this.#panel, 0, 60);
-      for (const tile of this.#tiles) popIn(tile, 0.5);
-    }
-    if (Math.floor(t) !== this.#seconds) {
-      this.#seconds = Math.floor(t);
-      this.#counter.invalidate();
-    }
-    this.#spinner.rotation = t * 1.8;
-    const scroll = (t * 40) % 56;
-    for (let i = 0; i < this.#stripIcons.length; i++) this.#stripIcons[i].x = i * 56 - scroll;
-    this.#canvas.dataset.galleryFocus = String(this.#focus);
+    this.#pages[this.#page]?.update?.(dt);
+    this.#surface.update(dt);
+    this.#dialog.update(dt);
+    this.#updateTooltip();
+    const focused = this.#dialog.isOpen ? this.#dialog.action : this.#surface.focus.current;
+    const id = focused?.id ?? "";
+    const data = this.#canvas.dataset;
+    if (data.galleryFocus !== id) data.galleryFocus = id;
   }
 
-  #focusOn(i: number) {
-    const tiles = this.#tiles;
-    tiles[this.#focus].motion().scale.to(1);
-    this.#focus = i;
-    const tile = tiles[i];
-    tile.motion().scale.to(1.08);
-    // The ring is round the tile as it will be, grown about its middle.
-    const grow = (tile.w * 0.08) / 2;
-    this.#ring.focus(tile.x - grow, tile.y - grow, tile.w + grow * 2, tile.h + grow * 2, 20);
+  #gesture(g: Gesture) {
+    if (g.type === "pinch" || g.type === "pinchEnd") return;
+    if (g.type === "down" && g.button !== 0) {
+      if (g.button === 2) this.#dialog.close();
+      return;
+    }
+    const p = this.#point;
+    const { design, unit } = this.#display.frame;
+    const modal = this.#dialog.isOpen;
+    p.type = g.type;
+    p.x = "x" in g ? g.x * design.width : 0;
+    p.y = "y" in g ? g.y * design.height : 0;
+    p.hit = "x" in g ? this.#surface.kit.layer.hitAt(p.x, p.y, 0, modal ? MODAL : OWNER)?.screen ?? null : null;
+    p.tap = g.type === "up" && g.tap;
+    p.dx = p.dy = 0;
+    if (g.type === "down") {
+      this.#downX = p.x;
+      this.#downY = p.y;
+    } else if (g.type === "drag" || g.type === "up") {
+      p.dx = p.x - this.#downX;
+      p.dy = p.y - this.#downY;
+    } else if (g.type === "wheel") {
+      p.dx = g.dx / unit;
+      p.dy = g.dy / unit;
+    }
+    if (modal) {
+      this.#dialog.point(p);
+      return;
+    }
+    if (g.type === "hover" || g.type === "down" || g.type === "up" || g.type === "leave" || g.type === "cancel") {
+      this.#pointerTarget = p.hit?.id ?? "";
+    }
+    this.#surface.point(p);
+    if (g.type === "down") {
+      const target = this.#surface.widgets.get(this.#pointerTarget);
+      if (target?.focusable && this.#surface.focus.items.includes(target)) this.#surface.focusOn(target);
+    }
+  }
+
+  #newRoot() {
+    return this.#surface.kit.layer.add(new Group(), this.#surface.content);
+  }
+
+  #show(index: number) {
+    this.#pages[this.#page]!.root.visible = false;
+    this.#page = index;
+    this.#pointerTarget = "";
+    let page = this.#pages[index];
+    if (!page) {
+      const root = this.#newRoot().place(0, HEADER, this.#width, this.#bodyHeight);
+      const build = [this.#buttons, this.#rows, this.#grid, this.#book, this.#rewards, this.#icons][index];
+      this.#pages[index] = page = build.call(this, root);
+    }
+    page.root.visible = true;
+    page.layout(this.#width, this.#bodyHeight);
+    slideIn(page.root, 0, SPACE.md);
+    page.enter?.();
+    this.#canvas.dataset.galleryPage = TABS[index].id;
   }
 
   #layout() {
+    const { design: { width, height }, safe } = this.#display.frame;
+    const availableW = Math.max(1, width - safe.left - safe.right);
+    const availableH = Math.max(1, height - safe.top - safe.bottom);
+    // The stacked layout needs room for the controls above their examples.
+    const minHeight = availableW < availableH * 1.65 ? 540 : 406;
+    const scale = Math.min(1, availableW / 380, availableH / minHeight);
+    const w = this.#width = Math.min(920, availableW / scale - 2 * SPACE.lg);
+    const h = availableH / scale - 2 * SPACE.lg;
+    this.#bodyHeight = h - HEADER;
+    const x = safe.left + (availableW - w * scale) / 2;
+    const y = safe.top + SPACE.lg * scale;
+    this.#surface.root.place(x, y, w, h).scale = scale;
+    const tabW = Math.min(w - 2 * SPACE.xl, 528);
+    this.#tabs.place((w - tabW) / 2, 0, tabW, SIZE.pill);
+    for (const page of this.#pages) {
+      if (!page) continue;
+      page.root.place(0, HEADER, w, this.#bodyHeight);
+      page.layout(w, this.#bodyHeight);
+    }
+    this.#dialog.layout(width, height, safe);
+    this.#tipTarget = null;
+    this.#tooltip.hide();
     this.#version = this.#display.version;
-    const ui = this.#ui;
-    const { width: W, height: H } = this.#display.frame.design;
-    const inset = this.#display.frame.safe;
-    const left = inset.left + EDGE;
-    const right = W - inset.right - EDGE;
-    const top = inset.top + EDGE;
-    const bottom = H - inset.bottom - EDGE;
-    this.#scrim.place(0, 0, W, H);
-    // Between the toast's row and the bottom row, in as many columns as make the tiles biggest.
-    const room = right - left;
-    const above = top + 56 + GAP;
-    const below = bottom - 56 - GAP;
-    const tall = below - above - 56 - EDGE;
-    let cols = 2;
-    let tile = 0;
-    for (let c = 2; c <= this.#tiles.length; c++) {
-      const r = Math.ceil(this.#tiles.length / c);
-      const size = Math.min(92, Math.floor((room - 2 * EDGE - GAP * (c - 1)) / c), Math.floor((tall - GAP * (r - 1)) / r));
-      if (size > tile) {
-        tile = size;
-        cols = c;
-      }
+    this.#canvas.dataset.galleryPage = TABS[this.#page].id;
+    this.#canvas.dataset.gallery = "ready";
+  }
+
+  #updateTooltip() {
+    const focus = this.#surface.showingFocus ? this.#surface.focus.current : null;
+    const pointed = this.#surface.widgets.get(this.#pointerTarget);
+    const target = this.#dialog.isOpen ? null : (pointed ?? focus);
+    if (this.#tipTarget === target) return;
+    const id = target?.id ?? "";
+    const value = id === "sample-help" ? WORDS.tooltip : id.startsWith("icon:") ? id.slice(5) : "";
+    if (!target || !value) {
+      if (this.#tipTarget) this.#tooltip.hide();
+      this.#tipTarget = null;
+      return;
     }
-    tile = Math.max(32, tile);
-    const rows = Math.ceil(this.#tiles.length / cols);
-    const pw = cols * tile + (cols - 1) * GAP + 2 * EDGE;
-    const ph = 56 + rows * tile + (rows - 1) * GAP + EDGE;
-    this.#panel.place(Math.round((left + right - pw) / 2), Math.round(above + Math.max(0, (below - above - ph) / 2)), pw, ph);
-    this.#glass.place(0, 0, pw, ph);
-    this.#glass.radius = 22;
-    this.#title.place((pw - 200) / 2, 10, 200, 40);
-    for (let i = 0; i < this.#tiles.length; i++) {
-      const card = this.#tiles[i];
-      ui.resizeCard(card, tile, tile);
-      card.x = EDGE + (i % cols) * (tile + GAP);
-      card.y = 56 + Math.floor(i / cols) * (tile + GAP);
-      const s = tile * 0.5;
-      this.#icons[i].place((tile - s) / 2, tile * 0.12, s, s);
+    this.#tipTarget = target;
+    if (id.startsWith("icon:")) {
+      // A shared caption below the icon grid stays readable while the pages slide.
+      const label = this.#tooltip.label;
+      label.text = value;
+      label.maxWidth = this.#width - 2 * SPACE.lg;
+      label.placeAt(this.#width / 2, HEADER + this.#bodyHeight - SIZE.labelPill).show(true);
+    } else this.#tooltip.showFor(target.bounds(this.#box), value);
+  }
+
+  #buttons(root: Group): Page {
+    const surface = this.#surface;
+    const options: readonly ButtonOptions[] = [
+      { label: WORDS.show, icon: "check", primary: true }, { label: WORDS.clear }, { icon: "chevron-right" },
+    ];
+    const buttons = options.map((option, i) => new Button(surface, `sample-button:${i}`, option, root));
+    const widths = options.map((option) => option.label ? Button.widthFor(surface.kit, option) - SPACE.sm : SIZE.pill);
+    const bubbles = [
+      new IconBubble(surface, "sample-bubble:water", { icon: "food-water" }, root),
+      new IconBubble(surface, "sample-bubble:sparkle", { icon: "sparkle", jelly: true, tint: GLASS.jelly }, root),
+      new IconBubble(surface, "sample-help", { icon: "settings-about" }, root),
+    ];
+    const tiles = [
+      new Tile(surface, "sample-home:fly", { icon: "home-fly", label: STRINGS.home.fly }, root),
+      new Tile(surface, "sample-home:book", { icon: "home-notebook", label: STRINGS.home.notebook }, root),
+      new Tile(surface, "sample-home:album", { icon: "home-album", label: STRINGS.home.album }, root),
+    ];
+    const chip = new CounterChip(surface, "sample-count", { icon: "check", text: STRINGS.notebook.count(2, 3) }, root);
+    const stars = new StarRow(surface, "sample-stars", { score: 2 }, root);
+    const showScore = (score: number) => {
+      chip.text = STRINGS.notebook.count(score, 3);
+      stars.show(score);
+    };
+    buttons[0].onActivate = () => showScore(2);
+    buttons[1].onActivate = () => showScore(0);
+    buttons[2].onActivate = () => tiles[1].glow();
+    for (const tile of tiles) tile.onActivate = () => tile.glow();
+    stars.show();
+    return {
+      root,
+      layout(w, h) {
+        const wide = w >= 570;
+        const buttonW = totalWidth(widths, SPACE.md);
+        const bubbleW = 3 * SIZE.bubble + 2 * SPACE.lg;
+        const top = Math.max(0, (h - (wide ? 284 : 378)) / 2);
+        const start = wide ? (w - buttonW - bubbleW - 2 * SPACE.xxl) / 2 : (w - buttonW) / 2;
+        placeRow(buttons, widths, start, top + 10, SIZE.pill, SPACE.md);
+        const bx = wide ? start + buttonW + 2 * SPACE.xxl : (w - bubbleW) / 2;
+        placeRow(bubbles, [SIZE.bubble, SIZE.bubble, SIZE.bubble], bx, top + (wide ? 0 : 74), SIZE.bubble, SPACE.lg);
+        const side = Math.min(100, (w - 2 * SPACE.lg) / 3);
+        const ty = top + (wide ? 112 : 184);
+        placeRow(tiles, [side, side, side], (w - 3 * side - 2 * SPACE.lg) / 2, ty, side, SPACE.lg);
+        chip.place(w / 2 - 102, ty + side + 50, 86, SIZE.labelPill);
+        stars.place(w / 2, ty + side + 50, 102, SIZE.labelPill);
+      },
+    };
+  }
+
+  #rows(root: Group): Page {
+    const panel = new Panel(this.#surface, "rows-panel", { title: WORDS.controls }, root);
+    const rows = [
+      new ListRow(this.#surface, "row-value", { label: STRINGS.home.fly, icon: "home-fly", value: WORDS.one }, panel.root),
+      new ListRow(this.#surface, "row-chevron", { label: STRINGS.home.settings, icon: "home-settings", chevron: true }, panel.root),
+      new Toggle(this.#surface, "row-toggle", { label: WORDS.hints, value: true }, panel.root),
+      new Stepper(this.#surface, "row-stepper", { label: WORDS.view, choices: [STRINGS.framing.close, STRINGS.framing.wide], index: 1 }, panel.root),
+      new Slider(this.#surface, "row-slider", { label: WORDS.light, min: 0, max: 1, step: 0.05, value: 0.65 }, panel.root),
+    ];
+    for (const row of rows) row.ringInset = 5;
+    const gauges = NEEDS.map(([icon, color, value]) => new Gauge(this.#surface, icon, { icon, color, value }, root));
+    let next = 3;
+    let high = true;
+    return {
+      root,
+      layout(w, h) {
+        const wide = w >= 590;
+        const split = Math.min(404, wide ? w * 0.59 : w);
+        const gap = wide ? 7 : SPACE.sm;
+        const gaugeH = 38;
+        const gaugeGap = SPACE.sm;
+        const gaugeRows = wide ? 4 : 2;
+        const bandH = gaugeRows * gaugeH + (gaugeRows - 1) * gaugeGap;
+        const rowsArea = wide ? h : h - bandH - SPACE.xl;
+        const rowH = Math.min(SIZE.row, (rowsArea - panel.top - SPACE.lg - 4 * gap) / 5);
+        const panelH = panel.top + 5 * rowH + 4 * gap + SPACE.lg;
+        const px = wide ? Math.max(0, (w - 754) / 2) : (w - split) / 2;
+        const py = wide ? (h - panelH) / 2 : Math.max(0, (h - panelH - bandH - SPACE.xl) / 2);
+        panel.place(px, py, split, panelH);
+        for (let i = 0; i < rows.length; i++) rows[i].place(SPACE.lg, panel.top + i * (rowH + gap), split - 2 * SPACE.lg, rowH);
+        const gw = wide ? Math.min(280, w - split - px - SPACE.xxl) : (split - SPACE.lg) / 2;
+        const gx = wide ? px + split + SPACE.xxl : (w - split) / 2;
+        const gy = wide ? (h - bandH) / 2 : py + panelH + SPACE.xl;
+        for (let i = 0; i < gauges.length; i++) {
+          const col = wide ? 0 : i % 2;
+          const row = wide ? i : Math.floor(i / 2);
+          gauges[i].place(gx + col * (gw + SPACE.lg), gy + row * (gaugeH + gaugeGap), gw, gaugeH);
+        }
+      },
+      update(dt) {
+        next -= dt;
+        if (next > 0) return;
+        next += 3;
+        high = !high;
+        for (let i = 0; i < gauges.length; i++) gauges[i].value = high ? NEEDS[i][2] : 1 - NEEDS[i][2];
+      },
+    };
+  }
+
+  #makeGrid(root: Group, id: string, icons: readonly IconId[], rows: number) {
+    return new Grid(this.#surface, id, {
+      count: icons.length, columns: 5, rows, gap: SPACE.md,
+      cell: (index, parent) => {
+        const column = index % 5;
+        const edge = column === 0 ? 1 : column === 4 ? -1 : 0;
+        const icon = icons[index];
+        return id === "icons"
+          ? new CatalogCell(this.#surface, icon, edge, parent)
+          : new PaletteCell(this.#surface, `palette:${index}`, icon, edge, parent);
+      },
+    }, root);
+  }
+
+  #grid(root: Group): Page {
+    const grid = this.#makeGrid(root, "palette", PALETTE, 2);
+    const carousel = new Carousel(this.#surface, "food-carousel", { items: FOODS, index: 3, visible: 2 }, root);
+    return {
+      root,
+      layout(w, h) {
+        const width = Math.min(624, w);
+        const gridH = Math.min(234, h - 118);
+        const y = Math.max(0, (h - gridH - 118) / 2);
+        grid.place((w - width) / 2, y, width, gridH);
+        carousel.place((w - Math.min(360, w)) / 2, y + gridH + SPACE.lg, Math.min(360, w), SIZE.bubble);
+      },
+    };
+  }
+
+  #book(root: Group): Page {
+    const surface = this.#surface;
+    const entries: BookEntry[] = [
+      { id: "sugar", icon: "food-sugar", label: STRINGS.food.sugar, state: "photographed", stars: 3 },
+      { id: "honey", icon: "food-honey", label: STRINGS.food.honey, state: "seen" },
+      { id: "hidden", icon: "entry-unseen", label: STRINGS.notebook.unseen, state: "unseen" },
+      { id: "berry", icon: "food-berry", label: STRINGS.food.berry, state: "seen" },
+      { id: "coffee", icon: "food-coffee", label: STRINGS.food.coffee, state: "photographed", stars: 2 },
+      { id: "banana", icon: "food-banana", label: STRINGS.food.banana, state: "seen" },
+    ];
+    const spread = entries.concat([
+      { id: "jam", icon: "food-jam", label: STRINGS.food.jam, state: "seen" },
+      { id: "water", icon: "food-water", label: STRINGS.food.water, state: "photographed", stars: 1 },
+      { id: "laced", icon: "food-laced", label: STRINGS.food.laced, state: "seen" },
+      { id: "hidden-2", icon: "entry-unseen", label: STRINGS.notebook.unseen, state: "unseen" },
+      { id: "scent", icon: "food-scent-drops", label: STRINGS.food["scent-drops"], state: "seen" },
+      { id: "hidden-3", icon: "entry-unseen", label: STRINGS.notebook.unseen, state: "unseen" },
+    ]);
+    const narrowCount = STRINGS.notebook.count(5, 6);
+    const wideCount = STRINGS.notebook.count(9, 12);
+    const book = new BookSpread(surface, "notebook", { chapters: CHAPTERS, count: narrowCount, entries }, root);
+    for (const tab of book.tabs.widgets) tab.ringInset = 5;
+    const stamps = [
+      new StampEmblem(surface, "stamp-earned", { icon: "stamp-first", earned: true }, root),
+      new StampEmblem(surface, "stamp-locked", { icon: "stamp-chapter" }, root),
+    ];
+    stamps[0].onActivate = () => stamps[0].land();
+    let next = 2.5;
+    return {
+      root,
+      layout(w, h) {
+        const wide = w >= 628;
+        const d = wide ? 56 : 60;
+        if (wide) {
+          const rail = d + SPACE.xxl;
+          const bookW = Math.min(696, w - rail);
+          const bookH = Math.min(328, h);
+          const x = (w - bookW - rail) / 2;
+          book.place(x, (h - bookH) / 2, bookW, bookH);
+          if (book.count !== wideCount) book.setEntries(spread, wideCount);
+          const sx = x + bookW + SPACE.xxl;
+          stamps[0].place(sx, h / 2 - d - SPACE.md, d, d);
+          stamps[1].place(sx, h / 2 + SPACE.md, d, d);
+        } else {
+          // The earned stamp approaches from above at 1.7 times its resting size.
+          const landingRoom = 72;
+          const bookH = Math.min(448, h - d - landingRoom);
+          const bookW = Math.min(508, w);
+          const y = (h - bookH - d - landingRoom) / 2;
+          book.place((w - bookW) / 2, y, bookW, bookH);
+          if (book.count !== narrowCount) book.setEntries(entries, narrowCount);
+          placeRow(stamps, [d, d], (w - 2 * d - SPACE.xxl) / 2, y + bookH + landingRoom, d, SPACE.xxl);
+        }
+      },
+      update(dt) {
+        next -= dt;
+        if (next <= 0) {
+          next += 3.5;
+          stamps[0].land();
+        }
+      },
+    };
+  }
+
+  #rewards(root: Group): Page {
+    const surface = this.#surface;
+    const kit = surface.kit;
+    const actions = [
+      ["reward-dialog", { icon: "chevron-down", label: WORDS.dialog, primary: true }],
+      ["reward-toast", { icon: "clock-away", label: WORDS.toast }],
+      ["reward-print", { icon: "home-album", label: WORDS.print }],
+    ] as const;
+    const buttons = actions.map(([id, option]) => new Button(surface, id, option, root));
+    const widths = actions.map(([, option]) => Button.widthFor(kit, option));
+    const rowWidth = totalWidth(widths, SPACE.lg);
+    const effects = kit.layer.add(new Group(), root);
+    effects.clipChildren = true;
+    const toast = new Toast(kit, OWNER, effects);
+    // PrintDrop brings its own reusable Sparkle burst at the point of landing.
+    const print = new PrintDrop(kit, OWNER, {}, effects);
+    buttons[0].onActivate = () => {
+      this.#pointerTarget = "";
+      this.#dialog.open({ text: WORDS.dialogText, icon: "home-notebook" });
+    };
+    buttons[1].onActivate = () => toast.show(WELCOME);
+    buttons[2].onActivate = () => print.drop({ icon: "act-flying", color: COLOR.aqua, caption: WORDS.printCaption });
+    return {
+      root,
+      layout(w, h) {
+        const wide = w >= rowWidth;
+        const top = wide ? 20 : SPACE.md;
+        const height = SIZE.pill;
+        const buttonW = Math.max(...widths);
+        const bandH = wide ? height : 3 * height + 2 * SPACE.md;
+        if (wide) placeRow(buttons, widths, (w - rowWidth) / 2, top, height, SPACE.lg);
+        else for (let i = 0; i < buttons.length; i++) buttons[i].place((w - buttonW) / 2, top + i * (height + SPACE.md), buttonW, height);
+        const ew = Math.min(w, 440);
+        const y = top + bandH + SPACE.lg;
+        const eh = Math.min(260, h - y);
+        effects.place((w - ew) / 2, y, ew, eh);
+        const toastTop = eh - SPACE.xl - print.root.h / 2 - height / 2 - SPACE.lg;
+        toast.layout(ew, eh, { left: 0, right: ew / 2, top: toastTop, bottom: 0 });
+        print.layout(ew, eh, { left: 0, right: SPACE.sm, top: 0, bottom: 0 });
+      },
+      enter: () => toast.show(WELCOME),
+      update(dt) {
+        toast.update(dt);
+        print.update(dt);
+      },
+    };
+  }
+
+  #icons(root: Group): Page {
+    const grid = this.#makeGrid(root, "icons", ICONS, 3);
+    return {
+      root,
+      layout(w, h) {
+        const width = Math.min(w, 624);
+        const height = Math.min(310, h - 46);
+        grid.place((w - width) / 2, (h - height - 46) / 2, width, height);
+      },
+    };
+  }
+}
+
+/** This screen keeps the entire icon catalogue on the atlas at once. */
+class GalleryKit extends Kit {
+  readonly #icons = new Map<IconId, AtlasImage>();
+
+  override icon(id: IconId) {
+    let image = this.#icons.get(id);
+    if (!image) {
+      // Catalogue icons are shown at 41 units or less, even in the largest grid.
+      image = this.layer.icon(`gallery:icon:${id}`, 44, 44, (g, w) => drawIcon(g, id, w));
+      this.#icons.set(id, image);
     }
-    this.#focusOn(this.#focus);
-    const ring = this.#tiles[this.#focus];
-    this.#ring.focus(ring.x, ring.y, ring.w, ring.h, 20, true);
-    this.#toast.place(right - Math.min(220, room), top, Math.min(220, room), 56);
-    this.#counter.place(left, bottom - 56, 140, 56);
-    this.#spinner.place(left + 150, bottom - 52, 48, 48);
-    this.#strip.place(left + 210, bottom - 52, Math.max(0, right - (left + 210)), 48);
-    for (const s of this.#stripIcons) s.place(s.x, 0, 48, 48);
+    return image;
+  }
+}
+
+type GridEdge = -1 | 0 | 1;
+
+function gridCell(w: number, h: number, edge: GridEdge) {
+  // At the sides of the grid, leave space for the paging chevrons.
+  const rail = Math.max(0, (84 - w) / 2) * edge;
+  const d = Math.min(72, w - SPACE.sm - Math.abs(rail) / 2, h - SPACE.sm);
+  return { dx: (w - d) / 2 + rail, dy: (h - d) / 2, d };
+}
+
+class PaletteCell extends Tile {
+  readonly #edge: GridEdge;
+
+  constructor(surface: Surface, id: string, icon: IconId, edge: GridEdge, parent: Group) {
+    super(surface, id, { icon, label: "" }, parent);
+    this.#edge = edge;
+    this.label.root.visible = false;
+    this.onActivate = () => this.glow();
+    this.ringInset = 4;
+  }
+
+  override place(x: number, y: number, w: number, h: number) {
+    const { dx, dy, d } = gridCell(w, h, this.#edge);
+    return super.place(x + dx, y + dy, d, d);
+  }
+}
+
+class CatalogCell extends IconBubble {
+  readonly #edge: GridEdge;
+
+  constructor(surface: Surface, icon: IconId, edge: GridEdge, parent: Group) {
+    super(surface, `icon:${icon}`, { icon }, parent);
+    this.#edge = edge;
+    this.ringInset = 4;
+  }
+
+  override place(x: number, y: number, w: number, h: number) {
+    const { dx, dy, d } = gridCell(w, h, this.#edge);
+    return super.place(x + dx, y + dy, d, d);
+  }
+}
+
+function totalWidth(widths: readonly number[], gap: number) {
+  return widths.reduce((sum, w) => sum + w, gap * (widths.length - 1));
+}
+
+function placeRow(widgets: readonly Widget[], widths: readonly number[], x: number, y: number, h: number, gap: number) {
+  for (let i = 0; i < widgets.length; i++) {
+    widgets[i].place(x, y, widths[i], h);
+    x += widths[i] + gap;
   }
 }

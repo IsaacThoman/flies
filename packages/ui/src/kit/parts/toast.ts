@@ -57,6 +57,7 @@ export class Toast {
       else this.#icons.push(this.#kit.layer.sprite(image, this.root));
     }
     this.#place();
+    if (!showing) this.#kit.layer.raise(this.root);
     this.root.visible = true;
     this.#elapsed = 0;
     if (showing) {
@@ -230,6 +231,7 @@ export class PrintDrop {
     this.#elapsed = 0;
     this.#squash.snap(1);
     this.#sparkle.clear();
+    this.#kit.layer.raise(this.root);
     this.root.visible = true;
     this.root.opacity = 1;
     this.root.scale = 1;
