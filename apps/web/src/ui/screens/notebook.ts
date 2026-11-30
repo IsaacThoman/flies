@@ -318,7 +318,7 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);
@@ -338,7 +338,7 @@ export class NotebookScreen implements Screen {
     const stampY = wide ? 0 : 3 * step + 6;
     const stampX = wide ? half + 10 : 0;
     const stampTop = stampY + (wide ? 0 : titleH);
-    const available = h - stampTop - 14;
+    const available = h - stampTop - (wide ? 26 : 38);
     const rows = available >= 206 ? 4 : available >= 151 ? 3 : 2;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
@@ -357,7 +357,7 @@ export class NotebookScreen implements Screen {
       this.#daily[i].place(16, i * step, half - 32, rowH);
     }
     const stampH = Math.min(rows * step + 15, Math.max(52, available));
-    this.#stamps.place(stampX + 40, stampTop, Math.max(1, half - 82), stampH);
+    this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
   }
 
   #remember() {

@@ -152,10 +152,22 @@ export type BookSpreadOptions = {
   entries: readonly BookEntry[];
 };
 
-function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 | 0 | 1, firstRule: number, rowStride: number, rows: number) {
+function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 | 0 | 1, firstRule: number, rowStride: number, rows: number, bound: boolean) {
   const r = Math.min(RADIUS.control, w / 4, h / 4);
   g.beginPath();
-  g.roundRect(0, 0, w, h, [edge > 0 ? 2 : r, edge < 0 ? 2 : r, edge < 0 ? 2 : r, edge > 0 ? 2 : r]);
+  if (!bound || edge === 0) g.roundRect(0, 0, w, h, [edge > 0 ? 2 : r, edge < 0 ? 2 : r, edge < 0 ? 2 : r, edge > 0 ? 2 : r]);
+  else {
+    // Each sheet bows a little into the seam where the binding holds it.
+    const x = (u: number) => edge < 0 ? u : w - u;
+    const bend = Math.min(7, h / 20);
+    g.moveTo(x(0), r);
+    g.quadraticCurveTo(x(0), 0, x(r), 0.5);
+    g.bezierCurveTo(x(w * 0.48), -1, x(w * 0.78), 0, x(w), bend);
+    g.lineTo(x(w), h - bend);
+    g.bezierCurveTo(x(w * 0.77), h, x(w * 0.45), h, x(r), h - 0.5);
+    g.quadraticCurveTo(x(0), h, x(0), h - r);
+    g.closePath();
+  }
   g.clip();
   const paper = g.createLinearGradient(0, 0, 0, h);
   paper.addColorStop(0, "#fffdf6");
@@ -193,6 +205,7 @@ function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 |
 export class BookSpread extends Widget {
   readonly tabs: Tabs;
   readonly #backing = new Glass();
+  readonly #binding: Scrim | null;
   readonly #left: Card;
   readonly #right: Card;
   readonly #entriesLayer = new Group();
@@ -222,6 +235,11 @@ export class BookSpread extends Widget {
     this.#columns = this.#wide ? this.#wideColumns : 2;
     this.#backing.radius = RADIUS.panel;
     this.layer.add(this.#backing, this.root);
+    this.#binding = options.paperHeading ? this.layer.add(new Scrim(0.39, 0.50, 0.57, 0.57), this.root) : null;
+    if (this.#binding) {
+      this.#binding.radius = RADIUS.control;
+      this.#binding.feather = 2;
+    }
     this.#left = this.card("left", 1, 1, (g, w, h) => this.#paintPaper(g, w, h, this.#wide ? -1 : 0));
     this.#right = this.card("right", 1, 1, (g, w, h) => this.#paintPaper(g, w, h, 1));
     this.#left.hittable = this.#right.hittable = false;
@@ -317,6 +335,7 @@ export class BookSpread extends Widget {
     const gridH = Math.max(1, paperBottom - gridY - inset - (paged && foot ? SIZE.target : 0));
     const rail = paged && !foot ? SIZE.target + SPACE.xs : 0;
     this.#backing.place(0, 0, w, bookH);
+    this.#binding?.place(inset - 3, paperY + 1, paperW + 6, paperH + 3);
     this.#right.visible = wide;
     const pageW = wide ? paperW / 2 : paperW;
     this.#placePaper(this.#left, inset, paperY, pageW, paperH);
@@ -368,7 +387,7 @@ export class BookSpread extends Widget {
     const cell = this.#grid.cells[0]?.root;
     const rowStride = (cell?.h ?? 0) + SPACE.md;
     const firstRule = this.#grid.root.y - this.#left.y + (cell?.y ?? 0) + rowStride - SPACE.md / 2;
-    paintPage(g, w, h, edge, firstRule, rowStride, cell ? this.#rows : 1);
+    paintPage(g, w, h, edge, firstRule, rowStride, cell ? this.#rows : 1, !!this.#binding);
   }
 
   #placeCount(w: number) {

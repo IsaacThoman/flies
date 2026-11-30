@@ -48,7 +48,7 @@ class Tab extends Widget {
     this.#underline = this.layer.add(new Scrim(...accent), this.root);
     this.#underline.visible = false;
     this.#glass.shadow = this.#quiet ? 0.32 : 0.55;
-    this.#glass.opacity = this.#quiet ? 0.24 : 1;
+    this.#glass.visible = !this.#quiet;
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
@@ -99,7 +99,7 @@ class Tab extends Widget {
   }
   #showLabel() {
     const pointed = this.focused || this.hovered;
-    if (this.#quiet) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.96 : 0.24;
+    if (this.#quiet) this.#glass.visible = pointed || this.#chosen;
     this.#label.show(this.enabled && pointed && (!this.#hideSelectedLabel || !this.#chosen));
   }
 }
