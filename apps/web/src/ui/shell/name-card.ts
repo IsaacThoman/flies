@@ -22,6 +22,8 @@ const SHORT = 360;
 export const NAME_MOST = 24;
 const KEEP_WIDTH = 132;
 const RISE = 2 * SPACE.xxl;
+/** Seconds after the card starts to rise before its focus ring shows. */
+const FOCUS_AFTER = 0.3;
 const NO_INSETS: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
 const CANCEL: KitPoint = { type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
 
@@ -90,6 +92,7 @@ export class NameCard {
   #name = "";
   #typingNow = false;
   #closing = 0;
+  #focusIn = 0;
   #width = 0;
   #height = 0;
   #safe = NO_INSETS;
@@ -151,7 +154,9 @@ export class NameCard {
     // Dimmed only a little: the fly above it is what the name is for.
     this.#scrim.motion().opacity.snap(0).to(DIM.opacity * 0.45);
     this.surface.focusOn(this.#keep);
-    this.surface.showFocus(true);
+    // The ring comes once the card has risen under it: shown now, it would start where the button was laid out before it moved.
+    this.surface.showFocus(false);
+    this.#focusIn = FOCUS_AFTER;
   }
 
   layout(width: number, height: number, safe: SafeArea) {
@@ -203,6 +208,10 @@ export class NameCard {
 
   update(dt: number) {
     if (!this.isOpen) return;
+    if (this.#focusIn > 0) {
+      this.#focusIn -= dt;
+      if (this.#focusIn <= 0 && !this.#typingNow && this.#closing === 0) this.surface.showFocus(true);
+    }
     if (this.#typingNow) this.#followTyping();
     this.surface.update(dt);
     if (this.#closing === 0) return;
