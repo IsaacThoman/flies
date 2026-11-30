@@ -4,7 +4,8 @@
 //         ├─ Watch
 //         ├─ Settings: Screensaver (and how many flies) | On screen | Picture, as tabs
 //         ├─ Online (where it can be): rooms with others (online.ts)
-//         ├─ Notebook: sightings, stamps and the way into the album
+//         ├─ Notebook: sightings and stamps
+//         ├─ Album: firsts and the player’s photos
 //         └─ About
 //
 // The menu is the title, at launch and from play alike (Back, Play/Pause or
@@ -32,6 +33,7 @@ export function titleScreen(shell: Shell) {
     // With others, where there is a way to reach them.
     ...(shell.canPlayOnline ? [{ kind: "action" as const, id: "online", label: "Online" }] : []),
     { kind: "action", id: "notebook", label: STRINGS.home.notebook },
+    { kind: "action", id: "album", label: STRINGS.home.album },
     ...(shell.openFlyBook ? [{ kind: "action" as const, id: "fly-book", label: STRINGS.flyBook.title }] : []),
     { kind: "action", id: "about", label: "About" },
   ];
@@ -50,6 +52,10 @@ export function titleScreen(shell: Shell) {
       if (item.id === "play") shell.play();
       else if (item.id === "watch") shell.watch();
       else if (item.id === "notebook") openNotebook(shell);
+      else if (item.id === "album") {
+        if (shell.openAlbum) shell.openAlbum();
+        else shell.open("album");
+      }
       else if (item.id === "fly-book") shell.openFlyBook?.();
       else shell.open(item.id as "about" | "settings" | "online");
     },

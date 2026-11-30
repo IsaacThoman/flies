@@ -8,7 +8,7 @@ import { Surface } from "../widget.ts";
 import type { Kit, KitButton, KitOutcome, KitPoint } from "../widget.ts";
 import { Button } from "./button.ts";
 
-export type DialogOptions = { text: string; icon?: IconId; action?: IconId; cancel?: boolean };
+export type DialogOptions = { text: string; icon?: IconId; action?: IconId; cancel?: boolean | string; actionLabel?: string };
 
 const NO_INSETS: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
 const CANCEL: KitPoint = { type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
@@ -69,15 +69,18 @@ export class Dialog {
     return this.root.visible;
   }
 
-  open({ text, icon, action = "chevron-right", cancel = false }: DialogOptions) {
+  open({ text, icon, action, cancel = false, actionLabel = "" }: DialogOptions) {
     if (this.#text !== text) {
       this.#text = text;
       this.#card.invalidate();
     }
     this.#icon.visible = icon !== undefined;
     if (icon) this.#icon.image = this.#surface.kit.icon(icon);
-    this.action.icon = action;
-    this.#cancel.root.visible = cancel;
+    this.action.icon = action ?? (actionLabel ? undefined : "chevron-right");
+    this.action.label = actionLabel;
+    this.#cancel.label = typeof cancel === "string" ? cancel : "";
+    this.#cancel.icon = this.#cancel.label ? undefined : "close";
+    this.#cancel.root.visible = !!cancel;
     this.#layoutPanel();
     const m = this.#panel.motion();
     if (!this.isOpen) {
@@ -91,7 +94,7 @@ export class Dialog {
     m.dy.tune(MOTION.rise, MOTION.spring.damping).to(0);
     m.opacity.tune(MOTION.fade).to(1);
     this.#scrim.motion().opacity.to(DIM.opacity);
-    this.#surface.focusOn(this.action);
+    this.#surface.focusOn(this.#cancel.label ? this.#cancel : this.action);
     this.#surface.showFocus(true);
   }
 
@@ -144,8 +147,10 @@ export class Dialog {
     const { top, right, bottom, left } = this.#safe;
     const safeWidth = Math.max(0, this.#width - left - right);
     const sentence = Math.ceil(measure(this.#surface.kit.g, this.#text, TYPE.body));
-    const pictureRoom = this.#cancel.root.visible && this.#icon.visible ? PICTURE + 2 * (SIZE.target + SPACE.xs) : 0;
-    const w = Math.min(424, Math.round(safeWidth * 0.9), Math.max(pictureRoom, ACTION_WIDTH, sentence) + 2 * SPACE.lg);
+    const pair = !!this.#cancel.label;
+    const actionsRoom = pair ? 2 * ACTION_WIDTH + SPACE.md : ACTION_WIDTH;
+    const pictureRoom = !pair && this.#cancel.root.visible && this.#icon.visible ? PICTURE + 2 * (SIZE.target + SPACE.xs) : 0;
+    const w = Math.min(424, Math.round(safeWidth * 0.9), Math.max(pictureRoom, actionsRoom, sentence) + 2 * SPACE.lg);
     const padding = Math.min(SPACE.lg, Math.floor(w / 6));
     const textWidth = Math.max(1, w - 2 * padding);
     const rows = lines(this.#surface.kit.g, this.#text, textWidth, TYPE.body, 3).length;
@@ -162,7 +167,10 @@ export class Dialog {
     this.#cancel.place(w - padding - SIZE.target, padding, SIZE.target, SIZE.target);
     this.#surface.kit.layer.resizeCard(this.#card, textWidth, textHeight);
     this.#card.place(padding, textY, textWidth, textHeight);
-    const actionWidth = Math.min(ACTION_WIDTH, textWidth);
-    this.action.place((w - actionWidth) / 2, actionY, actionWidth, SIZE.pill);
+    const actionWidth = Math.min(pair ? 112 : ACTION_WIDTH, pair ? (textWidth - SPACE.md) / 2 : textWidth);
+    if (pair) {
+      this.#cancel.place((w - SPACE.md) / 2 - actionWidth, actionY, actionWidth, SIZE.pill);
+      this.action.place((w + SPACE.md) / 2, actionY, actionWidth, SIZE.pill);
+    } else this.action.place((w - actionWidth) / 2, actionY, actionWidth, SIZE.pill);
   }
 }

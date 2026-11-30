@@ -48,31 +48,32 @@ async function journalHas(page: Page, entry: RegExp, seconds: number) {
 }
 /** The arrows to a row of the title menu, one step at a time as the game shows each. */
 async function toRow(page: Page, id: string) {
-  for (let i = 0; i < 8 && (await readState(page)).focus !== id; i++) {
-    await page.keyboard.press("ArrowUp");
-    await waitForGameTime(page, 0.15);
+  for (let i = 0; i < 12; i++) {
+    const { focus, ring } = await readState(page);
+    if (focus === id) break;
+    await page.keyboard.press("ArrowDown");
+    await waitFor(page, ring === "false" ? "ring=true" : `focus~^(?!${focus}$)`);
   }
   await waitFor(page, `focus=${id}`);
 }
 
-async function clickAlbum(page: Page) {
+async function clickKit(page: Page, owner: string, id: string) {
   await waitForGameTime(page, 0.5);
-  const at = await page.evaluate(() => {
+  const at = await page.evaluate(([owner, id]) => {
     const { ui, shape } = (globalThis as unknown as { __fly: Game }).__fly;
     for (const quad of ui.quads) {
-      if (quad.culled || (quad as Card).hits?.at(quad.w / 2, quad.h / 2)?.id !== "notebook:album") continue;
+      if (quad.culled || (quad as Card).hits?.at(quad.w / 2, quad.h / 2)?.id !== id) continue;
       const x = quad.wx + quad.wa * quad.w / 2;
       const y = quad.wy + quad.wd * quad.h / 2;
-      if (ui.hitAt(x, y, 0, "notebook")?.screen.id === "notebook:album") {
+      if (ui.hitAt(x, y, 0, owner)?.screen.id === id) {
         return [x / shape.design.width, y / shape.design.height] as const;
       }
     }
     return null;
-  });
-  assert.ok(at, "the Notebook has an Album button");
+  }, [owner, id]);
+  assert.ok(at, `visible target ${id}`);
   const { x, y } = await canvasPoint(page, [...at]);
   await page.mouse.click(x, y);
-  await waitFor(page, "screen=journal");
 }
 
 /** The fly can add other firsts between these pictures. Look for the wanted one in the viewer. */
@@ -180,7 +181,7 @@ try {
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "notebookFocus=detail:album");
   await page.keyboard.press("Enter");
-  await waitFor(page, "screen=journal,journalOpen=meal:sugar,journalShown=1");
+  await waitFor(page, "screen=album,journalOpen=meal:sugar,journalShown=1");
   await page.keyboard.press("Escape");
   await waitFor(page, "journalOpen=");
   await page.keyboard.press("Escape");
@@ -195,13 +196,15 @@ try {
   assert.ok(scored, "a photo was taken while the fly ate");
   assert.equal(scored.matches[0], "meal:sugar");
   assert.ok(scored.score.inFrame && scored.score.stars >= 2, JSON.stringify(scored.score));
-  await clickAlbum(page);
+  await clickKit(page, "notebook", "notebook:album");
+  await waitFor(page, "screen=album");
   await waitFor(page, "journalShown>1");
   await page.keyboard.press("Enter");
   await waitFor(page, "journalOpen~.,journalFocus=0");
   await openPicture(page, "photo");
-  const attach = await canvasPoint(page, await targetOf(page, "attach"));
-  await page.mouse.click(attach.x, attach.y);
+  await clickKit(page, "album", "album:attach");
+  await waitFor(page, "albumModal=attach");
+  await clickKit(page, "album", "album:choice:0");
   await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]?.[4]);
   console.log(`  attached ${scored.matches[0]} with ${scored.score.stars} stars`);
   await page.keyboard.press("Escape");
@@ -223,18 +226,16 @@ try {
   await page.keyboard.press("Enter");
   assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
 
-  step("the journal from the menu: newest first, the pictures drawn, one opened big");
+  step("the Album from the menu: newest first, the pictures drawn, one opened big");
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=title");
-  const notebookIndex = await page.evaluate(() =>
-    (globalThis as unknown as { __fly: Game }).__fly.screens.title.menu.items.findIndex(({ id }) => id === "notebook"),
+  const albumIndex = await page.evaluate(() =>
+    (globalThis as unknown as { __fly: Game }).__fly.screens.title.menu.items.findIndex(({ id }) => id === "album"),
   );
-  assert.ok(notebookIndex >= 0, "the menu has a Notebook row");
-  const notebookRow = await canvasPoint(page, await targetOf(page, "row", notebookIndex));
-  await page.mouse.click(notebookRow.x, notebookRow.y);
-  await waitFor(page, "screen=notebook");
-  await clickAlbum(page);
-  await waitFor(page, "screen=journal,journalShown>2");
+  assert.ok(albumIndex >= 0, "the menu has an Album row");
+  const albumRow = await canvasPoint(page, await targetOf(page, "row", albumIndex));
+  await page.mouse.click(albumRow.x, albumRow.y);
+  await waitFor(page, "screen=album,journalShown>2");
   await shot(page, "journal");
   await page.keyboard.press("Enter");
   await waitFor(page, "journalOpen~.,journalFocus=0");
@@ -243,7 +244,7 @@ try {
   await openPicture(page, "meal:sugar");
   await shot(page, "journal-meal");
   await page.keyboard.press("Escape");
-  await waitFor(page, "screen=journal,journalOpen=");
+  await waitFor(page, "screen=album,journalOpen=");
 
   step("after a reload, everything is still there, pictures and all");
   // Each picture was one frame's copy: none taken again, none taken while a first waited for the fly to be in view.
@@ -258,8 +259,8 @@ try {
   const restoredMeal = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]);
   assert.deepEqual(restoredMeal, [...meal.grant.slice(0, 4), [scored.id, scored.score.stars]]);
   await waitFor(page, "screen=title", 240_000);
-  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.open("journal"));
-  await waitFor(page, "screen=journal,journalShown>2");
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.openAlbum());
+  await waitFor(page, "screen=album,journalShown>2");
   // Nothing personal leaves the device: the journal is in this browser's IndexedDB, and no request carried a picture.
   assert.deepEqual(sent, []);
   const kept = await page.evaluate(() => new Promise<number>((resolve) => {
@@ -270,6 +271,35 @@ try {
     };
   }));
   assert.ok(kept >= 4, `${kept} kept in IndexedDB`);
+  step("filters and the remove dialog leave firsts intact and clear the photo's attachment");
+  await clickKit(page, "album", "album:filter:photos");
+  await waitFor(page, "albumFilter=photos");
+  await clickKit(page, "album", "album:cell:1");
+  await waitFor(page, `albumPhoto=${scored.id},journalShown=1`);
+  await clickKit(page, "album", "album:link:0");
+  await waitFor(page, "screen=notebook,notebookDetail=meal:sugar,notebookDetailState=photographed");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "notebookDetail=");
+  await page.keyboard.press("Escape");
+  await waitFor(page, `screen=album,albumPhoto=${scored.id}`);
+  await clickKit(page, "album", "album:remove");
+  await waitFor(page, "albumModal=remove");
+  await page.keyboard.press("Enter");
+  await waitFor(page, `albumModal=,albumPhoto=${scored.id}`);
+  await clickKit(page, "album", "album:remove");
+  await waitFor(page, "albumModal=remove");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await waitFor(page, "albumModal=,journalOpen=");
+  const removed = await page.evaluate((id) => {
+    const { journal, notebook } = (globalThis as unknown as { __fly: Game }).__fly;
+    return !journal!.entries.some((entry) => entry.id === id) && !notebook.state.grants["meal:sugar"][4];
+  }, scored.id);
+  assert.ok(removed);
+  await clickKit(page, "album", "album:filter:firsts");
+  await waitFor(page, "albumFilter=firsts");
+  await clickKit(page, "album", "album:cell:0");
+  assert.notEqual((await waitFor(page, "journalOpen~.")).journalOpen, "photo");
   assert.deepEqual(errors, []);
   console.log("passed: the journal");
 } finally {

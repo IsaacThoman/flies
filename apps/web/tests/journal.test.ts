@@ -3,10 +3,7 @@ import { test } from "node:test";
 import { REGIONS } from "@fly/brain";
 import type { BrainState } from "@fly/brain";
 import type { BrainDriver } from "@fly/contracts";
-import { HitMap } from "@fly/ui";
 import { World } from "@fly/world";
-import { TV_FRAME, frameFor } from "../src/display.ts";
-import type { Frame } from "../src/display.ts";
 import { pictureSize } from "../src/journal/capture.ts";
 import { FLIGHT_SECONDS, GROOM_SECONDS, Moments } from "../src/journal/moments.ts";
 import type { Lived, Moment } from "../src/journal/moments.ts";
@@ -19,11 +16,6 @@ import type { Adding, Entry, Shelf } from "../src/journal/store.ts";
 import { Life } from "../src/life.ts";
 import { entryForMoment } from "../src/notebook/catalog.ts";
 import { places } from "../../../scripts/fuzz/body.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
-import { JournalScreen, journalGrid, shortDate, twoWords } from "../src/ui/screens/journal.ts";
-import type { Shell } from "../src/ui/screens/types.ts";
-import { fitPane } from "../src/ui/layout.ts";
-import { blankCanvas } from "./canvas.ts";
 
 class Commands implements BrainDriver {
   readonly status = "running";
@@ -509,100 +501,4 @@ test("missing or invalid album JPEGs cannot be attached and a missing best photo
   assert.equal(reopened.entries.length, 0);
   assert.ok(book.state.grants["meal:sugar"]);
   assert.equal(book.hasPhoto(lost.id), false);
-});
-
-function shell(frame: Frame, journal: Journal | null, glyphs: Shell["glyphs"] = "remote"): Shell & { backs: number } {
-  const s = { backs: 0, shape: frame, glyphs, journal, canSavePictures: true, settings: { ...DEFAULT_SETTINGS }, savePicture: async () => "saved" as const, back() { s.backs++; } };
-  return s as unknown as Shell & { backs: number };
-}
-
-const FRAMES: [string, Frame][] = [
-  ["the TV", TV_FRAME],
-  ["a laptop", frameFor(1440, 900)],
-  ["a phone upright", frameFor(390, 844, { top: 47, right: 0, bottom: 34, left: 0 }, true)],
-  ["a phone on its side", frameFor(844, 390, { top: 0, right: 47, bottom: 21, left: 47 }, true)],
-];
-
-for (const [name, frame] of FRAMES) {
-  test(`the journal's grid on ${name}: at least two across, whole rows, every picture inside the pane`, async () => {
-    const pane = fitPane(frame, 720, 420, 8);
-    const grid = journalGrid(pane);
-    assert.ok(grid.columns >= 2 && grid.rows >= 1);
-    assert.ok(grid.x >= pane.x && grid.x + grid.w <= pane.x + pane.w + 0.5);
-    assert.ok(grid.y + grid.rows * grid.rowH - grid.gap <= pane.y + pane.h, "the last row shown fits");
-    const journal = await Journal.open(memoryShelf(), "fly", LARGE.budget);
-    for (let i = 0; i < 25; i++) await journal.add(photo(i));
-    await journal.add(first("meal:strawberry juice", 30));
-    const screen = new JournalScreen(shell(frame, journal));
-    screen.enter();
-    screen.update(0);
-    const hits = new HitMap();
-    screen.draw(blankCanvas(), 0, hits);
-    let cells = 0;
-    for (let i = 0; i < hits.count; i++) {
-      const h = hits.get(i)!;
-      if (h.kind !== "cell") continue;
-      cells++;
-      assert.ok(h.x >= pane.x && h.y >= pane.y && h.x + h.w <= pane.x + pane.w + 0.5 && h.y + h.h <= pane.y + pane.h + 0.5, `cell ${h.index} inside the pane`);
-    }
-    assert.equal(cells, Math.min(26, grid.columns * grid.rows));
-  });
-}
-
-test("the journal with the remote: newest first, the arrows go along and down the grid, Select opens one, Left and Right go through them, Back closes it and then leaves", async () => {
-  const journal = await Journal.open(memoryShelf(), "fly", LARGE.budget);
-  for (let i = 0; i < 12; i++) await journal.add(photo(i));
-  const s = shell(TV_FRAME, journal);
-  const screen = new JournalScreen(s);
-  const data: Record<string, string> = {};
-  screen.enter();
-  screen.update(0);
-  const { columns } = journalGrid(fitPane(TV_FRAME, 720, 420, 8));
-  screen.press("right", false);
-  screen.press("down", false);
-  screen.publish(data);
-  assert.equal(data.journalFocus, String(1 + columns));
-  screen.press("select", false);
-  screen.publish(data);
-  assert.equal(data.journalOpen, "photo");
-  screen.press("right", false);
-  screen.publish(data);
-  assert.equal(data.journalFocus, String(2 + columns));
-  // Down to its buttons: Remove takes it out.
-  screen.press("down", false);
-  screen.press("right", false);
-  screen.press("select", false);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(journal.entries.length, 11);
-  screen.press("back", false);
-  screen.publish(data);
-  assert.equal(data.journalOpen, "");
-  assert.equal(s.backs, 0);
-  screen.press("back", false);
-  assert.equal(s.backs, 1);
-});
-
-test("switching albums refreshes the journal even when both albums have the same revision", async () => {
-  const firstAlbum = await Journal.open(memoryShelf(), "fly", SMALL.budget);
-  const otherAlbum = await Journal.open(memoryShelf(), "other", SMALL.budget);
-  await firstAlbum.add(first("flight", 1, 0));
-  await otherAlbum.add(first("groom", 1, 0));
-  assert.equal(firstAlbum.changes, otherAlbum.changes);
-  const view = shell(TV_FRAME, firstAlbum);
-  const screen = new JournalScreen(view);
-  const data: Record<string, string> = {};
-  screen.enter();
-  Object.assign(view, { journal: otherAlbum });
-  screen.update(0);
-  screen.press("select", false);
-  screen.publish(data);
-  assert.equal(data.journalOpen, "groom");
-});
-
-test("captions: a date in a few characters, and at most two words", () => {
-  const now = new Date(2026, 10, 17, 12).getTime();
-  assert.equal(shortDate(new Date(2026, 10, 3, 9).getTime(), now), "3 Nov");
-  assert.equal(shortDate(new Date(2025, 0, 30).getTime(), now), "30 Jan 2025");
-  assert.equal(twoWords("strawberry juice"), "strawberry juice");
-  assert.equal(twoWords("  a very long name "), "a very");
 });

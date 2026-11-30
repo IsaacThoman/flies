@@ -1,0 +1,118 @@
+import { KIT_HIT, Scrim, Target, TYPE, Widget, drawIcon, roundedRect, write } from "@fly/ui";
+import type { Card, Quad, Surface } from "@fly/ui";
+import type { Entry } from "../../journal/store.ts";
+import { printDate, printIcon } from "./album-model.ts";
+
+export class AlbumPrint extends Widget {
+  readonly #shadow: Scrim;
+  readonly #target: Target;
+  readonly #large: boolean;
+  #card: Card | null = null;
+  #entry: Entry | undefined;
+  #image: HTMLImageElement | null = null;
+  #request = 0;
+
+  constructor(surface: Surface, id: string, parent: Quad, large = false) {
+    super(surface, id, parent);
+    this.#large = large;
+    this.#shadow = this.layer.add(new Scrim(0.13, 0.27, 0.38, 0.19), this.root);
+    this.#shadow.visible = false;
+    this.#shadow.feather = 2;
+    this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, id);
+    this.#target.owner = surface.owner;
+  }
+
+  get entry() { return this.#entry; }
+
+  get ready() { return !!this.#image; }
+
+  show(entry: Entry | undefined, picture?: (entry: Entry) => Promise<string | null>) {
+    if (entry === this.#entry) return;
+    this.#entry = entry;
+    this.#image = null;
+    this.#shadow.visible = !!entry;
+    const request = ++this.#request;
+    if (!entry) {
+      if (this.#card) this.layer.remove(this.#card);
+      this.#card = null;
+      return;
+    }
+    this.#card ??= this.card("print", 1, 1, (g, w, h) => this.#paint(g, w, h));
+    this.#card.hittable = false;
+    this.layout(this.root.w, this.root.h);
+    this.#card.invalidate();
+    if (!entry.size || !picture || typeof Image === "undefined") return;
+    void picture(entry).then((url) => {
+      if (!url || request !== this.#request) return;
+      const image = new Image();
+      image.onload = () => {
+        if (request !== this.#request) return;
+        this.#image = image;
+        this.#card?.invalidate();
+      };
+      image.src = url;
+    }).catch(() => {});
+  }
+
+  protected override lift() {
+    if (this.#large) this.root.motion().scale.to(1);
+    else super.lift();
+  }
+
+  protected layout(w: number, h: number) {
+    this.ringRadius = this.#large ? 10 : 8;
+    this.ringInset = this.#large ? 5 : 0;
+    this.#shadow.place(-1, 2, w + 2, h + 2).radius = this.ringRadius;
+    this.#target.place(0, 0, w, h);
+    if (!this.#card || w <= 0 || h <= 0) return;
+    this.resize(this.#card, w, h);
+    this.#card.place(0, 0, w, h);
+  }
+
+  #paint(g: CanvasRenderingContext2D, w: number, h: number) {
+    const entry = this.#entry;
+    if (!entry) return;
+    const paper = g.createLinearGradient(0, 0, 0, h);
+    paper.addColorStop(0, "#ffffff");
+    paper.addColorStop(1, "#f7fafb");
+    roundedRect(g, 0, 0, w, h, this.ringRadius);
+    g.fillStyle = paper;
+    g.fill();
+    const rim = this.#large ? 9 : 6;
+    const caption = this.#large ? rim : 27;
+    const pw = Math.max(1, w - 2 * rim);
+    const ph = Math.max(1, h - rim - caption);
+    const bg = g.createLinearGradient(0, rim, 0, rim + ph);
+    bg.addColorStop(0, "#d2e8ed");
+    bg.addColorStop(1, "#ecf5f7");
+    roundedRect(g, rim, rim, pw, ph, 3);
+    g.fillStyle = bg;
+    g.fill();
+    if (this.#image) {
+      const image = this.#image;
+      const scale = this.#large ? Math.min(pw / image.width, ph / image.height) : Math.max(pw / image.width, ph / image.height);
+      const iw = image.width * scale;
+      const ih = image.height * scale;
+      g.save();
+      g.clip();
+      g.drawImage(image, rim + (pw - iw) / 2, rim + (ph - ih) / 2, iw, ih);
+      g.restore();
+    } else {
+      const d = Math.min(this.#large ? 84 : 40, pw * 0.55, ph * 0.66);
+      iconAt(g, printIcon(entry), d, (w - d) / 2, rim + (ph - d) / 2);
+    }
+    if (this.#large) return;
+    const y = h - caption / 2;
+    const stars = entry.assessment?.score.stars ?? 0;
+    if (!stars) iconAt(g, printIcon(entry), 20, rim + 2, y - 10);
+    for (let i = 0; i < stars; i++) iconAt(g, "star", 16, rim + 1 + 14 * i, y - 8);
+    write(g, printDate(entry.at), w - rim - 3, y, { size: TYPE.min, align: "right", ink: "soft", width: w - 22 - Math.max(20, 14 * stars) });
+  }
+}
+
+function iconAt(g: CanvasRenderingContext2D, id: Parameters<typeof drawIcon>[1], size: number, x: number, y: number) {
+  g.save();
+  g.translate(x, y);
+  drawIcon(g, id, size);
+  g.restore();
+}

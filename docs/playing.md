@@ -370,7 +370,7 @@ or a bar it shows changes, at most four times a second.
 There is one menu: the title at launch, and the same menu from play (Back,
 Play/Pause, or the button at the top left), with the fly living on behind it.
 It has **Play**, **Watch** (the screensaver straight away), **Settings**,
-**Online** (where it can be), **Journal** and **About**.
+**Online** (where it can be), **Notebook**, **Album** and **About**.
 
 ## Notebook
 
@@ -378,7 +378,7 @@ The notebook records the first time one of your flies does or encounters
 something, from taking a bite to landing on a high perch. Each entry records
 when it happened, which fly witnessed it and where. Each sighting comes from
 what actually happened in the fly's life or surroundings. A well-framed
-journal picture can become part of the entry.
+photo from the Album can become part of the entry.
 Meal entries require a sweet bite attributable to one fly. Shared tables
 with confirmed food receipts account for bites across the whole device.
 
@@ -386,15 +386,18 @@ Sightings earn stamps and unlock foods, building pieces and places. Each
 local day offers up to three unseen sightings suited to where and when you
 start watching. Rare sightings are optional for unlocks.
 
-## Journal
+## Album
 
-**Journal** (`apps/web/src/ui/screens/journal.ts`) is the fly's pictures,
-newest first, each with its date and, for a first, an icon and a word or two
-where an icon can't say it (the food, the place, what it walked onto). The
-arrows go along and down them, Select opens one big, and there Left and Right
-go through them; Down reaches its buttons. With a finger or a mouse, a tap
-opens one, a drag or the wheel scrolls, and the arrows either side go through
-them.
+**Album** shows the fly’s prints, newest first. Filter them with **All**,
+**Your photos** or **Firsts**. Use the arrows to find a print and Select to
+open it. Left and Right browse the open prints. With a pointer or a finger,
+tap a print to open it and use the side arrows or swipe to browse. Swipe or
+use the wheel to turn the gallery pages.
+
+A print shows its date, place and fly. The stars on your photos reflect
+framing, size, the direction the fly was facing, visibility and steadiness.
+Open a linked notebook entry from the print. **Attach** offers the sightings
+this photo could illustrate when it can improve their existing photo.
 
 Two kinds of picture are in it. The player's own, taken with the Photo tool,
 and the fly's firsts, each kept once in its life and pictured as it happens:
@@ -416,21 +419,16 @@ into a JPEG a millisecond a frame (`apps/web/src/journal/capture.ts`). Your
 hand's ring is left out of the frame a picture is taken from, so it blinks
 out for that one frame.
 
-The journal is kept on this device and never sent anywhere: not to the room,
-not to the other players, who see nothing of it. In a browser and the iPhone
-and iPad app it is kept in IndexedDB, up to 240 pictures, the player's at
-the screen's own size (up to 960 pixels across); on the Apple TV, which has
-only `localStorage` (in `NSUserDefaults`, where tvOS gives an app little
-room), up to 16, small (`apps/web/src/journal/store.ts`). When there is no
-more room the player's photos go, oldest first; a first loses its picture
-only once there are no photos left to go, and never its place in the
-journal. A broken save is read for what can be read. Where the host can hand
-a picture on, a picture opened big has **Save** (a download) or, on a phone,
-**Share** (the system's share sheet, where Save Image is); the player's own
-photos also have **Remove**. On the Apple TV the journal is the only place
-they are kept. It is the followed fly's, kept by its record's id
-([From launch to launch](simulation.md#from-launch-to-launch)): a
-companion, or a new fly, has none.
+Other players at a shared table cannot see the Album. A browser or mobile
+album can keep up to 240 pictures, with player photos up to 960 pixels across.
+The Apple TV keeps up to 16 small pictures and shows the count in the Album.
+When space runs out, loose player photos go first, then pictures of firsts.
+A first keeps its row even if its image goes. Attached photos have the
+highest retention priority. A picture opened big offers **Save** on
+download-capable hosts or **Share** on phones that offer file sharing.
+**Remove** deletes a player photo and clears any notebook links to it after
+confirmation. Each album belongs to the followed fly
+([From launch to launch](simulation.md#from-launch-to-launch)).
 
 ## Settings
 
