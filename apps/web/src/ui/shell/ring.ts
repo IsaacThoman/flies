@@ -27,7 +27,8 @@ const CAMERA_KINDS = [
   { id: "why", icon: "view-why", label: "Why?" },
 ] as const;
 export type CameraKind = typeof CAMERA_KINDS[number]["id"];
-const CAMERA_BUBBLE = 38;
+const CAMERA_BUBBLE = 36;
+const CAMERA_SPOTS = [[-21, -20], [21, -20], [-42, 15], [0, 15], [42, 15]] as const;
 
 export class Ring {
   readonly surface: Surface;
@@ -134,9 +135,8 @@ export class Ring {
       this.#delays[i] = ((i - current + SLOTS.length) % SLOTS.length) * STAGGER;
     }
     for (let i = 0; i < this.#cameraKinds.length; i++) {
-      const a = (i - 2) * 0.81;
-      this.#cameraKinds[i].place(this.#cx + Math.sin(a) * 60 - CAMERA_BUBBLE / 2,
-        this.#cy + 8 - Math.cos(a) * 49 - CAMERA_BUBBLE / 2, CAMERA_BUBBLE, CAMERA_BUBBLE);
+      const [x, y] = CAMERA_SPOTS[i];
+      this.#cameraKinds[i].place(this.#cx + x - CAMERA_BUBBLE / 2, this.#cy + y - CAMERA_BUBBLE / 2, CAMERA_BUBBLE, CAMERA_BUBBLE);
     }
     s.focusOn(this.bubbles[current]);
     s.showFocus(focus);
@@ -254,7 +254,7 @@ export class Ring {
         this.#named = key;
         if (key >= 0) {
           this.#name.text = kind >= 0 ? CAMERA_KINDS[kind].label : camera && this.surface.showingFocus ? "↑ Views" : STRINGS.ring[SLOTS[key].id];
-          this.#name.placeAt(this.#cx, this.#cy + (camera ? 33 : -15));
+          this.#name.placeAt(this.#cx, this.#cy + (camera ? -66 : -15));
         }
         this.#name.show(key >= 0);
       }
