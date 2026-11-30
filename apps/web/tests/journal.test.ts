@@ -332,7 +332,7 @@ test("a first waiting for a frame that shows the fly costs the GPU nothing; it i
   const good = () => (asked++, shows);
   const frame = (time: number) => {
     if (photos.wants(time, "picnic", good)) photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
-    photos.update(1 / 60);
+    photos.update();
   };
   photos.record(arrival, 5, 0, "picnic", null, (id) => { pictureId = id; });
   // Before it is due, nothing is even asked of the frame.
@@ -402,7 +402,7 @@ test("a saved shutter result offers only its matches, uses its own stars and emi
   photos.shoot(renderer, 16, 16, 1, "picnic", result);
   for (let i = 0; i < 30 && !taken; i++) {
     await Promise.resolve();
-    photos.update(1 / 60);
+    photos.update();
   }
   assert.ok(taken && taken.size);
   unsubscribe();

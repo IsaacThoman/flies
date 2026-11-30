@@ -4,7 +4,6 @@
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
-import { roundedRect } from "@fly/ui";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
 import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
@@ -299,23 +298,6 @@ export function drawToolIcon(g: CanvasRenderingContext2D, tool: ToolIcon, x: num
       g.beginPath();
       g.arc(0, -r * 0.3, r * 0.24, 0, Math.PI * 2);
       g.fill();
-      break;
-    }
-    case "photo": {
-      // A still camera: its body, the shutter button, and a big glass lens.
-      g.fillStyle = "#3a4a6a";
-      roundedRect(g, -r * 0.8, -r * 0.42, r * 1.6, r * 1.02, r * 0.18);
-      g.fill();
-      g.fillRect(-r * 0.3, -r * 0.6, r * 0.6, r * 0.24);
-      g.fillStyle = "#ffb11c";
-      g.fillRect(r * 0.42, -r * 0.6, r * 0.24, r * 0.14);
-      g.fillStyle = "#9fe0ff";
-      g.strokeStyle = "#e8f6ff";
-      g.lineWidth = r * 0.1;
-      g.beginPath();
-      g.arc(0, r * 0.08, r * 0.34, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
       break;
     }
   }

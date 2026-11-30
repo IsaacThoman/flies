@@ -4,6 +4,7 @@ import { MAX_FLIES } from "@fly/net";
 import { placeInfo } from "../places/catalog.ts";
 import type { Game } from "../game.ts";
 import { ABOUT } from "../ui/shell/about.ts";
+import { STRINGS } from "../ui/strings.ts";
 
 export type AccessibleItem = {
   id: string;
@@ -50,7 +51,7 @@ export class MenuAccess {
   #projected(): Projected | null {
     const g = this.game;
     const id = g.screen;
-    return id === "home" || id === "settings" ? g.screens[id] : null;
+    return id === "home" || id === "settings" ? g.screens[id] : id === "photo" ? g.photoMode : null;
   }
 
   read(): AccessibleScreen {
@@ -66,7 +67,7 @@ export class MenuAccess {
     const projected = this.#projected();
     const items = projected ? projected.accessItems() : id === "online" ? online.menu.items.map(projectItem) : [];
     items.push({ id: "back", name: id === "play" ? "Home" : id === "home" ? "Play" : "Back", kind: "action" });
-    const name = id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? "Playing" : id === "about" ? "About" : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "sync" ? "iCloud and transfer" : "Coming soon";
+    const name = id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? "Playing" : id === "photo" ? STRINGS.photo.mode : id === "about" ? "About" : id === "album" ? "Album" : id === "notebook" ? "Notebook" : id === "fly-book" ? "Fly book" : id === "places" ? "Places" : id === "sync" ? "iCloud and transfer" : "Coming soon";
     const focus = projected ? itemOf(items, projected.focusedId) : id === "online" ? (online.menu.focused?.id ?? "back") : "back";
     return { key: id === "online" ? `online:${online.view}` : id, name, status, focus, items, body: id === "about" ? ABOUT.map((b) => `${b.heading ?? ""}. ${b.body}`).join("\n\n") : context || undefined };
   }

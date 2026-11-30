@@ -1,5 +1,5 @@
 // The fly's journal, kept as its life goes on: its firsts, each with a
-// picture taken as it happens, and the player's own photos (the Photo tool).
+// picture taken as it happens, and the player's own photos (Photo mode).
 //
 // A first's picture is taken from a frame that shows the fly well, as the
 // camera already films it (the player's camera in play, the cameraman's in the
@@ -43,8 +43,6 @@ export class Photos {
   #own = 0;
   #shooting: Shot = null;
   #shootingMoment = -1;
-  /** Seconds since the player's last photo was taken, for the flash. */
-  sinceShutter = Infinity;
   /** The player's photos taken, and firsts kept, since launch. */
   taken = 0;
   kept = 0;
@@ -98,6 +96,10 @@ export class Photos {
     return true;
   }
 
+  cancelSnap() {
+    this.#own = 0;
+  }
+
   /**
    * Before this frame's world is drawn: whether to take a picture of it, the
    * player's whenever one is waiting, a first's only if the frame shows the
@@ -131,7 +133,6 @@ export class Photos {
     if (!shot || !photographer) return;
     if (shot === "own") {
       this.#own--;
-      this.sinceShutter = 0;
       const at = Date.now();
       const { w, h } = pictureSize(aspect, Math.min(this.keeping.own, Math.max(width, height)));
       photographer.take(renderer, width, height, w, h, (picture) => {
@@ -145,8 +146,7 @@ export class Photos {
   }
 
   /** Once a frame: a little more of a picture encoded. */
-  update(dt: number) {
-    this.sinceShutter += dt;
+  update() {
     this.#photographer?.update();
   }
 
