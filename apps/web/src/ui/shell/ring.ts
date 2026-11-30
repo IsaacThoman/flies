@@ -195,16 +195,17 @@ export class Ring {
     }
     const current = this.surface.focus.current as IconBubble | null;
     const kind = current ? this.#cameraKinds.indexOf(current) : -1;
-    if (this.surface.showingFocus && !repeat) {
+    if (this.surface.showingFocus) {
       if (kind >= 0 && (button === "left" || button === "right")) {
         this.surface.focusOn(this.#cameraKinds[(kind + this.#cameraKinds.length + (button === "left" ? -1 : 1)) % this.#cameraKinds.length]);
         return;
       }
       if (kind >= 0 && button === "down") {
-        this.surface.focusOn(this.bubbles[CAMERA_SLOT]);
+        if (!repeat) this.surface.focusOn(this.bubbles[CAMERA_SLOT]);
         return;
       }
       if (current === this.bubbles[CAMERA_SLOT] && button === "up") {
+        if (repeat) return;
         this.#showCamera(true);
         this.surface.focusOn(this.#cameraKinds[0]);
         return;
