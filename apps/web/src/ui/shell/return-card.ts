@@ -31,7 +31,7 @@ export function returnStory(recap: AwayRecap, doc: NotebookDocument, date: strin
   const lines: Line[] = [];
   if (recap.slept >= 60) lines.push({
     icon: "act-sleeping",
-    text: recap.seconds > 2 * 86400 ? WORDS.nights : WORDS.slept(STRINGS.away(recap.slept * 1000)),
+    text: recap.seconds > 2 * 86400 ? WORDS.nights : WORDS.slept(recap.slept),
   });
   if (recap.hungerRose && recap.hunger >= NOTABLE_NEEDS.hunger) lines.push({ icon: "need-hungry", text: WORDS.hungry });
   if (recap.thirstRose && recap.thirst >= NOTABLE_NEEDS.thirst) lines.push({ icon: "need-thirsty", text: WORDS.thirsty });
@@ -48,7 +48,8 @@ export function returnStory(recap: AwayRecap, doc: NotebookDocument, date: strin
   }
 
   const picks = doc.today?.date === date ? doc.today.entries : [];
-  const today = picks.every((id) => sightedToday(doc, id)) ? [] : picks.flatMap((id) => ENTRY_BY_ID[id] ?? []);
+  const done = doc.stamps.includes(`day:${date}`) || picks.every((id) => sightedToday(doc, id));
+  const today = done ? [] : picks.flatMap((id) => ENTRY_BY_ID[id] ?? []);
   return { head: { icon: "clock-away", text: WORDS.away(STRINGS.away(recap.seconds * 1000)) }, lines, reach, today };
 }
 
@@ -160,17 +161,22 @@ export class ReturnCard {
     this.#place();
   }
 
+  dismiss() {
+    this.#story = null;
+    this.root.visible = false;
+  }
+
   update(dt: number, showing: boolean) {
     const story = this.#story;
     if (!story) return false;
     this.root.visible = showing;
+    if (!showing) return false;
     const previous = this.#elapsed;
     this.#elapsed += dt;
     const pages = 1 + story.lines.length + Number(!!story.reach) + Number(!!story.today.length);
     const hold = this.#strip ? pages * STRIP_HOLD : HOLD;
     if (this.#elapsed >= hold + 0.3) {
-      this.#story = null;
-      this.root.visible = false;
+      this.dismiss();
       return true;
     }
     if (previous < hold && this.#elapsed >= hold) slideOut(this.root, 0, -SPACE.md, 0.3);

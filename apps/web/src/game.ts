@@ -431,6 +431,7 @@ export class Game implements Shell {
   /** Which fly each of the badge's companion dots is, by slot. */
   readonly #mateSlots: number[] = [];
   #awayRecap = newRecap();
+  #returnSlot = 0;
   #returnHoldsCorners = false;
   #returnVisit = false;
   readonly #returnedPieces = new Set<PieceKind>();
@@ -2124,7 +2125,9 @@ export class Game implements Shell {
     const candidate = this.#handoff?.record(0)?.where?.place;
     if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
     this.#awayRecap = newRecap();
+    this.#returnSlot = 0;
     this.#returnVisit = false;
+    this.hud.returning.dismiss();
     this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online, this.#awayRecap);
     const id = this.remembered.get(0)!.id;
     if (id !== previous) this.#startTally(this.#primary);
@@ -2659,8 +2662,12 @@ export class Game implements Shell {
       void saveStore.refresh();
     } else {
       const recap = awayMs >= WELCOME_AFTER_MS ? (this.#awayRecap = newRecap()) : undefined;
-      if (recap) this.#returnVisit = false;
-      for (const { life, slot } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun, slot === 0 ? recap : undefined);
+      if (recap) {
+        this.#returnSlot = this.#followed.slot;
+        this.#returnVisit = false;
+        this.hud.returning.dismiss();
+      }
+      for (const { life, slot } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun, slot === this.#returnSlot ? recap : undefined);
     }
     this.#clockAt = 0;
     this.online?.wake();
@@ -3078,7 +3085,7 @@ export class Game implements Shell {
         // Arriving somewhere, the place is seen first, lit; a lesson keeps the screen to itself.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
         // The return recap gets a quiet moment before the notebook's prints resume.
-        const over = full || this.#building || this.ring.isOpen || this.buildPalette.away.isOpen || this.nameCard.isOpen || this.lessons.running || this.hud.returning.root.visible;
+        const over = full || this.#building || this.ring.isOpen || this.buildPalette.away.isOpen || this.nameCard.isOpen || this.lessons.running || this.#returnHoldsCorners;
         const show = playing && !held && !this.#loading && !over && !this.#moving && this.time >= this.#establishedAt;
         if (show && this.#notebookRewards.pending) this.#projectRewardFly(director.camera, true);
         const stage = this.#rewardStage;
@@ -3248,7 +3255,7 @@ export class Game implements Shell {
     const p = body.position;
     frame.swoop = body.events.jumped && ball.active && ball.t <= SWOOP_DIVE + SWOOP_HOLD &&
       Math.hypot(ball.position.x - p.x, ball.position.y - p.y, ball.position.z - p.z) < 140;
-    const watching = this.#returnVisit && life === this.life && this.#returnInPlay();
+    const watching = this.#returnVisit && life === this.life && this.#followed.slot === this.#returnSlot && this.#returnInPlay();
     witness.watch(frame, dt, at, this.time, watching ? this.#returnedOnto : undefined);
   }
 
@@ -4852,8 +4859,9 @@ export class Game implements Shell {
     hud.opacity = this.uiAlpha;
     hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
     if (playing) this.#syncHud();
-    const pendingReturn = this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS && this.#witnesses.has(this.life);
-    this.#returnHoldsCorners = (pendingReturn || hud.returning.active) && this.#returnInPlay();
+    const pendingReturn = this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS &&
+      this.brain.status === "running" && this.#witnesses.has(this.life);
+    this.#returnHoldsCorners = (pendingReturn || hud.returning.active) && this.#followed.slot === this.#returnSlot && this.#returnInPlay();
     const cornersClear = this.#returnHoldsCorners && !this.#pictures.some((picture) => picture.placement.alpha > 0);
     if (pendingReturn && cornersClear) {
       this.#notebookRewards.clearPiecePrints();

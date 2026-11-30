@@ -295,6 +295,10 @@ test("the return recap clears the hand controls on a short landscape phone", () 
   card.show(returnStory(recap, notebook.state, date, picnicDay));
   assert.ok(card.root.y + card.root.h <= layout.hand.y);
   assert.equal(card.announcement, "4 h away. Slept 3 h. Got hungry. Got thirsty. In reach. Jam. 0 of 3 sightings.");
+  assert.equal(card.update(15, false), false);
+  assert.equal(card.announcement, "");
+  assert.equal(card.update(0.1, true), false);
+  assert.match(card.announcement, /^4 h away/);
 });
 
 test("return lines require modeled sleep or a rise to a notable need", () => {
@@ -306,6 +310,9 @@ test("return lines require modeled sleep or a rise to a notable need", () => {
   assert.deepEqual(story().lines.map(({ text }) => text), ["Slept each night"]);
   recap.seconds = 24 * 3600;
   assert.deepEqual(story().lines.map(({ text }) => text), ["Slept 13 h"]);
+  recap.seconds = 48 * 3600;
+  recap.slept = 37 * 3600;
+  assert.deepEqual(story().lines.map(({ text }) => text), ["Slept 37 h"]);
 });
 
 test("the return only shows the nearest seal if close or plausible, and hides a finished trio", () => {
@@ -321,4 +328,9 @@ test("the return only shows the nearest seal if close or plausible, and hides a 
   assert.equal(story().today.length, 3);
   for (const { id } of story().today) notebook.grant(id, at + 1, "fly", "picnic");
   assert.deepEqual(story().today, []);
+  const synced = structuredClone(notebook.state);
+  const id = synced.today!.entries[0];
+  const grant = synced.grants[id]!;
+  synced.grants[id] = [at - 1, grant[1], grant[2]];
+  assert.deepEqual(returnStory(newRecap(), synced, date, picnicDay).today, []);
 });

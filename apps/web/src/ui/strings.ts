@@ -376,7 +376,10 @@ export const STRINGS = {
   },
   returning: {
     away: (duration: string) => `${duration} away`,
-    slept: (duration: string) => `Slept ${duration}`,
+    slept: (seconds: number) => {
+      const minutes = Math.round(seconds / 60);
+      return minutes < 90 ? `Slept ${minutes} min` : `Slept ${Math.round(minutes / 60)} h`;
+    },
     nights: "Slept each night",
     hungry: "Got hungry",
     thirsty: "Got thirsty",
