@@ -15,7 +15,7 @@ import { LOAD_TIMEOUT_MS, MAX_TICK_MS, MAX_WAIT_STEP_MS, STALL_MS, WorkerBrainDr
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const state = (walk = 0.5): BrainState => ({ command: { walk, turn: 0, back: 0, escape: 0, wings: 0, groom: 0, feed: 0, sing: 0, lean: 0 }, stats: { simMs: 10, wallMs: 1, spikes: 500, active: 100, rates: {} } });
 
-function fakeWorker() {
+function fakeWorker(afterMessages = (check: () => void) => check()) {
   const sent: { request: BrainRequest; transfer?: Transferable[] }[] = [];
   let onMessage: (response: BrainResponse) => void = () => {};
   let onError: (message: string) => void = () => {};
@@ -30,7 +30,7 @@ function fakeWorker() {
     factory: (m: typeof onMessage, e: typeof onError) => {
       onMessage = m;
       onError = e;
-      return { post: (request: BrainRequest, transfer?: Transferable[]) => sent.push({ request: request.type === "tick" ? structuredClone(request) : request, transfer }), terminate: () => void (terminated = true) };
+      return { post: (request: BrainRequest, transfer?: Transferable[]) => sent.push({ request: request.type === "tick" ? structuredClone(request) : request, transfer }), terminate: () => void (terminated = true), afterMessages };
     },
   };
 }
@@ -87,8 +87,7 @@ test("the worker driver loads the connectome, transfers it and runs once the wor
   assert.equal(regions.reduce((sum, x) => sum + x, 0), 12.5, "a region the brain doesn't report reads 0");
 });
 
-const running = async (now: () => number = () => 0) => {
-  const worker = fakeWorker();
+const running = async (now: () => number = () => 0, worker = fakeWorker()) => {
   const driver = new WorkerBrainDriver({ createWorker: worker.factory, source: fakeSource(async () => new ArrayBuffer(8)), now });
   await flush();
   worker.reply({ type: "ready", neurons: 1, connections: 1, eyes: null, engine: "typescript" });
@@ -183,6 +182,22 @@ test("a brain that stops answering while the game runs fails; a page asleep for 
   assert.equal(driver.status, "failed");
   assert.equal(driver.failure, "brain");
   assert.equal(worker.terminated, true);
+});
+
+test("a frame-driven timeout gives a queued worker reply a turn before declaring a stall", async () => {
+  let now = 0;
+  const checks: (() => void)[] = [];
+  const { worker, driver } = await running(() => now, fakeWorker((check) => { checks.push(check); }));
+  driver.tick(16, RESTING_SENSES);
+  for (let t = 0; t <= STALL_MS + MAX_WAIT_STEP_MS; t += 16) {
+    now += 16;
+    driver.tick(16, RESTING_SENSES);
+  }
+  assert.equal(checks.length, 1, "only one check queues even while frames continue");
+  worker.reply({ type: "state", state: state() });
+  driver.tick(16, RESTING_SENSES);
+  checks[0]();
+  assert.equal(driver.status, "running", "the old watchdog does not stop the new tick");
 });
 
 test("a crash, a missing or damaged connectome and a slow build each fail as what they are", async () => {
