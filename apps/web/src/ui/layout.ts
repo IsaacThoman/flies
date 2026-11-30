@@ -68,15 +68,19 @@ const PICTURE = { width: 0.84, top: 0.11, foot: 0.73, sides: 0.04, heading: 57.6
 export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const a = safeRect(frame);
   const cx = a.x + a.w / 2;
-  // A television's picture may be cut at its edges: there everything keeps inside the title-safe area (about 5% in).
-  const ex = frame.coarse ? EDGE : Math.max(EDGE, a.w * 0.045);
-  const ey = frame.coarse ? EDGE : Math.max(EDGE, a.h * 0.05);
+  // A television may cut its picture's edges, so off a touch screen everything sits about 5% in from the
+  // screen's edge, as on the TV. The TV's safe area is its title-safe area already: there only what that
+  // leaves of the 5% is added.
+  const tv = frame === TV_FRAME;
+  const { width: dw, height: dh } = frame.design;
+  const ex = frame.coarse ? EDGE : tv ? Math.max(0, dw * 0.045 - a.x) : Math.max(EDGE, a.w * 0.045);
+  const ey = frame.coarse ? EDGE : tv ? Math.max(0, dh * 0.05 - a.y) : Math.max(EDGE, a.h * 0.05);
   const left = a.x + ex;
   const top = a.y + ey;
   const right = a.x + a.w - ex;
   const bottom = a.y + a.h - ey;
   const badge = { x: left, y: top, w: Math.min(240, a.w - 2 * EDGE - HOME - EDGE), h: BADGE_H };
-  const home = { x: right - HOME, y: top - 2, w: HOME, h: HOME };
+  const home = { x: right - HOME, y: Math.max(a.y, top - 2), w: HOME, h: HOME };
   // The bubble and one kind either side, a little apart (the carousel shrinks the neighbours to about three quarters).
   const strip = Math.min(a.w - 2 * EDGE - 2 * (HINT + 12), BUBBLE * 2.9);
   const hy = bottom - HAND_H - NAME_ROOM;

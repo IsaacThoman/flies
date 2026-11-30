@@ -17,11 +17,13 @@ import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 import { safeRect } from "./layout.ts";
 
-/** The lenses have their own 16-unit gutter inside this area. On TV that puts their edge at title safe. */
+/** The lenses have their own 16-unit gutter inside this area. */
 export function cornerBounds(frame: Frame) {
   const area = safeRect(frame);
   if (frame !== TV_FRAME) return area;
-  return { x: area.x + 26, y: area.y + 8, w: area.w - 52, h: area.h - 16 };
+  // On the TV, where the safe area is the title-safe area, the gutter is room to spare: the lenses' edges sit
+  // on its line at the top and bottom and a little inside it at the sides, as far in as the HUD.
+  return { x: 26, y: area.y - 16, w: frame.design.width - 52, h: area.h + 32 };
 }
 
 export type Corner = "top-right" | "bottom-left" | "top-left" | "bottom-right";

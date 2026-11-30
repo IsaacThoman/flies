@@ -201,7 +201,8 @@ export class PhotoMode {
     this.#frame = frame;
     const safe = safeRect(frame);
     const { width, height } = frame.design;
-    const margin = frame === TV_FRAME ? 38 : frame.coarse ? 13 : 23;
+    // The TV's safe area is its title-safe area, already well in from the edge.
+    const margin = frame === TV_FRAME ? 8 : frame.coarse ? 13 : 23;
     const left = safe.x + margin;
     const right = safe.x + safe.w - margin;
     const top = safe.y + margin;
