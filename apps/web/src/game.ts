@@ -3516,6 +3516,12 @@ export class Game implements Shell {
     const after = this.settings.wallpaperAfter;
     const current = this.nav.current;
 
+    // Once the veil lifts, let an explicit action take over the shot.
+    if (current === "play" && !this.#moving && this.#travelBeat &&
+      (remote.presses.length || keyboard?.actions.length || pointers?.gestures.some((g) => g.type === "down"))) {
+      this.#establishedAt = this.time;
+    }
+
     if (this.wallpaper) {
       if (pressed) {
         // Any press brings the controls back, and does nothing else: a finger or a button already down is spent until it lifts.
