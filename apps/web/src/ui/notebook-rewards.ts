@@ -225,8 +225,10 @@ export class NotebookRewards {
         return;
       }
       this.#start(next, stage);
-    // Where it no longer fits (the fly walked into its lane), it keeps its place and plays on.
-    } else this.#place(this.#active, stage);
+    } else {
+      // Where it no longer fits (the fly walked into its lane), it keeps its place and plays on.
+      this.#place(this.#active, stage);
+    }
     this.#follow(dt, stage);
   }
 
