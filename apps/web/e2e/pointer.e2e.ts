@@ -294,7 +294,7 @@ async function fingers() {
     await waitFor(page, "tab=screensaver,ring=false");
     await tapKit("page:display");
     await waitFor(page, "tab=display");
-    // Pixels is lower in Display's scroll pane.
+    // The portrait dock leaves room for the fly, so Pixels takes two swipes to reach.
     const [from, to] = await page.evaluate(() => {
       const g = (globalThis as unknown as { __fly: Game }).__fly;
       const { width, height } = g.shape.design;
@@ -302,7 +302,9 @@ async function fingers() {
       const x = (pane.x + pane.w * 0.25) / width;
       return [[x, (pane.y + pane.h * 0.82) / height], [x, (pane.y + pane.h * 0.25) / height]] as const;
     });
-    await touch.drag([from[0], from[1]], [to[0], to[1]], 400);
+    for (let i = 0; i < 2; i++) {
+      await touch.drag([from[0], from[1]], [to[0], to[1]], 400);
+    }
     await tapKit("pixels", 1);
     await waitFor(page, "pixels=chunky");
     await tapKit("pixels", 1);
