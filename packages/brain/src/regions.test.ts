@@ -123,7 +123,7 @@ test("the brain reports every region after the readouts; an empty one stays at 0
   for (const r of brain.regions) sizes[r]++;
   let rates: Record<string, number> = {};
   for (let k = 0; k < 60; k++) rates = brain.tick(16, { ...RESTING_SENSES, sweet: 1, touch: 1 }).stats.rates;
-  assert.deepEqual(Object.keys(rates).slice(READOUTS.length), REGION_RATE_NAMES);
+  assert.deepEqual(Object.keys(rates).slice(READOUTS.length, READOUTS.length + REGIONS.length), REGION_RATE_NAMES);
   REGIONS.forEach((region, r) => {
     if (sizes[r] === 0) assert.equal(rates[REGION_RATE_NAMES[r]], 0, region.id);
   });

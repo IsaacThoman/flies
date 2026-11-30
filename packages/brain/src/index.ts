@@ -8,7 +8,7 @@ export { RESTING_SENSES } from "./types.ts";
 export { TOUCH_SENSES } from "./io.ts";
 export type { TouchSense } from "./io.ts";
 export { ODORANTS } from "./olfaction.ts";
-export { MEMORY } from "./learning.ts";
+export { KENYON_CELLS_RATE, MEMORY, PAM_SWEET_RATE, PPL1_FRIGHT_RATE, TEACHING_READOUTS } from "./learning.ts";
 export type { Odorant } from "./olfaction.ts";
 export type { Brain, BrainCommand, BrainEngine, BrainRequest, BrainResponse, BrainSenses, BrainState, BrainStats, Eye, EyeMap } from "./types.ts";
 export {

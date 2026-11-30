@@ -44,8 +44,8 @@ export type FlyAnchor = "mouth" | "head" | "leftEye" | "rightEye" | "back";
  * each part glows and how far the body has turned to glass to show it.
  */
 export interface FlyNerves {
-  /** Its parts, in the order of `glow`: sensory neurons, central ones, or motor and neurosecretory ones. */
-  readonly parts: readonly { readonly id: string; readonly role: "sensory" | "central" | "motor" }[];
+  /** Its parts, in the order of `glow`, with dopamine somata distinguished from other central neurons. */
+  readonly parts: readonly { readonly id: string; readonly role: "sensory" | "central" | "motor" | "dopamine" }[];
   /** How brightly each part glows, 0 to 1, a float a part (padded past the last). The game fills it in place. */
   readonly glow: Float32Array;
   /** 0, the ordinary fly, to 1: its cuticle a glassy shell with the nervous system glowing inside (the X-ray). */

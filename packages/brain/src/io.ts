@@ -505,6 +505,8 @@ export const STATE_EXCITABILITY: readonly ExcitabilitySpec[] = [
   },
 ];
 
+export const SWEET_REWARD_SELECTION = { type: ["PAM02", "PAM07", "PAM08"] } as const;
+
 /**
  * Stand-ins for what reaches the mushroom body's dopaminergic neurons and
  * that the wiring doesn't carry there (README, Learning). Sugar on the
@@ -525,7 +527,7 @@ export const REINFORCEMENT: readonly SenseSpec[] = [
     sense: "sweet",
     name: "sweet reward",
     description: "Reward dopaminergic neurons of the mushroom body's β'2a and γ4 compartments (PAM02, PAM07, PAM08), which sugar excites",
-    select: { type: ["PAM02", "PAM07", "PAM08"] },
+    select: SWEET_REWARD_SELECTION,
     maxRate: 20,
   },
 ];

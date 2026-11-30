@@ -171,6 +171,7 @@ std::vector<StateSpec> state_inputs();
 /** io.ts's THERMO_INPUTS, in its order. */
 std::vector<ThermoSpec> thermo_inputs();
 /** io.ts's REINFORCEMENT. */
+NeuronQuery sweet_reward_selection();
 std::vector<InputSpec> reinforcement();
 std::vector<RestingSpec> resting();
 std::vector<ReadoutSpec> readouts();
