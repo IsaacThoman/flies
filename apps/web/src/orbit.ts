@@ -57,6 +57,7 @@ export class OrbitRig {
   #farthest = 800;
   /** Where the player has put the camera: yaw, pitch, distance. */
   readonly #goal = { yaw: 0, pitch: PRESETS.follow.pitch, distance: PRESETS.follow.distance };
+  readonly #buildAt = new THREE.Vector3();
   #beforeBuild: { yaw: number; pitch: number; distance: number; view: View; behind: boolean } | null = null;
   /** Where it is, on its way there, and how quickly each is going (the time constant of its ease, s). */
   #yaw = 0;
@@ -143,10 +144,11 @@ export class OrbitRig {
     this.#turnEase = this.#distanceEase = VIEW_EASE;
   }
 
-  enterBuild() {
+  enterBuild(at?: Readonly<THREE.Vector3Like>) {
     if (this.#beforeBuild) return;
     const goal = this.#goal;
     this.#beforeBuild = { ...goal, view: this.view, behind: this.#behind };
+    this.#buildAt.copy(at ?? this.#target);
     goal.distance = Math.min(BUILD_VIEW.distance, this.#farthest);
     goal.pitch = BUILD_VIEW.pitch;
     goal.yaw = this.#yaw + wrap(goal.yaw - this.#yaw);
@@ -212,18 +214,23 @@ export class OrbitRig {
     const v = body.velocity;
     const t = this.#target;
     const goal = this.#goal;
+    const building = this.#beforeBuild !== null;
     const fov = (Math.atan(Math.tan((fieldOfView(PLAY_FOV, cam.aspect) * Math.PI) / 360) * wider) * 360) / Math.PI;
     if (this.#behind) {
       goal.yaw = this.#yaw + wrap(body.yaw + Math.PI - this.#yaw);
       this.#behind = false;
     }
     if (!this.#started) {
-      t.set(p.x, p.y + MIDDLE, p.z);
+      if (building) t.copy(this.#buildAt);
+      else t.set(p.x, p.y + MIDDLE, p.z);
       this.#yaw = goal.yaw;
       this.#pitch = goal.pitch;
       this.#distance = goal.distance;
       this.#aimOff.set(0, 0, 0);
       this.#fov = fov;
+    } else if (building) {
+      // Keep the drop cell stable even when the fly takes off beneath the hand.
+      t.lerp(this.#buildAt, 1 - Math.exp(-dt / VIEW_EASE));
     } else {
       // Led by the fly's own speed, just enough that smoothing a stride never leaves it behind a steady walk or flight.
       const decay = Math.exp(-dt / FOLLOW_EASE);

@@ -14,7 +14,7 @@ import { LabelPill } from "./pill.ts";
 export type CarouselItem = { id: string; icon: IconId; label: string; tint?: Rgb };
 export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number; strip?: boolean };
 
-type Slot = { bubble: IconBubble; hit: Target; label: LabelPill };
+type Slot = { bubble: IconBubble; hit: Target; label: LabelPill | null };
 
 export class Carousel extends Widget {
   readonly #slots: Slot[] = [];
@@ -54,11 +54,11 @@ export class Carousel extends Widget {
       const slot = this.#slots[i] ?? this.#makeSlot(i, item);
       slot.bubble.root.visible = true;
       slot.bubble.icon = item.icon;
-      slot.label.text = item.label;
+      if (slot.label) slot.label.text = item.label;
     }
     for (let i = items.length; i < this.#slots.length; i++) {
       this.#slots[i].bubble.root.visible = false;
-      this.#slots[i].label.show(false);
+      this.#slots[i].label?.show(false);
     }
     this.layout(this.root.w, this.root.h);
   }
@@ -95,7 +95,7 @@ export class Carousel extends Widget {
       const slot = this.#slots[i];
       slot.bubble.place(0, 0, w, h);
       slot.hit.place(0, 0, w, h);
-      if (w > 0) slot.label.placeAt(w / 2, h + SPACE.sm);
+      if (w > 0) slot.label?.placeAt(w / 2, h + SPACE.sm);
     }
     this.#position(true);
     this.restyle();
@@ -103,7 +103,7 @@ export class Carousel extends Widget {
 
   protected override restyle() {
     for (let i = 0; i < this.#items.length; i++) {
-      this.#slots[i].label.show(!this.#strip && i === this.#index && this.enabled && (this.focused || this.hovered));
+      this.#slots[i].label?.show(i === this.#index && this.enabled && (this.focused || this.hovered));
     }
   }
 
@@ -114,7 +114,7 @@ export class Carousel extends Widget {
     const hit = new Target();
     hit.owner = this.surface.owner;
     this.layer.add(hit, bubble.root).is(KIT_HIT, index, 0, this.id);
-    const label = new LabelPill(this.kit, this.surface.owner, `${id}:label`, this.root, item.label);
+    const label = this.#strip ? null : new LabelPill(this.kit, this.surface.owner, `${id}:label`, this.root, item.label);
     const m = bubble.root.motion();
     m.dx.tune(MOTION.spring.response, MOTION.spring.damping);
     m.scale.tune(MOTION.spring.response, MOTION.spring.damping);

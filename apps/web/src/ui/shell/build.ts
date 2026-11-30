@@ -40,6 +40,7 @@ export class BuildPalette {
   readonly #glass = new Glass();
   readonly #shield = new Target();
   readonly #count: CounterChip;
+  readonly #countWidth: number;
   readonly #name: LabelPill;
   readonly #reason = new Group();
   readonly #reasonIcon: Sprite;
@@ -82,6 +83,7 @@ export class BuildPalette {
     this.#name = new LabelPill(kit, s.owner, "selection", this.#tray);
     this.#name.show(true);
     this.#count = new CounterChip(s, "count", { text: `0/${MAX_PIECES}` });
+    this.#countWidth = CounterChip.widthFor(kit, { text: `${MAX_PIECES}/${MAX_PIECES}` }) + 4;
     this.exit = bubble("exit", "back", WORDS.exit);
     this.undo = bubble("undo", "undo", WORDS.undo);
     this.redo = bubble("redo", "redo", WORDS.redo);
@@ -172,17 +174,22 @@ export class BuildPalette {
     this.#name.maxWidth = band;
     this.#label();
     const d = 43;
-    const chip = 64;
+    const chip = this.#countWidth;
     const controlsY = alongside ? y + 9 : y - 85;
     const exitX = alongside ? x - d - 12 : x + 2;
     const binX = alongside ? x + band + 12 + 2 * (d + 5) : x + band - d - 2;
     this.exit.place(exitX, controlsY, d, d);
     const remoteCountX = available >= band + 2 * (chip + 12) ? x + band + 12 : cx - chip / 2;
-    this.#count.place(pointing ? exitX + d + 9 : remoteCountX, pointing ? controlsY + 6 : remoteCountX > cx ? y + 16 : y - 69, chip, 31);
+    const countX = exitX + d + 9;
+    const separateCount = pointing && !alongside && countX + chip + 8 > binX - 2 * (d + 5);
+    const chipX = separateCount ? x + band - chip : pointing ? countX : remoteCountX;
+    const chipY = separateCount ? controlsY - 38 : pointing ? controlsY + 6 : remoteCountX > cx ? y + 16 : y - 69;
+    this.#count.place(chipX, chipY, chip, 31);
     this.undo.place(binX - 2 * (d + 5), controlsY, d, d);
     this.redo.place(binX - d - 5, controlsY, d, d);
     this.bin.place(binX, controlsY, d, d);
     this.#hints.place(cx - 132, top + margin, 264, 34);
+    this.#hints.scale = Math.min(1, available / 264);
     this.away.layout(width, height, frame.safe);
   }
 

@@ -71,7 +71,7 @@ clockwise from the top. Number keys **1–8** take these slots in order.
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
 | Camera | Picture, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
-| Build | Blue and yellow dishes, blue, yellow and red tiles, crumb, twig, leaf, ramp, wall, Turn, Take away, Clear built | Set down pieces or work on what's already built. |
+| Build | | Arrange pieces and blueprints at home. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
 Each slot remembers its kind during play. Raspberry, jam, banana, scent
@@ -119,19 +119,25 @@ actions. The iPhone and iPad app plays its own haptics. Settings → Controls
 
 ### Build
 
-Take Build from the Ring. The camera eases up for building and restores
-its earlier view when you take another slot. Use Left and Right or the
-In-hand carousel to pick a piece. Its ghost follows the hand on a grid and
-turns red where the piece would hit something, go off the edge, land on a
-slope or cover the fly or food. Use Select or tap the world to set it down.
-Food dropped into a dish lies in its well.
+Take Build from the Ring. The camera eases up over the work area, and
+Back returns to the earlier view. Use Left and Right to pick from the
+bottom palette. Pieces are grouped into dishes and tiles, nature, walls and
+ramps, and blueprints. The preview snaps to a grid. It turns red and shows a
+reason icon when the spot is blocked.
 
-The Build slot also holds Turn, Take away and Clear built. Use Turn to turn
-a piece an eighth of a turn, Take away to remove one under the hand, and
-Clear built to remove all the pieces there. Each place keeps up to 40 pieces
-between launches. You can build when the fly is home.
-The pieces are real to the fly. It stands on them, walks into them and sees
-them, and the camera keeps out of them. [What you build](world.md#what-you-build)
+On the remote, click to place a piece or pick one up. Up turns an eighth,
+Down toggles removal, and Play/Pause undoes. The pad uses A, B and Y for
+click, Back and undo, and the keyboard uses Enter, Escape and Space.
+
+With a pointer or a finger, drag out of the palette to place a piece or drag
+a built piece to move it. Use the curved arrow beside the preview to turn
+it. Drop a held piece on the bin to remove it. The two arrows beside the
+palette undo or redo an edit.
+
+A blueprint goes down as one arrangement. Home keeps up to 40 pieces
+between launches. Away from home, the Build slot offers to go home.
+The fly can stand on the pieces, see them, and walk into them. Food dropped
+into a dish lies in its well. [What you build](world.md#what-you-build)
 
 ### Picture and views
 

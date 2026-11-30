@@ -282,6 +282,7 @@ export class Game implements Shell {
   #removing = false;
   #overBuildBin = false;
   #buildEdge = false;
+  #turnRefused: { piece: Readonly<Piece>; reason: PlacementReason } | null = null;
   #buildHover = true;
   #buildUnlocks = -1;
   #buildGesture: {
@@ -1223,7 +1224,7 @@ export class Game implements Shell {
     this.#letGo();
     this.#beforeBuild = this.hands.tool;
     this.hands.chooseTool(BUILD_TOOL);
-    this.director.enterBuild();
+    this.director.enterBuild(this.hands.pointer);
     this.#buildHover = true;
     this.#buildHintsSeen = false;
     this.#buildUnlocks = -1;
@@ -1238,7 +1239,7 @@ export class Game implements Shell {
     this.hands.chooseTool(this.#beforeBuild);
     this.#beforeBuild = -1;
     this.#removing = false;
-    this.#buildAim = null;
+    this.#buildAim = this.#turnRefused = null;
     this.#aim.active = false;
     this.director.leaveBuild();
     this.buildPalette.hide();
@@ -1259,7 +1260,13 @@ export class Game implements Shell {
 
   #pointBuild(): Aim | null {
     const action = this.#building && this.#buildHover ? this.#buildAction() : undefined;
-    return action ? this.#pointBuildAction(action) : null;
+    if (!action) return null;
+    const aim = this.#pointBuildAction(action);
+    if (this.#turnRefused) {
+      if (action === "pick-up" && this.builder.pieces[aim.target] === this.#turnRefused.piece) aim.reason = this.#turnRefused.reason;
+      else this.#turnRefused = null;
+    }
+    return aim;
   }
 
   #useBuild(placing = false) {
@@ -1281,10 +1288,14 @@ export class Game implements Shell {
   }
 
   #rotateBuild() {
-    // An eighth of a turn is just a preview until the carried piece lands.
     const action = this.#buildAction();
-    if (action === "pick-up") this.builder.pickUp(this.builder.target(this.hands.pointer));
-    this.builder.rotateGhost();
+    this.#turnRefused = null;
+    if (action === "pick-up") {
+      const index = this.builder.target(this.hands.pointer);
+      const reason = this.builder.rotatePiece(index, this.#fliesAt, this.life.pantry.foods);
+      this.#buildResult(reason === PlacementReason.Ok);
+      if (reason !== PlacementReason.Ok) this.#turnRefused = { piece: this.builder.pieces[index], reason };
+    } else if (!this.#removing) this.builder.rotateGhost();
     this.#buildHover = true;
   }
 
@@ -3821,7 +3832,7 @@ export class Game implements Shell {
     const piece = aim.piece;
     const ndc = this.#ndc.set(piece.x, piece.y, piece.z).project(this.director.camera);
     const visible = ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
-    const turn = !this.#removing && !this.#buildGesture?.dragging;
+    const turn = aim.showing === "piece" && !this.#buildGesture?.dragging;
     palette.marker(visible, aim.reason, (ndc.x + 1) * width / 2, (1 - ndc.y) * height / 2, turn);
   }
 

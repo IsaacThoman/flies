@@ -276,10 +276,50 @@ void main() {
   gl_FragColor = vec4(0.12, 0.2, 0.32, a);
 }`;
 
+const outlines = new Map<PieceKind, THREE.BufferGeometry>();
+
+/** The footprint shares the ghost's draw, so the snapped cell reads even on patterned ground. */
+function ghostGeometry(kind: PieceKind) {
+  const kept = outlines.get(kind);
+  if (kept) return kept;
+  const source = kitGeometries().get(kind)!.attributes.position;
+  const footprint = PIECE_SHAPES[kind].footprint(0, 0, 0);
+  const box = footprint.kind === "box";
+  const rx = footprint.kind === "circle" ? footprint.r : footprint.kind === "ellipse" ? footprint.rx : footprint.hx;
+  const rz = footprint.kind === "circle" ? footprint.r : footprint.kind === "ellipse" ? footprint.rz : footprint.hz;
+  const band = new THREE.RingGeometry(0.5, 1, box ? 4 : 32, 1, box ? Math.PI / 4 : 0);
+  const ring = band.getAttribute("position");
+  const indices = band.getIndex()!;
+  const position = new Float32Array(3 * (source.count + indices.count));
+  const edge = new Float32Array(source.count + indices.count);
+  position.set(source.array as Float32Array);
+  for (let i = 0; i < indices.count; i++) {
+    const vertex = indices.getX(i);
+    const x = ring.getX(vertex);
+    const z = ring.getY(vertex);
+    const r = Math.hypot(x, z);
+    const trim = r > 0.75 ? 0.52 : 0.08;
+    const scale = (box ? Math.SQRT2 : 1) / r;
+    const dst = source.count + i;
+    position[dst * 3] = x * scale * (rx + trim);
+    position[dst * 3 + 1] = 0.075;
+    position[dst * 3 + 2] = -z * scale * (rz + trim);
+    edge[dst] = 1;
+  }
+  band.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute("ghostEdge", new THREE.BufferAttribute(edge, 1));
+  outlines.set(kind, geometry);
+  return geometry;
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 /** The ghost where a piece will go, or on the piece to turn; and where one won't, or on the piece to take away. */
 const GHOST_OK = new THREE.Color("#9fe8ff");
 const GHOST_NO = new THREE.Color("#ff8f8f");
+const RIM_OK = new THREE.Color("#187b96");
+const RIM_NO = new THREE.Color("#c12645");
 const SETTLE = 0.33;
 
 export class KitView {
@@ -293,6 +333,8 @@ export class KitView {
   readonly #ghostHeights: number[] = [];
   readonly #material: THREE.MeshStandardMaterial;
   readonly #ghostMaterial: THREE.MeshBasicMaterial;
+  readonly #rim = { value: RIM_OK };
+  readonly #rimOpacity = { value: 0 };
   readonly #wet = { value: 0 };
   readonly #snow = { value: 0 };
   readonly #motion = { value: 1 };
@@ -351,7 +393,22 @@ export class KitView {
     freeze(this.#shadows);
     this.group.add(this.#shadows);
     this.#ghostMaterial = new THREE.MeshBasicMaterial({ color: "#9fe8ff", transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    this.#ghost = new THREE.Mesh(kitGeometries().get("tile-blue")!, this.#ghostMaterial);
+    const rim = this.#rim;
+    const rimOpacity = this.#rimOpacity;
+    this.#ghostMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uGhostRim = rim;
+      shader.uniforms.uGhostRimOpacity = rimOpacity;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float ghostEdge;\nvarying float vGhostEdge;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGhostEdge = ghostEdge;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform vec3 uGhostRim;\nuniform float uGhostRimOpacity;\nvarying float vGhostEdge;")
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          diffuseColor.rgb = mix(diffuseColor.rgb, uGhostRim, vGhostEdge);
+          diffuseColor.a = mix(diffuseColor.a, uGhostRimOpacity, vGhostEdge);`);
+    };
+    this.#ghostMaterial.customProgramCacheKey = () => "kit-ghost";
+    this.#ghost = new THREE.Mesh(ghostGeometry("tile-blue"), this.#ghostMaterial);
     this.#ghost.renderOrder = 8;
     this.#ghost.visible = false;
     this.group.add(this.#ghost);
@@ -394,14 +451,17 @@ export class KitView {
     ghost.visible = !!aim && aim.showing !== "none" && opacity > 0.01;
     if (!ghost.visible || !aim) return;
     const p = aim.piece;
-    ghost.geometry = aim.blueprint ? this.#previewBlueprint(aim.blueprint, aim.pieces) : kitGeometries().get(p.kind)!;
+    ghost.geometry = aim.blueprint ? this.#previewBlueprint(aim.blueprint, aim.pieces) : ghostGeometry(p.kind);
     const target = aim.showing === "target";
     ghost.position.set(p.x, p.y, p.z);
     ghost.quaternion.setFromAxisAngle(UP, aim.blueprint ? aim.turns * Math.PI / 4 : pieceAngle(p));
     // The piece the hand is on, a little larger than it, so it glows over it.
     ghost.scale.setScalar(target ? 1.05 : 1);
-    this.#ghostMaterial.color.copy(!aim.ok || (target && removing) ? GHOST_NO : GHOST_OK);
-    this.#ghostMaterial.opacity = opacity * (0.42 + 0.08 * Math.sin(time * 4));
+    const rejected = !aim.ok || (target && removing);
+    this.#ghostMaterial.color.copy(rejected ? GHOST_NO : GHOST_OK);
+    this.#ghostMaterial.opacity = opacity * (0.44 + 0.06 * Math.sin(time * 4));
+    this.#rim.value = rejected ? RIM_NO : RIM_OK;
+    this.#rimOpacity.value = opacity * 0.86;
   }
 
   /** One draw for the layout, rebuilding only when its pieces change support heights. */
@@ -417,16 +477,20 @@ export class KitView {
     if (!changed) return geometry;
     this.#blueprint = id;
     const layout = BLUEPRINTS[id];
-    const kinds = kitGeometries();
     let count = 0;
-    for (const [kind] of layout) count += kinds.get(kind)!.attributes.position.count;
+    for (const [kind] of layout) count += ghostGeometry(kind).attributes.position.count;
     // A blueprint can have a different vertex count from the last one.
     const old = geometry.getAttribute("position");
-    const position = old?.count === count ? old.array as Float32Array : new Float32Array(count * 3);
+    const reuse = old?.count === count;
+    const position = reuse ? old.array as Float32Array : new Float32Array(count * 3);
+    const oldEdge = geometry.getAttribute("ghostEdge");
+    const edge = reuse ? oldEdge.array as Float32Array : new Float32Array(count);
     let dst = 0;
     for (let i = 0; i < layout.length; i++) {
       const [kind, x, z, turns = 0] = layout[i];
-      const src = kinds.get(kind)!.attributes.position.array as Float32Array;
+      const part = ghostGeometry(kind).attributes;
+      const src = part.position.array as Float32Array;
+      edge.set(part.ghostEdge.array as Float32Array, dst / 3);
       const c = Math.cos(turns * Math.PI / 4);
       const s = Math.sin(turns * Math.PI / 4);
       for (let j = 0; j < src.length; j += 3) {
@@ -435,10 +499,13 @@ export class KitView {
         position[dst++] = -src[j] * s + src[j + 2] * c + z - layout[0][2];
       }
     }
-    if (old?.count === count) old.needsUpdate = true;
-    else {
+    if (reuse) {
+      old.needsUpdate = true;
+      oldEdge.needsUpdate = true;
+    } else {
       geometry.dispose();
       geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+      geometry.setAttribute("ghostEdge", new THREE.BufferAttribute(edge, 1));
     }
     geometry.computeBoundingSphere();
     return geometry;
