@@ -87,7 +87,7 @@ test("Settings writes choices once and reloads every group on re-entry", () => {
   const screen = new SettingsScreen(shell, kit);
   open(screen);
   screen.access({ id: "wallpaperAfter", action: "focus" });
-  screen.press("right", false);
+  screen.press("left", false);
   assert.equal(settings.wallpaperAfter, 60);
 
   screen.access({ id: "wallpaperAfter", action: "value", value: 4 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { RESTAURANT, World, createPicnic } from "@fly/world";
+import { PICNIC, RESTAURANT, World, createPicnic } from "@fly/world";
 import { picnic } from "../src/places/picnic/index.ts";
 import type { SceneCamera } from "../src/places/types.ts";
 import { CameraDirector, WALLPAPER } from "../src/camera.ts";
@@ -194,4 +194,19 @@ test("in the restaurant every screensaver shot keeps the camera out of everythin
     check(`wallpaper shot ${i}`);
     director.startWallpaper();
   }
+});
+
+test("Inside keeps a wall outside the macro camera's near plane", () => {
+  const scene = new World({
+    ...PICNIC,
+    solids: [{ name: "wall", footprint: { kind: "box", x: 0, z: 5, hx: 10, hz: 1, angle: 0 }, top: { kind: "flat", y: 15 } }],
+  });
+  const body = fakeBody(scene, 0, 0, 0);
+  const director = new CameraDirector(scene, 16 / 9, picnic.camera);
+  director.setView("close");
+  director.lookFrom(0);
+  for (let i = 0; i < 60; i++) director.update(body, 1 / 60, true);
+  const eye = director.camera.position;
+  assert.ok(eye.z > director.camera.near && eye.z + director.camera.near < 4, `eye at z=${eye.z}`);
+  assert.ok(Math.abs(project(director.camera, middleOf(body)).x) < 0.01);
 });

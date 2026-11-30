@@ -338,12 +338,12 @@ export const STRINGS = {
   },
   /** The picture through the fly's eyes: what it is, what it isn't yet, and which side is which. */
   eyes: {
-    heading: "Through the fly's eyes",
+    heading: "Fly’s eyes",
     standIn: (facets: string) => `A picture of the light on ${facets} facets, laid out as its eyes look. Its brain doesn't see this yet.`,
     off: (facets: string) => `The light on each of its ${facets} facets. Its eyes are off in Settings, so its brain isn't sent this.`,
-    left: "left eye",
-    ahead: "ahead",
-    right: "right eye",
+    left: "Left eye",
+    ahead: "Ahead",
+    right: "Right eye",
   },
   /** How long the fly was left, shortly: "40 min", "3 h", "2 days". */
   away: (ms: number) => {
