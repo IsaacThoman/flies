@@ -303,7 +303,8 @@ export class HomeScreen extends KitScreen {
     const inset = dailyW < 145 ? 6 : 9;
     const tryWidth = dailyW < 145 ? 44 : 52;
     this.#placeCard(this.#dailyHeading, dailyX + inset, dailyY, dailyW - 2 * inset, 31);
-    this.#dayStamp.place(dailyX + dailyW - inset - 32, dailyY + 1, 32, 32);
+    // Pressed over the card's corner, as big as the heading lets it be without reaching the first row.
+    this.#dayStamp.place(dailyX + dailyW - inset - 44, dailyY - 12, 44, 44);
     for (const [i, { card, button, silhouette }] of this.#daily.entries()) {
       const y = dailyY + 31 + i * row;
       this.#placeCard(card, dailyX + inset, y, Math.max(1, dailyW - tryWidth - 2 * inset - 4), row - 2);
