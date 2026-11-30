@@ -305,10 +305,18 @@ export class Journal {
 
   /** Brings the pictures within the budget, keeping `adding` (just added) if it can. */
   async #fit(adding: Entry | null) {
-    const entries = adding ? [...this.entries, adding].sort((a, b) => a.at - b.at) : this.entries;
-    const drops = evictions(entries, this.budget, this.#links);
-    // A photo that would itself be discarded cannot make room for anything.
-    if (adding && drops.includes(adding)) {
+    const budget = this.budget;
+    if (adding && (adding.size > budget.chars || budget.pictures < 1)) {
+      this.#unpicture(adding);
+      return;
+    }
+    // Firsts can still tell their story without a picture. Leave room for
+    // the shutter's new photo by counting it against the budget up front.
+    const own = adding?.kind === "photo";
+    const entries = adding && !own ? [...this.entries, adding].sort((a, b) => a.at - b.at) : this.entries;
+    const room = own ? { chars: budget.chars - adding.size, pictures: budget.pictures - 1 } : budget;
+    const drops = evictions(entries, room, this.#links);
+    if (adding && (drops.includes(adding) || drops.some((e) => this.#links?.hasPhoto(e.id)))) {
       this.#unpicture(adding);
       return;
     }

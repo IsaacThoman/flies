@@ -193,7 +193,7 @@ test("out of room, the player's photos go first, oldest first; a first loses onl
   assert.deepEqual(evictions(entries, { chars: 10_000, pictures: 3 }), [entries[1]]);
 });
 
-test("adding past the budget: photos are dropped whole, firsts are kept bare, and a photo there is no room for isn't kept", async () => {
+test("adding past the budget drops loose photos whole and keeps firsts when their pictures go", async () => {
   const map = new Map<string, string>();
   const journal = await Journal.open(memoryShelf(map), "fly", { chars: 250, pictures: 10 });
   await journal.add(photo(1));
@@ -204,7 +204,8 @@ test("adding past the budget: photos are dropped whole, firsts are kept bare, an
   assert.deepEqual(journal.entries.map((e) => `${e.kind}${e.size ? "+" : ""}`), ["groom+", "sleep+"], "then the other photo");
   await journal.add(first("flight", 5));
   assert.deepEqual(journal.entries.map((e) => `${e.kind}${e.size ? "+" : ""}`), ["groom", "sleep+", "flight+"], "then the oldest first's picture, not the first");
-  assert.equal(await journal.add(photo(6)), null, "no room for a photo among firsts");
+  assert.ok(await journal.add(photo(6)), "a new shutter can use an automatic picture’s slot");
+  assert.ok(journal.has("sleep") && !journal.entries.find((e) => e.key === "sleep")?.size);
   assert.ok(![...map.keys()].some((k) => k.endsWith(`/${journal.entries[0].id}`)), "the bare first's picture is gone from the shelf");
 });
 
