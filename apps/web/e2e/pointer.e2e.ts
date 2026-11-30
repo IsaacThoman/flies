@@ -407,8 +407,11 @@ async function mouse() {
 
     step("mouse: the hand is under the cursor, and the system's cursor is hidden over the table");
     await withTableCamera(page, async () => {
-      // Escape switches to keys. Show the mouse's Home button before looking for empty table.
-      await moveTo(0.5, 0.3);
+      // Escape leaves the keyboard in use. Move far enough in one event to switch back
+      // even if a software-rendered frame separates each Playwright mouse move.
+      await moveTo(0.25, 0.3, 1);
+      await moveTo(0.5, 0.3, 1);
+      await waitFor(page, "device=mouse");
       await targetOf(page, "kit:home");
       // Over the table, well away from the fly (over the fly, the hand is on the fly).
       const spot = await tableAway(page);
