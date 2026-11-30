@@ -70,10 +70,10 @@ export class ShelfPacker {
     if (s.used === 0) {
       s.gaps.length = 0;
       s.end = 0;
-      // The bottom shelf, empty, gives its rows back to the page.
-      if (i === this.#shelves.length - 1) {
+      // Empty shelves above this one can return their rows once nothing below holds them in place.
+      for (let last = this.#shelves.at(-1); last?.used === 0; last = this.#shelves.at(-1)) {
         this.#shelves.pop();
-        this.#top = s.y;
+        this.#top = last.y;
       }
     }
   }
