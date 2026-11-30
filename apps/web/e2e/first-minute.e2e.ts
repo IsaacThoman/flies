@@ -153,6 +153,11 @@ try {
       for (const [i, slot] of SLOTS.entries()) {
         const [id] = slot.tools;
         const building = slot.id === "build";
+        if (building) await page.evaluate(() => {
+          const { life, hands } = (globalThis as unknown as { __fly: Game }).__fly;
+          life.setDown(-40, -199, 0);
+          hands.movePointer({ x: -40, y: 0, z: -175 }, { x: 0, y: 1, z: 0 });
+        });
         if (device === "remote") {
           await page.keyboard.press("Tab");
           await waitFor(page, "ringOpen=true");
@@ -177,8 +182,7 @@ try {
         }
         if (building) {
           const state = await waitFor(page, "buildMode=on,ringOpen=false");
-          await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.setDown(-40, -190, 0));
-          await waitForGameTime(page, 1.2);
+          await waitForGameTime(page, 1.5);
           await shot("build-gesture");
           if (device === "remote") {
             await page.evaluate(() => {
@@ -189,8 +193,8 @@ try {
             await page.keyboard.press("Enter");
           } else {
             const from = await targetOf(page, "kit:palette", state.buildItems.split(" ").indexOf("tile-blue"));
-            if (device === "touch") await fingers.drag(from, [0.35, 0.43]);
-            else await mouseDrag(page, from, [0.35, 0.43]);
+            if (device === "touch") await fingers.drag(from, [0.5, 0.5]);
+            else await mouseDrag(page, from, [0.5, 0.5]);
           }
           await waitFor(page, "built=1");
           await shot("build-used");

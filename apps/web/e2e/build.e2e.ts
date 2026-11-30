@@ -135,21 +135,23 @@ async function kitDraws(page: Page) {
 const pieces = (page: Page) => page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.builder.pieces.map((p) => ({ ...p })));
 
 async function buildByDragging(page: Page, fingers?: Fingers) {
-  const landing: Pt = [0.35, 0.43];
-  const destination: Pt = [0.65, 0.43];
   const tap = async (id: string) => {
     if (fingers) await fingers.tap(await targetOf(page, `kit:${id}`));
     else await clickKit(page, id);
   };
   const drag = (from: Pt, to: Pt) => fingers ? fingers.drag(from, to) : mouseDrag(page, from, to);
   await play(page);
-  await setDown(page, -40, -190, 0);
+  await setDown(page, -40, -199, 0);
+  await pointAt(page, -40, -175);
   await tap("in-hand");
   await waitFor(page, "ringOpen=true");
   await tap("slot-build");
   const state = await waitFor(page, "buildMode=on,ringOpen=false");
-  // Let the builder's view arrive so the open table is above the tray.
-  await waitForGameTime(page, 1.2);
+  // Both cells are in the anchored work area across the tested aspect ratios.
+  await waitForGameTime(page, 1.5);
+  const landing = await worldPoint(page, -55, -174);
+  const destination = await worldPoint(page, -23, -174);
+  for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
   const item = state.buildItems.split(" ").indexOf("tile-yellow");
   assert.ok(item >= 0, state.buildItems);
   if (!fingers) {
