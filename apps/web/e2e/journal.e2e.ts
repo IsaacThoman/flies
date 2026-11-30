@@ -16,6 +16,7 @@ import { parseArgs } from "node:util";
 import type { Page } from "playwright";
 import { gameUp, openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { MAX_MOMENT_HOLDS } from "../src/journal/moment-frame.ts";
 import { clickKit, homeTile, pickSlot } from "./shell.ts";
 import { dropFood } from "./feeding.ts";
 
@@ -211,7 +212,10 @@ try {
   step("after a reload, everything is still there, pictures and all");
   // Each picture was one frame's copy: none taken again, none taken while a first waited for the fly to be in view.
   const state = await waitFor(page, "photos=idle pending 0 own 0");
-  assert.equal(state.photosShots, state.pictures, "a frame copied for each picture, and no more");
+  const manual = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.photos.taken);
+  const pictures = Number(state.pictures);
+  const copies = Number(state.photosShots);
+  assert.ok(copies >= pictures && copies <= manual + MAX_MOMENT_HOLDS * (pictures - manual), "frame copies stay within the capture budget");
   const before = await savedPictures(page);
   await page.reload();
   await gameUp(page);

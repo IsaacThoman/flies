@@ -80,15 +80,15 @@ export class Witness {
     const notebook = this.#notebook;
     const granted = entry && notebook.grant(entry.id, at, fly, place);
     const photos = this.#photos;
-    const onPicture = entry && granted ? (id: string) => notebook.linkPicture(entry.id, fly, at, [photos.album, id]) : undefined;
+    const linkPicture = entry && granted ? (id: string) => notebook.linkPicture(entry.id, fly, at, [photos.album, id]) : undefined;
     if (moment && this.#followed) {
       // Older journals still keep their own first per food, including grouped meals.
-      photos.record(moment, at, time, place, null, onPicture);
+      photos.record(moment, at, time, place, null, linkPicture);
     } else if (entry && granted) {
       photos.record(
         { kind: moment?.kind === "place" ? "place" : "notebook", key: `notebook:${entry.id}`, label: entry.name },
         at, time, place, this.#followed ? null : this.#life,
-        onPicture,
+        linkPicture,
       );
     }
   }

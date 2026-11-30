@@ -10,6 +10,7 @@ import { JpegEncoder, jpegDataUrl } from "./jpeg.ts";
 
 /** A finished picture: a JPEG data URL and its size. */
 export type Picture = { url: string; w: number; h: number };
+export type HeldFrame = THREE.WebGLRenderTarget;
 
 /** The most time (ms) a frame spends encoding: the Apple TV's frame is 16.7 ms, most of it already spoken for. */
 export const ENCODE_SLICE_MS = 1;
@@ -35,13 +36,15 @@ void main() {
 export class Photographer {
   readonly #encoder: JpegEncoder;
   #copy: THREE.FramebufferTexture | null = null;
-  #target: THREE.WebGLRenderTarget | null = null;
+  readonly #available: HeldFrame[] = [];
+  #ownTarget: THREE.WebGLRenderTarget | null = null;
+  #renderer: THREE.WebGLRenderer | null = null;
   #pixels = new Uint8Array(0);
   readonly #spread = new THREE.Vector2();
   readonly #material: THREE.ShaderMaterial;
   readonly #scene: THREE.Scene;
   readonly #camera = new THREE.Camera();
-  #reading = false;
+  #reading: Promise<unknown> | null = null;
   #w = 0;
   #h = 0;
   #done: ((picture: Picture | null) => void) | null = null;
@@ -71,7 +74,36 @@ export class Photographer {
    */
   take(renderer: THREE.WebGLRenderer, frameW: number, frameH: number, w: number, h: number, done: (picture: Picture | null) => void) {
     if (this.#done) return done(null);
-    this.#done = done;
+    // A manual shutter can interrupt the search without replacing its best frame.
+    const target = this.#ownTarget = this.#sized(this.#ownTarget, w, h);
+    this.#draw(renderer, frameW, frameH, target);
+    this.#read(renderer, target, done);
+  }
+
+  /** Keeps a candidate on the GPU while the camera has a chance to find a better view. */
+  hold(renderer: THREE.WebGLRenderer, frameW: number, frameH: number, w: number, h: number, held: HeldFrame | null) {
+    const target = this.#sized(held ?? this.#available.pop() ?? null, w, h);
+    this.#draw(renderer, frameW, frameH, target);
+    this.#renderer = renderer;
+    return target;
+  }
+
+  develop(target: HeldFrame, done: (picture: Picture | null) => void) {
+    const renderer = this.#renderer;
+    if (this.#done || !renderer) return done(null);
+    this.#read(renderer, target, done);
+    // The GPU has been asked for the pixels, so its next draw can reuse the target.
+    this.#available.push(target);
+  }
+
+  #sized(target: THREE.WebGLRenderTarget | null, w: number, h: number) {
+    if (!target) return new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    target.setSize(w, h);
+    return target;
+  }
+
+  #draw(renderer: THREE.WebGLRenderer, frameW: number, frameH: number, target: THREE.WebGLRenderTarget) {
+    const { width: w, height: h } = target;
     let copy = this.#copy;
     if (!copy || copy.image.width !== frameW || copy.image.height !== frameH) {
       copy?.dispose();
@@ -80,14 +112,6 @@ export class Photographer {
       copy.colorSpace = THREE.NoColorSpace;
       copy.minFilter = copy.magFilter = THREE.LinearFilter;
     }
-    let target = this.#target;
-    if (!target || target.width !== w || target.height !== h) {
-      target?.dispose();
-      target = this.#target = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    }
-    if (this.#pixels.length !== w * h * 4) this.#pixels = new Uint8Array(w * h * 4);
-    this.#w = w;
-    this.#h = h;
     this.shots++;
     renderer.copyFramebufferToTexture(copy);
     this.#material.uniforms.frame.value = copy;
@@ -97,16 +121,31 @@ export class Photographer {
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.render(this.#scene, this.#camera);
-    this.#reading = true;
-    const read = renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, this.#pixels);
     renderer.setRenderTarget(before);
+  }
+
+  #read(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, done: (picture: Picture | null) => void) {
+    const { width: w, height: h } = target;
+    if (this.#pixels.length !== w * h * 4) this.#pixels = new Uint8Array(w * h * 4);
+    this.#w = w;
+    this.#h = h;
+    this.#done = done;
+    const read = this.#reading = renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, this.#pixels);
     read.then(
       () => {
-        this.#reading = false;
-        // WebGL reads from the bottom row up.
-        this.#encoder.begin(this.#pixels, this.#w, this.#h, true);
+        if (this.#reading !== read) return;
+        this.#reading = null;
+        try {
+          // WebGL reads from the bottom row up.
+          this.#encoder.begin(this.#pixels, this.#w, this.#h, true);
+        } catch (error) {
+          console.warn("A picture couldn't be encoded", error);
+          this.#finish(null);
+        }
       },
       (error: unknown) => {
+        if (this.#reading !== read) return;
+        this.#reading = null;
         console.warn("A picture couldn't be read back", error);
         this.#finish(null);
       },
@@ -117,27 +156,42 @@ export class Photographer {
   update() {
     if (!this.#done || this.#reading || !this.#encoder.busy) return;
     const started = performance.now();
-    let finished = false;
-    while (!finished && performance.now() - started < ENCODE_SLICE_MS) finished = this.#encoder.step(MCUS_PER_LOOK);
-    if (finished) this.#finish({ url: jpegDataUrl(this.#encoder.bytes), w: this.#w, h: this.#h });
-    this.costMs += performance.now() - started;
+    let picture: Picture;
+    try {
+      let finished = false;
+      while (!finished && performance.now() - started < ENCODE_SLICE_MS) finished = this.#encoder.step(MCUS_PER_LOOK);
+      if (!finished) return;
+      picture = { url: jpegDataUrl(this.#encoder.bytes), w: this.#w, h: this.#h };
+    } catch (error) {
+      console.warn("A picture couldn't be encoded", error);
+      this.#finish(null);
+      return;
+    } finally {
+      this.costMs += performance.now() - started;
+    }
+    this.#finish(picture);
   }
 
   /** The graphics context was lost: what was on the GPU is gone, and a picture being read with it. */
   contextLost() {
     this.#copy = null;
-    this.#target = null;
+    this.#ownTarget = null;
+    this.#available.length = 0;
+    this.#renderer = null;
     if (this.#reading) {
-      this.#reading = false;
+      this.#reading = null;
       this.#finish(null);
     }
   }
 
   dispose() {
     this.#copy?.dispose();
-    this.#target?.dispose();
+    for (const target of this.#available) target.dispose();
+    this.#ownTarget?.dispose();
     this.#material.dispose();
-    this.#copy = this.#target = null;
+    this.#copy = this.#ownTarget = null;
+    this.#available.length = 0;
+    this.#renderer = null;
   }
 
   #finish(picture: Picture | null) {

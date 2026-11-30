@@ -370,7 +370,8 @@ test("the player's photo is taken from the next frame, whatever it shows; a firs
   // Arriving, its picture waits for the place to be seen.
   const fresh = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
   await new Promise((resolve) => setTimeout(resolve, 0));
-  fresh.record(arrival, 1, 0, "picnic", null, () => assert.fail("no picture was taken"));
+  let missed = 0;
+  fresh.record(arrival, 1, 0, "picnic", null, () => assert.fail("no picture was taken"), () => missed++);
   assert.equal(fresh.wants(1, "picnic", yes), null);
   assert.equal(fresh.wants(4, "kitchen", yes), null, "cannot picture a picnic first in the kitchen");
   assert.equal(fresh.wants(4, "picnic", no), null, "not with the fly out of the picture");
@@ -379,11 +380,79 @@ test("the player's photo is taken from the next frame, whatever it shows; a firs
   fresh.wants(1000, "picnic", no);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(fresh.journal!.entries.map((e) => [e.key, e.size]), [["place:picnic", 0]]);
+  assert.equal(missed, 1);
 });
 
 const assessment = (stars: Stars, matches = ["meal:sugar"]): PhotoAssessment => ({
   score: { stars, inFrame: true, fill: 0.4, size: 1, facing: 1, visibility: 1, sharpness: 1 },
   matches,
+});
+
+test("a better automatic frame replaces the held target and is read only when the window ends", async () => {
+  const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const { gpu, renderer } = countingRenderer();
+  const saved = Promise.withResolvers<{ id: string; url: string; w: number; h: number }>();
+  photos.record(arrival, 1, 0, "picnic", null, (id, picture) => saved.resolve({ id, ...picture }), () => assert.fail("the held frame should be kept"));
+  const score = (size: number) => () => ({ ...assessment(2).score, size });
+  assert.equal(photos.wants(3, "picnic", score(0.4)), "hold");
+  photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
+  assert.equal(photos.wants(4, "picnic", score(0.41)), null);
+  assert.equal(photos.wants(5, "picnic", score(0.65)), "hold");
+  photos.shoot(renderer, 480, 640, 3 / 4, "picnic");
+  assert.deepEqual(gpu, { copies: 2, draws: 2, reads: 0 });
+
+  assert.equal(photos.wants(5.5, "kitchen", no), null, "development doesn't take a new frame");
+  assert.deepEqual(gpu, { copies: 2, draws: 2, reads: 1 });
+  for (let f = 0; f < 60; f++) {
+    await Promise.resolve();
+    photos.update();
+  }
+  const picture = await saved.promise;
+  const entry = photos.journal!.entries[0];
+  assert.equal(picture.id, entry.id);
+  assert.equal(picture.url, await photos.journal!.picture(entry));
+  assert.deepEqual([picture.w, picture.h], [144, 192], "the held frame's shape survives development");
+});
+
+test("a lost readback leaves the sighting and reports a missed picture", async () => {
+  const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const { renderer } = countingRenderer();
+  const missed = Promise.withResolvers<void>();
+  photos.record(arrival, 1, 0, "picnic", null, () => assert.fail("the readback was lost"), missed.resolve);
+  assert.equal(photos.wants(3, "picnic", () => assessment(3).score), "moment");
+  photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
+  photos.contextLost();
+  await missed.promise;
+  assert.deepEqual(photos.journal!.entries.map((entry) => [entry.key, entry.size]), [["place:picnic", 0]]);
+});
+
+test("overlapping sightings can hold different frames in the same window", async () => {
+  const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const { gpu, renderer } = countingRenderer();
+  const score = () => assessment(2).score;
+  photos.record(arrival, 1, 0, "picnic", null);
+  photos.record({ kind: "meal", key: "meal:sugar", label: "Sugar" }, 2, 3, "picnic", null);
+  assert.equal(photos.wants(3, "picnic", score), "hold");
+  photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
+  assert.equal(photos.wants(3.02, "picnic", score), "hold");
+  photos.shoot(renderer, 480, 640, 3 / 4, "picnic");
+  assert.equal(photos.wants(3.04, "picnic", score), null);
+  assert.deepEqual(gpu, { copies: 2, draws: 2, reads: 0 });
+
+  for (let f = 0; f < 60; f++) {
+    photos.wants(5.5 + f / 60, "picnic", no);
+    await Promise.resolve();
+    photos.update();
+  }
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(gpu, { copies: 2, draws: 2, reads: 2 });
+  assert.deepEqual(photos.journal!.entries.map(({ key, w, h }) => [key, w, h]), [
+    ["place:picnic", 192, 108],
+    ["meal:sugar", 144, 192],
+  ]);
 });
 
 test("a saved shutter result offers only its matches, uses its own stars and emits the best link", async () => {
