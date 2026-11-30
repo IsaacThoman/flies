@@ -1,11 +1,11 @@
-// Cold-cache evidence uses real elapsed time: these are photographs of the wait,
-// not a simulation advanced faster than the network. Build and serve first.
+// Capture Arrival and the waking brain at fixed times on a cold connection.
+// Build and serve first.
 // node scripts/first-minute.ts --url http://127.0.0.1:8080/ --out /tmp/first-minute
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { Fingers, chromiumPath, contextFor, gpuFlags, readState, targetOf, waitFor } from "./play.ts";
+import { Fingers, chromiumPath, contextFor, gpuFlags, targetOf, waitFor } from "./play.ts";
 
 // Playwright normally waits for fonts before a screenshot, hiding blank startup.
 process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = "1";
@@ -55,21 +55,21 @@ try {
               await page.waitForTimeout(Math.max(0, start + second * 1000 - Date.now()));
               // Fonts still downloading must not delay a photograph of an unfinished page.
               await page.screenshot({ path: path.join(dir, `${second}s.png`), timeout: 60_000 });
-              photos.push({ requestedSecond: second, actualSecond: (Date.now() - start) / 1000, state: await readState(page) });
+              const actualSecond = (Date.now() - start) / 1000;
+              const state = await page.evaluate(() => ({ ...document.getElementById("game")?.dataset }));
+              photos.push({ requestedSecond: second, actualSecond, state });
             }
             return photos;
           })(),
           (async () => {
             await waitFor(page, "screen=arrival,nameCard=open");
-            if (device === "phone") {
-              const fingers = await Fingers.on(page);
-              await fingers.tap(await targetOf(page, "kit:name-keep"));
-              const named = await waitFor(page, "nameCard=");
-              if (named.arrival === "wake") await fingers.tap([0.5, 0.5]);
-            } else {
-              await page.keyboard.press("Enter");
-              const named = await waitFor(page, "nameCard=");
-              if (named.arrival === "wake") await page.keyboard.press("Enter");
+            const fingers = device === "phone" ? await Fingers.on(page) : null;
+            if (fingers) await fingers.tap(await targetOf(page, "kit:name-keep"));
+            else await page.keyboard.press("Enter");
+            const named = await waitFor(page, "nameCard=");
+            if (named.arrival === "wake") {
+              if (fingers) await fingers.tap([0.5, 0.5]);
+              else await page.keyboard.press("Enter");
             }
             await waitFor(page, "screen=play,brain=running", 600_000);
           })(),
