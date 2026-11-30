@@ -21,7 +21,7 @@ const DURATION = HOLD + MOTION.rise;
 const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
   "dish-blue": "piece-dish-blue", "dish-yellow": "piece-dish-yellow", "tile-red": "piece-tile-red",
   leaf: "piece-leaf", twig: "piece-twig", ramp: "piece-ramp", wall: "piece-wall",
-  "blueprint-path": "blueprint-path", "blueprint-feeding-station": "piece-dish-blue",
+  "blueprint-path": "blueprint-path", "blueprint-feeding-station": "blueprint-feeding-station",
   "blueprint-garden": "blueprint-garden", "blueprint-maze": "blueprint-maze",
   jam: "food-jam", berry: "food-berry", banana: "food-banana", "scent-drops": "food-scent-drops",
 };

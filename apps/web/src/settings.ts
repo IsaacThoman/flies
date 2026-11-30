@@ -273,7 +273,9 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
  * with a tool (by its id). Once the player has done it, its hint goes, and a
  * later launch doesn't teach it again.
  */
-export type Lesson = "arrival" | "tools" | "hand" | "ring" | ToolId;
+export const BUILD_LESSONS = ["build-choose", "build-place", "build-turn", "build-pick-up", "build-remove", "build-undo", "build-exit"] as const;
+export type BuildLesson = (typeof BUILD_LESSONS)[number];
+export type Lesson = "arrival" | "tools" | "hand" | "ring" | ToolId | BuildLesson;
 export type Learned = { [L in Lesson]?: true };
 
 /** What the hints have taught, of the lessons this build has. The Sky is learned by one who used both the tools it was before, Light and Weather. */
@@ -281,7 +283,7 @@ export function loadLearned(store: Storage | null = storage()): Learned {
   const learned: Learned = {};
   const saved = read(store, LEARNED_KEY);
   if (!saved) return learned;
-  for (const lesson of ["arrival", "tools", "hand", "ring", ...TOOLS.map((t) => t.id)] as Lesson[]) if (saved[lesson] === true) learned[lesson] = true;
+  for (const lesson of ["arrival", "tools", "hand", "ring", ...TOOLS.map((t) => t.id), ...BUILD_LESSONS] as Lesson[]) if (saved[lesson] === true) learned[lesson] = true;
   if (saved.light === true && saved.weather === true) learned.sky = true;
   return learned;
 }

@@ -55,9 +55,9 @@ export const ICON_IDS = Object.freeze([
   "piece-dish-blue", "piece-dish-yellow", "piece-tile-blue", "piece-tile-yellow",
   "piece-tile-red", "piece-crumb", "piece-twig", "piece-leaf", "piece-ramp", "piece-wall",
 
-  "blueprint-path", "blueprint-garden", "blueprint-maze",
+  "blueprint-path", "blueprint-garden", "blueprint-maze", "blueprint-feeding-station",
 
-  "blocked-fly", "blocked-food", "blocked-slope", "blocked-edge", "blocked-full",
+  "blocked-fly", "blocked-food", "blocked-slope", "blocked-edge", "blocked-full", "blocked-overlap",
 
   "need-hungry", "need-thirsty", "need-crop", "need-sleepy", "need-awake",
 
@@ -82,7 +82,7 @@ export const ICON_IDS = Object.freeze([
 
   "settings-screensaver", "settings-display", "settings-controls", "settings-about",
 
-  "back", "home", "undo", "rotate", "bin", "close", "check", "plus", "minus", "lock", "star",
+  "back", "home", "undo", "redo", "rotate", "bin", "close", "check", "plus", "minus", "lock", "star",
   "star-empty", "chevron-left", "chevron-right", "chevron-up", "chevron-down", "sparkle",
   "clock-away", "share", "save", "pencil",
 

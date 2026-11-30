@@ -33,7 +33,7 @@ export const SLOTS: readonly Slot[] = [
   { id: "ball", icon: "slot-ball", tools: ["swoop"] },
   // A picture, and the other ways of looking that aren't a framing: through its eyes, inside it, its last seconds again.
   { id: "camera", icon: "slot-camera", tools: ["view"], only: { view: ["follow", "eyes", "inside", "why"] } },
-  { id: "build", icon: "slot-build", tools: ["build"] },
+  { id: "build", icon: "slot-build", tools: [] },
   { id: "sky", icon: "slot-sky", tools: ["sky"] },
 ];
 
@@ -58,19 +58,6 @@ const ICONS: Readonly<Record<string, IconId>> = {
   "blow:gentle": "breeze-gentle",
   "blow:strong": "breeze-strong",
   "swoop:ball": "slot-ball",
-  "build:dish-blue": "piece-dish-blue",
-  "build:dish-yellow": "piece-dish-yellow",
-  "build:tile-blue": "piece-tile-blue",
-  "build:tile-yellow": "piece-tile-yellow",
-  "build:tile-red": "piece-tile-red",
-  "build:crumb": "piece-crumb",
-  "build:twig": "piece-twig",
-  "build:leaf": "piece-leaf",
-  "build:ramp": "piece-ramp",
-  "build:wall": "piece-wall",
-  "build:turn": "rotate",
-  "build:remove": "bin",
-  "build:clear": "close",
   "sky:clock": "time-now",
   "sky:morning": "time-morning",
   "sky:noon": "time-noon",
