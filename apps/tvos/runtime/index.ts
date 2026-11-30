@@ -2,8 +2,8 @@
 // canvas and the Web APIs the game uses on globalThis, and gives the host its entry points
 // (globalThis.__host). The host evaluates this before the app's own script. docs/apple-tv.md
 // lists what is here and what isn't.
-import { AT_ROOT_PROPERTY, REMOTE_TOUCH_EVENT } from '@fly/contracts';
-import type { RemoteTouch } from '@fly/contracts';
+import { AT_ROOT_PROPERTY, REMOTE_TOUCH_EVENT, UI_COMPOSITE_PROPERTY } from '@fly/contracts';
+import type { RemoteTouch, UiComposite } from '@fly/contracts';
 import { native } from './native.ts';
 import { OP } from './ops.ts';
 import * as gl from './webgl.ts';
@@ -20,6 +20,18 @@ if (config.url) web.setPageUrl(config.url);
 
 const define = (name: string, value: unknown) => { if (!(name in g) || g[name] === undefined) g[name] = value; };
 const replace = (name: string, value: unknown) => { g[name] = value; };
+
+if (config.overlayResolution !== 'legacy') {
+  const width = 1280, height = 720;
+  replace(UI_COMPOSITE_PROPERTY, {
+    width, height,
+    enable: () => {
+      gl.setOverlaySize(width, height);
+      dom.screenCanvas.current?._gl?._resize(true);
+    },
+    begin: gl.beginOverlay,
+  } satisfies UiComposite);
+}
 
 // window
 replace('window', globalThis);

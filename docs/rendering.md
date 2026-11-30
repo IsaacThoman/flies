@@ -200,9 +200,9 @@ acted).
 
 ## The frame
 
-On the Apple TV the game renders 640×480, laid out for 16:9 (the picture is
-squeezed into the 4:3 buffer and stretched back out), with no antialiasing and
-a pixel ratio of 1. Elsewhere (`apps/web/src/display.ts`) the frame takes the
+On the Apple TV the world renders at 640×480 by default, laid out for 16:9,
+with no antialiasing. The host stretches it into a 1280×720 drawable, where
+the game composites the menus and HUD. Elsewhere (`apps/web/src/display.ts`) the frame takes the
 screen's shape with square pixels between aspect ratios 1:4 and 4:1
 (more extreme shapes stretch), with rounded dimensions near 640×480 =
 307,200 pixels: 739×416 in a 16:9 window, exactly 640×480 at 4:3, 376×815 on a phone
@@ -210,7 +210,7 @@ held upright, 853×360 on an ultrawide. So the pixels are as chunky for the
 size of the screen as on the TV (each covers about the same area of it), the
 GPU fills approximately as many; visible geometry and layout costs can still vary. Settings → Picture →
 Pixels renders the world at a half or a third of the frame each way (on the
-TV 320×240 or 214×160) under crisp menus at the frame's own size. Resizing or
+TV 320×240 or 214×160) under the full-resolution menus. Resizing or
 turning the screen lays the frame and every layout out again at the start of
 the next frame; nothing in the world is built again.
 

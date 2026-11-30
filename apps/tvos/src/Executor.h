@@ -34,14 +34,15 @@ class Executor {
 
  private:
   void runGL(int op, const int32_t *w, int words);
-  void resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, bool alpha);
+  void resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, int overlayWidth, int overlayHeight);
+  void beginOverlay();
   void present();
   void readPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *dst);
   void texImage(const int32_t *w);
   bool blitTextureCopy(const int32_t *w);
   const uint8_t *payload(const int32_t *p, std::vector<uint8_t> &holder, size_t *length);
   GLuint name(int jsId) const { return jsId > 0 && (size_t)jsId < names_.size() ? names_[jsId] : 0; }
-  GLuint framebuffer(int jsId) const { return jsId ? name(jsId) : defaultFBO_; }
+  GLuint framebuffer(int jsId) const { return jsId ? name(jsId) : overlayPass_ ? displayFBO_ : defaultFBO_; }
   void setName(int jsId, GLuint glName);
   id getParameter(GLenum pname);
   NSString *programInfo(GLuint program);
@@ -79,11 +80,15 @@ class Executor {
   std::unordered_map<int, std::array<int, 2>> rgba8Textures_;
   std::vector<GLuint> names_;
   std::unordered_map<int, GLuint> shaderTypes_;
-  // The default framebuffer: multisampled (when antialiased) and resolved into the layer's.
-  GLuint displayFBO_ = 0, displayRB_ = 0, displayDepthRB_ = 0;
+  // The world uses its own framebuffer when the drawable also needs room for the full-size UI.
+  GLuint displayFBO_ = 0, displayRB_ = 0, defaultDepthRB_ = 0;
+  GLuint worldFBO_ = 0, worldColorRB_ = 0;
+  int drawableWidth_ = 0, drawableHeight_ = 0;
+  bool overlayPass_ = false;
   GLuint msaaFBO_ = 0, msaaColorRB_ = 0, msaaDepthRB_ = 0;
   GLuint defaultFBO_ = 0;
   int width_ = 0, height_ = 0;
+  GLint worldViewport_[4] = {};
   bool firstResize_ = true;
   bool hasDepth_ = true, hasStencil_ = false;
   // Bindings, restored after presenting.
@@ -115,5 +120,6 @@ class Executor {
   double frameExecMs_ = 0;
   double frameCopyMs_ = 0, framePresentMs_ = 0;
   int frameWords_ = 0;
+  uint64_t frameBitmapUploadBytes_ = 0;
   Canvas2D *canvas_;
 };

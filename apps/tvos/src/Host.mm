@@ -74,12 +74,13 @@ void FrameStats::beginFrame(double start) {
 }
 void FrameStats::js(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].jsMs = ms; }
 void FrameStats::submitted(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].submitMs = ms; }
-void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs) {
+void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty() || frame + kFrameRing <= frame_) return;
   FrameRecord &r = records_[frame % kFrameRing];
   r.execMs += ms; r.commands += words;
   r.copyMs += copyMs; r.presentMs += presentMs;
+  r.bitmapUploadBytes += bitmapUploadBytes;
   r.completedAt = NowMs();
   if (gpuMs >= 0) r.gpuMs = gpuMs;
 }
@@ -150,12 +151,14 @@ static NSDictionary *Stat(std::vector<double> v) {
 NSString *FrameStats::summary(double fromMs, double toMs) {
   std::lock_guard<std::mutex> g(lock_);
   std::vector<double> js, submit, exec, gpu, words, interval, copy, present, completedInterval;
+  uint64_t bitmapUploadBytes = 0;
   double last = -1, lastCompleted = -1;
   for (uint64_t f = frame_ > kFrameRing ? frame_ - kFrameRing + 1 : 1; f <= frame_; f++) {
     const FrameRecord &r = records_[f % kFrameRing];
     if (r.start < fromMs || r.start > toMs) continue;
     js.push_back(r.jsMs); submit.push_back(r.submitMs); exec.push_back(r.execMs); words.push_back(r.commands);
     copy.push_back(r.copyMs); present.push_back(r.presentMs);
+    bitmapUploadBytes += r.bitmapUploadBytes;
     if (r.gpuMs >= 0) gpu.push_back(r.gpuMs);
     if (last >= 0) interval.push_back(r.start - last);
     last = r.start;
@@ -166,7 +169,8 @@ NSString *FrameStats::summary(double fromMs, double toMs) {
   }
   NSDictionary *d = @{ @"memMB": @(std::round(PhysFootprintMB() * 10) / 10), @"frames": @(js.size()), @"jsMs": Stat(js), @"submitMs": Stat(submit), @"execMs": Stat(exec),
                        @"gpuFinishMs": gpu.empty() ? [NSNull null] : Stat(gpu), @"copyMs": Stat(copy), @"presentMs": Stat(present), @"wordsPerFrame": Stat(words), @"intervalMs": Stat(interval),
-                       @"completedIntervalMs": Stat(completedInterval), @"thermalState": @(NSProcessInfo.processInfo.thermalState), @"cpu": ThreadCpu() };
+                       @"completedIntervalMs": Stat(completedInterval), @"bitmapUploadBytes": @(bitmapUploadBytes),
+                       @"thermalState": @(NSProcessInfo.processInfo.thermalState), @"cpu": ThreadCpu() };
   NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }

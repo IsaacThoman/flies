@@ -56,10 +56,10 @@ can hand the buffer over and wait for the render thread to catch up (cached answ
 back](#reading-pixels-back). 2D canvas drawing goes into the same stream, so a `CanvasTexture`
 sees earlier drawing commands before its upload.
 
-WebGL's default framebuffer is an FBO the size of the canvas (640×480), shown in a
-`CAEAGLLayer` stretched over the screen. The game renders at 640×480 and lays itself out for
-16:9; the stretch makes the pixels wide. Scaling is nearest-neighbour unless the launch config
-says otherwise.
+WebGL's default framebuffer is 640×480 during the world pass. The host scales it with
+nearest-neighbour sampling into a 1280×720 `CAEAGLLayer` drawable, where the game composites
+the menus and HUD. In legacy mode the game draws both into the 640×480 drawable. The layer
+fills the screen by default.
 
 The splash (the launch image) stays up until the screen canvas has `data-ready="true"` (or 30
 seconds), then fades. The screen saver is off while the app is open.
@@ -125,8 +125,9 @@ JSON, from `--config` on the command line, else `www/config.json` (what the home
 | --- | --- |
 | `script` | The script to run, under `www/`: `game.js` |
 | `url` | The page's URL (`location`); its origin maps to the app's files. Default `http://fly.local/` |
-| `fit` | `fill` (default) stretches the 640×480 canvas over the screen; `contain` letterboxes it |
+| `fit` | `fill` (default) stretches the drawable over the screen. `contain` letterboxes it |
 | `pixelated` | Nearest-neighbour scaling, default `true`; `false` for linear |
+| `overlayResolution` | `720p` (default) composites UI at 1280×720. `legacy` uses a single 640×480 drawable |
 | `mode` | `2` (default): GL runs on the render thread a frame behind. `1`: on the JavaScript thread at the end of each frame. `0`: as each call is made, for comparison |
 | `fps` | Caps the frame rate (default 60) |
 | `stats` | Logs frame timings every N seconds as `stats {json}`: fps, JavaScript and GL ms per frame, draws, memory, and `cpu`, the percentage of a core each of the host's threads used since the last line: the JavaScript and render threads, each fly's brain (`flies.brain.N`), the rest as `other`, and `total` |
@@ -174,8 +175,18 @@ Reports include the canvas state, elapsed `atMs`, and `thermalState` (0 nominal,
 2 serious, 3 critical). `intervalMs` measures animation-frame starts; `completedIntervalMs`
 measures render-thread frame completions. Neither is a hardware scanout measurement. Check
 their tails as well as average FPS, and compare early and late windows for slowdown and memory
-growth. The host retains 4096 frame records (about 68 seconds at 60 FPS); choose a stats interval
+growth. `bitmapUploadBytes` totals the converted canvas and image texture bytes submitted during
+each stats window. The host retains 4096 frame records (about 68 seconds at 60 FPS). Choose a stats interval
 shorter than the history at the measured frame rate.
+
+Pass `--url` with a query string to sample a page. The drive waits for `data-ready="true"`,
+logs `drive: page sample start`, then logs `drive: page sample complete` after the requested
+duration. Stats are logged every five seconds. Use `--overlay legacy` or `--overlay 720p`
+to choose the composite resolution.
+
+```sh
+npm run tvos:soak -- --device <udid> --minutes 1 --url '?alone&ui=gallery'
+```
 
 ## The Web APIs that exist
 

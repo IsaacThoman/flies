@@ -19,6 +19,18 @@ import { NATIVE_MOST } from "../apps/web/src/brain/create.ts";
 import type { FakeFly } from "./tables.ts";
 
 type Step = ["wait", Record<string, string>, number?] | ["press", string] | ["sleep", number] | ["log", string];
+type OverlayResolution = "legacy" | "720p";
+
+function pageSoakConfig(minutes: number, query: string) {
+  if (!Number.isFinite(minutes) || minutes < 1) throw Error("--minutes must be at least 1");
+  const drive: Step[] = [
+    ["wait", { ready: "true" }],
+    ["log", "page sample start"],
+    ["sleep", minutes * 60_000],
+    ["log", "page sample complete"],
+  ];
+  return { script: "game.js", url: `http://fly.local/${query}`, logFile: true, stats: 5, drive };
+}
 
 /** The Sky's weathers, Now among them. */
 const SKY_WEATHERS = TOOLS.find((t) => t.id === "sky")!.second!.length;
@@ -226,7 +238,7 @@ export const driveMs = (drive: Step[]) => drive.reduce((ms, step) => ms + (step[
 const TABLE = 8;
 
 /** Starts a table of seven fake flies in `rooms`, launches the TV at it, and keeps them walking until the soak is done. */
-async function tableSoak(device: string, minutes: number, rooms: string, flies = 1) {
+async function tableSoak(device: string, minutes: number, rooms: string, flies = 1, overlayResolution?: OverlayResolution) {
   // Only now: tables.ts brings Playwright with it.
   const { fakeFly } = await import("./tables.ts");
   const code = tableCode((bytes) => crypto.getRandomValues(bytes));
@@ -235,7 +247,7 @@ async function tableSoak(device: string, minutes: number, rooms: string, flies =
   const fakeFlies: FakeFly[] = [];
   for (let k = 0; k < TABLE - flies; k++) fakeFlies.push(await fakeFly(rooms, code, k, fakes, k === 0 ? start : undefined));
   console.log(`${fakeFlies.length} fake flies at table ${code} in ${rooms}`);
-  const config = tableSoakConfig(minutes, code, rooms, flies);
+  const config = { ...tableSoakConfig(minutes, code, rooms, flies), overlayResolution };
   const result = spawnSync(process.execPath, ["scripts/tvos.ts", "run", "--device", device, "--detached", "--config", JSON.stringify(config)], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
   if (result.error || result.status !== 0) {
     for (const fly of fakeFlies) fly.close();
@@ -251,14 +263,22 @@ async function tableSoak(device: string, minutes: number, rooms: string, flies =
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const device = args[args.indexOf("--device") + 1];
-  if (!args.includes("--device") || !device) throw Error("Use --device <paired Apple TV UDID> [--minutes 30] [--flies 1-3] [--table [--rooms wss://…/rooms]]");
+  if (!args.includes("--device") || !device) throw Error("Use --device <paired Apple TV UDID> [--minutes 30] [--overlay legacy|720p] [--url '?…' | [--flies 1-3] [--table [--rooms wss://…/rooms]]]");
   const minutes = args.includes("--minutes") ? Number(args[args.indexOf("--minutes") + 1]) : 30;
   const flies = args.includes("--flies") ? Number(args[args.indexOf("--flies") + 1]) : undefined;
+  const overlay = args.indexOf("--overlay");
+  const overlayResolution = overlay === -1 ? undefined : args[overlay + 1] ?? "";
+  if (overlayResolution !== undefined && overlayResolution !== "legacy" && overlayResolution !== "720p") throw Error("--overlay must be legacy or 720p");
+  const url = args.indexOf("--url");
+  const query = url === -1 ? undefined : args[url + 1];
+  if (url !== -1 && !query?.startsWith("?")) throw Error("--url needs a query beginning with '?'");
+  if (query && (args.includes("--table") || flies !== undefined)) throw Error("--url samples the page without a drive tour or fly-count changes");
   if (args.includes("--table")) {
-    await tableSoak(device, minutes, args.includes("--rooms") ? args[args.indexOf("--rooms") + 1] : APP_ROOMS, flies);
+    await tableSoak(device, minutes, args.includes("--rooms") ? args[args.indexOf("--rooms") + 1] : APP_ROOMS, flies, overlayResolution);
     process.exit(0);
   }
-  const result = spawnSync(process.execPath, ["scripts/tvos.ts", "run", "--device", device, "--detached", "--config", JSON.stringify(soakConfig(minutes, flies))], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
+  const config = { ...(query ? pageSoakConfig(minutes, query) : soakConfig(minutes, flies)), overlayResolution };
+  const result = spawnSync(process.execPath, ["scripts/tvos.ts", "run", "--device", device, "--detached", "--config", JSON.stringify(config)], { stdio: "inherit", cwd: new URL("..", import.meta.url) });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }
