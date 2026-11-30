@@ -1,10 +1,12 @@
 name: CI
 
 # Not on pull requests: a full run takes a quarter of an hour, too long to hold every pull request
-# for, so breakage shows on dev instead.
+# for, so breakage shows on dev instead. A branch about to merge can be run by hand
+# (gh workflow run CI --ref <branch>), on the hosted runners rather than a busy machine.
 on:
   push:
     branches: [dev, main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
