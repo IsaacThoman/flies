@@ -60,7 +60,8 @@ test("the print offers the highest ranked eligible entry and marks first photos 
   assert.equal(offer()?.entry.id, "meal:honey");
   assert.equal(offer()?.fresh, true);
   assert.equal(book.photograph("meal:honey", "honey", 3), true);
-  assert.equal(offer(), null);
+  assert.equal(offer()?.entry.id, "meal:sugar", "a favourite can be pinned even without a higher score");
+  assert.equal(offer()?.fresh, false);
   assert.equal(photoOffer({ ...print, size: 0 }, book.state), null);
   assert.equal(photoOffer({ ...print, assessment: undefined }, book.state), null);
 });

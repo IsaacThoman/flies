@@ -166,6 +166,12 @@ class Badge extends Widget {
     this.#switchCue.show(!!state.switchCue);
   }
 
+  get rewardClearance() {
+    const cue = this.#switchCue.root;
+    const shown = cue.opacity > 0.01 || (cue.springs?.opacity.target ?? 0) > 0;
+    return this.root.y + (shown ? cue.y + cue.h : this.root.h);
+  }
+
   /** Where another fly's dot is on the screen (its middle, design units), into `out`: false if it isn't shown. */
   mateAt(index: number, out: [number, number]) {
     const dot = this.#mates[index];

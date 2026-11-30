@@ -7,17 +7,26 @@ import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
 import { phoneLayout, safeRect } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
-import { printCriteria } from "./album-model.ts";
+import type { FramingScore } from "../../journal/framing.ts";
 import { entryIcon } from "./notebook-model.ts";
-import { drawPrintCriteria } from "./photo-criteria.ts";
 import { AlbumPrint } from "./album-print.ts";
 import type { framingHint } from "./photo-model.ts";
 import { photoOffer } from "./photo-model.ts";
 
 const WORDS = STRINGS.photo;
-const REVIEW_HOLD = 1.25;
+const REVIEW_HOLD = 3.5;
 const STARS_AT = 0.36;
 const SIGHTING_AT = 0.65;
+function reviewLine(score: FramingScore) {
+  const words = WORDS.review;
+  if (score.visibility < 0.99) return words.hidden;
+  if (!score.inFrame) return words.cropped;
+  if (score.size < 0.4) return words.distant;
+  if (score.sharpness < 0.4) return words.moving;
+  if (score.facing < 0.35) return words.facing;
+  return words.clear;
+}
+
 const HINT_COLORS = {
   hidden: [0, 0, 0],
   searching: [0.87, 0.97, 1],
@@ -161,12 +170,7 @@ export class PhotoMode {
     judgeGlass.solid = true;
     this.#criteria = layer.card("photo:criteria", 1, 1, (g, w, h) => {
       const score = this.#print.entry?.assessment?.score;
-      if (!score) return;
-      write(g, WORDS.pictureScore, w / 2, 13, { size: TYPE.min, align: "center", width: w });
-      g.save();
-      g.translate(0, 24);
-      drawPrintCriteria(g, w, h - 28, score);
-      g.restore();
+      if (score) write(g, reviewLine(score), w / 2, h / 2, { size: TYPE.min, align: "center", width: w - 10 });
     }, judgeGlass);
     this.#criteria.hittable = false;
     this.#offerButton = new Button(surface, "photo-offer", { primary: true });
@@ -289,27 +293,21 @@ export class PhotoMode {
 
     const print = this.#print.entry;
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
-    const resultW = Math.min(portrait ? 262 : 242, right - left - 16);
-    const judgeH = 70;
-    const judgeW = portrait ? Math.floor(resultW * 0.62) : resultW;
-    const resultFoot = stackOffer ? 90 : 30;
-    const imageH = Math.max(1, portrait
-      ? Math.min(133, (resultW - judgeW - 18) / ratio, controlsY - top - Math.max(80, resultFoot + 33))
-      : Math.min(114, (resultW - 12) / ratio, controlsY - top - 36 - judgeH - 27 - resultFoot));
-    const printW = portrait ? resultW - judgeW - 6 : resultW;
-    const printH = imageH + 33;
-    const resultH = portrait ? Math.max(printH, judgeH) : judgeH + 5 + printH;
-    const printX = portrait && !this.#resultOnLeft ? judgeW + 6 : 0;
-    const judgeX = portrait && this.#resultOnLeft ? printW + 6 : 0;
+    const resultFoot = stackOffer ? 90 : 44;
+    const judgeH = 28;
+    const imageRoom = Math.max(28, controlsY - top - resultFoot - judgeH - 45);
+    const printW = Math.min(portrait ? right - left - 16 : (right - left) * 0.57, 420, imageRoom * ratio + 12);
+    const printH = (printW - 12) / ratio + 33;
+    const resultH = printH + judgeH + 5;
     this.#result.originX = this.#resultOnLeft ? 0 : 1;
-    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - resultW, controlsY - resultH - resultFoot, resultW, resultH);
-    this.#judging.place(judgeX, portrait ? resultH - judgeH : 0, judgeW, judgeH);
-    this.#criteria.parent!.place(0, 0, judgeW, judgeH);
-    this.surface.kit.layer.resizeCard(this.#criteria, judgeW - 10, judgeH);
-    this.#criteria.place(5, 0, judgeW - 10, judgeH);
-    this.#print.place(printX, resultH - printH, printW, printH);
+    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - printW, controlsY - resultH - resultFoot, printW, resultH);
+    this.#judging.place(0, 0, printW, judgeH);
+    this.#criteria.parent!.place(0, 0, printW, judgeH);
+    this.surface.kit.layer.resizeCard(this.#criteria, printW, judgeH);
+    this.#criteria.place(0, 0, printW, judgeH);
+    this.#print.place(0, judgeH + 5, printW, printH);
     this.#thumbnailScale = Math.min(1, (portrait ? 61 : 96) / printW);
-    if (!this.#reviewing) this.#result.motion().scale.to(this.#thumbnailScale);
+    this.#poseReview();
   }
 
   point(point: KitPoint) {
@@ -406,31 +404,37 @@ export class PhotoMode {
         this.#print.revealStars(true);
         this.#judging.motion().opacity.tune(0.21).to(1);
         if (score) {
-          this.#spotlight = [WORDS.pictureScore, STRINGS.album.score(score.stars),
-            ...printCriteria(score).map((value, i) => `${STRINGS.album.criteria[i]} ${Math.round(value * 100)} percent`)].join(". ");
+          this.#spotlight = `${STRINGS.album.score(score.stars)}. ${reviewLine(score)}`;
           this.#actions.changed();
         }
         if (score?.stars === 3) this.#reward.burst(this.#result.x + this.#print.root.x + this.#print.root.w - 30, this.#result.y + this.#result.h - 14, 22);
       }
       if (this.#reviewTime >= SIGHTING_AT) this.#offerButton.root.motion().opacity.to(1);
-      if (this.#reviewTime >= REVIEW_HOLD) {
-        this.#reviewing = false;
-        this.#judging.motion().opacity.tune(0.18).to(0);
-        const motion = this.#result.motion();
-        if (uiPreferences.reduceMotion) this.#result.scale = motion.scale.snap(this.#thumbnailScale).value;
-        else motion.scale.tune(0.38, 0.91).to(this.#thumbnailScale);
-      }
+      if (this.#reviewTime >= REVIEW_HOLD) this.#reviewing = false;
     }
+    this.#poseReview();
     const cue = this.surface.showingFocus && this.surface.focus.current === this.#shutter && this.hasPrint;
     this.#offerCue.visible = cue;
     const offer = this.#offerButton;
     this.#offerLabel.show(offer.root.visible && (offer.hovered || offer.focused || this.#reviewing && this.#reviewTime >= SIGHTING_AT));
   }
 
+  #poseReview() {
+    const focused = this.surface.showingFocus && this.surface.focus.current === this.#print;
+    const large = this.hasPrint && (this.#reviewing || focused || this.#print.hovered);
+    this.#track.visible = this.#fill.visible = this.#knob.visible = !large;
+    if (!this.hasPrint) return;
+    this.#judging.motion().opacity.tune(0.21).to(large && this.#revealed ? 1 : 0);
+    const scale = this.#result.motion().scale;
+    const to = large ? 1 : this.#thumbnailScale;
+    if (uiPreferences.reduceMotion) this.#result.scale = scale.snap(to).value;
+    else scale.tune(0.38, 0.91).to(to);
+  }
+
   publish(data: DOMStringMap) {
     data.photoPrint = this.#print.entry?.id ?? "";
     data.photoReady = String(this.#print.ready);
-    data.photoReview = this.#reviewing ? this.#revealed ? "score" : "print" : "";
+    data.photoReview = (this.#reviewing || this.#print.focused || this.#print.hovered) && this.hasPrint ? this.#revealed ? "score" : "print" : "";
     data.photoOffer = this.#offer?.entry.id ?? "";
     data.photoNew = String(!!this.#offer?.fresh);
     const focus = this.surface.focus.current;
@@ -502,8 +506,8 @@ export class PhotoMode {
     this.#offerBook.image = this.surface.kit.icon(link ? "check" : "home-notebook");
     this.#offerGlyph.visible = !!entry;
     if (entry) this.#offerGlyph.image = this.surface.kit.icon(entryIcon(entry));
-    this.#offerLabel.text = entry?.name ?? "";
-    this.#offerButton.semantic = offer ? { name: WORDS.add(offer.entry.name) } : undefined;
+    this.#offerLabel.text = offer ? WORDS.pin(offer.entry.name) : entry?.name ?? "";
+    this.#offerButton.semantic = offer ? { name: WORDS.pin(offer.entry.name) } : undefined;
     this.#offerButton.enabled = !!offer && !this.#attaching;
     if (this.surface.focus.current === this.#offerButton && !offer) this.#select("shutter", this.surface.showingFocus);
     if (this.#frame) this.layout(this.#frame);
@@ -517,7 +521,7 @@ export class PhotoMode {
     if (!photos || !entry || !print || this.#attaching) return;
     this.#attaching = true;
     this.#offerButton.enabled = false;
-    const kept = await photos.attach(entry.id, print.id).catch(() => false);
+    const kept = await photos.attach(entry.id, print.id, true).catch(() => false);
     if (photos !== this.#photos || print !== this.#print.entry) return;
     this.#attaching = false;
     this.#refreshOffer();

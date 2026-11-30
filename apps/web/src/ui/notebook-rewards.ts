@@ -5,8 +5,8 @@
 // the moment is fresh (ui/rewards/queue.ts): otherwise the pages wait in the
 // notebook as new, counted on the stack the prints fly into.
 
-import { Sparkle } from "@fly/ui";
-import type { IconId, Kit } from "@fly/ui";
+import { Glass, Group, Sparkle } from "@fly/ui";
+import type { IconId, Kit, Sprite } from "@fly/ui";
 import { LESSONS_UNLOCK } from "../lessons/catalog.ts";
 import type { Frame } from "../display.ts";
 import type { Picture } from "../journal/capture.ts";
@@ -43,8 +43,15 @@ const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
   "blueprint-garden": "blueprint-garden", "blueprint-maze": "blueprint-maze",
   jam: "food-jam", berry: "food-berry", banana: "food-banana", "scent-drops": "food-scent-drops",
 };
-/** What is handed over to the hand (a food, a piece for Build): the rest goes to the notebook's stack, to be found from Home. */
-const IN_HAND = new Set(["jam", "berry", "banana", "dish-blue", "dish-yellow", "tile-red", "leaf", "twig", "ramp", "wall", "blueprint-path", "blueprint-feeding-station", "blueprint-garden", "blueprint-maze"]);
+const DESTINATION_SIZE = 46;
+const DESTINATION_GAP = 6;
+
+function destination(id: string): IconId {
+  if (isPlaceId(id)) return "home-places";
+  if (id === LESSONS_UNLOCK) return "home-lessons";
+  if (UNLOCK_ICONS[id]?.startsWith("food-")) return "slot-food";
+  return "slot-build";
+}
 
 function unlock(id: string) {
   if (id === LESSONS_UNLOCK) return { name: STRINGS.home.lessons, icon: "home-lessons" as IconId };
@@ -69,6 +76,7 @@ export type RewardStage = {
   controls?: PlayHud;
   /** A Home button is on screen (a pointer): the stack sits beside it. */
   pointing: boolean;
+  holdingFood: boolean;
 };
 
 export class NotebookRewards {
@@ -86,6 +94,8 @@ export class NotebookRewards {
   #print?: RewardPrint;
   #envelope?: RewardEnvelope;
   #stack?: NewsStack;
+  readonly #destinations = new Map<IconId, Sprite>();
+  #dock?: Group;
   #moment?: Sparkle;
   #active: RewardItem | null = null;
   #fly: RewardView = { x: Infinity, y: 0, radius: 0 };
@@ -244,6 +254,7 @@ export class NotebookRewards {
       const [x, y] = this.#at(ENVELOPE_W, ENVELOPE_H, 1);
       envelope.place(x, y);
       envelope.root.scale = this.#scale;
+      if (envelope.approachingHandover) this.#placeDestinations(active.ids, stage);
       for (let i = 0; i < Math.min(MOST, active.ids.length); i++) envelope.aim(i, this.#target(active.ids[i], stage));
       envelope.update(dt);
       if (!envelope.playing) this.#finish();
@@ -256,7 +267,7 @@ export class NotebookRewards {
     const stack = this.#stack!;
     this.#to.x = stack.x;
     this.#to.y = stack.y;
-    print.aim(this.#to);
+    print.aim(this.#to, this.#clearance(stage));
     // The stack comes in to be flown to as the print is about to leave.
     if (print.elapsed >= print.stayEnd - 0.4) stack.ready(this.#news.size);
     print.update(dt);
@@ -275,25 +286,58 @@ export class NotebookRewards {
   #finish() {
     this.#active = null;
     this.#lane.reset();
+    if (this.#dock) this.#dock.visible = false;
   }
 
   #target(id: string, stage: RewardStage) {
-    if (IN_HAND.has(id)) {
+    const icon = destination(id);
+    if (icon === "slot-food" && stage.holdingFood) {
       const hand = stage.controls?.inHandCentre;
-      if (hand) {
-        this.#to.x = hand[0];
-        this.#to.y = hand[1];
-        return this.#to;
-      }
       const r = stage.hud.hand;
-      this.#to.x = r.x + r.w / 2;
-      this.#to.y = r.y + r.h / 2;
-      return this.#to;
+      this.#to.x = hand?.[0] ?? r.x + r.w / 2;
+      this.#to.y = hand?.[1] ?? r.y + r.h / 2;
+    } else {
+      const target = this.#destinations.get(icon);
+      this.#to.x = (this.#dock?.x ?? 0) + (target?.parent?.x ?? 0) + DESTINATION_SIZE / 2;
+      this.#to.y = (this.#dock?.y ?? 0) + DESTINATION_SIZE / 2;
     }
-    this.#stack!.ready(this.#news.size);
-    this.#to.x = this.#stack!.x;
-    this.#to.y = this.#stack!.y;
     return this.#to;
+  }
+
+  /** Places and Lessons belong to Home. Preview their tile icons by its
+   * corner while Play still has the screen, then light the tiles on Home. */
+  #placeDestinations(ids: readonly string[], stage: RewardStage) {
+    const { layer } = this.#kit;
+    let count = 0;
+    for (const icon of this.#destinations.values()) icon.parent!.visible = false;
+    for (let i = 0; i < Math.min(MOST, ids.length); i++) {
+      const kind = destination(ids[i]);
+      if (kind === "slot-food" && stage.holdingFood) continue;
+      const dock = this.#dock ??= layer.add(new Group());
+      let icon = this.#destinations.get(kind);
+      if (!icon) {
+        const glass = layer.add(new Glass(), dock);
+        glass.radius = 12;
+        icon = layer.sprite(this.#kit.icon(kind), glass).place(7, 7, DESTINATION_SIZE - 14, DESTINATION_SIZE - 14);
+        glass.visible = false;
+        this.#destinations.set(kind, icon);
+      }
+      const tile = icon.parent!;
+      if (tile.visible) continue;
+      tile.visible = true;
+      tile.place(count * (DESTINATION_SIZE + DESTINATION_GAP), 0, DESTINATION_SIZE, DESTINATION_SIZE);
+      count++;
+    }
+    if (this.#dock) this.#dock.visible = count > 0;
+    if (count) {
+      const w = count * (DESTINATION_SIZE + DESTINATION_GAP) - DESTINATION_GAP;
+      const home = stage.hud.home;
+      this.#dock!.place(home.x + home.w - w, this.#clearance(stage) + 4, w, DESTINATION_SIZE);
+    }
+  }
+
+  #clearance(stage: RewardStage) {
+    return Math.max(stage.hud.topClear, (stage.controls?.badge.rewardClearance ?? 0) + 8);
   }
 
   #start(item: RewardItem, stage: RewardStage) {
@@ -304,7 +348,8 @@ export class NotebookRewards {
       const envelope = this.#envelope ??= new RewardEnvelope(this.#kit);
       envelope.onHandOver = () => {
         for (const id of item.ids) {
-          if (!IN_HAND.has(id)) this.#stack!.bump(this.#news.size);
+          const tile = this.#destinations.get(destination(id))?.parent;
+          tile?.motion().scale.snap(1.2).to(1);
           this.onHandOver?.(id);
         }
       };
@@ -327,7 +372,9 @@ export class NotebookRewards {
     };
     const fly = stage.fly;
     this.#from.x = fly.x;
-    this.#from.y = fly.y;
+    // A fly can pass behind the badge. Begin below the cue with room for the
+    // paper to grow during its approach to the lane.
+    this.#from.y = Math.max(fly.y, this.#clearance(stage) + PRINT_H / 2 * this.#scale);
     if (item.kind === "stamp") {
       const stamp = this.#stamp(item.stamp);
       this.#announcement = `Stamp earned: ${stamp.name}`;
@@ -365,8 +412,11 @@ export class NotebookRewards {
   #placeStack(stage: RewardStage) {
     const stack = this.#stack ??= new NewsStack(this.#kit);
     const home = stage.hud.home;
-    const x = stage.pointing ? home.x - NEWS_W - 12 : home.x + home.w - NEWS_W;
+    const x = Math.max(stage.frame.safe.left + 8, stage.pointing ? home.x - NEWS_W - 12 : home.x + home.w - NEWS_W);
     let y = home.y + (home.h - NEWS_H) / 2;
+    if (x < stage.hud.badge.x + Math.max(stage.hud.badge.w, stage.controls?.badge.width ?? 0)) {
+      y = this.#clearance(stage);
+    }
     for (let i = 0; i < stage.pictures.length; i++) {
       const picture = stage.pictures[i];
       const { alpha, corner, slot } = picture.placement;
@@ -384,7 +434,7 @@ export class NotebookRewards {
     const w = (item.kind === "unlock" ? ENVELOPE_W : PRINT_W) + 2 * PAD;
     const h = (item.kind === "unlock" ? ENVELOPE_H : PRINT_H) + 2 * PAD;
     // The safe area is the television's title-safe area there.
-    lane.begin(safe.left + 8, hud.topClear, design.width - safe.right - 8, design.height - safe.bottom - 8, fly.x, fly.y, fly.radius);
+    lane.begin(safe.left + 8, this.#clearance(stage) + 5, design.width - safe.right - 8, design.height - safe.bottom - 8, fly.x, fly.y, fly.radius);
     if (frame.coarse && controls) controls.reserveRewardSpace(lane);
     else {
       const hand = hud.handZone;
