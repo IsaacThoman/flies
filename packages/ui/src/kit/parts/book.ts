@@ -79,8 +79,15 @@ export class EntryCell extends Widget {
     this.#mat.tint(...color);
     this.#badge.visible = this.#mark.visible = photo && !this.#mounted;
     this.#picture.image = (!unseen && entry.photo) || this.kit.icon(entry.icon);
-    this.#picture.tint(unseen ? 0.035 : 1, unseen ? 0.07 : 1, unseen ? 0.13 : 1);
-    this.#picture.opacity = unseen ? (this.#mounted ? 0.64 : 0.36) : 1;
+    this.#picture.silhouette = unseen && this.#mounted;
+    this.#picture.rotation = entry.photo && this.#mounted ? -0.028 : 0;
+    if (this.#picture.silhouette) {
+      this.#picture.tint(0.32 + color[0] * 0.12, 0.30 + color[1] * 0.12, 0.29 + color[2] * 0.12);
+      this.#picture.opacity = 0.55;
+    } else {
+      this.#picture.tint(unseen ? 0.035 : 1, unseen ? 0.07 : 1, unseen ? 0.13 : 1);
+      this.#picture.opacity = unseen ? 0.36 : 1;
+    }
     this.#starCount = photo ? Math.max(1, Math.min(3, Math.trunc(entry.stars ?? 1))) : 0;
     for (let i = 0; i < this.#stars.length; i++) this.#stars[i].visible = i < this.#starCount;
     if (this.#unseenWord) this.#unseenWord.visible = unseen;
@@ -102,10 +109,11 @@ export class EntryCell extends Widget {
     this.#mat.place(x + inset, inset, tileW - 2 * inset, tileH - 2 * inset).radius = this.ringRadius / 2;
     const photo = this.#entry.state !== "unseen" && this.#entry.photo;
     const image = this.#picture.image;
-    const scale = (photo ? 0.9 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
+    const scale = (photo ? 0.91 : this.#picture.silhouette ? 0.70 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
     const pw = image.w * scale;
     const ph = image.h * scale;
-    this.#picture.place(x + (tileW - pw) / 2, (tileH - ph) / 2, pw, ph);
+    const settle = this.#picture.silhouette ? Math.min(8, (tileH - ph) / 3) : 0;
+    this.#picture.place(x + (tileW - pw) / 2, (tileH - ph) / 2 + settle, pw, ph);
     const badge = Math.min(18, tileW / 4, tileH / 4);
     const badgeX = x + tileW - inset - badge;
     this.#badge.place(badgeX, inset, badge, badge).radius = badge / 2;
@@ -226,8 +234,15 @@ export class BookSpread extends Widget {
         { size: w < 310 ? TYPE.label : TYPE.emphasis, width: w - 2 * SPACE.lg });
     }) : null;
     if (this.#heading) this.#heading.hittable = false;
-    this.#unseen = options.unseenLabel ? this.card("unseen-word", 48, 20, (g, w, h) => {
-      write(g, options.unseenLabel!, w / 2, h / 2, { size: TYPE.min, align: "center", width: w });
+    this.#unseen = options.unseenLabel ? this.card("unseen-word", 74, 20, (g, w, h) => {
+      g.strokeStyle = "rgba(138, 120, 91, 0.30)";
+      g.beginPath();
+      g.moveTo(1, h / 2);
+      g.lineTo(13, h / 2);
+      g.moveTo(w - 13, h / 2);
+      g.lineTo(w - 1, h / 2);
+      g.stroke();
+      write(g, options.unseenLabel!, w / 2, h / 2, { size: TYPE.min, align: "center", ink: "soft", width: 46 });
     }) : null;
     if (this.#unseen) this.#unseen.visible = false;
     this.#count = new LabelPill(this.kit, surface.owner, `${id}:count`, this.root, options.count);

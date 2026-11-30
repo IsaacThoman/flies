@@ -222,6 +222,10 @@ export class Target extends Quad {
 /** A shared picture (an icon from the icon atlas) at any size. */
 export class Sprite extends Quad {
   image: AtlasImage;
+  /** Reads the picture's alpha as ink, so a silhouette shares its artwork. */
+  silhouette = false;
+
+  override get style() { return this.silhouette ? 1 : 0; }
 
   constructor(image: AtlasImage) {
     super(QuadKind.image);

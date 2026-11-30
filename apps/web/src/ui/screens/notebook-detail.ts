@@ -67,9 +67,10 @@ export class NotebookDetail {
     this.#album.root.visible = false;
     this.#picture.image = this.surface.kit.icon(detail.icon);
     this.#shadow.visible = this.#mat.visible = false;
-    const shade = detail.silhouette ? 0.1 : 1;
-    this.#picture.tint(shade, shade, shade);
-    this.#picture.opacity = detail.silhouette ? 0.65 : 1;
+    this.#picture.silhouette = !!detail.silhouette;
+    if (detail.silhouette) this.#picture.tint(0.42, 0.35, 0.31);
+    else this.#picture.tint(1, 1, 1);
+    this.#picture.opacity = detail.silhouette ? 0.62 : 1;
     this.#picture.visible = detail.stamp === undefined;
     if (this.#stamp) this.surface.drop(this.#stamp);
     this.#stamp = detail.stamp === undefined ? null : new StampEmblem(this.surface, "detail:stamp",
