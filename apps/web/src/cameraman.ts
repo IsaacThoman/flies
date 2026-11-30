@@ -344,8 +344,9 @@ export class Cameraman {
     this.#azimuth = wrap(damp(this.#azimuth, this.#azimuth + wrap(goal - this.#azimuth), s, 6, settle, dt));
     if (descending && this.#height > 0 && height > 0) {
       // From hundreds of millimetres to a few, by equal ratios in equal times: a zoom that arrives, rather than one that crawls the last of the way.
-      this.#distance = Math.exp(damp(Math.log(this.#distance), Math.log(distance), s, 7, settle * 0.8, dt));
-      this.#height = Math.exp(damp(Math.log(this.#height), Math.log(height), s, 8, settle * 0.8, dt));
+      // Height comes down more slowly than the camera comes in: it passes over what stands on the table, then lowers to the fly.
+      this.#distance = Math.exp(damp(Math.log(this.#distance), Math.log(distance), s, 7, settle * 0.7, dt));
+      this.#height = Math.exp(damp(Math.log(this.#height), Math.log(height), s, 8, settle * 1.05, dt));
       if (this.#descent === 0) {
         s[7] *= this.#distance;
         s[8] *= this.#height;

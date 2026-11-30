@@ -19,6 +19,9 @@ export type { Shot, WallpaperStyle } from "./cameraman.ts";
 export { BUILD_VIEW, NEAREST, PITCH, PLAY_FOV, PRESETS, VIEWS, VIEW_NAMES } from "./orbit.ts";
 export type { View } from "./orbit.ts";
 
+/** How quickly (the time constant, s) Play's camera eases round when the game turns it for the player. */
+const LOOK_EASE = 0.45;
+
 export class CameraDirector {
   readonly camera: THREE.PerspectiveCamera;
   /** The screensaver (and behind the title, which is the screensaver's camera with the title's own shot) has the camera, not the player. */
@@ -134,6 +137,11 @@ export class CameraDirector {
   /** Back to Follow's distance and pitch, at the same yaw. */
   home() {
     this.#rig.setView("follow");
+  }
+
+  /** Play's camera eases round the fly to look from `yaw` (0 is in front of a fly facing +z), as a player's turn would. */
+  lookFrom(yaw: number) {
+    this.#rig.lookFrom(yaw, LOOK_EASE);
   }
 
   turnBy(yaw: number, pitch: number) {

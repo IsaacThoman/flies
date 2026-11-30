@@ -143,6 +143,13 @@ export class OrbitRig {
     this.#turnEase = this.#distanceEase = VIEW_EASE;
   }
 
+  /** Eases round the fly to look from this yaw, over about `seconds`, keeping the distance and pitch. */
+  lookFrom(yaw: number, seconds: number) {
+    this.#goal.yaw = this.#yaw + wrap(yaw - this.#yaw);
+    this.#turnEase = seconds;
+    this.#behind = false;
+  }
+
   enterBuild() {
     if (this.#beforeBuild) return;
     const goal = this.#goal;

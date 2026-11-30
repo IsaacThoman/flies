@@ -346,9 +346,9 @@ export class PlayHud {
 }
 
 /** A world hint's bubble, design units. */
-export const HINT_SIZE = 46;
+export const HINT_SIZE = 56;
 const HINT = HINT_SIZE;
-const HINT_ICON = 32;
+const HINT_ICON = 42;
 
 /**
  * A button shown where its action happens (docs/design.md, "Look":
@@ -499,7 +499,7 @@ export class WakingPill {
 
 /** The glyph of the button that uses what's in hand, on whatever the player holds; a finger or a mouse shows itself. */
 export function selectGlyph(device: string): IconId {
-  return device === "remote" ? "remote-click" : device === "keys" ? "key-enter" : device === "pad" ? "pad-a" : device === "touch" ? "touch" : "mouse";
+  return device === "remote" ? "remote-press" : device === "keys" ? "key-enter" : device === "pad" ? "pad-a" : device === "touch" ? "tap" : "mouse-click";
 }
 
 /** The glyph of the button that goes Home (Back), on whatever the player holds, or null for a pointer, which has the Home button. */

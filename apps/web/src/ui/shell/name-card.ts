@@ -15,6 +15,9 @@ import { STRINGS } from "../strings.ts";
 const PORTRAIT = 64;
 const FIELD = 50;
 const MOST_WIDE = 320;
+const BESIDE_WIDE = 260;
+/** Shorter than this (design units), and wide, the card stands beside the fly rather than under it. */
+const SHORT = 360;
 /** At most this many characters, as the fly's book allows. */
 export const NAME_MOST = 24;
 const KEEP_WIDTH = 132;
@@ -165,6 +168,15 @@ export class NameCard {
     return this.#panel.y;
   }
 
+  /** On a short, wide screen (a phone on its side) the card stands at the right, and the camera keeps the fly left of it: its left edge, or null when it is low in the middle. */
+  get left(): number | null {
+    return this.#beside ? this.#panel.x : null;
+  }
+
+  get #beside() {
+    return this.#height < SHORT && this.#width > this.#height * 1.4;
+  }
+
   press(button: KitButton, repeat = false) {
     if (!this.isOpen || this.#closing > 0) return;
     if (this.#typingNow) {
@@ -242,12 +254,14 @@ export class NameCard {
   #layoutPanel() {
     const { top, right, bottom, left } = this.#safe;
     const safeWidth = Math.max(0, this.#width - left - right);
-    const w = Math.min(MOST_WIDE, Math.round(safeWidth * 0.9));
+    const w = Math.min(this.#beside ? BESIDE_WIDE : MOST_WIDE, Math.round(safeWidth * 0.9));
     const pad = SPACE.lg;
     const h = pad + PORTRAIT + SPACE.xs + FIELD + SPACE.sm + SIZE.pill + pad;
-    // Low, in reach of a thumb on a phone, and under the fly everywhere.
-    const y = Math.max(top, this.#height - bottom - SPACE.xl - h);
-    this.#panel.place(Math.round(left + (safeWidth - w) / 2), Math.round(y), w, h);
+    // Low, in reach of a thumb on a phone, and under the fly; on a short wide screen, at the right, where the thumb is, beside it.
+    const safeHeight = Math.max(0, this.#height - top - bottom);
+    const x = this.#beside ? this.#width - right - SPACE.xl - w : left + (safeWidth - w) / 2;
+    const y = this.#beside ? top + (safeHeight - h) / 2 : Math.max(top, this.#height - bottom - SPACE.xl - h);
+    this.#panel.place(Math.round(x), Math.round(y), w, h);
     this.#glass.place(0, 0, w, h);
     this.#portrait.place((w - PORTRAIT) / 2, pad, PORTRAIT, PORTRAIT);
     this.#field.place(pad, pad + PORTRAIT + SPACE.xs, w - 2 * pad, FIELD);
