@@ -4,8 +4,10 @@ import { MenuAccess } from "../src/accessibility/model.ts";
 import { frameFor, TV_FRAME } from "../src/display.ts";
 import type { Game } from "../src/game.ts";
 import { LESSON_SMELLS } from "../src/lessons/catalog.ts";
+import type { LessonRun } from "../src/lessons/run.ts";
 import type { SmellMemoryReading } from "../src/smell-memory.ts";
 import { lessonsLayout, lessonsState } from "../src/ui/screens/lessons-model.ts";
+import { LessonResultScreen } from "../src/ui/screens/lesson-result.ts";
 import { LessonsScreen } from "../src/ui/screens/lessons.ts";
 import type { LessonsHost } from "../src/ui/screens/lessons.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
@@ -150,4 +152,25 @@ test("the lesson strip and the smell rows say what they show to assistive techno
   const sugar = surface.describe().find(({ id }) => id === "row:sugar");
   assert.equal(sugar?.name, "Banana, Sugar");
   assert.equal(sugar?.valueText, "0% to 31%");
+});
+
+test("all linked readings fit above the lesson result buttons on a landscape phone", () => {
+  const { kit } = kitRig();
+  const shape = frameFor(844, 390, { top: 0, bottom: 21, left: 47, right: 47 }, true);
+  const shell = { shape, back() {} } as unknown as Shell;
+  const before = LESSON_SMELLS.map(({ smell }) => ({ smell, kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.1, fright: 0.1 }));
+  const after = before.map((reading) => ({ ...reading, fright: 0.21 }));
+  const [smell] = LESSON_SMELLS;
+  const lesson = { kind: "fright", smell, before, after, objective: { ended: "time" },
+    reading: (which: "before" | "after") => which === "before" ? before[0] : after[0] } as unknown as LessonRun;
+  const screen = new LessonResultScreen(shell, kit, { lesson, again() {} });
+  screen.show();
+  screen.layout(shape);
+  screen.enter();
+  const done = screen.surface.widgets.get("lesson-done")!.root;
+  for (const { smell } of LESSON_SMELLS) {
+    const row = screen.surface.widgets.get(`lesson-row:${smell}`)!.root;
+    assert.ok(row.visible && row.y + row.h + 20 <= done.y, `${smell} fits above the note and buttons`);
+  }
+  assert.match(screen.accessBody ?? "", /Time’s up/);
 });
