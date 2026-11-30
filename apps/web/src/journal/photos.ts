@@ -7,12 +7,14 @@
 // interrupts play or moves the camera; with no such frame in time it is kept
 // without one. The player's photo is the next frame, framed as they framed it.
 
+import type { Notebook } from "../notebook/notebook.ts";
+import type { PhotoAssessment } from "./framing.ts";
 import type { Picture } from "./capture.ts";
 import { Photographer, pictureSize } from "./capture.ts";
 import type { Life } from "../life.ts";
 import type { Moment } from "./moments.ts";
 import { Journal, SMALL } from "./store.ts";
-import type { Keeping, Shelf } from "./store.ts";
+import type { Adding, Entry, Keeping, Shelf } from "./store.ts";
 
 /** Seconds after a first within which its picture is taken, if a frame shows the fly well. */
 export const MOMENT_WAIT = 10;
@@ -27,12 +29,16 @@ type Pending = { moment: Moment; at: number; place: string; due: number; until: 
 /** What `wants` says of this frame: take the player's photo, a first's, or nothing. */
 export type Shot = "own" | "moment" | null;
 
+type Options = { notebook?: Notebook; onOpen?: (journal: Journal) => void };
+
 export class Photos {
   /** The followed fly owns this local album, including pictures of companions. */
   readonly album: string;
   journal: Journal | null = null;
   keeping: Keeping = SMALL;
   #photographer: Photographer | null = null;
+  readonly #notebook?: Notebook;
+  readonly #listeners = new Set<(photo: Entry) => void>();
   readonly #pending: Pending[] = [];
   #own = 0;
   #shooting: Shot = null;
@@ -44,16 +50,32 @@ export class Photos {
   kept = 0;
 
   /** Opens the journal kept on `shelf` for `fly`. */
-  constructor(where: Promise<{ shelf: Shelf; keeping: Keeping }>, fly: string, onOpen?: (journal: Journal) => void) {
+  constructor(where: Promise<{ shelf: Shelf; keeping: Keeping }>, fly: string, { notebook, onOpen }: Options = {}) {
     this.album = fly;
+    this.#notebook = notebook;
     void where
       .then(async ({ shelf, keeping }) => {
         this.keeping = keeping;
-        this.journal = await Journal.open(shelf, fly, keeping.budget);
+        this.journal = await Journal.open(shelf, fly, keeping.budget, notebook);
         this.#photographer = new Photographer(keeping.quality);
         onOpen?.(this.journal);
       })
       .catch((error: unknown) => console.warn("The journal couldn't be opened", error));
+  }
+
+  /** A newly saved player photo, including its ranked matches and score. */
+  onPhoto(listener: (photo: Entry) => void) {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** Only an offered entry in a photo still in the album can be upgraded. */
+  async attach(entryId: string, photoId: string): Promise<boolean> {
+    const { journal } = this;
+    const notebook = this.#notebook;
+    if (!journal || !notebook) return false;
+    return journal.withPhoto(photoId, ({ assessment }) =>
+      !!assessment?.matches.includes(entryId) && notebook.photograph(entryId, photoId, assessment.score.stars));
   }
 
   /** A sighting is already kept by its observer. Only the picture waits for a frame. */
@@ -99,7 +121,7 @@ export class Photos {
   }
 
   /** After the world is drawn, before anything over it: takes the picture `wants` asked for, of the frame (`width` by `height` pixels, shown at `aspect`). */
-  shoot(renderer: Parameters<Photographer["take"]>[0], width: number, height: number, aspect: number, place: string) {
+  shoot(renderer: Parameters<Photographer["take"]>[0], width: number, height: number, aspect: number, place: string, assessment?: PhotoAssessment) {
     const shot = this.#shooting;
     const photographer = this.#photographer;
     this.#shooting = null;
@@ -110,13 +132,13 @@ export class Photos {
       const at = Date.now();
       const { w, h } = pictureSize(aspect, Math.min(this.keeping.own, Math.max(width, height)));
       photographer.take(renderer, width, height, w, h, (picture) => {
-        if (picture) void this.#keep({ kind: "photo", key: "", label: "", at, place }, picture, true);
+        if (picture) void this.#keep({ kind: "photo", key: "", label: "", at, place, assessment }, picture);
       });
       return;
     }
     const [p] = this.#pending.splice(this.#shootingMoment, 1);
     const { w, h } = pictureSize(aspect, this.keeping.auto);
-    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, false, p.onPicture));
+    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, p.onPicture));
   }
 
   /** Once a frame: a little more of a picture encoded. */
@@ -151,17 +173,19 @@ export class Photos {
       const p = pending[i];
       if (time <= p.until) continue;
       pending.splice(i, 1);
-      void this.#keep({ ...p.moment, at: p.at, place: p.place }, null, false);
+      void this.#keep({ ...p.moment, at: p.at, place: p.place }, null);
     }
   }
 
-  async #keep(what: { kind: Moment["kind"] | "photo"; key: string; label: string; at: number; place: string }, picture: Picture | null, own: boolean, onPicture?: (id: string) => void) {
+  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: (id: string) => void) {
     const journal = this.journal;
     if (!journal) return;
     const kept = await journal.add({ ...what, picture });
     if (!kept) return;
     if (kept.size) onPicture?.(kept.id);
-    if (own) this.taken++;
-    else this.kept++;
+    if (kept.kind === "photo") {
+      this.taken++;
+      for (const listener of this.#listeners) listener(kept);
+    } else this.kept++;
   }
 }

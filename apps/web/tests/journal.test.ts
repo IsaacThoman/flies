@@ -11,6 +11,9 @@ import { pictureSize } from "../src/journal/capture.ts";
 import { FLIGHT_SECONDS, GROOM_SECONDS, Moments } from "../src/journal/moments.ts";
 import type { Lived, Moment } from "../src/journal/moments.ts";
 import { Photos } from "../src/journal/photos.ts";
+import type { PhotoAssessment, Stars } from "../src/journal/framing.ts";
+import { Notebook } from "../src/notebook/notebook.ts";
+import type { PhotographChange } from "../src/notebook/notebook.ts";
 import { Journal, LARGE, SMALL, evictions, journalKey, memoryShelf, readEntry } from "../src/journal/store.ts";
 import type { Adding, Entry, Shelf } from "../src/journal/store.ts";
 import { Life } from "../src/life.ts";
@@ -185,9 +188,9 @@ test("out of room, the player's photos go first, oldest first; a first loses onl
     readEntry({ id: "c", kind: "photo", key: "", label: "", at: 3, place: "", w: 1, h: 1, size: 300 })!,
     readEntry({ id: "d", kind: "sleep", key: "sleep", label: "", at: 4, place: "", w: 1, h: 1, size: 300 })!,
   ];
-  assert.deepEqual(evictions(entries, budget), { photos: [entries[1]], bare: [] });
-  assert.deepEqual(evictions(entries, { chars: 500, pictures: 4 }), { photos: [entries[1], entries[2]], bare: [entries[0]] });
-  assert.deepEqual(evictions(entries, { chars: 10_000, pictures: 3 }), { photos: [entries[1]], bare: [] });
+  assert.deepEqual(evictions(entries, budget), [entries[1]]);
+  assert.deepEqual(evictions(entries, { chars: 500, pictures: 4 }), [entries[1], entries[2], entries[0]]);
+  assert.deepEqual(evictions(entries, { chars: 10_000, pictures: 3 }), [entries[1]]);
 });
 
 test("adding past the budget: photos are dropped whole, firsts are kept bare, and a photo there is no room for isn't kept", async () => {
@@ -365,6 +368,131 @@ test("the player's photo is taken from the next frame, whatever it shows; a firs
   fresh.wants(1000, "picnic", no);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(fresh.journal!.entries.map((e) => [e.key, e.size]), [["place:picnic", 0]]);
+});
+
+const assessment = (stars: Stars, matches = ["meal:sugar"]): PhotoAssessment => ({
+  score: { stars, inFrame: true, fill: 0.4, size: 1, facing: 1, visibility: 1, sharpness: 1 },
+  matches,
+});
+
+test("a saved shutter result offers only its matches, uses its own stars and emits the best link", async () => {
+  const shelf = memoryShelf();
+  const book = new Notebook(null, "fly");
+  book.grant("meal:sugar", 1, "fly", "picnic");
+  book.grant("sleep", 1, "fly", "picnic");
+  const changes: PhotographChange[] = [];
+  book.onPhotograph((change) => changes.push(change));
+  const photos = new Photos(Promise.resolve({ shelf, keeping: SMALL }), "fly", { notebook: book });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const journal = photos.journal!;
+  const { renderer } = countingRenderer();
+  let taken: Entry | undefined;
+  const unsubscribe = photos.onPhoto((entry) => { taken = entry; });
+  assert.ok(photos.snap());
+  assert.equal(photos.wants(0, "picnic", no), "own");
+  const result = assessment(2, ["meal:sugar", "groom"]);
+  photos.shoot(renderer, 16, 16, 1, "picnic", result);
+  for (let i = 0; i < 30 && !taken; i++) {
+    await Promise.resolve();
+    photos.update(1 / 60);
+  }
+  assert.ok(taken && taken.size);
+  unsubscribe();
+  const id = taken.id;
+  assert.deepEqual(taken.assessment, result);
+  assert.equal(await photos.attach("sleep", id), false, "seen but absent at shutter");
+  assert.equal(await photos.attach("groom", id), false, "no grant for this entry");
+  assert.equal(await photos.attach("meal:sugar", "missing"), false);
+  assert.equal(await photos.attach("meal:sugar", id), true);
+  assert.equal(await photos.attach("meal:sugar", id), false, "repeated attachment is a no-op");
+  assert.deepEqual(changes, [{ entryId: "meal:sugar", photo: [id, 2] }]);
+
+  const lesser = (await journal.add({ ...photo(taken.at + 1), assessment: assessment(1) }))!;
+  assert.equal(await photos.attach("meal:sugar", lesser.id), false);
+  const better = (await journal.add({ ...photo(taken.at + 2), assessment: assessment(3) }))!;
+  assert.equal(await photos.attach("meal:sugar", better.id), true);
+  assert.equal(book.hasPhoto(id), false, "a replaced photo is eligible for eviction");
+  const reopened = await Journal.open(shelf, "fly", SMALL.budget, book);
+  assert.deepEqual(reopened.entries.find((e) => e.id === id)?.assessment, result);
+
+  await journal.remove(better);
+  assert.equal(book.hasPhoto(better.id), false);
+  assert.equal(book.state.grants["meal:sugar"][0], 1, "deleting the photo preserves the sighting");
+  assert.deepEqual(changes.at(-1), { entryId: "meal:sugar", photo: null });
+  assert.equal(await photos.attach("meal:sugar", better.id), false);
+});
+
+test("journal fitting preserves attached photos before loose photos and automatic pictures", async () => {
+  const shelf = memoryShelf();
+  const book = new Notebook(null, "fly");
+  book.grant("meal:sugar", 1, "fly", "picnic");
+  const journal = await Journal.open(shelf, "fly", { chars: 1000, pictures: 3 }, book);
+  const attached = (await journal.add(photo(1)))!;
+  book.photograph("meal:sugar", attached.id, 2);
+  const loose = (await journal.add(photo(2)))!;
+  await journal.add(first("sleep", 3));
+  const latest = (await journal.add(photo(4)))!;
+  assert.deepEqual(evictions(journal.entries, { chars: 0, pictures: 0 }, book).map((e) => e.id), [latest.id, journal.entries[1].id, attached.id]);
+  assert.ok(journal.entries.includes(attached));
+  assert.ok(!journal.entries.includes(loose));
+  const small = await Journal.open(shelf, "fly", { chars: 1000, pictures: 1 }, book);
+  assert.deepEqual(small.entries.map((e) => [e.kind, !!e.size]), [["photo", true], ["sleep", false]]);
+  assert.ok(await small.picture(small.entries[0]));
+  assert.equal(await small.add(photo(5)), null, "a full album can decline a new photo");
+  const smaller = await Journal.open(shelf, "fly", { chars: 0, pictures: 0 }, book);
+  assert.deepEqual(smaller.entries.map((e) => e.kind), ["sleep"]);
+  assert.equal(book.state.grants["meal:sugar"][4], undefined);
+});
+
+test("a shelf quota error retries without removing an attached photo", async () => {
+  const shelf = fullShelf(1800);
+  const book = new Notebook(null, "fly");
+  book.grant("meal:sugar", 1, "fly", "picnic");
+  const journal = await Journal.open(shelf, "fly", LARGE.budget, book);
+  const attached = (await journal.add(photo(1, 550)))!;
+  const loose = (await journal.add(photo(2, 450)))!;
+  book.photograph("meal:sugar", attached.id, 3);
+  const next = (await journal.add(photo(3, 900)))!;
+  assert.deepEqual(journal.entries.map((e) => e.id), [attached.id, next.id]);
+  assert.ok(!journal.entries.includes(loose));
+  assert.equal(await journal.add(photo(4, 1400)), null);
+  assert.equal(await journal.picture(attached), jpeg(550));
+  assert.ok(book.hasPhoto(attached.id));
+});
+
+test("an oversized photo leaves the album alone and an unsuccessful index write publishes no photo", async () => {
+  const shelf = memoryShelf();
+  const journal = await Journal.open(shelf, "fly", { chars: 350, pictures: 3 });
+  const old = (await journal.add(photo(1, 100)))!;
+  assert.equal(await journal.add(photo(2, 400)), null);
+  assert.deepEqual(journal.entries, [old]);
+  const broken: Shelf = { ...shelf, set: async (key, value) => {
+    if (key === journalKey("fly")) throw new Error("index full");
+    await shelf.set(key, value);
+  } };
+  const reopened = await Journal.open(broken, "fly", SMALL.budget);
+  assert.equal(await reopened.add({ ...photo(3), assessment: assessment(3) }), null);
+  assert.deepEqual(reopened.entries, [old]);
+  assert.deepEqual(await shelf.keys(`${journalKey("fly")}/`), [`${journalKey("fly")}/${old.id}`]);
+});
+
+test("missing or invalid album JPEGs cannot be attached and a missing best photo is cleared on open", async () => {
+  const shelf = memoryShelf();
+  const book = new Notebook(null, "fly");
+  book.grant("meal:sugar", 1, "fly", "picnic");
+  const journal = await Journal.open(shelf, "fly", SMALL.budget, book);
+  const invalid = (await journal.add({ ...photo(1), assessment: assessment(2) }))!;
+  await shelf.set(`${journalKey("fly")}/${invalid.id}`, "corrupt data");
+  assert.equal(await journal.withPhoto(invalid.id, () => assert.fail("invalid photo offered")), false);
+  assert.equal(journal.entries.length, 0);
+
+  const lost = (await journal.add({ ...photo(2), assessment: assessment(2) }))!;
+  book.photograph("meal:sugar", lost.id, 2);
+  await shelf.remove(`${journalKey("fly")}/${lost.id}`);
+  const reopened = await Journal.open(shelf, "fly", SMALL.budget, book);
+  assert.equal(reopened.entries.length, 0);
+  assert.ok(book.state.grants["meal:sugar"]);
+  assert.equal(book.hasPhoto(lost.id), false);
 });
 
 function shell(frame: Frame, journal: Journal | null, glyphs: Shell["glyphs"] = "remote"): Shell & { backs: number } {
