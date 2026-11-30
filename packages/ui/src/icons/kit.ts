@@ -114,10 +114,10 @@ export const blockReasons = {
     line(ctx, BERRY.edge, 6, [42, 73, 82, 48]);
     gloss(ctx, 40, 47);
   }),
-  "blocked-overlap": (g: Ctx) => blocked(g, (ctx) => tile(ctx, SKY)),
   "blocked-full": (g: Ctx) => blocked(g, (ctx) => {
     inset(ctx, -3, 27, 0.63, cube);
     inset(ctx, 41, 20, 0.62, cube);
     inset(ctx, 20, -7, 0.62, cube);
   }),
+  "blocked-overlap": (g: Ctx) => blocked(g, (ctx) => tile(ctx, SKY)),
 } as const;
