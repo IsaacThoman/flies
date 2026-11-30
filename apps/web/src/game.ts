@@ -2341,7 +2341,8 @@ export class Game implements Shell {
       overlay.redraw(dt, current, (g, hits) => drawLoading(g, this.time, this.brain, this.#loadingLayout, hits));
       return;
     }
-    if (this.uiAlpha < 0.01) return;
+    // Nothing of it shows: nothing is drawn or uploaded.
+    if (this.uiAlpha < 0.01 || !this.ui.legacy.visible) return;
     const stats = this.settings.stats;
     if (current === "play") {
       const life = this.life;
