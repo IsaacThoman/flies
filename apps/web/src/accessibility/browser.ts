@@ -214,6 +214,7 @@ export function browserAccessibility(game: Game) {
         attribute(node, "min", String(item.min ?? 0));
         attribute(node, "max", String(item.max ?? 100));
         attribute(node, "value", String(item.value));
+        attribute(node, "aria-valuetext", item.valueText);
       }
       if (node instanceof HTMLButtonElement || node instanceof HTMLInputElement || node instanceof HTMLSelectElement) {
         if (node.disabled !== !!item.disabled) node.disabled = !!item.disabled;

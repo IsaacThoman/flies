@@ -192,11 +192,12 @@ export class LessonsScreen extends KitScreen {
     data.lessonsReadings = this.#percentList;
   }
 
-  /** What assistive technology reads: why the lessons can't start yet, if they can't, then each smell's reading. */
+  /** What assistive technology reads: why the lessons can't start and what the gauges measure. */
   get accessBody() {
     const status = this.#state.locked ? `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.` : this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
     return [status, MEMORY.memoryExplanation].filter(Boolean).join(" ");
   }
+
   #refresh() {
     const { notebook } = this.#host;
     // Restoring an unlock may leave the sightings revision unchanged.

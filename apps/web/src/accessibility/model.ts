@@ -120,7 +120,7 @@ export class MenuAccess {
     const focus = surface?.semanticFocusId ?? (id === "sync" ? g.screens.sync.menu.focused?.id : undefined) ?? "back";
     const key = owner === "name" ? "name" : id === "online" ? `online:${online.view}` : id === "album" ? `album:${g.screens.album.accessView}` : id === "play" ? owner ?? id : id;
     return { key, surface, name,
-      status: (owner === "play" || id === "lesson" ? g.lessons.announcement : "") || status, focus, items, body: source?.accessBody ?? context,
+      status: ((owner === "play" && g.lessons.running) || id === "lesson" ? g.lessons.announcement : "") || status, focus, items, body: source?.accessBody ?? context,
       framing: id === "photo" ? source?.accessBody : undefined,
       reward: id === "play" && owner === "play" && !g.lessons.running ? g.notebookAnnouncement : undefined };
 

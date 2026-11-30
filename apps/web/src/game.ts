@@ -323,6 +323,7 @@ export class Game implements Shell {
   #turnRefused: { piece: Readonly<Piece>; reason: PlacementReason } | null = null;
   #buildHover = true;
   #buildUnlocks = -1;
+  #nextBuildGroupAt = 0;
   #buildGesture: {
     kind: "palette" | "browse" | "piece" | "camera" | "ui";
     index: number;
@@ -766,12 +767,19 @@ export class Game implements Shell {
     this.nameCard.onKeep = (name) => this.#named(name);
     const build = this.buildPalette = new BuildPalette(this.uiKit);
     build.exit.onActivate = () => this.#leaveBuild();
-    build.turn.onActivate = () => this.#rotateBuild();
+    build.turn.onActivate = () => {
+      // A dock press keeps the last world point under the ghost while the camera moves.
+      if (this.#aim.active && this.#aim.onWorld) {
+        this.#aim.active = false;
+        this.hands.movePointer(this.hands.pointer, this.hands.normal);
+      }
+      this.#rotateBuild(this.#buildHover && this.#buildAim?.showing === "target");
+    };
     build.bin.onActivate = () => {
       if (this.builder.moving) this.#buildResult(this.builder.removeHeld());
       else this.#removing = !this.#removing;
     };
-    build.onChoose = () => this.#prepareBuildChoice();
+    build.onChoose = () => this.#browseBuild();
     build.undo.onActivate = () => this.#buildHistory(true);
     build.redo.onActivate = () => this.#buildHistory(false);
     build.away.action.onActivate = () => {
@@ -1452,8 +1460,8 @@ export class Game implements Shell {
     }
   }
 
-  #rotateBuild() {
-    const action = this.#buildAction();
+  #rotateBuild(useTarget = true) {
+    const action = this.#buildAction(!useTarget);
     this.#turnRefused = null;
     if (action === "pick-up") {
       const index = this.builder.target(this.hands.pointer);
@@ -1462,7 +1470,6 @@ export class Game implements Shell {
       if (reason === PlacementReason.Ok) this.#learn("build-turn");
       else this.#turnRefused = { piece: this.builder.pieces[index], reason };
     } else if (!this.#removing && this.builder.rotateGhost()) this.#learn("build-turn");
-    this.#buildHover = true;
   }
 
   #buildHistory(undo: boolean) {
@@ -1477,11 +1484,20 @@ export class Game implements Shell {
     this.#learn("build-choose");
   }
 
+  #browseBuild() {
+    this.#prepareBuildChoice();
+    this.#aim.active = this.#buildHover = false;
+  }
+
   #buildPress(button: RemoteButton, repeat: boolean) {
     if (button === "left" || button === "right") {
+      const direction = button === "left" ? -1 : 1;
+      if (repeat && this.time < this.#nextBuildGroupAt) return;
       this.#prepareBuildChoice();
       this.#buildHover = true;
-      this.buildPalette.step(button === "left" ? -1 : 1);
+      this.#nextBuildGroupAt = this.time + 0.32;
+      if (repeat) this.buildPalette.stepGroup(direction);
+      else this.buildPalette.step(direction);
     } else if (!repeat) {
       this.#buildHover = true;
       switch (button) {
@@ -3974,7 +3990,7 @@ export class Game implements Shell {
     }
     if (g.type === "wheel") {
       if (hit?.kind === "build-tray" || id === "palette") {
-        this.#prepareBuildChoice();
+        this.#browseBuild();
         palette.step(g.dx + g.dy >= 0 ? 1 : -1);
       } else this.#zoomCamera(Math.exp(g.dy * NOTCH_ZOOM / 1000));
       return;
@@ -4003,11 +4019,11 @@ export class Game implements Shell {
       if (grip.kind === "ui" || (!g.far && !grip.dragging)) return;
       if (!grip.dragging) {
         grip.dragging = true;
-        const horizontal = Math.abs((g.x - grip.x) * shape.design.width) > Math.abs((g.y - grip.y) * shape.design.height);
-        if (grip.kind === "palette" && horizontal) grip.kind = "browse";
+        const across = Math.abs(g.x - grip.x) * shape.design.width;
+        const up = Math.abs(g.y - grip.y) * shape.design.height;
+        if (grip.kind === "palette" && across > up && up < 24) grip.kind = "browse";
         if (grip.kind === "browse") {
-          this.#prepareBuildChoice();
-          this.#aim.active = this.#buildHover = false;
+          this.#browseBuild();
         } else if (grip.kind === "palette") {
           this.#prepareBuildChoice();
           palette.choose(grip.index);
@@ -4045,7 +4061,7 @@ export class Game implements Shell {
       palette.surface.point(p);
       this.#buildGesture = null;
       if (p.tap && grip.kind === "palette" && id === "palette") {
-        this.#prepareBuildChoice();
+        this.#browseBuild();
       } else if (grip.kind === "browse") {
         return;
       } else if (grip.dragging && this.builder.moving && id === "bin") {

@@ -7,11 +7,22 @@ import { STRINGS } from "./strings.ts";
 const WORDS = STRINGS.flyBook;
 const INSET = 8;
 
+const spokenReading = (text: string) => text
+  .replaceAll(WORDS.unavailable, "unavailable")
+  .replaceAll("→", "to")
+  .replaceAll("<", "under ");
+
 export function smellPercent(value: number | null) {
   if (value === null) return WORDS.unavailable;
   const percent = value * 100;
   // Small readings keep their hundredths, so a small change still shows as one.
   return `${percent === 0 ? "0" : percent < 1 ? percent.toFixed(2) : percent < 10 ? percent.toFixed(1) : percent.toFixed(0)}%`;
+}
+
+export function roundedSmellPercent(value: number | null) {
+  if (value === null) return WORDS.unavailable;
+  if (value > 0 && value < 0.01) return "<1%";
+  return `${Math.round(value * 100)}%`;
 }
 
 export function smellRowColumns(width: number) {
@@ -60,8 +71,8 @@ export class SmellRow extends Widget {
     this.#sweet = new Gauge(surface, `${id}:sugar`, { color: COLOR.hunger, value: 0 }, this.root);
     this.#fright = new Gauge(surface, `${id}:fright`, { color: COLOR.sleep, value: 0 }, this.root);
     // Read out as the row shows them: the smell's two readings, in its words ("0% → 31%"), grouped under its name.
-    this.#sweet.semantic = { name: `${title}, ${WORDS.sweet}`, group: title, valueText: WORDS.unavailable };
-    this.#fright.semantic = { name: `${title}, ${frightName}`, group: title, valueText: WORDS.unavailable };
+    this.#sweet.semantic = { name: `${title}, ${WORDS.sweet}`, group: title, valueText: spokenReading(WORDS.unavailable) };
+    this.#fright.semantic = { name: `${title}, ${frightName}`, group: title, valueText: spokenReading(WORDS.unavailable) };
     this.#sweetLabel = this.card("sugar-label", 1, 1, (g, w, h) => this.#writeValue(g, w, h, this.#sweetText));
     this.#frightLabel = this.card("fright-label", 1, 1, (g, w, h) => this.#writeValue(g, w, h, this.#frightText));
     this.#title.hittable = this.#sweetLabel.hittable = this.#frightLabel.hittable = false;
@@ -78,8 +89,8 @@ export class SmellRow extends Widget {
     this.#sweet.marker = before?.sweet ?? null;
     this.#fright.marker = before?.fright ?? null;
     this.#show(after,
-      `${smellPercent(before?.sweet ?? null)} → ${smellPercent(after?.sweet ?? null)}`,
-      `${smellPercent(before?.fright ?? null)} → ${smellPercent(after?.fright ?? null)}`);
+      `${roundedSmellPercent(before?.sweet ?? null)} → ${roundedSmellPercent(after?.sweet ?? null)}`,
+      `${roundedSmellPercent(before?.fright ?? null)} → ${roundedSmellPercent(after?.fright ?? null)}`);
     this.#compareLayout(true);
   }
 
@@ -95,12 +106,12 @@ export class SmellRow extends Widget {
     if (sweet !== this.#sweetText) {
       this.#sweetText = sweet;
       this.#sweetLabel.invalidate();
-      this.#sweet.semantic!.valueText = sweet;
+      this.#sweet.semantic!.valueText = spokenReading(sweet);
     }
     if (fright !== this.#frightText) {
       this.#frightText = fright;
       this.#frightLabel.invalidate();
-      this.#fright.semantic!.valueText = fright;
+      this.#fright.semantic!.valueText = spokenReading(fright);
     }
     this.#showReadings();
   }
@@ -108,8 +119,6 @@ export class SmellRow extends Widget {
   #showReadings() {
     this.#sweetLabel.visible = this.#showValues || this.#sweetText === WORDS.unavailable;
     this.#frightLabel.visible = this.#showValues || this.#frightText === WORDS.unavailable;
-    this.#sweet.root.opacity = this.#sweetText === WORDS.unavailable ? 0 : 1;
-    this.#fright.root.opacity = this.#frightText === WORDS.unavailable ? 0 : 1;
   }
 
   #writeValue(g: CanvasRenderingContext2D, w: number, h: number, value: string) {

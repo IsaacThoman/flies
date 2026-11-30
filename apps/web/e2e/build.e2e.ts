@@ -146,7 +146,7 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   await tap("in-hand");
   await waitFor(page, "ringOpen=true");
   await tap("slot-build");
-  const state = await waitFor(page, "buildMode=on,ringOpen=false");
+  await waitFor(page, "buildMode=on,ringOpen=false");
   // Both cells are in the anchored work area across the tested aspect ratios.
   await waitForGameTime(page, 1.5);
   // Keep the real fly outside the fixture while its brain and the rest of the table run.
@@ -154,14 +154,28 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   const landing = await worldPoint(page, -55, -174);
   const destination = await worldPoint(page, -23, -174);
   for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
-  const item = state.buildItems.split(" ").indexOf("tile-yellow");
-  assert.ok(item >= 0, state.buildItems);
+  if (fingers) {
+    await tap("group-nature");
+    await waitFor(page, "buildKind=crumb");
+    const items = (await readState(page)).buildItems.split(" ");
+    const at = await targetOf(page, "kit:palette", items.indexOf("crumb"));
+    await fingers.drag(at, [Math.min(0.97, at[0] + 0.19), at[1]]);
+    await waitFor(page, "buildKind~^(?!crumb$),built=0");
+  }
+  await tap("group-dishes");
+  await waitFor(page, "buildKind=dish-blue");
+  for (const kind of ["tile-blue", "tile-yellow"]) {
+    await tap("palette-next");
+    await waitFor(page, `buildKind=${kind}`);
+  }
+  const item = (await readState(page)).buildItems.split(" ").indexOf("tile-yellow");
   if (!fingers) {
     const p = await canvasPoint(page, landing);
     await page.mouse.move(p.x, p.y);
   }
   await tap("turn");
   await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.turns === 1);
+  await waitForGameTime(page, 0.5);
   const tile = await targetOf(page, "kit:palette", item);
   await drag(tile, landing);
   await waitFor(page, "built=1");

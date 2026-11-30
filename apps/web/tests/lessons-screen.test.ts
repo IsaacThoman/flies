@@ -149,5 +149,5 @@ test("the lesson strip and the smell rows say what they show to assistive techno
   row.compare({ smell: "banana", kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0, fright: 0 }, { smell: "banana", kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.31, fright: 0.004 });
   const sugar = surface.describe().find(({ id }) => id === "row:sugar");
   assert.equal(sugar?.name, "Banana, Sugar");
-  assert.equal(sugar?.valueText, "0% → 31%");
+  assert.equal(sugar?.valueText, "0% to 31%");
 });

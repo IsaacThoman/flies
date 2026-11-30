@@ -70,7 +70,8 @@ export class BuildPalette {
   readonly #previous: IconBubble;
   readonly #next: IconBubble;
   #groupCounts = GROUP_TOTALS.map(() => 0);
-  #target: string | null = null;
+  #targetKind: BuildItem | null = null;
+  #targetVerb = "";
   onChoose: (() => void) | null = null;
   readonly #reason = new Group();
   readonly #reasonIcon: Sprite;
@@ -79,6 +80,7 @@ export class BuildPalette {
   #hintWidth = 0;
   #shortTabs = false;
   #headingSpace = 0;
+  #nameX = 0;
   #worldBottom = 0;
   #frame: Frame | null = null;
   #pointing = false;
@@ -110,7 +112,7 @@ export class BuildPalette {
     this.#glass.shadow = 0.42;
     this.#shield.owner = s.owner;
     kit.layer.add(this.#shield, this.#tray).is("build-tray");
-    this.palette = new Carousel(s, "palette", { items: [], index: 0, visible: 4, strip: true }, this.#tray);
+    this.palette = new Carousel(s, "palette", { items: [], index: 0, visible: 4, strip: true, peek: true }, this.#tray);
     this.palette.semantic = { name: "Build palette" };
     this.palette.onChange = () => this.#label();
     this.#tabs = GROUPS.map(({ id }, group) => {
@@ -176,6 +178,19 @@ export class BuildPalette {
     if (count) this.choose((this.palette.index + direction + count) % count);
   }
 
+  stepGroup(direction: -1 | 1) {
+    const item = this.selected;
+    if (!item) return;
+    const current = groupOf(item);
+    for (let i = 1; i < GROUPS.length; i++) {
+      const group = (current + i * direction + GROUPS.length) % GROUPS.length;
+      const index = this.#ids.findIndex((id) => groupOf(id) === group);
+      if (index < 0) continue;
+      this.choose(index);
+      return;
+    }
+  }
+
   show() {
     this.#shown = true;
     const root = this.surface.root;
@@ -196,29 +211,30 @@ export class BuildPalette {
   }
 
   aimLabel(aim: Aim | null, removing: boolean, moving = false) {
-    const label = aim?.showing === "target"
-      ? `${removing ? WORDS.bin : WORDS.pickUp} · ${PIECES[aim.piece.kind]}`
-      : aim?.showing === "piece" && moving ? `${WORDS.move} · ${PIECES[aim.piece.kind]}` : null;
-    if (label === this.#target) return;
-    this.#target = label;
+    const verb = aim?.showing === "target" ? (removing ? WORDS.bin : WORDS.pickUp)
+      : aim?.showing === "piece" && moving ? WORDS.move : "";
+    const kind = verb && aim ? aim.piece.kind : null;
+    if (verb === this.#targetVerb && kind === this.#targetKind) return;
+    this.#targetVerb = verb;
+    this.#targetKind = kind;
     this.#label();
   }
 
   #label() {
     const id = this.selected;
     if (!id) return;
-    this.#name.text = this.#target ?? PIECES[id];
-    this.#name.placeAt(this.#tray.w / 2, -this.#headingSpace);
+    this.#name.text = this.#targetKind ? `${this.#targetVerb} · ${PIECES[this.#targetKind]}` : PIECES[id];
+    this.#name.placeAt(this.#nameX, -this.#headingSpace);
     const selectedGroup = groupOf(id);
     for (const [group, tab] of this.#tabs.entries()) {
       const spec = GROUPS[group];
-      const name = this.#shortTabs ? spec.short : WORDS[spec.id];
       const count = GROUP_TOTALS[group] - this.#groupCounts[group];
       const sealed = this.#groupCounts[group] === 0;
-      tab.label = sealed ? `${name} ${count}` : name;
-      tab.icon = sealed ? "lock" : undefined;
+      const name = this.#shortTabs || (count > 0 && spec.id !== "blueprints") ? spec.short : WORDS[spec.id];
+      tab.label = count > 0 ? `${name} ${count}` : name;
+      tab.icon = count > 0 ? "lock" : undefined;
       tab.enabled = !sealed;
-      tab.glass.jelly = group === selectedGroup && !this.#target;
+      tab.glass.jelly = group === selectedGroup && !this.#targetKind;
       tab.semantic!.selected = group === selectedGroup;
       tab.semantic!.description = count > 0 ? `${count} locked` : undefined;
     }
@@ -259,7 +275,8 @@ export class BuildPalette {
     this.#shortTabs = tabWidth < 102;
     this.#tabs.forEach((tab, i) => tab.place(i * (tabWidth + 4), -tabHeight - 4, tabWidth, tabHeight));
     this.#headingSpace = tabHeight + SIZE.labelPill + 10;
-    this.#name.maxWidth = band;
+    this.#nameX = portrait ? (band + chip + gap) / 2 : band / 2;
+    this.#name.maxWidth = portrait ? band - chip - gap : band;
     this.#label();
     const controlsY = portrait ? foot - d : y + (rail - d) / 2;
     const rightEdge = width - right - margin;
@@ -269,8 +286,8 @@ export class BuildPalette {
     const remoteDocked = available >= band + 2 * (chip + d + 20);
     const remoteCountX = remoteDocked ? x + band + 12 : cx - chip / 2;
     const countX = exitX + d + gap;
-    const chipX = compactLandscape ? exitX - gap - chip : portrait ? x : pointing ? countX : remoteCountX;
-    const chipY = compactLandscape ? y - d - 4 : portrait ? y - this.#headingSpace : pointing ? controlsY + (d - 31) / 2 : remoteDocked ? y + 16 : y - this.#headingSpace - 37;
+    const chipX = compactLandscape ? rightEdge - chip : portrait ? x : pointing ? countX : remoteCountX;
+    const chipY = compactLandscape ? y - d - 41 : portrait ? y - this.#headingSpace : pointing ? controlsY + (d - 31) / 2 : remoteDocked ? y + 16 : y - this.#headingSpace - 37;
     this.#count.place(chipX, chipY, chip, 31);
     this.undo.place(binX - 2 * (d + gap), controlsY, d, d);
     this.redo.place(binX - d - gap, controlsY, d, d);

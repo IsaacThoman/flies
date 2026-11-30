@@ -316,8 +316,10 @@ function ghostGeometry(kind: PieceKind) {
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** The ghost where a piece will go, or on the piece to turn; and where one won't, or on the piece to take away. */
+const GHOST_TARGET = new THREE.Color("#bcb4f0");
 const GHOST_OK = new THREE.Color("#9fe8ff");
 const GHOST_NO = new THREE.Color("#ff8f8f");
+const RIM_TARGET = new THREE.Color("#615491");
 const RIM_OK = new THREE.Color("#187b96");
 const RIM_NO = new THREE.Color("#c12645");
 const SETTLE = 0.33;
@@ -458,9 +460,9 @@ export class KitView {
     // The piece the hand is on, a little larger than it, so it glows over it.
     ghost.scale.setScalar(target ? 1.05 : 1);
     const rejected = !aim.ok || (target && removing);
-    this.#ghostMaterial.color.copy(rejected ? GHOST_NO : GHOST_OK);
+    this.#ghostMaterial.color.copy(rejected ? GHOST_NO : target ? GHOST_TARGET : GHOST_OK);
     this.#ghostMaterial.opacity = opacity * (0.44 + 0.06 * Math.sin(time * 4));
-    this.#rim.value = rejected ? RIM_NO : RIM_OK;
+    this.#rim.value = rejected ? RIM_NO : target ? RIM_TARGET : RIM_OK;
     this.#rimOpacity.value = opacity * 0.86;
   }
 

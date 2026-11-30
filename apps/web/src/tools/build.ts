@@ -194,11 +194,11 @@ export class Builder {
     const x = snap(at.x);
     const z = snap(at.z);
     const was = this.#aimFor;
-    if (was.action !== action || was.x !== x || was.z !== z || Math.abs(was.y - at.y) > 0.01 || was.turns !== turns || was.version !== this.version || was.following !== following) {
+    const sameCell = was.action === action && was.x === x && was.z === z && Math.abs(was.y - at.y) <= 0.01
+      && was.version === this.version && was.following === following;
+    if (!sameCell || was.turns !== turns) {
       // Turning at the same aim keeps the cell, including a cell nudged
       // clear of the fly. Validate the turned footprint at that cell.
-      const sameCell = was.action === action && was.x === x && was.z === z && Math.abs(was.y - at.y) <= 0.01
-        && was.version === this.version && was.following === following;
       was.action = action;
       was.x = x;
       was.z = z;
