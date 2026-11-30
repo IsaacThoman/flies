@@ -8,7 +8,7 @@ import { accessibilityEnabled } from "../src/accessibility/browser.ts";
 
 test("room semantics carry the meaning of dots, occupancy and the lock", () => {
   assert.deepEqual(projectItem({ id: "room:abc", kind: "action", label: "Garden", description: "Picnic", count: [3, 8], locked: true }).name, "Garden, Picnic, 3 of 8 flies, Password required");
-  assert.equal(projectItem({ id: "page", kind: "choice", label: "", options: [{ label: "Picture", value: "picture" }], index: 0 }).name, "Settings page");
+  assert.equal(projectItem({ id: "page", kind: "choice", label: "", options: [{ label: "Display", value: "display" }], index: 0 }).name, "Settings page");
 });
 
 test("focusing a navigation button never activates it", () => {
@@ -23,15 +23,18 @@ test("focusing a navigation button never activates it", () => {
 
 test("stale and disabled semantic actions cannot activate a different menu row", () => {
   let actions = 0;
-  const access = new MenuAccess({ screen: "title", accessInput() {}, menuChanged() {}, screens: { title: { menu: new Menu([{ id: "online", label: "Online", kind: "action", disabled: true }]), access() { actions++; } } } } as unknown as Game);
-  access.send({ id: "online", action: "activate" });
+  const access = new MenuAccess({
+    screen: "online", accessInput() {}, menuChanged() {},
+    screens: { online: { menu: new Menu([{ id: "room:locked", label: "Locked", kind: "action", disabled: true }]), access() { actions++; } } },
+  } as unknown as Game);
+  access.send({ id: "room:locked", action: "activate" });
   access.send({ id: "room:gone", action: "activate" });
   assert.equal(actions, 0);
 });
 
 
-test("a failed brain is never announced as awake on the title", () => {
-  const game = { loading: false, screen: "title", brain: { status: "failed" }, screens: { title: { heading: "Title", menu: new Menu([]) }, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
+test("a failed brain is never announced as awake on Home", () => {
+  const game = { loading: false, screen: "home", brain: { status: "failed" }, screens: { home: { focusedId: "", accessItems: () => [] }, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
   assert.equal(new MenuAccess(game).read().status, "Its brain could not wake");
 });
 

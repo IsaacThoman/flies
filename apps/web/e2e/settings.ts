@@ -1,5 +1,7 @@
 import type { Page } from "playwright";
+import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
+import { homeTile } from "./shell.ts";
 import { gameUp, readState, waitFor } from "../../../scripts/play.ts";
 
 /**
@@ -14,20 +16,53 @@ export async function disableScreensaver(page: Page) {
   });
 }
 
+/** Focus a Settings group and row through the remote's buttons. */
+export async function settingsRow(page: Page, tab: "screensaver" | "display" | "controls" | "about", row: string) {
+  const groups = ["screensaver", "display", "controls", "about"];
+  let { focus, tab: current } = await readState(page);
+  if (current === tab && focus === row) return;
+  if (!focus) {
+    await page.keyboard.press("ArrowUp");
+    ({ focus, tab: current } = await waitFor(page, "ring=true"));
+  }
+  // Leave a row at its group's tab, then move horizontally between groups.
+  for (let i = 0; i < 12 && !focus.startsWith("page:"); i++) {
+    await page.keyboard.press("ArrowUp");
+    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
+  }
+  for (let i = groups.indexOf(current); groups[i] !== tab;) {
+    const dir = Math.sign(groups.indexOf(tab) - i);
+    i += dir;
+    await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+    ({ focus } = await waitFor(page, `tab=${groups[i]},focus=page:${groups[i]}`));
+  }
+  for (let i = 0; i < 12 && focus !== row; i++) {
+    await page.keyboard.press("ArrowDown");
+    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
+  }
+  await waitFor(page, `focus=${row}`);
+}
+
+export async function choosePlace(page: Page, place: Game["settings"]["place"]) {
+  await homeTile(page, "settings", "settings");
+  await settingsRow(page, "screensaver", "place");
+  const start = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.place);
+  const index = PLACES.findIndex(({ id }) => id === place) - PLACES.findIndex(({ id }) => id === start);
+  for (let i = 0; i < Math.abs(index); i++) {
+    const before = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.place);
+    await page.keyboard.press(index < 0 ? "ArrowLeft" : "ArrowRight");
+    await page.waitForFunction((at) => (globalThis as unknown as { __fly: Game }).__fly.settings.place !== at, before);
+  }
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  await page.keyboard.press("Escape");
+  await waitFor(page, `screen=play,place=${place},moving=`, 240_000);
+}
+
 /** Choose a count through the settings' remote controls, keeping the persisted request even at a full table. */
 export async function chooseFlies(page: Page, count: number) {
-  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.open("settings"));
-  await waitFor(page, "screen=settings,tab=wallpaper");
-  if ((await readState(page)).ring === "false") {
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, "ring=true");
-  }
-  for (let i = 0; i < 8 && (await readState(page)).focus !== "flies"; i++) {
-    const before = (await readState(page)).focus;
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, `focus~^(?!${before}$)`);
-  }
-  await waitFor(page, "focus=flies");
+  await homeTile(page, "settings", "settings");
+  await settingsRow(page, "screensaver", "flies");
   let chosen = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.flies);
   while (chosen !== count) {
     const next = chosen + Math.sign(count - chosen);
@@ -36,6 +71,9 @@ export async function chooseFlies(page: Page, count: number) {
     chosen = next;
   }
   await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play");
 }
 
 export const companyOf = (s: Record<string, string>) => (s.company ?? "").split(";").filter(Boolean).map((entry) => {

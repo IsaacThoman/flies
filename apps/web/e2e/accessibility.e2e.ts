@@ -37,12 +37,12 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem("flies.settings", JSON.stringify({ wallpaperAfter: 0 })));
   await page.goto(`${site.url}?rooms=${encodeURIComponent(`ws://127.0.0.1:${rooms.port}/rooms`)}`);
-  await waitFor(page, "screen=title", 120_000);
-  assert.equal(await page.getByRole("button", { name: "Play", exact: true }).count(), 0);
+  await waitFor(page, "screen=play", 120_000);
+  assert.equal(await page.getByRole("button", { name: "Home", exact: true }).count(), 0);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: { accessibilityChanged: unknown } }).__fly.accessibilityChanged), null);
   transcript.push("Default entry: no semantic controls or host subscription; explicit accessibility=1 opts in.");
   await page.goto(`${site.url}?accessibility=1&rooms=${encodeURIComponent(`ws://127.0.0.1:${rooms.port}/rooms`)}`);
-  await waitFor(page, "screen=title", 120_000);
+  await waitFor(page, "screen=play", 120_000);
   async function dump(name: string) {
     const tree = await page.locator("body").ariaSnapshot();
     transcript.push(`\n${name}\n${tree}`);
@@ -70,14 +70,16 @@ try {
     // Existing canvas viewport forbids page zoom; retain that finding in evidence.
     assert.deepEqual(result.violations.filter((v) => v.id !== "meta-viewport").map((v) => v.id), [], name);
   }
-  await dump("title");
-  if (evidence) await page.locator("#game").screenshot({ path: path.join(evidence, "title.png") });
-  await audit("title");
+  await activate("Home");
+  await waitFor(page, "screen=home");
+  await dump("home");
+  if (evidence) await page.locator("#game").screenshot({ path: path.join(evidence, "home.png") });
+  await audit("home");
   await activate("Play");
   await waitFor(page, "screen=play");
   await dump("playing");
-  await activate("Open menu");
-  await waitFor(page, "screen=title");
+  await activate("Home");
+  await waitFor(page, "screen=home");
   assert.equal(await page.getByRole("button", { name: "Play", exact: true }).evaluate((node) => node === document.activeElement), true);
   await activate("Settings");
   await waitFor(page, "screen=settings");
@@ -88,10 +90,11 @@ try {
   await dump("settings");
   await audit("settings");
   await activate("Back");
+  await waitFor(page, "screen=home");
   assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).evaluate((node) => node === document.activeElement), true);
   // At home: Online is the rooms at once, to visit or make.
   assert.equal((await readState(page)).table, "", "at home, alone");
-  await activate("Online");
+  await activate("Visit");
   await waitFor(page, "screen=online,onlineView=rooms");
   await dump("rooms");
   const garden = await tab("button", /^Garden, Picnic table, 1 of 128 flies, Password required$/);

@@ -5,18 +5,14 @@
 
 import assert from "node:assert/strict";
 import type { Browser, Page } from "playwright";
-import { openGame, readState, startServer, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
+import { openGame, startServer, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { TOOLS } from "../src/tools/hands.ts";
-
-const BUILD = TOOLS.find((t) => t.id === "build")!;
+import { pickKind, pickSlot } from "./shell.ts";
 
 const { url, server } = await startServer();
 let browser: Browser | undefined;
 
 async function play(page: Page) {
-  await waitFor(page, "screen=title");
-  await page.keyboard.press("Enter");
   await waitFor(page, "screen=play,brain=running");
 }
 
@@ -29,16 +25,8 @@ async function press(page: Page, key: string, count = 1) {
 
 /** The Build tool in hand, on this kind. */
 async function choose(page: Page, kind: string) {
-  for (let i = 0; i < TOOLS.length; i++) {
-    const at = (await readState(page)).tool;
-    if (at === "build") break;
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, `tool~^(?!${at}$)`);
-  }
-  await waitFor(page, "tool=build");
-  await press(page, "ArrowUp", BUILD.variants.length);
-  await press(page, "ArrowDown", BUILD.variants.findIndex((v) => v.id === kind));
-  await waitFor(page, `variant=${kind}`);
+  await pickSlot(page, "build");
+  await pickKind(page, kind);
 }
 
 /** Sets the fly down at a point, on whatever is highest there, as the Place tool sets it down; the brain carries on from there. */
@@ -151,6 +139,7 @@ try {
 
   // Exercise a wall from the unlocked kit without waiting on notebook sightings.
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock("wall"));
+  await waitFor(page, "kinds~(?:^| )wall(?: |$)");
   // A wall across its way: a walking fly doesn't get through it.
   await choose(page, "wall");
   await build(page, "wall", 2, { x: -40, z: -150 });

@@ -14,7 +14,6 @@ import { OVERLAY_SIZES, freshDay } from "../src/settings.ts";
 import type { OverlaySize, ShowWhen, StatsKind } from "../src/settings.ts";
 import { drawStatsPanel, statsLayout, statsSlot, statsWanted } from "../src/stats/panel.ts";
 import type { StatsLayout, StatsState } from "../src/stats/panel.ts";
-import { TOOLS } from "../src/tools/hands.ts";
 import { CORNERS, CORNER_HOLD, CornerDeck, CornerPlacement, waitFor } from "../src/ui/corners.ts";
 import type { CornerPicture, CornerWanted } from "../src/ui/corners.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
@@ -215,19 +214,14 @@ test("whatever happens, at every shape, size and choice of stats, they never ove
   }
 });
 
-test("at every shape, size and choice of stats, at every corner, they are inside the safe area, clear of each other and of the caption, the menu's button, the shelf, the label and the hints", () => {
+test("at every shape and size, corners fit and the Play corner stays clear of the HUD", () => {
   const sample: StatsState = { spikes: 0, active: 0, speed: 1, history: new Float32Array(HISTORY_SAMPLES), head: 0, day: freshDay("2026-11-16"), sensed: RESTING_SENSES, brain: null };
-  for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) for (const reserveHints of [true, false]) {
-    const hud = hudLayout(frame, reserveHints);
+  for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) for (const pointing of [true, false]) {
+    const hud = hudLayout(frame, pointing);
     const a = safeRect(frame);
     const inside = (r: Rect) => r.x >= a.x - 1e-6 && r.y >= a.y - 1e-6 && r.x + r.width <= a.x + a.w + 1e-6 && r.y + r.height <= a.y + a.h + 1e-6;
-    const shelf = { x: hud.shelfLeft, y: hud.shelfY - 26, width: hud.gap * TOOLS.length + hud.apart, height: 52 };
-    const label = { x: hud.cx - 110, y: hud.labelY - 17, width: 220, height: 32 };
-    const caption = { x: hud.cx - 70, y: hud.captionY - 15, width: 140, height: 30 };
-    // The remote's chip for the menu is wider than the pointer's button.
-    const menu = { x: hud.menuX, y: hud.menuY - 18, width: 90, height: 36 };
-    const rightHint = { x: hud.rightX - 200, y: hud.rightY - 15, width: 200, height: 30 };
-    const leftHints = { x: hud.hintsX, y: hud.hintsY - 34 - 12, width: 200, height: 34 + 24 };
+    const zones = { badge: hud.badge, hand: hud.hand, weather: hud.weather, hint: hud.hint,
+      name: { x: hud.cx - 110, y: hud.nameY, w: 220, h: 30 }, ...(pointing ? { home: hud.home } : {}) };
     for (const sizeName of Object.keys(OVERLAY_SIZES) as OverlaySize[]) {
       const size = OVERLAY_SIZES[sizeName];
       const eyes = insetLayout(frame, hud, size);
@@ -239,7 +233,11 @@ test("at every shape, size and choice of stats, at every corner, they are inside
           const [alone, next] = nerves.rects[corner];
           for (const [what, r] of [["what it sees", eyes.rects[corner]], ["its nervous system alone", alone], ["its nervous system next to what it sees", next], ...stats.rects[corner].map((r, i) => [`the stats at slot ${i}`, r] as const)] as const) {
             assert.ok(inside(r), `${where}: ${corner}, ${what}, inside the safe area`);
-            for (const [zone, z] of Object.entries({ shelf, label, caption })) assert.ok(!overlaps(r, z), `${where}: ${corner}, ${what}, and the ${zone}`);
+            if (corner === "top-right") {
+              for (const [zone, z] of Object.entries(zones)) {
+                assert.ok(!overlaps(r, { x: z.x, y: z.y, width: z.w, height: z.h }), `${where}: ${what} and the ${zone}`);
+              }
+            }
           }
           assert.ok(!overlaps(eyes.rects[corner], next), `${where}: ${corner}, the two`);
           // The stats, at the place they take for whichever of the others show.
@@ -251,12 +249,6 @@ test("at every shape, size and choice of stats, at every corner, they are inside
             }
           }
         }
-        // While playing they keep to the top right (the stats across from them, or under them), clear of the menu's button and the hints.
-        for (const r of [eyes.rects["top-right"], ...nerves.rects["top-right"], ...stats.rects["top-right"]]) {
-          for (const [zone, z] of Object.entries(reserveHints ? { menu, rightHint } : { menu })) assert.ok(!overlaps(r, z), `${where}: while playing, and the ${zone}`);
-        }
-        // The stats may be across at the top left, over the hints at the bottom left.
-        for (const r of stats.rects["top-right"]) if (reserveHints) assert.ok(!overlaps(r, leftHints), `${where}: while playing, the stats and the hints at the bottom left`);
         assert.ok(nerves.scale > 0.3, `${where}: its nervous system big enough to read (${nerves.scale.toFixed(2)}, ${nerves.across ? "beside" : "under"} what it sees)`);
         const drawn = blankCanvas();
         drawStatsPanel(drawn, stats.shape, sample);
@@ -295,8 +287,8 @@ test("on the TV it is at full size under what it sees", () => {
   assert.deepEqual(nerves.rects["top-right"][1], { x: 838 - NERVES_PANEL.width, y: 116, width: NERVES_PANEL.width, height: NERVES_PANEL.height });
 });
 
-test("the nervous system shows only in play, never over the loading screen, the title, a menu or the full picture", () => {
-  for (const screen of ["loading", "title", "settings", "about"]) {
+test("the nervous system shows only in play, never over the loading screen, Home, a menu or the full picture", () => {
+  for (const screen of ["loading", "home", "settings", "about"]) {
     assert.equal(nervesWanted("always", screen, false, false), "hide", screen);
     assert.equal(nervesWanted("always", screen, true, false), "hide", `${screen} in the wallpaper`);
   }

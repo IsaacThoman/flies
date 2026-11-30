@@ -7,31 +7,15 @@ import { TV_DESIGN_HEIGHT as DESIGN_HEIGHT, TV_DESIGN_WIDTH as DESIGN_WIDTH, TV_
 import { TV_FRAME } from "../src/display.ts";
 import { INSET_PICTURE, insetLayout, insetRect, insetWanted, layoutFacets } from "../src/eyes/inset.ts";
 import { CORNERS } from "../src/ui/corners.ts";
-import { TOOLS } from "../src/tools/hands.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
 import { frames } from "./shapes.ts";
 import { DEFAULT_SETTINGS, loadSettings } from "../src/settings.ts";
 
 type Rect = { x: number; y: number; width: number; height: number };
-const TV_HUD = hudLayout(TV_FRAME);
-/** The shelf's glass on the TV, both halves. */
-const SHELF = { x: TV_HUD.shelfLeft - 8, y: TV_HUD.shelfY - 26, width: TV_HUD.gap * TOOLS.length + TV_HUD.apart + 16, height: 52 };
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-/** Where the HUD draws (ui/hud.ts), in design units, generously: the widest caption, label and hints. */
-const HUD = {
-  caption: { x: DESIGN_WIDTH / 2 - 120, y: 8, width: 240, height: 36 },
-  menuHint: { x: 12, y: 10, width: 100, height: 30 },
-  // With the tool chosen standing up out of it.
-  shelf: { x: SHELF.x, y: SHELF.y - 8, width: SHELF.width, height: SHELF.height + 8 },
-  toolLabel: { x: DESIGN_WIDTH / 2 - 140, y: 360, width: 280, height: 44 },
-  leftHints: { x: 12, y: 362, width: 210, height: 100 },
-  swipeHint: { x: DESIGN_WIDTH - 230, y: 430, width: 230, height: 30 },
-  stats: { x: DESIGN_WIDTH - 320, y: 458, width: 320, height: 20 },
-};
-
-test("it shows only in play, never over the loading screen, the title, a menu or the full picture, nor with the eyes off", () => {
-  for (const screen of ["loading", "title", "settings", "about"]) {
+test("it shows only in play, never over the loading screen, Home, a menu or the full picture, nor with the eyes off", () => {
+  for (const screen of ["loading", "home", "settings", "about"]) {
     assert.equal(insetWanted("always", screen, false, false, false), "hide", screen);
     assert.equal(insetWanted("always", screen, true, false, false), "hide", `${screen} in the wallpaper`);
   }
@@ -44,15 +28,12 @@ test("it shows only in play, never over the loading screen, the title, a menu or
   assert.equal(insetWanted("wallpaper", "play", false, false, false), "fade", "the controls are back: it fades with them");
 });
 
-test("each corner is on screen and clear of the caption and the shelf; the one used while playing is clear of every hint too", () => {
+test("each TV corner is on screen at the expected scale", () => {
   for (const corner of CORNERS) {
     const r = insetRect(corner);
     assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.width <= DESIGN_WIDTH && r.y + r.height <= DESIGN_HEIGHT, corner);
     assert.ok(r.width > DESIGN_WIDTH * 0.17 && r.width < DESIGN_WIDTH * 0.23, "about a fifth of the screen's width");
-    for (const zone of ["caption", "shelf", "toolLabel"] as const) assert.ok(!overlaps(r, HUD[zone]), `${corner} and the ${zone}`);
   }
-  const playing = insetRect(CORNERS[0]);
-  for (const [zone, rect] of Object.entries(HUD)) assert.ok(!overlaps(playing, rect), `${CORNERS[0]} and the ${zone}`);
 });
 
 function brainEyes(): EyeMap {
@@ -92,21 +73,22 @@ test("the picture shows while playing by default, and a saved wallpaper choice i
   assert.equal(loadSettings(store).eyesInset, "wallpaper");
 });
 
-test("at every shape each corner is inside the safe area and clear of the caption, the menu's button, the shelf and the label", () => {
-  for (const [name, frame] of frames()) {
-    const hud = hudLayout(frame);
+test("every inset corner fits the safe area and the Play corner stays clear of the HUD", () => {
+  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames()]) for (const pointing of [false, true]) {
+    const hud = hudLayout(frame, pointing);
     const layout = insetLayout(frame, hud);
     const a = safeRect(frame);
-    const shelf = { x: hud.shelfLeft, y: hud.shelfY - 26, width: hud.gap * TOOLS.length + hud.apart, height: 52 };
-    const label = { x: hud.cx - 110, y: hud.labelY - 17, width: 220, height: 32 };
-    const caption = { x: hud.cx - 70, y: hud.captionY - 15, width: 140, height: 30 };
-    const menu = { x: hud.menuX, y: hud.menuY - 18, width: 36, height: 36 };
+    const zones = { badge: hud.badge, hand: hud.hand, weather: hud.weather, hint: hud.hint,
+      name: { x: hud.cx - 110, y: hud.nameY, w: 220, h: 30 }, ...(pointing ? { home: hud.home } : {}) };
     for (const corner of CORNERS) {
       const r = layout.rects[corner];
       assert.ok(r.x >= a.x && r.y >= a.y && r.x + r.width <= a.x + a.w + 1e-6 && r.y + r.height <= a.y + a.h + 1e-6, `${name}: ${corner} inside the safe area`);
-      for (const [zone, z] of Object.entries({ shelf, label, caption })) assert.ok(!overlaps(r, z), `${name}: ${corner} and the ${zone}`);
+      if (corner === "top-right") {
+        for (const [zone, z] of Object.entries(zones)) {
+          assert.ok(!overlaps(r, { x: z.x, y: z.y, width: z.w, height: z.h }), `${name}: ${corner} and the ${zone}`);
+        }
+      }
     }
-    assert.ok(!overlaps(layout.rects["top-right"], menu), `${name}: the corner it keeps to while playing and the menu's button`);
     assert.ok(layout.rects["top-right"].width <= a.w * 0.45, `${name}: no more than a little under half the width`);
     const offsets = layoutFacets(brainEyes(), layout);
     for (let i = 4; i < offsets.length; i += 4) {

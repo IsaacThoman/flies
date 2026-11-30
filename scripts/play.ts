@@ -24,9 +24,10 @@
 //   touchdrag:<x0>,<y0>:<x1>,<y1>[:<ms>]  a finger drags between points
 //   twofingerdrag:<x0>,<y0>:<x1>,<y1> two fingers move together, without changing spread
 //   pinch:<x>,<y>:<from>:<to> two fingers about a point, from one spread to another (shares of the width)
-//   tapon:<kind>[:<index>[:<dial>]]  a finger taps the middle of a target drawn on screen (from the game's hit map: tool, kind, label, go, menu, row, step, tab, back...);
-//                             a kind's index is its direction, and its dial which of the tool's (the Sky's weather is 1)
-//   clickon:<kind>[:<index>[:<dial>]]  the mouse clicks one
+//   tapon:<kind>[:<index>[:<dial>]]  a finger taps an overlay target (e.g. row, submit, back)
+//                             the optional dial disambiguates legacy kind or label targets
+//   tapon:kit:<widget id>[:<index>]  tap a kit target (e.g. slot-finger, in-hand:2, home)
+//   clickon:<kind>[:<index>[:<dial>]] or clickon:kit:<widget id>[:<index>]  click a target
 //   resize:<w>x<h>            the window (or the device's screen) changes shape
 //   sleep:<ms>                wait
 //   shot:<file.png>           screenshot the game as shown
@@ -196,7 +197,7 @@ export async function waitForGameTime(page: Page, seconds: number, timeout = 120
   await page.waitForFunction((until) => (globalThis as unknown as { __fly: { time: number } }).__fly.time >= until, until, { timeout });
 }
 
-type Pt = [number, number];
+export type Pt = [number, number];
 
 /** A finger across the remote's touch surface (x, y in -1..1, y up), as the Apple TV host sends it. */
 export async function swipe(page: Page, from: Pt, to: Pt, steps = 12) {
@@ -310,33 +311,76 @@ export class Fingers {
   }
 }
 
-/** The middle of a target drawn on screen (0 to 1 across and down the canvas), found in the game's hit map by its kind and index. */
-/** `dial`: for a kind's arrow or a label, which of the tool's dials (the Sky's weather is 1); any, the last drawn, without. */
+/** The centre of a drawn target, normalized to the canvas. Use `kit:<id>` for a widget. */
 export async function targetOf(page: Page, kind: string, index?: number, dial?: number): Promise<Pt> {
-  // A screen just opened may not have been drawn yet: give it a moment.
-  const until = Date.now() + 60_000;
-  for (;;) {
-    const found = await findTarget(page, kind, index, dial);
-    if (found) return found;
-    if (Date.now() > until) throw new Error(`Nothing drawn on screen is a ${kind}${index === undefined ? "" : ` ${index}`}`);
-    await page.waitForTimeout(100);
-  }
-}
-
-function findTarget(page: Page, kind: string, index?: number, dial?: number): Promise<Pt | null> {
-  return page.evaluate(
+  const result = await page.waitForFunction(
     ([kind, index, dial]) => {
-      const game = (globalThis as unknown as { __fly: { overlay: { hits: { count: number; get(i: number): { kind: string; index: number; value: number; x: number; y: number; w: number; h: number } } }; shape: { design: { width: number; height: number } } } }).__fly;
+      const game = (globalThis as unknown as { __fly?: import("../apps/web/src/game.ts").Game }).__fly;
+      if (!game) return null;
+      const { width, height } = game.shape.design;
+      if (kind.startsWith("kit:")) {
+        const id = kind.slice(4);
+        const wanted = id === "in-hand" && index === null ? game.hud.inHand.index : index;
+        const owner = game.ring.isOpen && game.nav.current === "play" ? "ring" : game.nav.current;
+        const { ui } = game;
+        // Run the hit test where the tap will land after the widget moves.
+        function settled(card: import("@fly/ui").Quad) {
+          for (let q: import("@fly/ui").Quad | null = card; q; q = q.parent) {
+            const m = q.springs;
+            if (m && (Math.abs(m.dx.target - q.dx) > 1 || Math.abs(m.dy.target - q.dy) > 1 || Math.abs(m.scale.target - q.scale) > 0.02)) return false;
+          }
+          return true;
+        }
+        for (let i = ui.quads.length - 1; i >= 0; i--) {
+          const q = ui.quads[i] as import("@fly/ui").Card | import("@fly/ui").Target;
+          if (!("hits" in q) || q.owner !== owner || q.culled || q.wOpacity < 0.05) continue;
+          for (let n = q.hits.count - 1; n >= 0; n--) {
+            const h = q.hits.get(n)!;
+            if (h.kind !== "kit" || h.id !== id || (wanted !== null && h.index !== wanted) || !settled(q)) continue;
+            // A row's steppers can cover its centre. Check the middle first,
+            // then the rest of its face, with the same clipping and z order as a tap.
+            for (const u of [0.5, 0.25, 0.75, 0.125, 0.875]) {
+              for (const v of [0.5, 0.25, 0.75]) {
+                const x = h.x + h.w * u;
+                const y = h.y + h.h * v;
+                const sx = q.wx + q.wa * x + q.wc * y;
+                const sy = q.wy + q.wb * x + q.wd * y;
+                const found = ui.hitAt(sx, sy, 0, owner);
+                if (found?.card === q && found.hit === h) return [sx / width, sy / height] as Pt;
+              }
+            }
+          }
+        }
+        return null;
+      }
       const hits = game.overlay.hits;
       for (let i = hits.count - 1; i >= 0; i--) {
-        const h = hits.get(i);
+        const h = hits.get(i)!;
         if (dial !== null && (kind === "kind" || kind === "label") && h.index !== dial) continue;
-        if (h.kind === kind && (index === null || ((kind === "kind" || kind === "tab") ? h.value === index : h.index === index))) return [(h.x + h.w / 2) / game.shape.design.width, (h.y + h.h / 2) / game.shape.design.height];
+        if (h.kind === kind && (index === null || ((kind === "kind" || kind === "tab") ? h.value === index : h.index === index))) {
+          return [(h.x + h.w / 2) / width, (h.y + h.h / 2) / height] as Pt;
+        }
       }
       return null;
     },
     [kind, index ?? null, dial ?? null] as const,
-  ) as Promise<Pt | null>;
+    { timeout: 60_000 },
+  ).catch((error: unknown) => {
+    throw new Error(`Could not find drawn target ${kind}${index === undefined ? "" : `:${index}`}`, { cause: error });
+  });
+  try {
+    return (await result.jsonValue())!;
+  } finally {
+    await result.dispose();
+  }
+}
+
+function targetArgs(parts: string[]): [kind: string, index?: number, dial?: number] {
+  const [kind, index, dial] = parts;
+  if (kind !== "kit") return [kind, index === undefined ? undefined : Number(index), dial === undefined ? undefined : Number(dial)];
+  const last = parts.at(-1) ?? "";
+  const hasIndex = parts.length > 2 && /^-?\d+$/.test(last);
+  return [parts.slice(0, hasIndex ? -1 : undefined).join(":"), hasIndex ? Number(last) : undefined];
 }
 
 /** Where something in the fly's world is on the screen (0 to 1 across and down the canvas): the fly's middle, or the hand. */
@@ -527,9 +571,9 @@ async function main() {
         await page.mouse.wheel(rest[2] && rest[2] !== "ctrl" ? Number(rest[2]) : 0, Number(rest[1]));
         if (rest[2] === "ctrl") await page.keyboard.up("Control");
       } else if (kind === "tap") await fingers.tap(pt(rest[0]), Number(rest[1] ?? 60));
-      else if (kind === "tapon") await fingers.tap(await targetOf(page, rest[0], rest[1] === undefined ? undefined : Number(rest[1]), rest[2] === undefined ? undefined : Number(rest[2])));
+      else if (kind === "tapon") await fingers.tap(await targetOf(page, ...targetArgs(rest)));
       else if (kind === "clickon") {
-        const p = await canvasPoint(page, await targetOf(page, rest[0], rest[1] === undefined ? undefined : Number(rest[1]), rest[2] === undefined ? undefined : Number(rest[2])));
+        const p = await canvasPoint(page, await targetOf(page, ...targetArgs(rest)));
         await page.mouse.click(p.x, p.y);
       }
       else if (kind === "touchdrag") await fingers.drag(pt(rest[0]), pt(rest[1]), Number(rest[2] ?? 400));

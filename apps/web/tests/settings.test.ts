@@ -8,12 +8,13 @@ import { test } from "node:test";
 import type { RemoteButton } from "@fly/contracts";
 import { World } from "@fly/world";
 import type { Place } from "@fly/world";
-import { TV_DESIGN_HEIGHT as DESIGN_HEIGHT, TV_FRAME } from "../src/display.ts";
-import { DEFAULT_SETTINGS, KEPT, loadDay, loadLearned, loadSettings, loadShelf, saveDay, saveLearned, saveSettings, saveShelf } from "../src/settings.ts";
+import { TV_FRAME } from "../src/display.ts";
+import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, saveDay, saveLearned, saveSettings, saveShelf } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
-import type { MenuScreen } from "../src/ui/screens/menu-screen.ts";
-import { settingsScreen, settingsTab } from "../src/ui/screens/menus.ts";
+import { Kit, UiLayer } from "@fly/ui";
+import { SettingsScreen } from "../src/ui/shell/settings.ts";
+import { blankCanvas } from "./canvas.ts";
 import type { ScreenId, Shell } from "../src/ui/screens/types.ts";
 
 /** localStorage, in memory. */
@@ -157,11 +158,10 @@ test("a saved wallpaper delay outside the menu's choices falls back to the defau
     const settings = loadSettings(settingsSaved({ wallpaperAfter }));
     assert.equal(settings.wallpaperAfter, DEFAULT_SETTINGS.wallpaperAfter);
     const screen = settingsScreen(fakeShell(settings));
-    screen.enter();
-    const after = screen.menu.item("wallpaperAfter");
-    assert.ok(after?.kind === "choice");
-    assert.equal(after.options[after.index].value, settings.wallpaperAfter);
-    assert.equal(after.options[after.index].label, "30 s");
+    const after = screen.accessItems().find(({ id }) => id === "wallpaperAfter");
+    assert.ok(after?.options && typeof after.value === "number");
+    assert.equal(WALLPAPER_DELAYS[after.value].value, settings.wallpaperAfter);
+    assert.equal(after.options[after.value], WALLPAPER_DELAYS[after.value].label);
   }
 });
 
@@ -260,14 +260,13 @@ test("the weather kept is Now by its id, whether Now was the real weather outsid
 });
 
 /** A game for the screens to ask things of: it keeps the settings and remembers what it was asked. */
-function fakeShell(settings: Settings = { ...DEFAULT_SETTINGS }, weatherOutside = false, canPlayOnline = false) {
+function fakeShell(settings: Settings = { ...DEFAULT_SETTINGS }, weatherOutside = false) {
   const asked: string[] = [];
   const shell = {
     settings,
     maxFlies: 4,
     asked,
     weatherOutside,
-    canPlayOnline,
     shape: TV_FRAME,
     glyphs: "remote" as const,
     open: (screen: ScreenId) => asked.push(`open ${screen}`),
@@ -276,152 +275,117 @@ function fakeShell(settings: Settings = { ...DEFAULT_SETTINGS }, weatherOutside 
   };
   return shell as typeof shell & Shell;
 }
-const press = (screen: MenuScreen, ...buttons: RemoteButton[]) => buttons.forEach((b) => screen.press(b, false));
-
-/** Every tab of the settings in turn, from the first: Right along the row of tabs. */
-function eachTab(screen: MenuScreen, visit: (tab: string) => void) {
+function settingsScreen(shell: Shell) {
+  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
+  const layer = new UiLayer(make);
+  layer.resize(TV_FRAME.design.width, TV_FRAME.design.height, TV_FRAME.design.width, TV_FRAME.design.height);
+  const screen = new SettingsScreen(shell, new Kit(layer, make));
+  screen.layout(shell.shape);
   screen.enter();
-  screen.menu.focusOn("page");
-  const tabs = screen.menu.items[0];
-  for (let i = 0; i < (tabs.kind === "choice" ? tabs.options.length : 0); i++) {
-    visit(settingsTab(screen));
-    press(screen, "right");
+  screen.show();
+  screen.surface.showFocus(true);
+  for (let i = 0; i < 60; i++) {
+    screen.update(1 / 60);
+    layer.update(1 / 60);
   }
+  return screen;
 }
+const press = (screen: SettingsScreen, ...buttons: RemoteButton[]) => buttons.forEach((b) => screen.press(b, false));
 
-test("the settings are a row of tabs over each part's settings: Left and Right on the tabs, Down into a tab, Back goes back", () => {
-  const shell = fakeShell();
-  const screen = settingsScreen(shell);
-  screen.enter();
-  assert.equal(screen.menu.focused?.id, "page", "it opens on the tabs");
-  assert.equal(settingsTab(screen), "wallpaper");
-  press(screen, "right");
-  assert.equal(settingsTab(screen), "screen");
-  assert.deepEqual(
-    screen.menu.items.slice(1).map((item) => item.id),
-    ["eyesInset", "nerves", "statsPanel", "statsKind", "overlaySize", "overlayOpacity", "xray"],
-    "everything that can show over the world, in one place",
-  );
-  press(screen, "right");
-  assert.equal(settingsTab(screen), "picture");
-  assert.deepEqual(screen.menu.items.slice(1).map((item) => item.id), ["pixels", "eyes", "hints", "rumble", "stats"]);
-  press(screen, "down");
-  assert.equal(screen.menu.focused?.id, "pixels");
-  press(screen, "up");
-  press(screen, "right");
-  assert.equal(settingsTab(screen), "picture", "the last tab is the last");
-  press(screen, "select");
-  assert.equal(settingsTab(screen), "wallpaper", "Select steps round the tabs, for a remote held in one hand");
-  press(screen, "back");
-  assert.deepEqual(shell.asked, ["back"], "changing tabs changes no setting");
-});
-
-test("every setting the player chooses is on exactly one tab, and every tab fits without scrolling", () => {
-  // Real weather only where the Apple TV can tell the weather outside; a visit is the Online menu's (a room open to everyone, Go home), not a setting's.
-  for (const [weatherOutside, online] of [[false, false], [true, false], [false, true], [true, true]]) {
-    const screen = settingsScreen(fakeShell(undefined, weatherOutside, online));
+test("Settings divides the saved choices across Screensaver, Display and Controls", () => {
+  for (const weatherOutside of [false, true]) {
+    const shell = fakeShell(undefined, weatherOutside);
+    const screen = settingsScreen(shell);
     const ids: string[] = [];
-    eachTab(screen, (tab) => {
-      const rows = screen.menu.items.slice(1);
-      ids.push(...rows.map((item) => item.id));
-      assert.equal(screen.menu.rows, screen.menu.items.length, `${tab} shows all its rows`);
-      assert.ok(rows.every((item) => item.kind !== "action"), `${tab} is all settings`);
-      const { y } = screen.view.layout;
-      assert.ok(y > 0 && y + screen.view.height < DESIGN_HEIGHT - 50, `${tab} clear of the menu hints`);
-    });
-    assert.deepEqual(
-      [...ids].sort(),
-      Object.keys(DEFAULT_SETTINGS)
-        .filter((key) => key !== "visit" && (weatherOutside || key !== "realWeather"))
-        .sort(),
-    );
+    for (const [index, group] of ["screensaver", "display", "controls", "about"].entries()) {
+      assert.equal(screen.tab, group);
+      assert.equal(screen.focusId, `page:${group}`);
+      const rows = screen.accessItems().slice(1);
+      if (group === "about") {
+        assert.deepEqual(rows.map(({ id }) => id), ["about"]);
+        screen.access("about");
+        break;
+      }
+      ids.push(...rows.map(({ id }) => id));
+      assert.ok(rows.every((row) => row.kind === "choice"));
+      press(screen, "down");
+      assert.equal(screen.focusId, rows[0].id);
+      press(screen, "up", "right");
+      assert.notEqual(screen.accessItems()[0].value, index);
+    }
+    assert.deepEqual(ids.sort(), Object.keys(DEFAULT_SETTINGS)
+      .filter((key) => key !== "visit" && (weatherOutside || key !== "realWeather")).sort());
+    press(screen, "back");
+    assert.deepEqual(shell.asked, ["open about", "back"]);
   }
 });
 
-test("a tab shows the settings as they are when it opens, and a change is kept and applied", () => {
+test("every Settings choice round-trips through storage", () => {
+  const shell = fakeShell(undefined, true);
+  const screen = settingsScreen(shell);
+  for (let tab = 0; tab < 3; tab++) {
+    screen.access("page", tab);
+    for (const row of screen.accessItems().slice(1)) {
+      assert.ok(row.options?.length);
+      const seen = new Set<unknown>();
+      for (let i = 0; i < row.options.length; i++) {
+        screen.access(row.id, i);
+        const key = row.id as keyof Settings;
+        const value = shell.settings[key];
+        const store = memory();
+        saveSettings(shell.settings, store);
+        assert.equal(loadSettings(store)[key], value, `${row.id}: ${i}`);
+        seen.add(value);
+      }
+      assert.equal(seen.size, row.options.length, row.id);
+    }
+  }
+});
+
+test("Settings reloads outside changes, and remote steps apply Activity, pixels and Rumble", () => {
   const shell = fakeShell();
   const screen = settingsScreen(shell);
-  // Changed elsewhere since the screen was made: by the Place tool, say.
   shell.settings.place = "greenhouse";
   shell.settings.pixels = "chunky";
   screen.enter();
-  const place = screen.menu.item("place");
-  assert.ok(place?.kind === "choice" && place.options[place.index].value === "greenhouse");
-  // Camera: Follow, then Calm.
-  press(screen, "down", "down", "right");
-  assert.equal(shell.settings.wallpaperCamera, "calm");
-  press(screen, "up", "up", "right", "right");
-  const pixels = screen.menu.item("pixels");
-  assert.ok(pixels?.kind === "choice" && pixels.options[pixels.index].value === "chunky");
-  press(screen, "down", "right");
-  assert.equal(shell.settings.pixels, "chunkier");
-  assert.deepEqual(shell.asked, ["apply", "apply"]);
-});
-
-test("every value a tab offers is one a save keeps", () => {
-  const screen = settingsScreen(fakeShell());
-  eachTab(screen, () => {
-    for (const item of screen.menu.items.slice(1)) {
-      const values = item.kind === "choice" ? item.options.map((o) => o.value) : item.kind === "slider" ? [item.min, item.max] : [];
-      for (const value of values) {
-        const store = memory();
-        saveSettings({ ...DEFAULT_SETTINGS, [item.id]: value }, store);
-        assert.equal(loadSettings(store)[item.id as keyof Settings], value, `${item.id}: ${JSON.stringify(value)}`);
-      }
-    }
-  });
-});
-
-test("the Activity row is lively at first and goes natural, last on the screensaver's tab", () => {
-  const shell = fakeShell();
-  const screen = settingsScreen(shell);
-  screen.enter();
-  const rows = screen.menu.items.slice(1);
-  const pace = rows.at(-1);
-  assert.ok(pace?.kind === "choice" && pace.id === "pace");
-  assert.equal(pace.label, "Activity");
-  assert.equal(pace.options[pace.index].label, "Lively");
-  screen.menu.focusOn("pace");
+  const row = (id: string) => {
+    const item = screen.accessItems().find((item) => item.id === id);
+    assert.ok(item?.options && typeof item.value === "number");
+    return item.options[item.value];
+  };
+  assert.equal(row("place"), "Greenhouse");
+  assert.equal(row("pace"), "Lively");
+  screen.focusItem("pace");
   press(screen, "right");
   assert.equal(shell.settings.pace, "natural");
-  assert.equal(pace.options[pace.index].label, "Natural");
-  assert.deepEqual(shell.asked, ["apply"]);
-});
-
-test("the Rumble row applies Off and On like the other on/off settings", () => {
-  const shell = fakeShell();
-  const screen = settingsScreen(shell);
-  screen.enter();
-  press(screen, "right", "right");
-  const rumble = screen.menu.item("rumble");
-  assert.ok(rumble?.kind === "choice");
-  assert.equal(rumble.label, "Rumble");
-  assert.equal(rumble.options[rumble.index].label, "On");
-  screen.menu.focusOn("rumble");
+  assert.equal(row("pace"), "Natural");
+  screen.access("page", 1);
+  screen.focusItem("pixels");
+  press(screen, "right");
+  assert.equal(shell.settings.pixels, "chunkier");
+  screen.access("page", 2);
+  screen.focusItem("rumble");
   press(screen, "left");
   assert.equal(shell.settings.rumble, false);
-  assert.equal(rumble.options[rumble.index].label, "Off");
+  assert.equal(row("rumble"), "Off");
   press(screen, "right");
   assert.equal(shell.settings.rumble, true);
-  assert.deepEqual(shell.asked, ["apply", "apply"]);
+  assert.equal(row("rumble"), "On");
+  assert.deepEqual(shell.asked, ["apply", "apply", "apply", "apply"]);
 });
 
-
-test("Flies is offered only where several brains can run, with counts up to the device's limit", () => {
+test("Flies is offered only where several brains can run, up to the device limit", () => {
   for (const maxFlies of [1, 2, 3, 4]) {
     const shell = fakeShell();
     shell.maxFlies = maxFlies;
     const screen = settingsScreen(shell);
-    screen.enter();
-    const row = screen.menu.item("flies");
+    const row = screen.accessItems().find(({ id }) => id === "flies");
     if (maxFlies === 1) {
       assert.equal(row, undefined);
       continue;
     }
-    assert.ok(row?.kind === "choice");
-    assert.equal(row.label, "Flies");
-    assert.deepEqual(row.options.map((o) => o.value), Array.from({ length: maxFlies }, (_, i) => i + 1));
-    screen.menu.focusOn("flies");
+    assert.deepEqual(row?.options, Array.from({ length: maxFlies }, (_, i) => String(i + 1)));
+    screen.focusItem("flies");
     for (let n = 2; n <= maxFlies; n++) {
       press(screen, "right");
       assert.equal(shell.settings.flies, n);

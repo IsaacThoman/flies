@@ -16,7 +16,7 @@ import { parseArgs } from "node:util";
 import type { Page } from "playwright";
 import { gameUp, openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { TOOLS } from "../src/tools/hands.ts";
+import { homeTile, pickSlot } from "./shell.ts";
 import { dropFood } from "./feeding.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
@@ -42,15 +42,6 @@ async function journalHas(page: Page, entry: RegExp, seconds: number) {
     await waitForGameTime(page, 0.2);
   }
 }
-/** The arrows to a row of the title menu, one step at a time as the game shows each. */
-async function toRow(page: Page, id: string) {
-  for (let i = 0; i < 8 && (await readState(page)).focus !== id; i++) {
-    await page.keyboard.press("ArrowUp");
-    await waitForGameTime(page, 0.15);
-  }
-  await waitFor(page, `focus=${id}`);
-}
-
 /** The fly can add other firsts between these pictures. Look for the wanted one in the viewer. */
 async function openPicture(page: Page, key: string) {
   const entries = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.journal?.entries.length ?? 0);
@@ -79,10 +70,8 @@ page.on("request", (request) => {
   if ((request.postData() ?? "").includes("/9j/")) sent.push(request.url());
 });
 try {
-  await waitFor(page, "screen=title,brain=running", 240_000);
+  await waitFor(page, "screen=play,brain=running", 240_000);
   step("arriving: its first visit to the picnic table is kept with a picture once it has been seen there");
-  await page.keyboard.press("Enter");
-  await waitFor(page, "screen=play");
   assert.ok(await journalHas(page, /place:picnic\+/, 30), `no picture of its first visit: ${await journal(page)}`);
 
   step("a first meal: sugar dropped at its mouth until its brain chooses to eat, kept with a picture of it eating");
@@ -152,8 +141,7 @@ try {
   await shot(page, "first-meal-play");
 
   step("the Photo tool: Select takes the world as the camera shows it, without the HUD");
-  // The number keys pick a tool, 1 the first and 0 the tenth.
-  await page.keyboard.press(`Digit${(TOOLS.findIndex((t) => t.id === "photo") + 1) % 10}`);
+  await pickSlot(page, "camera");
   await waitFor(page, "tool=photo");
   await page.keyboard.press("ArrowUp");
   await waitForGameTime(page, 1);
@@ -161,10 +149,7 @@ try {
   assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
 
   step("the journal from the menu: newest first, the pictures drawn, one opened big");
-  await page.keyboard.press("Escape");
-  await waitFor(page, "screen=title");
-  await toRow(page, "journal");
-  await page.keyboard.press("Enter");
+  await homeTile(page, "notebook", "journal");
   await waitFor(page, "screen=journal,journalShown>2");
   await shot(page, "journal");
   await page.keyboard.press("Enter");
@@ -188,8 +173,8 @@ try {
   for (const [id, size] of before) assert.equal(reopened.get(id), size, `journal entry ${id} survived reload`);
   const restoredMeal = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]);
   assert.deepEqual(restoredMeal, [...meal.grant.slice(0, 4), [scored.id, scored.score.stars]]);
-  await waitFor(page, "screen=title", 240_000);
-  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.open("journal"));
+  await waitFor(page, "screen=play", 240_000);
+  await homeTile(page, "album", "journal");
   await waitFor(page, "screen=journal,journalShown>2");
   // Nothing personal leaves the device: the journal is in this browser's IndexedDB, and no request carried a picture.
   assert.deepEqual(sent, []);

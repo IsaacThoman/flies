@@ -7,7 +7,7 @@
 // system in a corner, that the X-ray comes where the fly is big enough,
 // carries the fly to every place, leaving its footprints behind each time,
 // feeds it the weather outside as the Apple TV would, reloads and finds the
-// settings, the shelf and what the hints taught as it left them, and holds
+// settings, the camera framing, Sky choices and what the hints taught as it left them, and holds
 // the frame to its draw budget throughout. It holds the light at midday and
 // the weather clear, so that what the fly does answers what the test does; a
 // browser has no weather outside but what the test feeds it.
@@ -21,15 +21,14 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { gameUp, openGame, readState, startServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
+import { framing, homeTile, pickKind, pickSlot } from "./shell.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
-import { chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
+import { choosePlace, settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
 
 /** The frame's budget on the Apple TV. */
 const MAX_CALLS = 150;
 const MAX_TRIANGLES = 500_000;
-/** How long a move to another place may take (ms). */
-const PLACE_BUILT = 240_000;
 
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
@@ -55,16 +54,6 @@ const press = async (key: string, times = 1) => {
     await page.keyboard.press(key);
     await waitForGameTime(page, 0.15);
   }
-};
-/** Steps along the shelf to a tool, however many tools there are, one step at a time as the game shows each. */
-const toTool = async (id: string) => {
-  for (let i = 0; i < 12; i++) {
-    const at = (await readState(page)).tool;
-    if (at === id) return;
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, `tool~^(?!${at}$)`);
-  }
-  await waitFor(page, `tool=${id}`);
 };
 /** The player's choice of pixels, as Settings makes it: the harness holds the picture at its finest, and this only ever chooses bigger ones. */
 const pixels = (choice: string) => page.evaluate((choice) => {
@@ -160,30 +149,17 @@ try {
   });
   assert.deepEqual(wakes, Array.from({ length: 2 }, () => ({ asleep: "true", awake: "false", consumed: true, beforeDeadline: "false", afterDeadline: "true" })));
   await startup.close();
-  step("the brain wakes and the title appears");
-  const awake = await waitFor(page, "brain=running,screen=title", 90_000);
+  step("the brain wakes and opens Play");
+  const awake = await waitFor(page, "brain=running,screen=play,stack=home>play", 90_000);
   assert.equal(awake.neurons, "166700");
-  assert.equal(awake.atRoot, "true");
-  assert.equal(awake.focus, "play");
-  assert.equal(awake.eyesInset, "hidden", "not over the title");
+  assert.equal(awake.atRoot, "false");
+  assert.equal(awake.ringOpen, "false");
+  await waitFor(page, "eyesInset=top-right");
 
-  step("the menus: the first arrow shows the focus, then Settings and its tabs, About, and back each time");
-  // The page starts as a mouse's, with no focus showing: the first arrow only shows where it is.
-  assert.equal(awake.ring, "false");
-  await press("ArrowDown");
-  await waitFor(page, "ring=true,focus=play");
-  await press("ArrowDown", 2);
-  await waitFor(page, "focus=settings");
-  await press("ArrowDown");
-  await waitFor(page, "focus=online");
-  await press("ArrowUp");
-  await waitFor(page, "focus=settings");
-  await press("Enter");
-  await waitFor(page, "screen=settings,stack=title>settings,focus=page,tab=wallpaper,atRoot=false");
-  await press("ArrowDown");
-  await waitFor(page, "focus=wallpaperAfter");
-  await press("ArrowDown", 2);
-  await waitFor(page, "focus=place");
+  step("Back opens Home, and Settings groups are reachable by the remote");
+  await homeTile(page, "settings", "settings");
+  await waitFor(page, "stack=home>settings,tab=screensaver,atRoot=false");
+  await settingsRow(page, "screensaver", "place");
   // Where it lives: stepped through, the fly is carried only to the place it rests on, then (leaving the row) at once back.
   await page.evaluate(() => {
     const game = (globalThis as unknown as { __fly: Game; __carried: string[] }).__fly;
@@ -205,38 +181,20 @@ try {
   await waitFor(page, `place=${PLACES[0].id},moving=`, 30_000);
   assert.deepEqual(await carried(), [PLACES[2].id, PLACES[0].id], "leaving the row settles it");
   // Going round the places in the screensaver, chosen here, carries it nowhere now; then back to staying home.
-  await press("ArrowDown", 2);
-  await waitFor(page, "focus=wallpaperPlaces");
+  await settingsRow(page, "screensaver", "wallpaperPlaces");
   await press("ArrowRight");
   await waitForGameTime(page, 1.5);
   assert.deepEqual(await carried(), [PLACES[2].id, PLACES[0].id]);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperPlaces), "turns");
   await press("ArrowLeft");
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperPlaces), "home");
-  await press("ArrowUp", 4);
-  await waitFor(page, "focus=page");
-  await press("ArrowRight");
-  await waitFor(page, "tab=screen");
-  await press("ArrowDown");
-  await waitFor(page, "focus=eyesInset");
-  await press("ArrowDown", 2);
-  await waitFor(page, "focus=statsPanel");
-  await press("ArrowUp", 3);
-  await waitFor(page, "focus=page");
-  await press("ArrowRight");
-  await waitFor(page, "tab=picture,focus=page");
-  await press("ArrowDown");
-  await waitFor(page, "focus=pixels");
-  await press("ArrowDown", 3);
-  await waitFor(page, "focus=rumble");
+  await settingsRow(page, "display", "eyesInset");
+  await settingsRow(page, "display", "statsPanel");
+  await settingsRow(page, "controls", "rumble");
   await press("ArrowLeft");
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.settings")!).rumble), false);
-  await press("ArrowDown");
-  await waitFor(page, "focus=stats");
-  await press("Escape");
-  await waitFor(page, "screen=title,focus=settings");
-  await press("ArrowDown", 3);
+  await settingsRow(page, "about", "about");
   await press("Enter");
   await waitFor(page, "screen=about");
   await press("Enter");
@@ -249,29 +207,26 @@ try {
   await waitFor(page, "screen=about,acknowledgement=");
   await press("ArrowDown", 3);
   await press("Escape");
-  await waitFor(page, "screen=title,focus=about");
-  await press("ArrowUp", 5);
-  await waitFor(page, "focus=play");
-
-  step("play: the fly is on the table, and its brain is moving it");
-  await press("Enter");
-  await waitFor(page, "screen=play,stack=title>play,atRoot=false");
+  await waitFor(page, "screen=settings");
+  await press("Escape");
+  await waitFor(page, "screen=home");
+  await press(" ");
+  await waitFor(page, "screen=play,stack=home>play,atRoot=false");
 
   step("clear weather and daylight: no rain must touch the fly, and the dark ball needs a bright background for it to see");
-  // The Sky: Select steps its weather, Up and Down its time of day.
-  await toTool("sky");
+  // The Sky: Select steps its weather, Left and Right its time of day.
+  await pickSlot(page, "sky");
   await press("Enter");
   await waitFor(page, "sky=clock/clear,weather=clear");
-  await press("ArrowDown", 2);
+  await pickKind(page, "noon");
   await waitFor(page, "sky=noon/clear,time=noon");
   // The light changing so much can make it jump (its brain's answer): let it come down and settle before the honey drops at its mouth.
   await waitForGameTime(page, 3);
   await waitWithin(page, "mode~standing|walking", 60);
-  await toTool("feed");
+  await pickSlot(page, "food");
 
   step("feeding: honey at its mouth reaches taste senses and the brain produces a feed command");
-  await press("ArrowDown");
-  await waitFor(page, "tool=feed,variant=honey");
+  await pickKind(page, "honey");
   await feedHoney(page, () => dropFood(page, () => press("Enter")));
   // Whether it walks off the honey is the brain's choice; footprint generation is also checked with a deterministic walker.
   await waitForGameTime(page, 2);
@@ -280,24 +235,14 @@ try {
 
   step("bitter: sugar spoiled with coffee at its mouth is tasted bitter, and the brain leaves it");
   // Clear the honey first: on two foods as sweet, the one dropped first is the one tasted.
-  const feedKind = async (kind: string, key: "ArrowDown" | "ArrowUp") => {
-    for (let i = 0; i < 12; i++) {
-      const before = (await readState(page)).variant;
-      if (before === kind) return;
-      await press(key);
-      await waitFor(page, `variant~^(?!${before}$)`);
-    }
-  };
-  await feedKind("clear", "ArrowDown");
-  await waitFor(page, "tool=feed,variant=clear");
+  await pickKind(page, "clear");
   await press("Enter");
   await waitFor(page, "food=0");
-  await feedKind("laced", "ArrowUp");
-  await waitFor(page, "tool=feed,variant=laced");
+  await pickKind(page, "laced");
   await refuseBitterSugar(page, () => dropFood(page, () => press("Enter")));
 
   step("startle: the ball dives at it until it takes off (its brain decides; it doesn't every time)");
-  await toTool("swoop");
+  await pickSlot(page, "ball");
   let tookOff = false;
   // Its looming detectors answer how quickly the ball's darkness grows in its eyes (eyes.ts). A software
   // GPU drawing the whole picture finely hands the eyes their pictures late and few, and it took off
@@ -315,15 +260,22 @@ try {
   await pixels("classic");
   await waitWithin(page, "mode~standing|walking", 60);
 
-  step("the menu with Play/Pause, and Play/Pause carries on; the same with Back");
+  step("Play/Pause opens and closes the Ring, arrows and Select take a slot, and Back toggles Play and Home");
   await press(" ");
-  await waitFor(page, "screen=title,stack=title,focus=play,ring=true");
+  await waitFor(page, "screen=play,ringOpen=true,focus=ball");
   await press(" ");
-  await waitFor(page, "screen=play,stack=title>play");
+  await waitFor(page, "ringOpen=false");
+  await press("ArrowUp");
+  await waitFor(page, "ringOpen=true,focus=ball");
+  await press("ArrowUp");
+  await waitFor(page, "ringOpen=true,focus~^(?!ball$).");
+  await press("Enter");
+  await waitFor(page, "ringOpen=false,slot~^(?!ball$).");
+  await pickSlot(page, "ball");
   await press("Escape");
-  await waitFor(page, "screen=title,focus=play");
+  await waitFor(page, "screen=home,stack=home");
   await press("Escape");
-  await waitFor(page, "screen=play");
+  await waitFor(page, "screen=play,stack=home>play");
 
   step("the wallpaper comes when nobody touches the remote, and any press brings the controls back");
   await page.evaluate(() => {
@@ -354,15 +306,14 @@ try {
   });
   await waitFor(page, "screen=play,wallpaper=false,eyesInset=top-right");
   await press("Escape");
-  await waitFor(page, "screen=title,eyesInset=hidden");
-  await press("Enter");
+  await waitFor(page, "screen=home,eyesInset=hidden");
+  await press("Escape");
   await waitFor(page, "screen=play,eyesInset=top-right");
-  await toTool("view");
-  await waitFor(page, "tool=view,view=follow");
-  await press("ArrowDown", 4);
+  await pickSlot(page, "camera");
+  await pickKind(page, "eyes");
   await waitFor(page, "view=eyes,eyesInset=hidden");
-  await press("ArrowUp", 4);
-  await waitFor(page, "view=follow,eyesInset=top-right");
+  await press("ArrowDown");
+  await waitFor(page, "tool=photo,view=follow,eyesInset=top-right");
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: Game }).__fly.settings.eyesInset = "wallpaper";
   });
@@ -372,7 +323,7 @@ try {
   });
   await waitFor(page, "eyesInset=top-right");
 
-  step("with View in hand a swipe on the touch surface turns the camera round the fly, as far as it went, and it stays there");
+  step("with the Camera slot in hand a swipe on the touch surface turns the camera round the fly, as far as it went, and it stays there");
   const unturned = Number((await readState(page)).yaw);
   await swipe(page, [-0.5, 0], [0.3, 0]);
   await page.waitForFunction((yaw) => Math.abs(Number((document.getElementById("game") as HTMLCanvasElement).dataset.yaw) - yaw) > 1, unturned, { timeout: 30_000 });
@@ -395,7 +346,7 @@ try {
   // stroked with the feather, which its brain answers at any hour (a sleeping fly
   // included) when it strokes its face, where it rests following the fly, and
   // the glow is read while the stroke goes on.
-  await toTool("feather");
+  await pickSlot(page, "feather");
   // Back to following the fly, at its face, wherever the steps before left the pointer.
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.hands.release());
   await waitFor(page, "pointer=following");
@@ -407,25 +358,24 @@ try {
   await page.keyboard.up("Enter");
   console.log(`  glowing while stroked: ${inside.glow.split(" ").slice(0, 4).join(" ")}`);
   assert.ok(/head-bristles|bristles/.test(inside.glow), `the touch it feels lights its touch neurons: ${inside.glow}`);
-  await toTool("view");
-  await waitFor(page, "tool=view,view=follow,xray>0.9");
-  await press("ArrowDown");
+  await framing(page, "wide");
   await waitFor(page, "view=wide,xray<0.05");
-  await press("ArrowUp");
+  await framing(page, "follow");
   await waitFor(page, "view=follow,xray>0.9");
-  await press("ArrowDown", 4);
+  await pickSlot(page, "camera");
+  await pickKind(page, "eyes");
   await waitFor(page, "view=eyes,nerves=hidden");
   // View → Inside it shows it however the setting is.
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: { settings: { xray: string } } }).__fly.settings.xray = "off";
   });
-  await press("ArrowDown");
+  await pickKind(page, "inside");
   await waitFor(page, "view=inside,nerves=top-right,xray>0.9");
-  await press("ArrowUp", 5);
-  await waitFor(page, "view=follow,xray<0.05");
-  // Kept for the reload at the end.
   await press("ArrowDown");
-  await waitFor(page, "view=wide");
+  await waitFor(page, "tool=photo,view=follow");
+  await pickSlot(page, "food");
+  await waitFor(page, "view=follow,xray<0.05");
+  await framing(page, "wide");
 
   step("its stats: on Always, across the screen from the others while playing, counting its day; in the wallpaper, moving round with them");
   await page.evaluate(() => {
@@ -456,32 +406,26 @@ try {
     settings.wallpaperAfter = 0;
   });
   await press("ArrowLeft");
-  await waitFor(page, "wallpaper=false,statsPanel=hidden,tool=view", 3000);
+  await waitFor(page, "wallpaper=false,statsPanel=hidden,slot=food,variant=laced", 3000);
 
-  step("carried to each place in turn with the Place tool, it lives there, and the frame keeps to its budget");
+  step("carried to each place in turn from Settings, it lives there, and the frame keeps to its budget");
   // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
   // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
   await pixels("chunkier");
-  await toTool("place");
   for (const place of PLACES.slice(1)) {
-    await press("ArrowDown");
-    await press("Enter");
-    // A place is built a part a frame behind the veil, fifty frames or so: minutes on a software GPU.
-    const arrived = await waitFor(page, `place=${place.id},moving=`, PLACE_BUILT);
+    await choosePlace(page, place.id);
+    const arrived = await readState(page);
     assert.equal(arrived.prints, "0", "its prints are left behind where it was");
-    // Set down, it may fly first (its brain's choice).
     await waitWithin(page, "mode~standing|walking", 60);
     await waitForGameTime(page, 3);
   }
-  await press("ArrowUp", PLACES.length - 1);
-  await press("Enter");
-  await waitFor(page, `place=${PLACES[0].id},moving=`, PLACE_BUILT);
+  await choosePlace(page, PLACES[0].id);
   await pixels("classic");
 
   step("the weather outside: on Now it is what the Apple TV says, called Outside, and too old an answer goes back to the forecast");
   const before = await readState(page);
   assert.equal(before.outside, "none", "a browser can't tell the weather outside");
-  await toTool("sky");
+  await pickSlot(page, "sky");
   // Round the weathers from Clear to Now.
   await press("Enter", 8);
   await waitFor(page, "sky~/now$,weatherFrom=forecast");
@@ -499,18 +443,17 @@ try {
 
   step("Back to the menu, where (on the Apple TV) Back leaves the app");
   await press("Escape");
-  await waitFor(page, "screen=title,atRoot=true,eyesInset=hidden,nerves=hidden");
+  await waitFor(page, "screen=home,atRoot=true,eyesInset=hidden,nerves=hidden");
 
-  step("a reload: the settings, the view, the light and the weather as they were left, the shelf on Feed, and the hints for what was used gone");
+  step("a reload: the settings, the view, the light and the weather as they were left, Food in hand, and the hints for what was used gone");
   await page.reload();
   await gameUp(page);
-  await waitFor(page, "brain=running,screen=title", 90_000);
+  await waitFor(page, "brain=running,screen=play", 90_000);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false, "rumble stays off after reloading");
-  await press("Enter");
   const again = await waitFor(page, "screen=play");
   assert.deepEqual([again.tool, again.variant, again.view, again.time, again.weather], ["feed", "sugar", "wide", "noon", "clear"]);
   const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true>);
-  assert.deepEqual(Object.keys(learned).sort(), ["arrival", "feed", "place", "sky", "swoop", "tools", "view"], "the hints for what was used aren't taught again");
+  assert.deepEqual(Object.keys(learned).sort(), ["arrival", "feed", "ring", "sky", "swoop", "tools", "view"], "the hints for what was used aren't taught again");
 
   step("three flies chosen in Settings live, see and meet each other, survive a reload, then return to one");
   await chooseFlies(page, 3);
@@ -583,7 +526,7 @@ try {
   }
   await page.reload();
   await disableScreensaver(page);
-  await waitFor(page, "brain=running,screen=title", 120_000);
+  await waitFor(page, "brain=running,screen=play", 120_000);
   await companyAwake(page, 3);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.settings")!).flies), 3);
   await chooseFlies(page, 1);

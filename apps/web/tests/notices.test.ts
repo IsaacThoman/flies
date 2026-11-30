@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { bundledPackageNames, checkGenerated, embeddedNotices, notices, noticeText, privacyHtml, requireNotices, runtimeDependencies } from "../../../scripts/notices.ts";
-import { noticeWrap } from "../src/ui/screens/about.ts";
+import { noticeWrap } from "../src/ui/shell/about.ts";
 import { PUBLIC_OWNER } from "./privacy-fixture.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");

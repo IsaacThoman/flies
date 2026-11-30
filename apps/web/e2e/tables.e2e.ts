@@ -10,8 +10,8 @@
 // room is made from the menus and joined from Online's list with its
 // password, and its link alone leads only to its door; two tabs that open
 // the game are at home, alone, until each takes its fly to visit Everyone
-// from Online's list, where they find each other; one goes to the lab with
-// the Place tool and is in the lab's own room, the other follows it there
+// from Visit, where they find each other; one switches to a place's room
+// and the other follows it there
 // from the list and they see each other again, one goes home from Online and
 // stays there, and one on a visit whose room server can't be reached plays
 // alone without a word; at home, nothing of tables happens at all; and a
@@ -23,6 +23,7 @@
 //
 // Needs the connectome (npm run brain:fetch) and a Playwright Chromium.
 
+import { framing, homeTile, pickSlot } from "./shell.ts";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -152,17 +153,6 @@ const hide = (page: Page, hidden: boolean) =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, hidden);
 
-/** Steps along the shelf to a tool, one step at a time as the game shows each. */
-async function toTool(page: Page, id: string) {
-  for (let i = 0; i < 12; i++) {
-    const at = (await readState(page)).tool;
-    if (at === id) return;
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, `tool~^(?!${at}$)`, 2000);
-  }
-  await waitFor(page, `tool=${id}`, 1000);
-}
-
 /** Moves the focus with `key` until it is on `id`, one step at a time as the game shows each (a first arrow may only show where the focus is). */
 async function keyTo(page: Page, id: string, key: "ArrowUp" | "ArrowDown") {
   for (let i = 0; i < 16; i++) {
@@ -234,7 +224,7 @@ try {
   step("two tabs at one table: each its own player, the first its starter, and each sees the other's fly where it is");
   const [a, b] = [await open(), await open()];
   await a.page.goto(`${url}?rooms=${roomsAt}`);
-  await waitFor(a.page, "brain=running,screen=title", 120_000);
+  await waitFor(a.page, "brain=running,screen=play", 120_000);
   await fly(a.page, "g.startRoom({ name: 'Two tabs', listed: false, password: '', place: g.here })");
   const first = await waitFor(a.page, "online=joined,table=yes", 20_000);
   assert.equal(first.player, "1");
@@ -252,9 +242,8 @@ try {
   assert.ok(apart < DRAWN_WITHIN, `tab 0 draws tab 1's fly ${apart.toFixed(2)} mm from where it is`);
 
   step("they share the food: sugar the first drops is on both tables by its one name, and what is left of it agrees within a moment");
-  await a.page.keyboard.press("Enter");
   await waitFor(a.page, "screen=play");
-  await toTool(a.page, "feed");
+  await pickSlot(a.page, "food");
   await waitFor(a.page, "variant=sugar");
   await a.page.keyboard.press("Enter");
   // The first food player 1 drops (DROP_ID × the player, plus its count).
@@ -335,7 +324,7 @@ try {
   for (const tab of [many, pair]) {
     await tab.page.goto(`${url}?rooms=${roomsAt}`);
     await disableScreensaver(tab.page);
-    await waitFor(tab.page, "brain=running,screen=title", 120_000);
+    await waitFor(tab.page, "brain=running,screen=play", 120_000);
   }
   await chooseFlies(many.page, 3);
   await chooseFlies(pair.page, 2);
@@ -366,7 +355,7 @@ try {
   const listing = await open();
   await listing.page.goto(`${url}?rooms=${roomsAt}`);
   await disableScreensaver(listing.page);
-  await fly(listing.page, "g.open('online')");
+  await homeTile(listing.page, "visit", "online");
   await waitFor(listing.page, `rooms~${multiCode}:Five flies:picnic:5:0`, 20_000);
   await listing.page.context().close();
 
@@ -430,8 +419,8 @@ try {
   step("a named, locked room made from the menus with the keys; another tab finds it in Online's list, is told a wrong password is wrong, and gets in with the right one; its link alone opens only its door");
   const maker = await open();
   await maker.page.goto(`${url}?rooms=${roomsAt}`);
-  await waitFor(maker.page, "brain=running,screen=title", 120_000);
-  await fly(maker.page, "g.open('online')");
+  await waitFor(maker.page, "brain=running,screen=play", 120_000);
+  await homeTile(maker.page, "visit", "online");
   // At home, New room comes first.
   await waitFor(maker.page, "screen=online,onlineView=rooms,focus=new");
   await keyTo(maker.page, "new", "ArrowDown");
@@ -449,8 +438,8 @@ try {
 
   const guest = await open();
   await guest.page.goto(`${url}?rooms=${roomsAt}`);
-  await waitFor(guest.page, "brain=running,screen=title", 120_000);
-  await fly(guest.page, "g.open('online')");
+  await waitFor(guest.page, "brain=running,screen=play", 120_000);
+  await homeTile(guest.page, "visit", "online");
   const listed = await waitFor(guest.page, `screen=online,rooms~${lockedCode}:Locked Lab:picnic:1:1`, 10_000);
   const unlisted = new URL(link).searchParams.get("table")!;
   assert.ok(listed.rooms.split(";").every((r) => !r.startsWith(unlisted)), "the first two tabs' unlisted table isn't listed");
@@ -477,14 +466,14 @@ try {
   const [one, two] = [await open(), await open()];
   for (const tab of [one, two]) await tab.page.goto(`${url}?rooms=${roomsAt}`);
   for (const tab of [one, two]) {
-    await waitFor(tab.page, "brain=running,screen=title", 120_000);
+    await waitFor(tab.page, "brain=running,screen=play", 120_000);
     await waitForGameTime(tab.page, 3);
     const home = await readState(tab.page);
     assert.deepEqual([home.table, home.visit], ["", "-1"], "at home, alone");
     assert.ok(!tab.sockets.some((u) => new URL(u).pathname === "/rooms"), "no line to a room");
   }
   for (const tab of [one, two]) {
-    await fly(tab.page, "g.open('online')");
+    await homeTile(tab.page, "visit", "online");
     await waitFor(tab.page, `screen=online,onlineView=rooms,rooms~^${EVERYONE}:Everyone:`, 10_000);
     assert.deepEqual((await fly(tab.page, "g.screens.online.menu.items.map((i) => i.id)") as string[]).slice(0, 2), ["new", "code"], "no Go home at home");
     await keyTo(tab.page, `room:${EVERYONE}`, "ArrowDown");
@@ -493,14 +482,14 @@ try {
   const sat = await Promise.all([one, two].map((tab) => waitFor(tab.page, "brain=running,online=joined,everyone=yes,roomName=Everyone,visit=0", 60_000)));
   for (const tab of [one, two]) {
     await tab.page.keyboard.press("Escape");
-    await waitFor(tab.page, "screen=title");
+    await waitFor(tab.page, "screen=home");
   }
   assert.deepEqual(sat.map((s) => s.starter), ["0", "0"], "nobody started it");
   assert.equal(await fly(one.page, "g.online.code"), EVERYONE);
   await seesFly(one.page, Number(sat[1].player));
   await seesFly(two.page, Number(sat[0].player));
   // Online says where it is, and lets it browse the rooms without leaving: Everyone's first, then each place's own.
-  await fly(one.page, "g.open('online')");
+  await homeTile(one.page, "visit", "online");
   await waitFor(one.page, "screen=online,onlineView=room");
   assert.deepEqual(await fly(one.page, "g.screens.online.menu.items.map((i) => i.id)"), ["share", "rooms", "home"]);
   await keyTo(one.page, "rooms", "ArrowDown");
@@ -512,13 +501,15 @@ try {
   await one.page.keyboard.press("Escape");
   await waitFor(one.page, "onlineView=room,online=joined");
   await one.page.keyboard.press("Escape");
-  await waitFor(one.page, "screen=title");
+  await waitFor(one.page, "screen=home");
 
-  step("the Place tool goes to another place, and to that place's own room, its home left as it was: the other tab no longer sees it, until it follows from the list");
+  step("Visit changes to another place's room and leaves home unchanged; the other tab can follow it");
+  await homeTile(one.page, "visit", "online");
+  await waitFor(one.page, "onlineView=room");
+  await keyTo(one.page, "rooms", "ArrowDown");
   await one.page.keyboard.press("Enter");
-  await waitFor(one.page, "screen=play");
-  await toTool(one.page, "place");
-  await fly(one.page, `g.hands.variants[g.hands.tool] = g.hands.current.variants.findIndex((v) => v.id === '${to}')`);
+  await waitFor(one.page, "onlineView=rooms");
+  await keyTo(one.page, `room:${lab}`, "ArrowDown");
   await one.page.keyboard.press("Enter");
   const inLab = await waitFor(one.page, `online=joined,everyone=yes,roomName=${toName},place=${to},moving=`, 240_000);
   assert.equal(await fly(one.page, "g.online.code"), lab);
@@ -531,10 +522,6 @@ try {
   await seesFly(two.page, Number(inLab.player), false, 10_000);
 
   step("going home from Online: alone again, carried home, and not sat with anyone again, this launch or the next, until it visits");
-  // Back to the menu, as Back does from play, and Online from there.
-  await fly(one.page, "g.back()");
-  await waitFor(one.page, "screen=title");
-  await fly(one.page, "g.open('online')");
   await waitFor(one.page, "screen=online,onlineView=room");
   await keyTo(one.page, "home", "ArrowDown");
   await one.page.keyboard.press("Enter");
@@ -543,11 +530,11 @@ try {
   assert.equal(await fly(one.page, "g.settings.visit"), -1, "kept for the next launch");
   await waitFor(one.page, "onlineView=rooms,focus=new");
   await waitFor(one.page, "place=picnic,moving=", 240_000);
-  await one.page.waitForTimeout(3000);
+  await waitForGameTime(one.page, 3);
   assert.equal((await readState(one.page)).table, "", "still alone");
   await one.page.reload();
   await gameUp(one.page);
-  await waitFor(one.page, "brain=running,screen=title", 120_000);
+  await waitFor(one.page, "brain=running,screen=play", 120_000);
   await waitForGameTime(one.page, 3);
   assert.deepEqual([(await readState(one.page)).table, (await readState(one.page)).place], ["", "picnic"], "home after a reload too");
   for (const tab of [one, two]) await tab.page.context().close();
@@ -561,10 +548,10 @@ try {
   });
   const cut = await open(undefined, 0);
   await cut.page.goto(`${url}?rooms=ws://127.0.0.1:${closed}/rooms`);
-  await waitFor(cut.page, "brain=running,screen=title", 120_000);
+  await waitFor(cut.page, "brain=running,screen=play", 120_000);
   await waitUntil(cut.page, "a try made and given up", (s) => cut.sockets.length > 0 && s.autoJoin === "waiting" && s.table === "", 20_000);
   assert.equal(await fly(cut.page, "g.tableEnded"), null, "nothing to say about it");
-  await fly(cut.page, "g.open('online')");
+  await homeTile(cut.page, "visit", "online");
   const quiet = await waitFor(cut.page, "screen=online,onlineView=rooms");
   assert.equal(quiet.note, "", "no note on Online either");
   await cut.page.context().close();
@@ -572,9 +559,7 @@ try {
   step("at home, nothing changes: no table, no line to a room, and the frame in its budget");
   const solo = await open();
   await solo.page.goto(url);
-  await waitFor(solo.page, "brain=running,screen=title", 120_000);
-  await solo.page.keyboard.press("Enter");
-  await waitFor(solo.page, "screen=play");
+  await waitFor(solo.page, "brain=running,screen=play", 120_000);
   const soloCost = await frameCost(solo.page, 3000);
   const s = await readState(solo.page);
   assert.equal(s.table, "", "not at a table");
@@ -601,11 +586,8 @@ try {
     const tab = await open(options);
     const page = tab.page;
     await page.goto(`${url}?table=${code}&rooms=${roomsAt}`);
-    await waitFor(page, "brain=running,screen=title,online=joined", 120_000);
+    await waitFor(page, "brain=running,screen=play,online=joined", 120_000);
     await waitUntil(page, `${MAX_FLIES - 1} other flies there`, (s) => othersOf(s).filter((o) => o.present && !o.resting).length === MAX_FLIES - 1, 15_000);
-    await page.keyboard.press("Enter");
-    await waitFor(page, "screen=play");
-    await toTool(page, "view");
     await waitFor(page, "view=follow");
     for (const [name, shape] of Object.entries(SHAPES).filter(([, shape]) => shape.coarse === coarse)) {
       await page.setViewportSize({ width: shape.width, height: shape.height });
@@ -617,8 +599,8 @@ try {
       const frame = frameFor(shape.width, shape.height, shape.safe, shape.coarse);
       await waitFor(page, `frame=${frame.width}x${frame.height}`, 5000);
       const line: string[] = [];
-      for (const [view, key] of [["follow", ""], ["close", "ArrowUp"]] as const) {
-        if (key) await page.keyboard.press(key);
+      for (const view of ["follow", "close"] as const) {
+        await framing(page, view);
         await waitFor(page, `view=${view}`, 3000);
         // The camera comes round to its new view.
         await waitForGameTime(page, 1.5);
@@ -633,8 +615,7 @@ try {
         assert.ok(cost.triangles < MAX_TRIANGLES, `${name}, ${view}: ${cost.triangles} triangles`);
       }
       console.log(`  ${name} (${frame.width}x${frame.height}): ${line.join("; ")}`);
-      await page.keyboard.press("ArrowDown");
-      await waitFor(page, "view=follow", 3000);
+
     }
     // Gives its seat back for the next.
     await fly(page, "g.leaveTable()");

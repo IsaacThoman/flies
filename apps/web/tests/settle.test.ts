@@ -9,8 +9,9 @@ import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../src/display.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
-import type { MenuScreen } from "../src/ui/screens/menu-screen.ts";
-import { settingsScreen } from "../src/ui/screens/menus.ts";
+import { Kit, UiLayer } from "@fly/ui";
+import { SettingsScreen } from "../src/ui/shell/settings.ts";
+import { blankCanvas } from "./canvas.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
 import { SETTLE, Settle } from "../src/ui/settle.ts";
 
@@ -20,24 +21,26 @@ function game() {
   const carried: string[] = [];
   let here = "picnic";
   let open = true;
-  let screen: MenuScreen | null = null;
   const choice = new Settle(
-    () => open && screen?.menu.focused?.id === "place",
+    () => open && screen.focusId === "place",
     () => {
       if (settings.place !== here) carried.push((here = settings.place));
     },
   );
   const shell = { settings, weatherOutside: false, shape: TV_FRAME, glyphs: "remote" as const, open: () => {}, back: () => (open = false), applySettings: () => choice.changed() };
-  screen = settingsScreen(shell as typeof shell & Shell);
+  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
+  const screen = new SettingsScreen(shell as typeof shell & Shell, new Kit(new UiLayer(make), make));
+  screen.layout(TV_FRAME);
+  screen.show();
+  screen.surface.showFocus(true);
   screen.enter();
   const press = (...buttons: RemoteButton[]) => buttons.forEach((b) => screen.press(b, false));
   /** Frames of the game, a sixtieth of a second each. */
   const wait = (seconds: number) => {
     for (let t = 0; t < seconds; t += 1 / 60) choice.update(1 / 60);
   };
-  // Down the Screensaver tab to Where it lives.
-  press("down", "down", "down");
-  assert.equal(screen.menu.focused?.id, "place");
+  screen.focusItem("place");
+  assert.equal(screen.focusId, "place");
   return { settings, carried, press, wait };
 }
 
