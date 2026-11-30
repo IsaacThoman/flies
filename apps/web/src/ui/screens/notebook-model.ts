@@ -26,8 +26,8 @@ export function notebookLayout(frame: Frame) {
   const portrait = safe.w < safe.h * 0.9;
   const margin = frame.coarse ? 8 : 28;
   const side = frame !== TV_FRAME && !portrait && safe.h >= 390 && safe.w >= 680;
-  const w = Math.max(1, Math.min(side ? 660 : 740, safe.w - (side ? 132 : 2 * margin)));
-  const wide = w >= 540;
+  const w = Math.max(1, side ? Math.min(660, Math.max(500, safe.w - 192)) : Math.min(740, safe.w - 2 * margin));
+  const wide = w >= 490;
   const header = safe.h < 365 ? 38 : 48;
   const h = Math.max(1, Math.min(portrait ? 520 : 408, safe.h - 2 * margin - header));
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);

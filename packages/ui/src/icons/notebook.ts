@@ -2,7 +2,7 @@ import { curvedSteps, fly, groom, perch, steps, wings } from "./activity.ts";
 import { arrow, star } from "./actions.ts";
 import { berry } from "./food.ts";
 import { leaf } from "./kit.ts";
-import { AQUA, BERRY, GOLDEN, HONEY, INK, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
+import { AQUA, BERRY, GOLDEN, HONEY, INK, LEAF, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
 import { fingertip } from "./ring.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
@@ -62,7 +62,15 @@ export const chapters = {
   "chapter-weather": partlySunny,
   "chapter-hand": fingertip,
   "chapter-together": twoFlies,
-  "chapter-places": postcard,
+  "chapter-places": (g: Ctx) => {
+    poly(g, SUGAR, [10, 29, 35, 21, 63, 31, 89, 22, 89, 72, 63, 81, 35, 72, 10, 81]);
+    poly(g, LEAF, [11, 57, 27, 50, 46, 64, 35, 72, 11, 80], 2);
+    line(g, SKY.edge, 2.5, [35, 22, 35, 72]);
+    line(g, SKY.edge, 2.5, [63, 32, 63, 80]);
+    line(g, AQUA.edge, 4, [18, 65, 36, 59, 53, 69, 75, 55]);
+    oval(g, BERRY, 75, 47, 8, 9);
+    gloss(g, 73, 44, 2.4, 1.6);
+  },
   "chapter-memories": wiring,
 } as const;
 

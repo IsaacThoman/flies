@@ -65,8 +65,9 @@ class Tab extends Widget {
     this.#glass.place(0, 0, w, h).radius = r;
     const icon = Math.min(38, w * 0.8, h * 0.72);
     this.#icon.place((w - icon) / 2, (h - icon) / 2 - SPACE.xs / 2, icon, icon);
-    const mark = Math.min(2 * SPACE.sm, w / 3);
-    this.#underline.place((w - mark) / 2, h - SPACE.xs - 2, mark, 2).radius = 1;
+    const mark = Math.min(this.#labelAbove ? 34 : 2 * SPACE.sm, w * (this.#labelAbove ? 0.58 : 1 / 3));
+    const thickness = this.#labelAbove ? 3 : 2;
+    this.#underline.place((w - mark) / 2, h - SPACE.xs - thickness, mark, thickness).radius = thickness / 2;
     this.#target.place(0, 0, w, h);
     this.#label.placeAt(w / 2, this.#labelAbove ? -32 : h + SPACE.sm);
   }
@@ -77,7 +78,7 @@ class Tab extends Widget {
   }
   #showLabel() {
     const pointed = this.focused || this.hovered;
-    if (this.#labelAbove) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.9 : 0.58;
+    if (this.#labelAbove) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.96 : 0.24;
     this.#label.show(this.enabled && pointed && (!this.#labelAbove || !this.#chosen));
   }
 }

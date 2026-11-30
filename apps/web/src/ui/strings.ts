@@ -98,6 +98,7 @@ export const STRINGS = {
     },
     /** The count in a spread's corner. */
     count: (seen: number, all: number) => `${seen}/${all}`,
+    total: (seen: number, all: number) => `${seen}/${all} seen`,
   },
   gallery: {
     buttons: "Buttons",

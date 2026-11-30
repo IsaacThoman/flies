@@ -149,7 +149,7 @@ export class NotebookScreen implements Screen {
     for (let i = 0; i < 3; i++) {
       const row = new ListRow(this.surface, `today:${i}`, { label: "", icon: "entry-unseen" }, this.#today);
       row.group = "daily";
-      row.glass.opacity = 0.6;
+      row.glass.opacity = 0.32;
       row.onActivate = () => this.#showEntry(this.#rows[i]?.entry);
       this.#daily.push(row);
     }
@@ -242,6 +242,7 @@ export class NotebookScreen implements Screen {
       if (widget?.focusable && this.surface.focus.items.includes(widget)) this.surface.focusOn(widget);
     }
     this.surface.point(point);
+    if (point.type === "up" && this.#host.shape.coarse) this.surface.point(LEAVE);
     this.#remember();
   }
 
@@ -393,7 +394,7 @@ export class NotebookScreen implements Screen {
       const picture = grant && this.#kept(entry.id);
       if (picture) row.photo = picture.card.image;
       return row;
-    }), WORDS.count(notebook.count, CATALOG.length));
+    }), WORDS.total(notebook.count, CATALOG.length));
     this.#book.grid.root.visible = this.#tab > 0;
     this.#book.grid.onPage = () => this.#loadPage();
   }
@@ -462,7 +463,7 @@ export class NotebookScreen implements Screen {
     this.#detailId = entry.id;
     const grant = this.#host.notebook.state.grants[entry.id];
     this.#detailKey = bookEntryState(this.#host.notebook, entry.id);
-    if (this.#layout.side) this.#sheet.motion().opacity.to(0.46);
+    if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
     this.#detail.show(grant ? {
       title: entry.name, icon: entryIcon(entry), stars: grant[4]?.[1],
       facts: [notebookDate(grant[0]), placeInfo(grant[2]).name, this.#host.notebookFlyName(grant[1])],
@@ -482,7 +483,7 @@ export class NotebookScreen implements Screen {
   #showStamp(stamp: Stamp) {
     this.#detailId = stamp.id;
     this.#detailKey = stamp.earned ? "earned" : "unearned";
-    if (this.#layout.side) this.#sheet.motion().opacity.to(0.46);
+    if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
     this.#detail.show({
       title: stamp.name, icon: stamp.icon, stamp: stamp.earned,
       note: stamp.rule,
