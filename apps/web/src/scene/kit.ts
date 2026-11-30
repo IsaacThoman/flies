@@ -24,7 +24,7 @@ import { snowDust } from "./snow.ts";
 import type { Weather } from "./weather.ts";
 
 /** The colours the coloured pieces come in: bright, middling and dark to a fly's eyes (packages/body/src/vision.ts, FLY_RGB), as blue, yellow and red are to ours. */
-export const KIT_COLOURS = { blue: "#3b86be", yellow: "#ffc55e", red: "#c8423b" } as const;
+export const KIT_COLOURS = { blue: "#438fe5", yellow: "#ffbd25", red: "#cc3c2c" } as const;
 
 /** What a piece is made of, per vertex: how rough it is, and how much it darkens when wet (0 glaze, 1 bark or biscuit). */
 type Surface = { rough: number; porous: number; pattern: number };
