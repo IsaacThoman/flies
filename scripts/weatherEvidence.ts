@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { startServer, openGame, stopServer, waitFor, waitForGameTime, readState } from "./play.ts";
 import type { Game } from "../apps/web/src/game.ts";
-import { choosePlace, disableScreensaver } from "../apps/web/e2e/settings.ts";
+import { disableScreensaver } from "../apps/web/e2e/settings.ts";
+import { travelToPlace } from "../apps/web/e2e/places.ts";
 import { framing, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { PLACES } from "../apps/web/src/places/catalog.ts";
 
@@ -23,7 +24,7 @@ try {
   const stats = [];
   for (const { id: place } of PLACES) {
     if (process.env.WEATHER_PLACES && !process.env.WEATHER_PLACES.split(",").includes(place)) continue;
-    await choosePlace(page, place);
+    await travelToPlace(page, place);
     await pickSlot(page, "sky");
     await pickWeather(page, "now");
     await framing(page, "table");

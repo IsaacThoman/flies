@@ -2,8 +2,8 @@
 
 [Documentation index](../README.md#documentation).
 
-Flies opens in Play as soon as the brain wakes. The fly lives alone in its
-home place until you take it to a shared room. After 20 minutes or more away,
+Flies opens in Play as soon as the brain wakes. The fly starts in its home place. Take it to other places in solo play or
+join a shared room. After 20 minutes or more away,
 a small welcome-back card shows a clock, the time away and any current need
 icons when you enter Play. It appears once for that absence and slides away
 by itself.
@@ -19,7 +19,7 @@ world. The fly keeps living behind them.
 | Your fly | [Fly book](#your-flies) |
 | Notebook | [Notebook](#notebook) |
 | Album | [Journal](#journal) |
-| Places | Coming soon. To pick a home place, use Settings → Screensaver → Where it lives. |
+| Places | [Postcards, travel and choosing a home](places.md) |
 | Lessons | Coming soon |
 | Visit | [Online](online.md#playing) where supported, or Coming soon |
 | Watch | The [screensaver](#screensaver-and-displays), at once |
@@ -312,10 +312,10 @@ After 30 seconds without input in Play or Home, the controls fade and the
 screensaver takes over. Change the wait with Settings → Screensaver →
 Starts after, from 15 seconds to five minutes, or choose Never. Deliberate
 mouse movement wakes the screensaver.
-The fly stays home, in the place it lives, unless Settings → Screensaver →
-Places tour is Each in turn: then, alone at home, the screensaver carries it on to
-the next place after 20 minutes watched in one, and play begins with it
-carried home ([The world](world.md)).
+In solo play, the screensaver stays in the current place by default. With
+Settings → Screensaver → Places tour set to Each in turn, it carries the fly
+to the next place after 20 minutes watched in one. Waking the screensaver
+returns the fly to its solo destination ([The world](world.md)).
 Its camera can take long slow shots of the
 fly from one angle after another instead (Calm), or change them more often
 (Lively), or keep the whole place in view with a slow drift (Whole place).
@@ -443,13 +443,13 @@ pointer, tap a tab or row control. Drag or scroll to see more rows.
 
 | Group | Rows |
 | --- | --- |
-| Screensaver | Starts after, Camera, Places tour, Real weather, Activity, Where it lives |
+| Screensaver | Starts after, Camera, Places tour, Real weather, Activity |
 | Display | Fly's eyes, Nervous system, Stats, Stats content, Corner size, Corner opacity, X-ray, Pixels, Vision detail, Frame stats |
 | Controls | Hints, Rumble |
 | About | About Flies, iCloud and transfer |
 
 Real weather appears where the host supplies outside weather. Places tour
-and Where it lives appear when there is more than one place. About Flies
+appears when there is more than one place. About Flies
 opens the app's credits and acknowledgements. iCloud and transfer opens
 the sync and transfer controls where available.
 

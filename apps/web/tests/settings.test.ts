@@ -316,7 +316,7 @@ test("Settings divides the saved choices across Screensaver, Display and Control
       assert.notEqual(screen.accessItems()[0].value, index);
     }
     assert.deepEqual(ids.sort(), Object.keys(DEFAULT_SETTINGS)
-      .filter((key) => !["visit", "flies", "restingFlies", "followedFly"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
+      .filter((key) => !["visit", "flies", "restingFlies", "followedFly", "place"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
     press(screen, "back");
     assert.deepEqual(shell.asked, ["open about", "back"]);
   }
@@ -347,7 +347,6 @@ test("every Settings choice round-trips through storage", () => {
 test("Settings reloads outside changes, and remote steps apply Activity, pixels and Rumble", () => {
   const shell = fakeShell();
   const screen = settingsScreen(shell);
-  shell.settings.place = "greenhouse";
   shell.settings.pixels = "chunky";
   screen.enter();
   const row = (id: string) => {
@@ -355,13 +354,14 @@ test("Settings reloads outside changes, and remote steps apply Activity, pixels 
     assert.ok(item?.options && typeof item.value === "number");
     return item.options[item.value];
   };
-  assert.equal(row("place"), "Greenhouse");
+  assert.ok(screen.accessItems().every(({ id }) => id !== "place"));
   assert.equal(row("pace"), "Lively");
   screen.focusItem("pace");
   press(screen, "right");
   assert.equal(shell.settings.pace, "natural");
   assert.equal(row("pace"), "Natural");
   screen.access("page", 1);
+  assert.equal(row("pixels"), "Chunky");
   screen.focusItem("pixels");
   press(screen, "right");
   assert.equal(shell.settings.pixels, "chunkier");

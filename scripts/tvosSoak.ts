@@ -11,7 +11,7 @@
 // fakes take the other seats. The count stays set after the soak.
 import { spawnSync } from "node:child_process";
 import { tableCode } from "@fly/net";
-import { PLACES } from "../apps/web/src/places/catalog.ts";
+import { POSTCARD_ORDER } from "../apps/web/src/ui/screens/places-model.ts";
 import { TIMES } from "../apps/web/src/scene/light.ts";
 import { TOOLS } from "../apps/web/src/tools/hands.ts";
 import { APP_ROOMS } from "../apps/web/src/online/invite.ts";
@@ -32,6 +32,9 @@ function pageSoakConfig(minutes: number, query: string) {
   return { script: "game.js", url: `http://fly.local/${query}`, logFile: true, stats: 5, drive };
 }
 
+const HOME_TILES = { fly: [0, 0], places: [3, 0], watch: [2, 1], settings: [3, 1] } as const;
+type SoakTile = keyof typeof HOME_TILES;
+
 const SKY = TOOLS.find((tool) => tool.id === "sky")!;
 
 function remoteDrive() {
@@ -41,21 +44,20 @@ function remoteDrive() {
   const phase = (name: string, ms: number) => { drive.push(["log", name], ["sleep", ms]); };
 
   // Home remembers the last tile and Settings reopens on its chosen tab.
-  let tile: "fly" | "settings" | "watch" = "fly";
+  let tile: SoakTile = "fly";
   let tab: "screensaver" | "display" = "screensaver";
   const home = () => {
     press("Escape");
     wait({ screen: "home" });
     // At the grid's vertical edge the arrow can reveal focus without moving it.
-    press(tile === "fly" ? "ArrowUp" : "ArrowDown");
+    press(HOME_TILES[tile][1] === 0 ? "ArrowUp" : "ArrowDown");
     wait({ screen: "home", focus: tile });
   };
-  const homeTile = (target: "settings" | "watch") => {
-    if (tile === "fly") {
-      press("ArrowDown");
-      wait({ focus: "lessons" });
-      press("ArrowRight", target === "settings" ? 3 : 2);
-    } else if (target !== tile) press(target === "settings" ? "ArrowRight" : "ArrowLeft");
+  const homeTile = (target: SoakTile) => {
+    const [x, y] = HOME_TILES[tile];
+    const [toX, toY] = HOME_TILES[target];
+    if (toY !== y) press(toY > y ? "ArrowDown" : "ArrowUp");
+    if (toX !== x) press(toX > x ? "ArrowRight" : "ArrowLeft", Math.abs(toX - x));
     wait({ screen: "home", focus: target });
     tile = target;
     press("Enter");
@@ -119,7 +121,7 @@ function remoteDrive() {
     wait({ screen: "play", wallpaper: "true" });
   };
   return {
-    drive, wait, press, phase, home, play, chooseFlies, openSettings, closeSettings,
+    drive, wait, press, phase, home, homeTile, play, chooseFlies, openSettings, closeSettings,
     openRing, pointRing, takeSlot, ballFromFood, feed, watch,
   };
 }
@@ -197,23 +199,30 @@ export function soakConfig(minutes = 30, flies?: number) {
   pointRing("ArrowUp", "build");
   pointRing("ArrowUp", "sky");
   takeSlot("sky", "sky");
-  for (const [index, place] of PLACES.entries()) {
-    if (PLACES.length > 1) {
-      d.openSettings("screensaver");
-      if (index === 0) {
-        press("ArrowDown", 3);
-        wait({ focus: "wallpaperPlaces" });
-        press("ArrowLeft");
-      }
-      // Where it lives is the final row, including on hosts with Real weather.
-      press("ArrowDown", 6);
-      wait({ focus: "place" });
-      if (index === 0) press("ArrowLeft", PLACES.length - 1);
-      else press("ArrowRight");
-      wait({ home: place.id });
-      d.closeSettings();
+  d.openSettings("screensaver");
+  press("ArrowDown", 3);
+  wait({ focus: "wallpaperPlaces" });
+  press("ArrowLeft");
+  d.closeSettings();
+
+  // Start at Picnic with every postcard unlocked. TV shows the six postcards in a 3×2 grid.
+  for (const [index, place] of POSTCARD_ORDER.entries()) {
+    if (index > 0) {
+      const previous = POSTCARD_ORDER[index - 1];
+      d.home();
+      d.homeTile("places");
+      wait({ screen: "places", placesFocus: `places:${previous.id}` });
+      if (index === 3) {
+        press("ArrowDown");
+        wait({ placesFocus: `places:${POSTCARD_ORDER[5].id}` });
+        press("ArrowLeft", 2);
+      } else press("ArrowRight");
+      wait({ placesFocus: `places:${place.id}` });
+      press("Enter");
+      wait({ placesDetail: place.id, placesFocus: "places:travel" });
+      press("Enter");
     }
-    wait({ place: place.id, moving: "" });
+    wait({ screen: "play", place: place.id, moving: "" });
 
     // Select steps the Sky's weather round, from wherever a launch left it: once round is every weather and Now.
     for (let weather = 1; weather <= SKY.second!.length; weather++) {
@@ -227,7 +236,7 @@ export function soakConfig(minutes = 30, flies?: number) {
     for (const time of ["noon", "night"]) {
       chooseLight(time);
       d.watch();
-      phase(`${place.id} ${time} wallpaper`, minutes * 60000 / (PLACES.length * 2));
+      phase(`${place.id} ${time} wallpaper`, minutes * 60000 / (POSTCARD_ORDER.length * 2));
       press("Enter");
       wait({ wallpaper: "false", slot: "sky", variant: time });
     }

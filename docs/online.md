@@ -23,7 +23,8 @@ together; the binary fly-state layout itself is unchanged.
 Open Home → Visit to reach Online.
 
 - **Home and visiting.** The fly lives at home: alone, in the place it
-  lives (Settings → Screensaver → Where it lives), where a launch finds it.
+  lives, where a launch finds it. In solo play, Home → Places → Make home
+  sets that place.
   Nothing joins a room by itself. Rooms are somewhere the player takes it.
   Choosing a room open to everyone (below) from Online's list, by its code
   or by its link starts a **visit** there. From then on, until Online → Go
@@ -45,8 +46,8 @@ Open Home → Visit to reach Online.
   visit, on one.
 - **Going somewhere else on a visit.** Choose another room open to
   everyone in Online, by its code or by its link. The visit moves to that
-  room's series. Settings → Screensaver → Where it lives changes the
-  place the fly returns to after the visit.
+  room's series. Online → Go home ends the visit. You can then change the
+  fly's home through Places.
 - **The rooms open to everyone** (`EVERYONE_ROOMS`, `SCENE_ROOMS`,
   `packages/net/src/protocol.ts`) come in series of up to 64 each.
   Everyone's are Everyone, Everyone 2, Everyone 3, …, with the codes

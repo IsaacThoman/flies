@@ -214,6 +214,8 @@ export class HomeScreen extends KitScreen {
         return "notebook";
       case "album":
         return "journal";
+      case "places":
+        return "places";
       case "settings":
         return "settings";
       case "visit":
@@ -237,9 +239,10 @@ export class HomeScreen extends KitScreen {
     g.snap(opening ? 0 : 1).to(opening ? 1 : 0, MOTION.grow, easeInOut);
   }
 
-  /** Grown: the screen takes over, and Home, glass and all, fades under it. */
+  /** Grown: the screen takes over, and Home, glass and all, fades under it. The album is opened by the game's one way into it. */
   #open(screen: ScreenId) {
     this.#opening = null;
-    this.shell.open(screen);
+    if (TILES[this.#from]?.id === "album" && this.shell.openAlbum) this.shell.openAlbum();
+    else this.shell.open(screen);
   }
 }

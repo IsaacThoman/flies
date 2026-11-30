@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { driveMs, soakConfig, tableSoakConfig } from "../../../scripts/tvosSoak.ts";
 import { NATIVE_MOST } from "../src/brain/create.ts";
-import { PLACES } from "../src/places/catalog.ts";
+import { POSTCARD_ORDER } from "../src/ui/screens/places-model.ts";
 import { TIMES } from "../src/scene/light.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 
@@ -11,7 +11,7 @@ test("the device soak visits every place, weather and daylight and divides wallp
   const logs = config.drive.filter((s) => s[0] === "log").map((s) => s[1]);
   // Once round the Sky's weathers (from wherever a launch left them), each at every time of day.
   const weathers = TOOLS.find((t) => t.id === "sky")!.second!.length;
-  for (const place of PLACES) for (let weather = 1; weather <= weathers; weather++) for (const time of TIMES) assert.ok(logs.includes(`${place.id} weather ${weather} ${time}`));
+  for (const place of POSTCARD_ORDER) for (let weather = 1; weather <= weathers; weather++) for (const time of TIMES) assert.ok(logs.includes(`${place.id} weather ${weather} ${time}`));
   let wallpaperMs = 0;
   config.drive.forEach((step, i) => {
     if (step[0] === "log" && step[1].endsWith(" wallpaper")) {
@@ -30,12 +30,17 @@ test("the device soak visits every place, weather and daylight and divides wallp
   assert.ok(waits.some((s) => s.slot === "camera" && s.tool === "photo" && s.ringOpen === "false"));
   assert.ok(waits.some((s) => s.view === "eyes"));
   assert.ok(waits.some((s) => s.view === "follow"));
-  assert.deepEqual(waits.filter((s) => "place" in s), PLACES.map(({ id }) => ({ place: id, moving: "" })));
-  assert.equal(waits.filter((s) => s.focus === "place").length, PLACES.length);
-  assert.equal(waits.filter((s) => s.screen === "play" && s.wallpaper === "true").length, PLACES.length * 2);
+  assert.deepEqual(waits.filter((s) => "place" in s), POSTCARD_ORDER.map(({ id }) => ({ screen: "play", place: id, moving: "" })));
+  assert.deepEqual(waits.filter((s) => s.screen === "places"), POSTCARD_ORDER.slice(0, -1).map(({ id }) => ({
+    screen: "places", placesFocus: `places:${id}`,
+  })));
+  assert.deepEqual(waits.filter((s) => s.placesFocus === "places:travel"), POSTCARD_ORDER.slice(1).map(({ id }) => ({
+    placesDetail: id, placesFocus: "places:travel",
+  })));
+  assert.equal(waits.filter((s) => s.screen === "play" && s.wallpaper === "true").length, POSTCARD_ORDER.length * 2);
   assert.ok(waits.some((s) => s.screen === "home" && s.focus === "watch"));
   assert.deepEqual(waits.at(-1), { variant: "clock" });
-  // The screensaver set to stay home once, so the long wallpaper phases never go round the places.
+  // Each wallpaper sample stays at its destination, even on a long run.
   assert.equal(waits.filter((s) => s.focus === "wallpaperPlaces").length, 1);
   assert.ok(waits.every((s) => !["pause", "title", "wallpaper", "picture"].includes(s.screen)));
   assert.throws(() => soakConfig(1));

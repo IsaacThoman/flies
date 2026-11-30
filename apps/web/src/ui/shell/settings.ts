@@ -84,7 +84,6 @@ export class SettingsScreen extends KitScreen {
         this.#choice("pace", [
           { value: "lively", label: values.lively }, { value: "natural", label: values.natural },
         ]),
-        ...(PLACES.length > 1 ? [this.#choice("place", PLACES.map((place) => ({ value: place.id, label: place.name })))] : []),
       ],
       display: [
         this.#choice("eyesInset", SHOWN),

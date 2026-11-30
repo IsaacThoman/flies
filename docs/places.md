@@ -1,14 +1,17 @@
 # Places
 
-In solo play the fly can live in more than one place, and the player can
-carry it between them with Settings → Screensaver → Where it lives.
-The place becomes home once the choice rests a second or the row is left.
-Settings → Screensaver → Places tour,
-Each in turn, moves it on after 20 minutes of screensaver, and home again
-when play begins ([The world](world.md)). It is the same fly with the same brain, running
-on: the world fades to black, the new place is built behind the veil, and the
-fly is set down where that place starts it. At a shared table, personal
-place changes and rotation are off; a player-created table shares the
+Open Home → Places to see the postcards. A locked envelope shows how many
+Notebook sightings it takes to open. Select an unlocked postcard to preview
+the destination. Travel takes the fly there and returns to Play. Make home
+sets the fly's home for future launches. To return there from another place,
+select Go home.
+
+Settings → Screensaver → Places tour → Each in turn moves the fly on after
+20 minutes of screensaver time, and waking it returns the fly to its solo
+destination ([The world](world.md)). It is the same fly with the same brain,
+running on. The world fades to black, the new place is built behind the
+veil, and the fly is set down where that place starts it. At a shared table,
+personal travel and rotation are off. A player-created table shares the
 place the starter chooses when making the room.
 
 A place is two things, kept apart on purpose:
@@ -227,7 +230,7 @@ crossings become smaller than a pixel, without extra meshes or draws.
   meant to be seen behind the fly, a clock included, should stand low.
 - **Bubbles and fireflies** are built for the picnic's open air and size; a
   place says whether it has them.
-- **The name in Where it lives** for it, what it is carried "to", and what the fly
+- **The name on the postcard** for it, what it is carried "to", and what the fly
   stands on there ("Whole sill"), are in `apps/web/src/places/catalog.ts`.
 
 ## What the player builds

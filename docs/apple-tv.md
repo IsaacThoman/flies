@@ -151,12 +151,13 @@ logs when the splash lifts (`drive: {"ready":"true"}`). The line's
 
 The single-player and table soak sequences in `scripts/tvosSoak.ts` drive the
 shell as a player would: the Ring for tools, Left and Right for kinds, Home's
-tiles for Settings and Watch. The solo sequence exercises feeding, ball throws,
-Vision detail at Low and High (Settings → Display), and each place (Settings →
-Screensaver → Where it lives) in every weather and light for five seconds. It
-expects the Sky's time of day to start on Now, and leaves it there. It then
-splits `--minutes` between midday and night screensavers. It restores Low
-vision detail and leaves the last place set as home. A historical 30-minute
+tiles for Settings, Places and Watch. The solo sequence exercises feeding, ball throws,
+Vision detail at Low and High (Settings → Display), and each place in every weather and light for five seconds. Before a solo
+soak, make Picnic table home and unlock every postcard in Places. The drive
+travels via those postcards and keeps Picnic table as home. It expects the
+Sky's time of day to start on Now and leaves it there. It splits
+`--minutes` between midday and night screensavers and restores Low vision
+detail. A historical 30-minute
 soak took about 55 minutes. The
 `--flies N` option sets the roster and waits for that many flies before
 the soak. At a table the fakes take the other seats. The count stays set

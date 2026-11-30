@@ -41,7 +41,7 @@ tests. No faults were removed from the denominator.
 | `apps/server/src/tables.ts` | 4/6 | 6/6 |
 | `apps/server/src/lock.ts` | 1/4 | 4/4 |
 | `apps/web/src/settings.ts` | 5/6 | 6/6 |
-| `apps/web/src/ui/settle.ts` | 0/5 | 5/5 |
+| Settings place selection (removed with Places) | 0/5 | 5/5 |
 | `apps/web/src/quality.ts` | 1/7 | 7/7 |
 | `packages/world/src/pantry.ts` | 1/6 | 6/6 |
 | `apps/web/src/scene/light.ts` | 1/6 | 6/6 |

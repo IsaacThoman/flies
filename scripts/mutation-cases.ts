@@ -65,17 +65,6 @@ export const campaigns: Campaign[] = [
     ],
   },
   {
-    file: "apps/web/src/ui/settle.ts",
-    tests: ["apps/web/tests/settle.test.ts"],
-    faults: [
-      ["settle-boundary", "this.#wait >= SETTLE", "this.#wait > SETTLE"],
-      ["settle-reset", "this.#wait = 0", "this.#wait = 0.5"],
-      ["settle-consume", "this.#wait = -1;", "this.#wait = 0;"],
-      ["settle-idle", "if (this.#wait < 0) return;", ""],
-      ["settle-immediate", "else this.#settle();", "else this.#wait = 0;"],
-    ],
-  },
-  {
     file: "apps/web/src/quality.ts",
     tests: ["apps/web/tests/quality.test.ts"],
     faults: [

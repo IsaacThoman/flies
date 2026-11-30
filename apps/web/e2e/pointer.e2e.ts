@@ -309,6 +309,9 @@ async function fingers() {
     await waitFor(page, "pixels=chunkier");
     await tapKit("pixels", 0);
     await waitFor(page, "pixels=classic");
+    await tapKit("back");
+    await waitFor(page, "screen=home");
+    await homeTile(page, "settings", "settings", tap);
     await tapKit("page:about");
     await waitFor(page, "tab=about");
     await tapKit("about");

@@ -1,6 +1,5 @@
 // Plays the game in a real (GPU-rendered, headless) Chromium with the real
-// brain: boots it, waits for the brain, walks the menus with the keys (stepping
-// through where the fly lives carries it only where the choice rests), feeds
+// brain: boots it, waits for the brain, walks the menus with the keys, feeds
 // the fly and checks its taste senses and feed command, throws the ball until the fly takes
 // off, turns the camera with a swipe while the View tool is in hand, checks
 // the wallpaper comes and goes with what it sees and its nervous
@@ -22,9 +21,10 @@ import type { ChildProcess } from "node:child_process";
 import { canvasPoint, gameUp, openGame, readState, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
 import { framing, homeTile, pickKind, pickSlot, pickWeather } from "./shell.ts";
+import { travelToPlace } from "./places.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
-import { choosePlace, settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
+import { settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
 import { watchSwoop } from "./swoop.ts";
 
 /** The frame's budget on the Apple TV. */
@@ -160,37 +160,18 @@ try {
   step("Back opens Home, and Settings groups are reachable by the remote");
   await homeTile(page, "settings", "settings");
   await waitFor(page, "stack=home>settings,tab=screensaver,atRoot=false");
-  await settingsRow(page, "screensaver", "place");
-  // Where it lives: stepped through, the fly is carried only to the place it rests on, then (leaving the row) at once back.
-  await page.evaluate(() => {
-    const game = (globalThis as unknown as { __fly: Game; __carried: string[] }).__fly;
-    const carried: string[] = ((globalThis as unknown as { __carried: string[] }).__carried = []);
-    const moveTo = game.moveTo.bind(game);
-    game.moveTo = (id, table) => {
-      carried.push(id);
-      moveTo(id, table);
-    };
-  });
-  const carried = () => page.evaluate(() => (globalThis as unknown as { __carried: string[] }).__carried);
-  // From the picnic, the next two places, a step at a time, quicker than it settles.
-  await press("ArrowRight", 2);
-  assert.deepEqual(await carried(), [], "nowhere on the way");
-  await waitFor(page, `place=${PLACES[2].id},moving=`, 30_000);
-  assert.deepEqual(await carried(), [PLACES[2].id], "once, to where it rested");
-  await press("ArrowLeft", 2);
-  await press("ArrowUp");
-  await waitFor(page, `place=${PLACES[0].id},moving=`, 30_000);
-  assert.deepEqual(await carried(), [PLACES[2].id, PLACES[0].id], "leaving the row settles it");
-  // Going round the places in the screensaver, chosen here, carries it nowhere now; then back to staying home.
+  // Choosing a screensaver tour leaves the fly where it is during Play.
+  const beforeTour = (await readState(page)).place;
   await settingsRow(page, "screensaver", "wallpaperPlaces");
   await press("ArrowRight");
   await waitForGameTime(page, 1.5);
-  assert.deepEqual(await carried(), [PLACES[2].id, PLACES[0].id]);
+  await waitFor(page, `place=${beforeTour},moving=`);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperPlaces), "turns");
   await press("ArrowLeft");
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperPlaces), "home");
   await settingsRow(page, "display", "eyesInset");
   await settingsRow(page, "display", "statsPanel");
+  await settingsRow(page, "display", "stats");
   await settingsRow(page, "controls", "rumble");
   await press("ArrowLeft");
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false);
@@ -429,18 +410,18 @@ try {
   await press("ArrowLeft");
   await waitFor(page, "wallpaper=false,statsPanel=hidden,slot=food,variant=laced", 3000);
 
-  step("carried to each place in turn from Settings, it lives there, and the frame keeps to its budget");
+  step("carried to each place in turn from Places, it lives there, and the frame keeps to its budget");
   // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
   // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
   await pixels("chunkier");
   for (const place of PLACES.slice(1)) {
-    await choosePlace(page, place.id);
+    await travelToPlace(page, place.id);
     const arrived = await readState(page);
     assert.equal(arrived.prints, "0", "its prints are left behind where it was");
     await waitWithin(page, "mode~standing|walking", 60);
     await waitForGameTime(page, 3);
   }
-  await choosePlace(page, PLACES[0].id);
+  await travelToPlace(page, PLACES[0].id);
   await pixels("classic");
 
   step("the weather outside: on Now it is what the Apple TV says, called Outside, and too old an answer goes back to the forecast");

@@ -7,19 +7,18 @@ Greenhouse, Restaurant and Kitchen counter (`apps/web/src/places/catalog.ts`). G
 a bench with pots, seed trays, fruit and a water saucer of plain water
 (`packages/world/src/greenhouse.ts`).
 
-The fly can live in more than one place (`docs/places.md`), and the one it
-lives in is its home: every launch finds it there, and play is there. At
-home, Settings → Screensaver → Where it lives carries it to another place
-and makes it home. The setting applies once the choice rests there a second
-or the row is left. To visit another place online, open Home → Visit and
-choose that place's room. Everyone rotates places by its clock, and rooms
-players create use the place chosen when they are made. [Online](online.md#playing)
+Home → Places shows the places the fly can live in (`docs/places.md`).
+Choose an unlocked postcard and select Travel to carry the fly there, or
+Make home to set where it starts next time. Go home takes it straight back to
+its home place. To visit another place online, open Home → Visit and choose
+that place's room. Everyone rotates places by its clock, and rooms players
+create use the place chosen when they are made. [Online](online.md#playing)
 
-Settings → Screensaver → Places tour chooses what the screensaver does: Home only
-(the default) keeps the fly at home; Each in turn, alone at home, carries it on to the
-next place after 20 minutes watched in one (`apps/web/src/places/tour.ts`),
-counting only screensaver time, and carries it home again as soon as play
-begins. A save from before the fly had a home lived each in turn, then the
+Settings → Screensaver → Places tour chooses what the screensaver does.
+Home only (the default) stays where the fly is. Each in turn carries it to
+the next place after 20 minutes watched in one (`apps/web/src/places/tour.ts`),
+counting only solo screensaver time. Waking it returns the fly to its solo
+destination. A save from before the fly had a home lived each in turn, then the
 default: it lives where it was last and keeps going round in the screensaver.
 It is the same fly, its brain running on; the world fades out, the place is
 built behind the veil, and it is set down there.

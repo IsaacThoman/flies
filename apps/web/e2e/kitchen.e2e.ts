@@ -9,7 +9,7 @@ import {
 } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { framing, pickKind, pickSlot } from "./shell.ts";
-import { choosePlace } from "./settings.ts";
+import { travelToPlace } from "./places.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 
 const { url, server } = await startServer();
@@ -18,7 +18,6 @@ try {
   const opened = await openGame({ url, steady: true });
   browser = opened.browser;
   const { page, errors } = opened;
-  await waitFor(page, "screen=play");
   await waitFor(page, "screen=play");
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter =
@@ -30,7 +29,7 @@ try {
       await waitForGameTime(page, 0.12);
     }
   };
-  await choosePlace(page, "kitchen");
+  await travelToPlace(page, "kitchen");
   const arrived = await waitFor(page, "place=kitchen,moving=");
   assert.equal(arrived.prints, "0");
   assert.equal(arrived.gl, "ok");
@@ -81,9 +80,9 @@ try {
   assert.ok(calls[Math.floor(calls.length / 2)] <= 35, JSON.stringify(calls));
   assert.deepEqual(errors, []);
   console.log(
-    `kitchen: carried with remote, all food tastable, ${calls.length} light/weather combinations, median ${calls[Math.floor(calls.length / 2)]} draws`,
+    `kitchen: traveled through Places, all food tastable, ${calls.length} light/weather combinations, median ${calls[Math.floor(calls.length / 2)]} draws`,
   );
-  await choosePlace(page, "picnic");
+  await travelToPlace(page, "picnic");
   await waitFor(page, "place=picnic,moving=");
 } finally {
   await browser?.close();

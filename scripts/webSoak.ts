@@ -18,7 +18,8 @@ import { PLACES } from "../apps/web/src/places/catalog.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
 import { TIMES } from "../apps/web/src/scene/light.ts";
 import { WEATHERS } from "@fly/world";
-import { choosePlace, settingsRow } from "../apps/web/e2e/settings.ts";
+import { settingsRow } from "../apps/web/e2e/settings.ts";
+import { travelToPlace } from "../apps/web/e2e/places.ts";
 import { clickKit, framing, homeTile, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { SLOTS } from "../apps/web/src/ui/shell/slots.ts";
 import { TOOLS } from "../apps/web/src/tools/hands.ts";
@@ -97,7 +98,7 @@ export class WorkerHeap {
 async function move(page: Page, place: PlaceId) {
   // Other pages' GPU load must not change the render target used for a place's baseline.
   await page.evaluate(() => globalThis.__fly.quality?.reset());
-  await choosePlace(page, place);
+  await travelToPlace(page, place);
 }
 
 async function visitKinds(page: Page, use: (tool: typeof TOOLS[number], kind: string) => Promise<void>) {
