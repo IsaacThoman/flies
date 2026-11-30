@@ -244,6 +244,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
       kind: "photo", key: "", label: "", at: 2, place: "picnic", picture,
     });
     assert.ok(print);
+    assert.ok(await journal.add({ kind: "groom", key: "groom", label: "Grooming", at: 1, place: "picnic", picture }));
     const album = new AlbumScreen(kit, {
       shape: frame, notebook, journal, glyphs: "remote", notebookAlbum: "fly",
       canSavePictures: true, canSharePictures: false, notebookFlyName: () => longestName, openPhotoMode: noop,
