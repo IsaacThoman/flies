@@ -38,7 +38,7 @@ export class CameraDirector {
    * `across` and `low`); playing, how much lower than the middle, and how
    * much wider the field of view (the tangent of half of it, over 1).
    */
-  readonly room = { across: -0.56, low: 0.1, lower: 0, wider: 1 };
+  readonly room = { across: -0.56, low: 0.1, lower: 0, wider: 1, offsetSettle: undefined as number | undefined };
   readonly #world: World;
   readonly #sight = new THREE.Vector3();
   readonly #direction = new THREE.Vector3();

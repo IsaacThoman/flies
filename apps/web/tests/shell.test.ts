@@ -7,14 +7,12 @@ import { TOOLS } from "../src/tools/hands.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
 import { BuildPalette } from "../src/ui/shell/build.ts";
-import { HomeScreen } from "../src/ui/shell/home.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
 import type { BadgeState } from "../src/ui/shell/hud.ts";
 import { Ring } from "../src/ui/shell/ring.ts";
 import { SLOTS, kindsOf, slotOf } from "../src/ui/shell/slots.ts";
-import { SoonScreen } from "../src/ui/shell/soon.ts";
-import { kitRig } from "./shell-rig.ts";
+import { homeRig, kitRig } from "./shell-rig.ts";
 import { blankCanvas, writtenOn } from "./canvas.ts";
 import { frames } from "./shapes.ts";
 
@@ -147,18 +145,22 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     const { kit, layer, step, tap } = kitRig();
     const calls: string[] = [];
     const shell = { openFlyBook() {}, canPlayOnline: id !== "visit" || target === "online", open: (id: string) => calls.push(id), watch: () => calls.push("watch"), back: () => calls.push("back") } as unknown as Shell;
-    const home = new HomeScreen(shell, kit, new SoonScreen(shell, kit));
+    const home = homeRig(shell, kit);
     home.layout(TV_FRAME);
     const glass = layer.quads.find((q) => q instanceof Glass && q.parent === home.surface.root);
     assert.ok(glass instanceof Glass);
     home.show();
     const tick = (count?: number) => step((dt) => home.update(dt), count);
     tick();
-    assert.deepEqual(home.surface.describe().map(({ id }) => id), Object.keys(targets));
+    assert.deepEqual(home.surface.describe().map(({ id }) => id), [...Object.keys(targets), "play"]);
+    const locked = home.tile("lessons").describe();
+    assert.equal(locked?.name, "Lessons");
+    assert.equal(locked?.description, "Locked");
+    assert.equal(locked?.value, "0 of 29 sightings");
     home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);
     if (id === "settings") {
-      const { x, y, w, h } = home.tile(id).root;
+      const { x, y, w, h } = home.tile(id).bounds({ x: 0, y: 0, w: 0, h: 0 });
       assert.equal(tap("home", x + w / 2, y + h / 2, (p) => home.point(p))?.id, id);
     } else home.surface.access({ id: id, action: "activate" });
     if (id === "watch") {
@@ -168,7 +170,7 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     tick(Math.floor(MOTION.grow * 60) - 1);
     assert.deepEqual(calls, []);
     assert.ok(glass.visible && glass.w > home.tile(id).root.w);
-    assert.ok(home.tile(id).root.opacity < 0.5);
+    assert.ok(home.tile(id).root.wOpacity < 0.5);
     const expanded = glass.w;
     tick(3);
     assert.deepEqual(calls, [target]);
@@ -186,20 +188,65 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
   }
 });
 
+test("Home keeps remote focus on a footer action and distinguishes world taps from the menu", () => {
+  const { kit, step, tap } = kitRig();
+  const calls: string[] = [];
+  const home = homeRig({ play: () => calls.push("play") } as unknown as Shell, kit);
+  home.layout(TV_FRAME);
+  home.show();
+  home.enter();
+  home.surface.showFocus(true);
+  step((dt) => home.update(dt));
+  home.press("right", false);
+  home.press("right", false);
+  home.press("right", false);
+  home.press("down", false);
+  assert.equal(home.focusedId, "settings");
+  home.press("down", false);
+  assert.equal(home.focusedId, "play");
+  home.press("select", false);
+  assert.deepEqual(calls, ["play"]);
+  const { x, y } = home.surface.widgets.get("home:desk")!.bounds({ x: 0, y: 0, w: 0, h: 0 });
+  tap("home", x + 8, y + 8, (point) => home.point(point));
+  assert.deepEqual(calls, ["play"]);
+  tap("home", x / 2, y + 30, (point) => home.point(point));
+  assert.deepEqual(calls, ["play", "play"]);
+});
+
+test("opening an older print or deleting the newest preserves Album's new state", () => {
+  const { kit } = kitRig();
+  const older = { id: "old", at: 100, place: "picnic", label: "Older", size: 12, w: 100, h: 100, key: "", kind: "photo" as const };
+  const latest = { ...older, id: "latest", at: 200, label: "Latest" };
+  const journal = { changes: 0, entries: [older, latest], picture: async () => null };
+  const home = homeRig({} as Shell, kit, journal);
+  home.layout(TV_FRAME);
+  home.show();
+  const ribbon = () => home.tile("album").describe()?.description;
+  assert.equal(ribbon(), "New");
+  home.markViewed("album", older.id);
+  assert.equal(ribbon(), "New");
+  home.markViewed("album");
+  assert.equal(ribbon(), undefined);
+  journal.entries.pop();
+  journal.changes++;
+  home.update(1 / 60);
+  assert.equal(ribbon(), undefined);
+});
+
 test("every Home tile is reachable by a pointer on TV, phone and tablet frames", () => {
-  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames()]) {
+  for (const [name, frame] of [["TV", TV_FRAME] as const, ["a short and narrow window", frameFor(390, 300)] as const, ...frames()]) {
     const { kit, layer, step } = kitRig(frame);
     const shell = {} as Shell;
-    const home = new HomeScreen(shell, kit, new SoonScreen(shell, kit));
+    const home = homeRig(shell, kit);
     home.layout(frame);
     home.show();
     step((dt) => home.update(dt));
     const safe = safeRect(frame);
-    for (const tile of home.tiles) {
-      const { x, y, w, h } = tile.root;
+    for (const widget of [...home.tiles, home.surface.widgets.get("play")!]) {
+      const { x, y, w, h } = widget.bounds({ x: 0, y: 0, w: 0, h: 0 });
       assert.ok(x >= safe.x && y >= safe.y && x + w <= safe.x + safe.w && y + h <= safe.y + safe.h, name);
-      assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, "home")?.hit.id, tile.id, name);
-      if (frame.coarse) assert.ok(w * frame.unit >= 44, `${name}: ${tile.id}`);
+      assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, "home")?.hit.id, widget.id, name);
+      if (frame.coarse) assert.ok(Math.min(w, h) * frame.unit >= 44, `${name}: ${widget.id}`);
     }
   }
 });
