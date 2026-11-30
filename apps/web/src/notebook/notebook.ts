@@ -402,18 +402,21 @@ function rank(text: string) {
   return Math.imul(h, 0x85ebca6b) >>> 0;
 }
 
-/** Short lists are intentional when fewer than three plausible unseen entries remain. A day's three come from different chapters where it can: three meals is one thing to do, not three. */
-export function pickSightings(doc: NotebookDocument, date: string, context: SightingContext): string[] {
-  const { place, period, company, building, meals } = context;
-  const key = `${doc.seed}/${date}/${place}/${period}/`;
-  const ranked = CATALOG.filter((entry) =>
-    entry.rarity !== "rare" && entry.daily !== false && !doc.grants[entry.id] &&
-    (!entry.places || entry.places.includes(place)) &&
+/** Whether the current place, time and tools give this moment a chance. */
+export function plausibleHere(entry: NotebookEntry, doc: NotebookDocument, { place, period, company, building, meals }: SightingContext) {
+  return (!entry.places || entry.places.includes(place)) &&
     (!entry.day || entry.day === period) &&
     (entry.chapter !== "Together" || company) &&
     (meals !== false || entry.chapter !== "Meals") &&
     (building !== false || entry.detector.kind !== "piece") &&
-    (!entry.needs || doc.unlocks.includes(entry.needs))
+    (!entry.needs || doc.unlocks.includes(entry.needs));
+}
+
+/** Short lists are intentional when fewer than three plausible unseen entries remain. A day's three come from different chapters where it can: three meals is one thing to do, not three. */
+export function pickSightings(doc: NotebookDocument, date: string, context: SightingContext): string[] {
+  const key = `${doc.seed}/${date}/${context.place}/${context.period}/`;
+  const ranked = CATALOG.filter((entry) =>
+    entry.rarity !== "rare" && entry.daily !== false && !doc.grants[entry.id] && plausibleHere(entry, doc, context)
   ).map((entry) => ({ entry, rank: rank(key + entry.id) })).sort((a, b) => a.rank - b.rank || compare(a.entry.id, b.entry.id)).map(({ entry }) => entry);
   const picked = new Set<NotebookEntry>();
   const chapters = new Set<string>();

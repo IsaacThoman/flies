@@ -393,6 +393,21 @@ export const STRINGS = {
     const days = Math.round(hours / 24);
     return `${days} ${days === 1 ? "day" : "days"}`;
   },
+  returning: {
+    away: (duration: string) => `${duration} away`,
+    slept: (seconds: number) => {
+      const minutes = Math.round(seconds / 60);
+      return minutes < 90 ? `Slept ${minutes} min` : `Slept ${Math.round(minutes / 60)} h`;
+    },
+    nights: "Slept each night",
+    hungry: "Got hungry",
+    thirsty: "Got thirsty",
+    inReach: "In reach",
+    almost: "Almost open",
+    tile: "tile",
+    dish: "dish",
+    onPiece: (name: string) => `On your ${name.toLowerCase()}`,
+  },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
     /** What assistive technology says of a lesson in Play. */

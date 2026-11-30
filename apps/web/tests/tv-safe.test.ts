@@ -6,6 +6,7 @@ import type { UiLayer } from "@fly/ui";
 import { PICNIC, World } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
 import { insetLayout } from "../src/eyes/inset.ts";
+import { newRecap } from "../src/fly-record.ts";
 import { Journal, SMALL, memoryShelf } from "../src/journal/store.ts";
 import { LESSON_SMELLS, LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
 import type { LessonRun } from "../src/lessons/run.ts";
@@ -33,6 +34,7 @@ import type { Shell } from "../src/ui/screens/types.ts";
 import { VisitScreen } from "../src/ui/screens/visit.ts";
 import { AboutScreen } from "../src/ui/shell/about.ts";
 import { BuildPalette } from "../src/ui/shell/build.ts";
+import { ReturnCard, returnStory } from "../src/ui/shell/return-card.ts";
 import { Ring } from "../src/ui/shell/ring.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import type { KitScreen } from "../src/ui/shell/screen.ts";
@@ -134,6 +136,20 @@ test("TV Home tiles and Soon keep their quads inside title safe", () => {
   const soon = new SoonScreen(shell, kit);
   soon.about("settings-about", "About");
   start(soon);
+});
+
+test("TV return card with sleep, an upcoming unlock and today's sightings stays inside title safe", () => {
+  const { kit, layer, settle } = rig();
+  const context = { place: "picnic", period: "day" } as const;
+  const at = new Date(2026, 10, 30, 12);
+  const date = "2026-11-30";
+  const notebook = new Notebook(null, "fly");
+  notebook.watchDay(date, context, at.getTime());
+  const card = new ReturnCard(kit, layer.legacy);
+  card.layout(hudLayout(frame));
+  card.show(returnStory({ ...newRecap(), seconds: 24 * 3600, slept: 11 * 3600 }, notebook.state, date, context));
+  assert.match(card.announcement, /Slept 11 h\. In reach\. Jam.*Today’s sightings/);
+  settle("Return", (dt) => card.update(dt, true));
 });
 
 test("TV Settings pages and About keep their quads inside title safe", () => {

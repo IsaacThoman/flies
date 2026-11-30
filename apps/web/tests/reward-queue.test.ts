@@ -129,3 +129,18 @@ test("a rare print keeps its own frame when other sightings share a stack", () =
   const rare = queue.next(2);
   assert.equal(rare?.kind === "print" && rare.sighting, "finger:board");
 });
+
+test("a repeat build print has its own lifetime and never takes a stamp", () => {
+  const queue = new RewardQueue();
+  const piece = queue.piece("ramp", 0);
+  queue.add(moment("climb", ["first"]), false, 0.5);
+  piece.image = null;
+  queue.picture("climb", null);
+  const sighting = queue.next(1);
+  assert.equal(sighting?.kind === "print" && sighting.stamp, "first");
+  assert.equal(queue.next(1.1), piece);
+  queue.piece("leaf", 2);
+  assert.equal(queue.next(2 + PICTURE_WAIT - 0.1), null);
+  assert.equal(queue.next(2 + FRESH + 1), null);
+  assert.equal(queue.pending, false);
+});

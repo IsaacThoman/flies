@@ -7,6 +7,7 @@
 
 import { Sparkle } from "@fly/ui";
 import type { IconId, Kit } from "@fly/ui";
+import type { PieceKind } from "@fly/world";
 import type { Frame } from "../display.ts";
 import type { Picture } from "../journal/capture.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
@@ -33,6 +34,7 @@ const PLACE_REVEALS = "flies.place-reveals";
 const NEWS = "flies.notebook-news";
 const PAD = 12;
 const SHORT_SCALE = 0.875;
+const PIECE_FADE = 0.35;
 // The caption remains over 14 CSS pixels on a touch display at the compact size.
 const COMPACT_SCALE = 0.6;
 
@@ -170,6 +172,26 @@ export class NotebookRewards {
     image.src = picture.url;
   }
 
+  /** A repeat build sighting is a print only, with no ink in the notebook. */
+  onPiece(piece: PieceKind, now: number) {
+    const item = this.#queue.piece(piece, now);
+    return (picture: Picture | null) => {
+      if (!picture || typeof Image === "undefined") {
+        item.image = null;
+        return;
+      }
+      const image = new Image();
+      image.onload = () => { item.image = image; };
+      image.onerror = () => { item.image = null; };
+      image.src = picture.url;
+    };
+  }
+
+  clearPiecePrints() {
+    this.#queue.clearPieces();
+    if (this.#active?.kind === "piece") this.#stop();
+  }
+
   /** The notebook is open: what it shows as new there is not played again in Play. */
   seen() {
     this.#queue.seen();
@@ -246,6 +268,20 @@ export class NotebookRewards {
     const [x, y] = this.#at(PRINT_W, PRINT_H, 0.5);
     print.place(x, y);
     print.size = this.#scale;
+    if (active.kind === "piece") {
+      const tilt = print.root.rotation;
+      print.update(dt);
+      if (print.elapsed >= print.stayEnd + PIECE_FADE) {
+        this.#stop();
+      } else if (print.elapsed >= print.stayEnd) {
+        // It lands in the same lane as a sighting, then fades in place because it goes in no book.
+        print.root.dx = print.root.dy = 0;
+        print.root.scale = print.size;
+        print.root.rotation = tilt;
+        print.root.opacity = 1 - (print.elapsed - print.stayEnd) / PIECE_FADE;
+      }
+      return;
+    }
     const stack = this.#stack!;
     this.#to.x = stack.x;
     this.#to.y = stack.y;
@@ -321,6 +357,15 @@ export class NotebookRewards {
     const fly = stage.fly;
     this.#from.x = fly.x;
     this.#from.y = fly.y;
+    if (item.kind === "piece") {
+      const { piece } = item;
+      const name = piece.startsWith("tile-") ? STRINGS.returning.tile
+        : piece.startsWith("dish-") ? STRINGS.returning.dish : WORDS.kit[piece];
+      this.#announcement = STRINGS.returning.onPiece(name);
+      print.onArrive = null;
+      print.play(this.#announcement, `piece-${piece}`, item.image ?? null, null, null, 0, this.#from, x, y);
+      return;
+    }
     if (item.kind === "stamp") {
       const stamp = this.#stamp(item.stamp);
       this.#announcement = `Stamp earned: ${stamp.name}`;
@@ -395,7 +440,7 @@ export class NotebookRewards {
       lane.block(r.x, r.y, r.width, r.height);
     }
     const right = fly.x < hud.cx;
-    let scale = this.#active ? this.#scale : item.kind === "print" && item.rare ? RARE_SCALE : 1;
+    let scale = this.#active ? this.#scale : item.kind === "print" && item.rare ? RARE_SCALE : item.kind === "piece" ? SHORT_SCALE : 1;
     if (scale === RARE_SCALE && !lane.place(w * scale, h * scale, right, false)) scale = 1;
     if (scale === 1 && !lane.place(w, h, right, false)) scale = SHORT_SCALE;
     if (scale === SHORT_SCALE && !lane.place(w * scale, h * scale, right, false)) {

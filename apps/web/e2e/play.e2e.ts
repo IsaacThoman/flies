@@ -411,10 +411,20 @@ try {
   // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
   // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
   await pixels("chunkier");
+  await page.evaluate(() => {
+    const browser = globalThis as unknown as { __fly: Game; __printsCleared?: { place: string; count: number } };
+    const game = browser.__fly;
+    const clear = game.prints.clear.bind(game.prints);
+    // The fly can already leave fresh footprints in the new place as the veil lifts.
+    game.prints.clear = () => {
+      clear();
+      browser.__printsCleared = { place: game.here, count: game.prints.prints.count(game.time) };
+    };
+  });
   for (const place of PLACES.slice(1)) {
     await travelToPlace(page, place.id);
-    const arrived = await readState(page);
-    assert.equal(arrived.prints, "0", "its prints are left behind where it was");
+    const cleared = await page.evaluate(() => (globalThis as unknown as { __printsCleared?: { place: string; count: number } }).__printsCleared);
+    assert.deepEqual(cleared, { place: place.id, count: 0 }, "its prints are left behind where it was");
     await waitWithin(page, "mode~standing|walking", 60);
     await waitForGameTime(page, 3);
   }

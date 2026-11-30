@@ -24,14 +24,12 @@ export const MOMENT_WAIT = 10;
 export const ARRIVAL_DELAY = 3;
 export const ARRIVAL_WAIT = 60;
 type Pending = {
-  moment: Moment;
-  at: number;
   place: string;
   due: number;
   until: number;
   target: Life | null;
-  onPicture?: (id: string, picture: Picture) => void;
-  onMissed?: () => void;
+  complete: (picture: Picture | null) => void;
+  preview?: true;
   held: HeldFrame | null;
   holds: number;
   best: number;
@@ -96,9 +94,19 @@ export class Photos {
   record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
     const arrival = moment.kind === "place";
     this.#pending.push({
-      moment, at, place, target, onPicture, onMissed,
+      place, target,
+      complete: (picture) => { void this.#keep({ ...moment, at, place }, picture, onPicture, onMissed); },
       due: time + (arrival ? ARRIVAL_DELAY : 0),
       until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
+      held: null, holds: 0, best: -Infinity, ready: false,
+    });
+  }
+
+  /** A short-lived print can use this frame without adding anything to the album. */
+  preview(time: number, place: string, target: Life, complete: (picture: Picture | null) => void) {
+    if (!this.#photographer || this.#photographer.busy) return complete(null);
+    this.#pending.push({
+      place, target, complete, preview: true, due: time, until: time + 0.15,
       held: null, holds: 0, best: -Infinity, ready: false,
     });
   }
@@ -119,7 +127,7 @@ export class Photos {
   }
 
   /** Before drawing the world, see whether it needs to be drawn without the pointer. */
-  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean) => Frame): Shot {
+  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean, preview?: boolean) => Frame): Shot {
     this.#shooting = null;
     const pending = this.#pending;
     if (!pending.length && !this.#own) return null;
@@ -138,7 +146,7 @@ export class Photos {
         return null;
       }
       if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
-      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
+      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false, p.preview);
       if (!score) continue;
       const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
       if (!rank) continue;
@@ -227,11 +235,7 @@ export class Photos {
     this.#pending.splice(this.#pending.indexOf(p), 1);
     const held = p.held!;
     p.held = null;
-    this.#photographer!.develop(held, (picture) => this.#keepMoment(p, picture));
-  }
-
-  #keepMoment(p: Pending, picture: Picture | null) {
-    void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, p.onPicture, p.onMissed);
+    this.#photographer!.develop(held, p.complete);
   }
 
   #expire(time: number) {
@@ -240,11 +244,11 @@ export class Photos {
       const p = pending[i];
       if (p.held || time <= p.until) continue;
       pending.splice(i, 1);
-      this.#keepMoment(p, null);
+      p.complete(null);
     }
   }
 
-  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: Pending["onPicture"], onMissed?: Pending["onMissed"]) {
+  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
     let kept: Entry | null | undefined;
     try {
       kept = await this.journal?.add({ ...what, picture });
