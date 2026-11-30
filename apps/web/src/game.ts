@@ -384,6 +384,7 @@ export class Game implements Shell {
   readonly #sugarBubble: IconBubble;
   readonly #sugarGlyph: Sprite;
   #sugarGlyphId: IconId | null = null;
+  #offerFrame: Frame | null = null;
   /** The fly's name, asked at its arrival (or once, for a fly met before names were asked). */
   readonly nameCard: NameCard;
   /** The brain on its way, at the bottom, while it is. */
@@ -1608,7 +1609,6 @@ export class Game implements Shell {
     this.hud.layout(this.#hudLayout, frame.design.width, frame.design.height, frame.safe);
     this.lessons.layout(frame, this.#hudLayout, pixels);
     this.ring.layout(frame.design.width, frame.design.height);
-    if (this.sugarOffer) this.#placeOffer();
     this.nameCard.layout(frame.design.width, frame.design.height, frame.safe);
     this.#waking.layout(this.#hudLayout.cx, this.#hudLayout.hand.y + this.#hudLayout.hand.h);
     this.buildPalette.layout(frame, this.devices.pointing);
@@ -3508,7 +3508,7 @@ export class Game implements Shell {
 
   /** Opens the Ring round the hand (or, for a pointer, over what's in hand), on the slot in hand. */
   #openRing(pointer: boolean) {
-    if (this.sugarOffer) this.#endArrival();
+    if (this.#arrival?.step === "wake" || this.#arrival?.step === "offer") this.#endArrival();
     const icons = this.#ringIcons;
     for (let i = 0; i < SLOTS.length; i++) {
       const held = this.#slotHeld[i];
@@ -3579,7 +3579,7 @@ export class Game implements Shell {
     if (!this.#firstMeal && latest !== this.#latestBefore && latest?.startsWith("meal:")) this.#firstMeal = latest;
     if (a.step === "offer" || a.step === "meal") {
       if (a.step === "offer" && a.inStep > OFFER_AFTER && !this.#loading && this.nav.current === "play"
-        && !this.sugarOffer && !this.ring.isOpen && !this.#building && !this.buildPalette.away.isOpen && !this.wallpaper) this.#offerSugar();
+        && !this.sugarOffer && !this.ring.surface.root.visible && !this.#building && !this.buildPalette.away.isOpen && !this.wallpaper) this.#offerSugar();
       // Its first meal, as the notebook saw it: a real bite, whenever the brain takes one (and, if it found food before it was offered any, the next).
       this.#eatingFor = this.#primary.life.eating ? this.#eatingFor + dt : this.#eatingFor;
       if (this.#firstMeal && this.#eatingFor > EATEN_BEFORE_PRINT) {
@@ -3665,32 +3665,39 @@ export class Game implements Shell {
     this.#holdKind(Math.max(0, sugar));
     this.hands.release();
     this.#letGo();
-    this.#placeOffer();
+    this.#offerFrame = null;
     const bubble = this.#sugarBubble;
     bubble.surface.root.visible = true;
+    this.hud.home.icon = "back";
     popIn(bubble.root, 0.6, MOTION.spring.response, MOTION.spring.damping);
   }
 
   #placeOffer() {
-    const { width, height } = this.shape.design;
-    const { top, right, bottom, left } = this.shape.safe;
+    const frame = this.shape;
+    const { width, height } = frame.design;
+    const { top, right, bottom, left } = frame.safe;
     const p = this.life.body.position;
     this.#onScreen(p.x, p.y + FLY_LENGTH / 4, p.z, this.#hintAt);
     const [x, y] = this.#hintAt;
     const radius = SIZE.bubble / 2;
     const aside = radius + SPACE.lg + pixelsLong(this.director.camera, this.#photoAt.set(p.x, p.y, p.z), FLY_LENGTH, height) / 2;
+    const bubble = this.#sugarBubble;
+    const currentGap = Math.max(Math.abs(bubble.root.x + radius - x), Math.abs(bubble.root.y + radius - y));
+    // Keep the target still while it has room, and under a finger already pressing it.
+    if (this.#offerFrame === frame && (currentGap >= aside - SPACE.sm || this.#grip?.kind === "screen")) return;
+    this.#offerFrame = frame;
     const reach = radius + SPACE.md;
     // Below the fly on an upright screen, toward the roomier side on a wide one. If an edge pushes it back, try the other sides.
-    const side = x > width / 2 ? -aside : aside;
-    const tries = height > width
-      ? [[x, y + aside], [x, y - aside], [x + side, y], [x - side, y]]
-      : [[x + side, y], [x - side, y], [x, y + aside], [x, y - aside]];
+    const tall = height > width;
+    const side = x > width / 2 ? -1 : 1;
     let bestX = x;
     let bestY = y;
     let bestGap = -1;
-    for (const [cx, cy] of tries) {
-      const keptX = Math.max(left + reach, Math.min(width - right - reach, cx));
-      const keptY = Math.max(top + reach, Math.min(height - bottom - reach, cy));
+    for (let i = 0; i < 4; i++) {
+      const vertical = i < 2 ? tall : !tall;
+      const delta = i % 2 === 0 ? aside : -aside;
+      const keptX = Math.max(left + reach, Math.min(width - right - reach, vertical ? x : x + side * delta));
+      const keptY = Math.max(top + reach, Math.min(height - bottom - reach, vertical ? y + delta : y));
       const gap = Math.max(Math.abs(keptX - x), Math.abs(keptY - y));
       if (gap > bestGap) {
         bestX = keptX;
@@ -3699,7 +3706,9 @@ export class Game implements Shell {
       }
       if (gap >= aside) break;
     }
-    this.#sugarBubble.place(bestX - radius, bestY - radius, SIZE.bubble, SIZE.bubble);
+    if (bubble.root.w === 0 || bestX - radius !== bubble.root.x || bestY - radius !== bubble.root.y) {
+      bubble.place(bestX - radius, bestY - radius, SIZE.bubble, SIZE.bubble);
+    }
   }
 
   #offerTaken() {
@@ -3718,6 +3727,7 @@ export class Game implements Shell {
     const offer = this.sugarOffer;
     if (!offer) return;
     offer.root.visible = false;
+    this.hud.home.icon = "home";
     // A button can dismiss the offer while a pointer is still down on it.
     this.#letGo();
   }
@@ -3869,11 +3879,23 @@ export class Game implements Shell {
     const hitOwner = owner === "fly-book" ? this.#flyBook?.hitOwner ?? owner : owner;
     const card = this.ui.hitAt(x * width, y * height, slop, hitOwner);
     if (card) return card.screen;
+    if (owner === "sugar-offer") {
+      const back = this.ui.hitAt(x * width, y * height, 0, "play")?.screen;
+      return back?.kind === KIT_HIT && back.id === "home" ? back : null;
+    }
     const hits = this.overlay.hits;
     if (hits.owner !== owner) return null;
     const hit = hits.at(x * width, y * height, slop);
     return hit?.kind === "panel" && this.nav.current === "play" ? null : hit;
   }
+
+  // A touchscreen has no Back key, so the offer borrows the HUD's navigation button.
+  readonly #offerPointer = {
+    point: (point: Point) => {
+      this.#sugarBubble.surface.point(point);
+      this.hud.surface.point(point);
+    },
+  };
 
   /** One gesture of a pointer, sent where it belongs: a menu, or play (controls.ts). */
   #gesture(g: Gesture) {
@@ -3892,9 +3914,8 @@ export class Game implements Shell {
       this.#screenGesture(g, this.nameCard);
       return;
     }
-    const offer = this.sugarOffer;
-    if (this.nav.current === "play" && offer) {
-      this.#screenGesture(g, offer);
+    if (this.nav.current === "play" && this.sugarOffer) {
+      this.#screenGesture(g, this.#offerPointer);
       return;
     }
     if (this.nav.current === "photo") {
@@ -4426,6 +4447,7 @@ export class Game implements Shell {
     const offer = this.#sugarBubble.surface;
     if (!playing) this.#closeOffer();
     if (offer.root.visible) {
+      this.#placeOffer();
       const glyph = this.settings.hints ? selectGlyph(this.devices.current) : null;
       if (glyph !== this.#sugarGlyphId) {
         this.#sugarGlyphId = glyph;
@@ -4535,7 +4557,7 @@ export class Game implements Shell {
       hud.hold(this.#kindItems, Math.max(0, held), changed);
       hud.showWeather(hands.current.id === "sky" ? weatherIcon(hands.weather) : null);
     }
-    hud.pointing(this.devices.pointing && !this.sugarOffer);
+    hud.pointing(this.devices.pointing);
     // Until the Ring has been opened once, the button that opens it, beside what's in hand.
     const glyphs = this.glyphs;
     hud.hint(this.#learned.ring || this.#arrival || this.time < this.#quietUntil || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");

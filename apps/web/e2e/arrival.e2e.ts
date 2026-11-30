@@ -224,7 +224,7 @@ async function run() {
       });
     }
 
-    await check("iPhone landscape ignores a tap on the fly during the sugar offer", contextFor({ url, arrival: true, device: "iPhone 15", landscape: true }), async (page) => {
+    await check("iPhone landscape ignores a tap on the fly during the sugar offer", contextFor({ url, arrival: true, device: "iPhone 15 landscape" }), async (page) => {
       const fingers = await Fingers.on(page);
       const at = new URL(url);
       at.searchParams.set("accessibility", "1");
@@ -232,7 +232,6 @@ async function run() {
       await waitFor(page, "screen=arrival,nameCard=open");
       await fingers.tap(await targetOf(page, "kit:name-keep"));
       const offered = await waitFor(page, "arrival=offer,offer=sugar,ringOpen=false,tool=feed,variant=sugar,hint=tap");
-      const sugar = await targetOf(page, "kit:drop-sugar");
       const mirror = page.getByRole("button", { name: "Drop sugar", exact: true });
       await mirror.waitFor({ state: "attached" });
       assert.equal(await mirror.count(), 1);
@@ -245,20 +244,32 @@ async function run() {
         [afterTap.offer, afterTap.ringOpen, afterTap.tool, afterTap.variant, afterTap.finger, afterTap.food],
         ["sugar", "false", "feed", "sugar", "away", offered.food],
       );
-      await fingers.tap(sugar);
+      await fingers.tap(await targetOf(page, "kit:drop-sugar"));
       await waitFor(page, `arrival=meal,offer=,ringOpen=false,food>${offered.food}`);
     });
 
-    await check("Back dismisses the offer and leaves sugar in hand", fresh, async (page) => {
-      await launch(page);
-      await waitFor(page, "screen=arrival,nameCard=open");
-      await enter(page);
-      const offered = await waitFor(page, "screen=play,offer=sugar,ringOpen=false");
-      await page.keyboard.press("Escape");
-      const dismissed = await waitFor(page, "screen=play,arrival=,offer=,ringOpen=false,tool=feed,variant=sugar");
-      assert.equal(dismissed.food, offered.food);
-      assert.equal((await learned(page)).arrival, true);
-    });
+    for (const touch of [false, true]) {
+      const options = touch ? contextFor({ url, arrival: true, device: "iPhone 15" }) : fresh;
+      await check(`${touch ? "Touch Back" : "Escape"} dismisses the offer and leaves sugar in hand`, options, async (page) => {
+        const fingers = touch ? await Fingers.on(page) : null;
+        await launch(page);
+        await waitFor(page, "screen=arrival,nameCard=open");
+        if (fingers) await fingers.tap(await targetOf(page, "kit:name-keep"));
+        else await enter(page);
+        const offered = await waitFor(page, "screen=play,offer=sugar,ringOpen=false");
+        if (fingers) {
+          const back = await page.evaluate((): Pt => {
+            const { hud, shape } = (globalThis as unknown as { __fly: Game }).__fly;
+            const { x, y, w, h } = hud.home.root;
+            return [(x + w / 2) / shape.design.width, (y + h / 2) / shape.design.height];
+          });
+          await fingers.tap(back);
+        } else await page.keyboard.press("Escape");
+        const dismissed = await waitFor(page, "screen=play,arrival=,offer=,ringOpen=false,tool=feed,variant=sugar");
+        assert.equal(dismissed.food, offered.food);
+        assert.equal((await learned(page)).arrival, true);
+      });
+    }
 
     const id = "a1234567";
     const name = suggestedName(id);
