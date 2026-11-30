@@ -230,9 +230,9 @@ export class BuildPalette {
       const spec = GROUPS[group];
       const count = GROUP_TOTALS[group] - this.#groupCounts[group];
       const sealed = this.#groupCounts[group] === 0;
-      const name = this.#shortTabs || (count > 0 && spec.id !== "blueprints") ? spec.short : WORDS[spec.id];
-      tab.label = count > 0 ? `${name} ${count}` : name;
-      tab.icon = count > 0 ? "lock" : undefined;
+      const name = this.#shortTabs || (sealed && spec.id === "walls") ? spec.short : WORDS[spec.id];
+      tab.label = sealed ? `${name} ${count}` : name;
+      tab.icon = sealed ? "lock" : undefined;
       tab.enabled = !sealed;
       tab.glass.jelly = group === selectedGroup && !this.#targetKind;
       tab.semantic!.selected = group === selectedGroup;

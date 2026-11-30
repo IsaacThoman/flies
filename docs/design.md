@@ -127,7 +127,8 @@ view, which can still be turned; leaving restores where it was.
 
 - **Palette**: one strip of piece pictures along the bottom, in groups
   (dishes and tiles, nature, walls and ramps, blueprints). Left and Right
-  pick a piece, and holding either button skips to the next group. Its glass ghost follows the hand on the grid and turns red
+  pick a piece. Holding either button skips to the next group. Its glass
+  ghost follows the hand on the grid and turns red
   where it can't go, with an icon beside it saying why (the fly, food, a
   slope, the edge, full).
 - Click sets it down. **Up** turns it an eighth. Click on a piece you've

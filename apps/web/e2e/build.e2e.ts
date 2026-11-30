@@ -163,11 +163,9 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
     await waitFor(page, "buildKind~^(?!crumb$),built=0");
   }
   await tap("group-dishes");
-  await waitFor(page, "buildKind=dish-blue");
-  for (const kind of ["tile-blue", "tile-yellow"]) {
-    await tap("palette-next");
-    await waitFor(page, `buildKind=${kind}`);
-  }
+  await waitFor(page, "buildKind=tile-blue");
+  await tap("palette-next");
+  await waitFor(page, "buildKind=tile-yellow");
   const item = (await readState(page)).buildItems.split(" ").indexOf("tile-yellow");
   if (!fingers) {
     const p = await canvasPoint(page, landing);
