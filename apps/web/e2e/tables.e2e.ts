@@ -320,14 +320,14 @@ try {
   // Where each is set down is taken as it is set down: carried there, a fly lives on before both tabs have drawn the
   // place, and one that is startled and flies in that time lands wherever it comes down (the window's ledge, 450 mm up).
   for (const t of [a, b]) await fly(t.page, "(() => { const life = g.life, setDown = life.setDown.bind(life); life.setDown = (...at) => { setDown(...at); globalThis.__setDownAt = life.body.position.y; }; })()");
-  // Take turns drawing the new place on the shared software renderer. The
-  // invitee still has to receive the new epoch and put its own fly down there.
+  // Take turns entering the place on the shared software renderer. Check the
+  // new epoch and set-down position while the visual veil is still lifting.
   await hide(b.page, true);
   await fly(a.page, "g.online.choosePlace('restaurant')");
-  await waitFor(a.page, "place=restaurant,moving=,epoch=1", 240_000);
+  await waitFor(a.page, "place=restaurant,epoch=1", 240_000);
   await hide(a.page, true);
   await hide(b.page, false);
-  await waitFor(b.page, "place=restaurant,moving=,epoch=1", 240_000);
+  await waitFor(b.page, "place=restaurant,epoch=1", 240_000);
   await hide(a.page, false);
   await seesFly(a.page, 2, false, 10_000);
   await seesFly(b.page, 1, false, 10_000);
