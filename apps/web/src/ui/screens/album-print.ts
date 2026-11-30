@@ -56,12 +56,13 @@ export class AlbumPrint extends Widget {
 
   protected override lift() {
     if (this.#large) this.root.motion().scale.to(1);
+    else if (this.focused) this.root.motion().scale.to(1.025);
     else super.lift();
   }
 
   protected layout(w: number, h: number) {
     this.ringRadius = this.#large ? 10 : 8;
-    this.ringInset = this.#large ? 5 : 0;
+    this.ringInset = this.#large ? 5 : 2;
     this.#shadow.place(-1, 2, w + 2, h + 2).radius = this.ringRadius;
     this.#target.place(0, 0, w, h);
     if (!this.#card || w <= 0 || h <= 0) return;

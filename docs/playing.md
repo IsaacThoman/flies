@@ -97,7 +97,7 @@ Down choose, Select carries it there), **View** (close up, follow, wide, the who
 through the fly's eyes, inside it, close up with the fly as glass, and
 [Why?](#why), its last few seconds played back; Up brings the camera in, Down
 takes it out) and **Photo** (a picture of the world as the camera shows it, for
-the fly's [journal](#journal): with it in hand your hand is off the table,
+the fly's [Album](#album): with it in hand your hand is off the table,
 swipes and drags turn the camera, Up and Down bring it in and out, and Select
 takes the picture; the screen flashes white after the picture has been taken,
 so the flash, the hints and everything else drawn over the world are never in

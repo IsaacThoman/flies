@@ -56,9 +56,9 @@ export class Dialog {
       paragraph(g, this.#text, w / 2, h / 2, w, { size: TYPE.body, align: "center", leading: LEADING, lines: 3 });
     }, this.#panel);
     this.#card.hittable = false;
-    this.action = new Button(this.#surface, "dialog-action", { icon: "chevron-right", primary: true }, this.#panel);
+    this.action = new Button(this.#surface, "dialog-action", { icon: "chevron-right", primary: true, labelSize: TYPE.label }, this.#panel);
     this.action.onActivate = () => this.close();
-    this.#cancel = new Button(this.#surface, "dialog-cancel", { icon: "close" }, this.#panel);
+    this.#cancel = new Button(this.#surface, "dialog-cancel", { icon: "close", labelSize: TYPE.label }, this.#panel);
     this.#cancel.onActivate = () => this.close();
     this.#cancel.root.visible = false;
     this.layout(layer.width, layer.height, NO_INSETS);

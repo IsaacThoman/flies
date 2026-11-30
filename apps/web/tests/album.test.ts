@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Card, Kit, SIZE, UiLayer } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import type { PhotoAssessment } from "../src/journal/framing.ts";
+import { Journal, SMALL, memoryShelf } from "../src/journal/store.ts";
 import type { Entry } from "../src/journal/store.ts";
 import { Notebook } from "../src/notebook/notebook.ts";
 import { adjacentPrint, albumEntries, albumLayout, attachChoices, printIcon, printLinks } from "../src/ui/screens/album-model.ts";
 import { safeRect } from "../src/ui/layout.ts";
+import { AlbumScreen } from "../src/ui/screens/album.ts";
+import { blankCanvas } from "./canvas.ts";
 
 const score = { stars: 2, inFrame: true, fill: 0.4, size: 1, facing: 0.2, visibility: 1, sharpness: 0.6 } as const;
 function print(id: string, at: number, key = "", assessment?: PhotoAssessment): Entry {
@@ -74,3 +78,59 @@ for (const [name, frame] of [
     assert.ok(pane.x + pane.w <= safe.x + safe.w && pane.y + pane.h <= safe.y + safe.h);
   });
 }
+
+test("a short landscape viewer keeps notebook links and removal apart, and a link swipe stays in the viewer", async () => {
+  const shape = frameFor(568, 320, { top: 0, right: 0, bottom: 21, left: 0 }, true);
+  const { width, height } = shape.design;
+  const make = (w: number, h: number) => ({ width: w, height: h, getContext: blankCanvas });
+  const layer = new UiLayer(make);
+  layer.resize(width, height, width, height);
+  const notebook = new Notebook(null, "fly");
+  const journal = await Journal.open(memoryShelf(), "fly", SMALL.budget, notebook);
+  const picture = { url: "data:image/jpeg;base64,/9j/", w: 160, h: 90 };
+  await journal.add({ ...print("old", 1), picture });
+  const photo = await journal.add({ ...print("new", 2, "", { score, matches: ["meal:sugar", "meal:honey"] }), picture });
+  assert.ok(photo);
+  for (const id of ["meal:sugar", "meal:honey"]) {
+    notebook.grant(id, 0, "fly", "picnic");
+    notebook.photograph(id, photo.id, score.stars);
+  }
+  const screen = new AlbumScreen(new Kit(layer, make), {
+    shape, notebook, journal, glyphs: null, notebookAlbum: "fly", canSavePictures: true, canSharePictures: false,
+    notebookFlyName: () => "Clover", openNotebookEntry: () => {}, attachPicture: async () => false, back: () => {},
+  });
+  screen.enter();
+  screen.start(photo.id);
+  const advance = () => {
+    for (let i = 0; i < 60; i++) {
+      screen.update(1 / 60);
+      layer.update(1 / 60);
+    }
+  };
+  advance();
+  const hit = (id: string) => {
+    for (const quad of layer.quads) {
+      if (quad.culled || (quad as Card).hits?.at(quad.w / 2, quad.h / 2)?.id !== id) continue;
+      const x = quad.wx + quad.wa * quad.w / 2;
+      const y = quad.wy + quad.wd * quad.h / 2;
+      const h = layer.hitAt(x, y, 0, "album");
+      if (h?.screen.id === id) return { ...h.screen };
+    }
+    assert.fail(`no target for ${id}`);
+  };
+  const first = hit("album:link:0");
+  const remove = hit("album:remove");
+  assert.ok(first.y + first.h <= remove.y, "the link stops above the action row");
+  const pager = hit("album:links");
+  assert.ok(pager.w >= SIZE.target && pager.h >= SIZE.target);
+
+  const x = first.x + first.w / 2;
+  const y = first.y + first.h / 2;
+  screen.point({ type: "down", x, y, dx: 0, dy: 0, tap: false, hit: first });
+  screen.point({ type: "drag", x: x - 55, y, dx: -55, dy: 0, tap: false, hit: first });
+  screen.point({ type: "up", x: x - 55, y, dx: -55, dy: 0, tap: false, hit: null });
+  advance();
+  assert.equal(hit("album:link:1").id, "album:link:1");
+  assert.ok(screen.showing(photo.id, "fly"));
+  assert.equal(layer.drawn, 0);
+});

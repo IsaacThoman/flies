@@ -1,6 +1,6 @@
 import {
   Button, COLOR, Dialog, Glass, Grid, Group, IconBubble, ListRow, MOTION, RADIUS,
-  SIZE, Scrim, StarRow, Surface, Tabs, Toast, TYPE, drawIcon, popIn, roundedRect, slideIn, write,
+  SIZE, Scrim, StarRow, Surface, Tabs, Toast, TYPE, drawIcon, popIn, roundedRect, slideIn, slideOut, write,
 } from "@fly/ui";
 import type { Card, HitMap, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
@@ -92,6 +92,7 @@ export class AlbumScreen implements Screen {
   #urlRequest = 0;
   #busy = false;
   #swiped = false;
+  #returning = 0;
   #viewerActions: Button[] = [];
 
   constructor(kit: Kit, host: AlbumHost) {
@@ -148,20 +149,21 @@ export class AlbumScreen implements Screen {
     this.#position = this.#card("position", this.#viewer, (g, w, h) =>
       write(g, this.#positionText, w / 2, h / 2, { size: TYPE.min, align: "center", ink: "soft", width: w }));
     this.#facts = this.#card("facts", this.#details, (g, w, h) => {
-      write(g, this.#heading, 0, 13, { size: TYPE.emphasis, width: w });
+      const tight = h === 45;
+      write(g, this.#heading, 0, tight ? 9 : 13, { size: TYPE.emphasis, width: w });
       const info = { size: TYPE.min, ink: "soft" as const, width: w };
-      if (h >= 60) {
-        write(g, this.#date, 0, 34, { ...info, width: w * 0.57 });
-        write(g, this.#flyName, w, 34, { ...info, width: w * 0.41, align: "right" });
-        write(g, this.#placeName, 0, 52, info);
+      if (tight || h >= 60) {
+        write(g, [this.#date, this.#flyName].filter(Boolean).join(" · "), 0, tight ? 24 : 34, info);
+        write(g, this.#placeName, 0, tight ? 37 : 52, info);
       } else write(g, [this.#date, this.#placeName, this.#flyName].filter(Boolean).join(" · "), 0, 36, info);
     });
     this.#quality = this.#card("score", this.#details, (g, w, h) => this.#drawScore(g, w, h));
     this.#stars = new StarRow(surface, "album:stars", {}, this.#details);
     this.#link = new Grid(surface, "album:links", {
-      count: 0, columns: 1, rows: 1, gap: 0, peek: false, dotsBelow: 0, showDots: false,
+      count: 0, columns: 1, rows: 1, gap: 0, peek: false, dotsBelow: 0, showDots: false, pagingTarget: SIZE.target,
       cell: (i, parent) => {
         const row = new Button(surface, `album:link:${i}`, { labelSize: TYPE.min }, parent);
+        row.icon = "home-notebook";
         row.glass.shadow = 0.25;
         row.onActivate = () => {
           const item = this.#links[i];
@@ -170,11 +172,11 @@ export class AlbumScreen implements Screen {
         return row;
       },
     }, this.#details);
-    this.#attach = new Button(surface, "album:attach", { label: WORDS.attach, icon: "home-notebook", primary: true, labelSize: TYPE.min, iconSize: 19 }, this.#viewer);
+    this.#attach = new Button(surface, "album:attach", { label: WORDS.attach, icon: "home-notebook", primary: true, labelSize: TYPE.min, iconSize: 16 }, this.#viewer);
     this.#attach.onActivate = () => this.#pick();
-    this.#save = new Button(surface, "album:save", { icon: "save", labelSize: TYPE.min, iconSize: 19 }, this.#viewer);
+    this.#save = new Button(surface, "album:save", { icon: "save", labelSize: TYPE.min, iconSize: 16 }, this.#viewer);
     this.#save.onActivate = () => this.#handOn();
-    this.#remove = new Button(surface, "album:remove", { label: WORDS.remove, icon: "bin", labelSize: TYPE.min, iconSize: 19 }, this.#viewer);
+    this.#remove = new Button(surface, "album:remove", { label: WORDS.remove, icon: "bin", labelSize: TYPE.min, iconSize: 16 }, this.#viewer);
     this.#remove.onActivate = () => this.#confirm();
 
     this.#pickerTitle = this.#card("pick", this.#picker, (g, w, h) =>
@@ -217,6 +219,7 @@ export class AlbumScreen implements Screen {
     if (!this.active) return;
     this.#surface.point(CANCEL);
     this.#surface.point(LEAVE);
+    this.#returning = 0;
     this.#surface.root.visible = false;
     this.#closePicker();
     this.#dialog.close();
@@ -253,6 +256,7 @@ export class AlbumScreen implements Screen {
   }
 
   press(button: RemoteButton, repeat: boolean) {
+    if (this.#returning > 0) return;
     if (this.#dialog.isOpen) {
       this.#dialog.press(button, repeat);
       return;
@@ -274,6 +278,7 @@ export class AlbumScreen implements Screen {
   }
 
   point(p: Point) {
+    if (this.#returning > 0) return;
     if (this.#dialog.isOpen) {
       this.#dialog.point(p);
       return;
@@ -300,25 +305,31 @@ export class AlbumScreen implements Screen {
 
   swipe(dx: number) {
     const step = dx > 0 ? 1 : -1;
-    if (this.#dialog.isOpen) return;
+    if (this.#returning > 0 || this.#dialog.isOpen) return;
     if (this.#picker.visible) this.#choiceGrid?.turn(step);
     else if (this.#viewer.visible) this.#step(step);
     else this.#grid?.turn(step);
   }
 
   back() {
+    if (this.#returning > 0) return;
     if (this.#dialog.isOpen) this.#dialog.close();
     else if (this.#picker.visible) this.#closePicker();
-    else if (this.#viewId && !this.#reference) {
-      this.#viewId = "";
-      this.#showGallery();
-      this.#loadPage();
-      this.#restoreGridFocus();
-    } else this.#host.back();
+    else if (this.#viewId && !this.#reference) this.#returnPrint();
+    else this.#host.back();
   }
 
   update(dt: number) {
     this.#refresh();
+    if (this.#returning > 0) {
+      this.#returning -= dt;
+      if (this.#returning <= 0) {
+        this.#viewId = "";
+        this.#showGallery();
+        this.#restoreGridFocus();
+        this.#surface.showFocus(!!this.#host.glyphs);
+      }
+    }
     this.#surface.update(dt);
     this.#dialog.update(dt);
     this.#toast.update(dt);
@@ -378,7 +389,9 @@ export class AlbumScreen implements Screen {
       this.#open(target);
       return;
     }
-    if (this.#entry) this.#showViewer();
+    if (this.#entry) {
+      if (this.#returning <= 0) this.#showViewer();
+    }
     else {
       this.#viewId = "";
       if (previous) this.#closePicker();
@@ -433,7 +446,15 @@ export class AlbumScreen implements Screen {
   #showGallery() {
     this.#clearUrl();
     this.#picture.show(undefined);
+    this.#returning = 0;
     this.#viewer.visible = false;
+    this.#viewer.opacity = this.#viewer.motion().opacity.snap(1).value;
+    const print = this.#picture.root;
+    const motion = print.motion();
+    print.dx = motion.dx.snap(0).value;
+    print.dy = motion.dy.snap(0).value;
+    print.scale = motion.scale.snap(1).value;
+    print.opacity = motion.opacity.snap(1).value;
     this.#gallery.visible = true;
     this.#empty.visible = !this.#entries.length;
   }
@@ -441,10 +462,53 @@ export class AlbumScreen implements Screen {
   #open(entry: Entry | undefined) {
     if (!entry) return;
     const opening = !this.#viewId;
+    const anchor = opening && this.#gallery.visible && this.#anchor(entry);
     this.#viewId = this.#focusId = entry.id;
     this.#showViewer();
     this.#surface.focusOn(this.#picture);
-    if (opening) popIn(this.#viewer, 0.94, MOTION.grow);
+    if (anchor) {
+      const print = this.#picture.root;
+      const dx = anchor.x - print.x - print.w / 2;
+      const dy = anchor.y - print.y - print.h / 2;
+      slideIn(print, dx, dy, MOTION.grow);
+      print.motion().scale.tune(MOTION.grow, 0.9).snap(Math.min(0.88, anchor.w / print.w)).to(1);
+      slideIn(this.#details, 0, 12, MOTION.grow);
+    } else if (opening) popIn(this.#viewer, 0.94, MOTION.grow);
+  }
+
+  #anchor(entry: Entry) {
+    const grid = this.#grid;
+    const index = this.#entries.indexOf(entry);
+    if (!grid || index < 0 || Math.floor(index / grid.perPage) !== grid.page) return null;
+    const cell = grid.cells[index]?.root;
+    if (!cell) return null;
+    let x = cell.w / 2;
+    let y = cell.h / 2;
+    // All the grid's groups translate, including the spring-driven page strip.
+    for (let quad: Quad | null = cell; quad && quad !== this.#sheet; quad = quad.parent) {
+      x += quad.x + quad.dx;
+      y += quad.y + quad.dy;
+    }
+    return { x, y, w: cell.w };
+  }
+
+  #returnPrint() {
+    const entry = this.#entry;
+    if (!entry) return;
+    this.#surface.point(LEAVE);
+    this.#surface.showFocus(false);
+    this.#gallery.visible = true;
+    this.#loadPage();
+    const anchor = this.#anchor(entry);
+    this.#returning = MOTION.rise;
+    const print = this.#picture.root;
+    if (anchor) {
+      const dx = anchor.x - print.x - print.w / 2;
+      const dy = anchor.y - print.y - print.h / 2;
+      slideOut(print, dx, dy, MOTION.rise);
+      print.motion().scale.tune(MOTION.rise, 0.9).to(Math.min(0.88, anchor.w / print.w));
+    }
+    this.#viewer.motion().opacity.tune(MOTION.fade).to(0);
   }
 
   #step(delta: number) {
@@ -488,7 +552,6 @@ export class AlbumScreen implements Screen {
     this.#links.forEach((link, i) => {
       const button = this.#link.cells[i] as Button;
       button.label = link.name;
-      button.icon = entryIcon(link);
     });
     const choices = this.#reference ? [] : attachChoices(entry, doc);
     this.#attach.root.visible = choices.length > 0;
@@ -528,7 +591,8 @@ export class AlbumScreen implements Screen {
     const split = portrait ? bodyW : Math.round(bodyW * (compact ? 0.48 : 0.54));
     const mx = portrait ? pad : pad + split + gapBetween;
     const mw = portrait ? bodyW : bodyW - split - gapBetween;
-    const factsHeight = compact || mw < 260 ? 62 : 48;
+    const tight = !portrait && h < 266;
+    const factsHeight = tight ? 45 : compact || mw < 260 ? 62 : 48;
     const bodyY = 58;
     const nav = SIZE.target;
     const footer = this.#viewerActions.length ? SIZE.target + 12 : 6;
@@ -536,22 +600,30 @@ export class AlbumScreen implements Screen {
     const aspect = entry.size && entry.h > 0 ? entry.w / entry.h : 16 / 10;
     const pW = Math.min(split, Math.max(1, pictureArea - 18) * aspect + 18);
     const pH = Math.min(pictureArea, (pW - 18) / aspect + 18);
-    this.#picture.place(pad + (split - pW) / 2, bodyY + (pictureArea - pH) / 2, pW, pH);
-    const navY = bodyY + pictureArea + 4;
+    const align = portrait ? (pictureArea - pH) / 2 : tight ? 0 : Math.min(14, (pictureArea - pH) / 2);
+    const pictureY = bodyY + align;
+    this.#picture.place(pad + (split - pW) / 2, pictureY, pW, pH);
+    const navY = (portrait ? bodyY + pictureArea : pictureY + pH) + 4;
     const mid = pad + split / 2;
     this.#previous.place(mid - 76, navY, nav, nav);
     this.#next.place(mid + 76 - nav, navY, nav, nav);
     this.#place(this.#position, mid - 38, navY, 76, nav);
-    const factsY = portrait ? navY + nav + 6 : bodyY;
+    const factsY = portrait ? navY + nav + 6 : tight ? 47 : bodyY;
     const scored = this.#quality.visible;
     this.#place(this.#facts, mx, factsY, mw, factsHeight);
-    this.#stars.place(mx, factsY + factsHeight, 86, 22);
-    this.#place(this.#quality, mx, factsY + factsHeight + 24, mw, 40);
+    this.#stars.place(tight ? w - 104 : mx, tight ? 17 : factsY + factsHeight, 86, 22);
+    const scoreY = factsY + factsHeight + (tight ? 0 : 24);
+    const scoreHeight = tight ? 30 : 40;
+    this.#place(this.#quality, mx, scoreY, mw, scoreHeight);
     const multi = this.#links.length > 1 ? 39 : 0;
-    this.#link.place(mx + multi, factsY + factsHeight + (scored ? 67 : 3), mw - 2 * multi, 40);
+    const linkY = scored ? scoreY + scoreHeight + 3 : factsY + factsHeight + 3;
+    this.#link.place(mx + multi, linkY, mw - 2 * multi, 42);
     if (this.#picker.visible) {
-      this.#place(this.#pickerTitle, mx + 8, factsY, mw - 16, 33);
-      this.#choiceGrid?.place(mx, factsY + 36, mw, Math.max(50, h - factsY - 74));
+      const choices = this.#choiceGrid;
+      const single = choices?.cells.length === 1;
+      const pickY = single && !portrait ? pictureY + Math.max(0, (pH - 88) / 2) : factsY;
+      this.#place(this.#pickerTitle, mx + 8, pickY, mw - 16, 33);
+      choices?.place(mx, pickY + 36, mw, single ? 56 : Math.max(50, h - pickY - 74));
     }
     const gap = 8;
     const actions = this.#viewerActions;
@@ -570,18 +642,20 @@ export class AlbumScreen implements Screen {
     if (!score) return;
     const values = [Number(score.inFrame), score.size, score.facing, score.visibility, score.sharpness];
     const column = w / values.length;
+    const d = h <= 30 ? 15 : 20;
+    const y = d + (h <= 30 ? 0 : 2);
     for (let i = 0; i < values.length; i++) {
       const cx = column * (i + 0.5);
       g.save();
-      g.translate(cx - 10, 0);
-      drawIcon(g, CRITERIA[i], 20);
+      g.translate(cx - d / 2, 0);
+      drawIcon(g, CRITERIA[i], d);
       g.restore();
       const bar = Math.min(32, column - 6);
-      roundedRect(g, cx - bar / 2, 22, bar, 3, 1.5);
+      roundedRect(g, cx - bar / 2, y, bar, 3, 1.5);
       g.fillStyle = COLOR.hairline;
       g.fill();
       if (values[i] > 0) {
-        roundedRect(g, cx - bar / 2, 22, bar * values[i], 3, 1.5);
+        roundedRect(g, cx - bar / 2, y, bar * values[i], 3, 1.5);
         g.fillStyle = COLOR.goldDeep;
         g.fill();
       }
@@ -596,7 +670,7 @@ export class AlbumScreen implements Screen {
     if (!choices.length) return;
     this.#picker.visible = true;
     this.#surface.focus.remove(this.#picture);
-    const rows = Math.max(1, Math.min(this.#layout.portrait ? 3 : 4, Math.floor((this.#layout.h - 164) / 52)));
+    const rows = Math.min(choices.length, Math.max(1, Math.min(this.#layout.portrait ? 3 : 4, Math.floor((this.#layout.h - 164) / 52))));
     this.#choiceGrid = new Grid(this.#surface, "album:choices", {
       count: choices.length, columns: 1, rows, gap: 4, peek: false, dotsBelow: 3, pagingAtFoot: true,
       cell: (i, parent) => {

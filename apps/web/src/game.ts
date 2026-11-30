@@ -233,9 +233,9 @@ export class Game implements Shell {
   readonly #notebookRewards = new NotebookRewards(this.#uiKit);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   #notebookScreen: NotebookScreen | null = null;
-  #notebookSwipe = 0;
-  #notebookSwipeY = 0;
-  #notebookSwiped = false;
+  #pageSwipe = 0;
+  #pageSwipeY = 0;
+  #pageSwiped = false;
   readonly #uiRenderer = new UiRenderer(this.ui, this.overlay.texture);
   readonly #composite = uiComposite() ?? null;
   /** Something that builds its own cards and moves them each frame, before the layer's update (the dev gallery). */
@@ -2711,15 +2711,15 @@ export class Game implements Shell {
     }
     const touchScreen = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "album" ? this.screens.album : null;
     if (touchScreen && remote.touch.touching) {
-      this.#notebookSwipe += remote.dx;
-      this.#notebookSwipeY += remote.dy;
-      if (!this.#notebookSwiped && Math.abs(this.#notebookSwipe) > 0.4 && Math.abs(this.#notebookSwipe) > Math.abs(this.#notebookSwipeY)) {
-        this.#notebookSwiped = true;
-        touchScreen.swipe(this.#notebookSwipe);
+      this.#pageSwipe += remote.dx;
+      this.#pageSwipeY += remote.dy;
+      if (!this.#pageSwiped && Math.abs(this.#pageSwipe) > 0.4 && Math.abs(this.#pageSwipe) > Math.abs(this.#pageSwipeY)) {
+        this.#pageSwiped = true;
+        touchScreen.swipe(this.#pageSwipe);
       }
     } else {
-      this.#notebookSwipe = this.#notebookSwipeY = 0;
-      this.#notebookSwiped = false;
+      this.#pageSwipe = this.#pageSwipeY = 0;
+      this.#pageSwiped = false;
     }
     const playing = this.nav.current === "play" && !this.wallpaper;
     if (keyboard && playing) {
