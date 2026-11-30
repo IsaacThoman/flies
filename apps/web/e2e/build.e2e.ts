@@ -146,7 +146,7 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   await tap("in-hand");
   await waitFor(page, "ringOpen=true");
   await tap("slot-build");
-  const state = await waitFor(page, "buildMode=on,ringOpen=false");
+  await waitFor(page, "buildMode=on,ringOpen=false");
   // Use the same surface and viewpoint on each device. Keep the real fly
   // clear of the two cells but in the work area that the camera maintains.
   await setDown(page, -8, -195, 0);
@@ -160,14 +160,16 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   const landing = await worldPoint(page, -40, -175);
   const destination = await worldPoint(page, -25, -175);
   for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);
-  const item = state.buildItems.split(" ").indexOf("tile-yellow");
-  assert.ok(item >= 0, state.buildItems);
   if (!fingers) {
     const p = await canvasPoint(page, landing);
     await page.mouse.move(p.x, p.y);
     await tap("turn");
     await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.turns === 1);
   }
+  // A sighting can add a group to the palette while the view settles.
+  const items = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.buildPalette.items);
+  const item = items.split(" ").indexOf("tile-yellow");
+  assert.ok(item >= 0, items);
   const tile = await targetOf(page, "kit:palette", item);
   await drag(tile, landing);
   await waitFor(page, "built=1");
