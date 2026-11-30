@@ -131,6 +131,10 @@ export class CameraDirector {
     this.#rig.turnBy(yaw, pitch);
   }
 
+  get zoomFraction() {
+    return this.#rig.zoomFraction;
+  }
+
   zoomBy(factor: number) {
     this.#rig.zoomBy(factor);
   }

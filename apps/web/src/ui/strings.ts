@@ -16,6 +16,17 @@ export const STRINGS = {
     watch: "Watch",
     settings: "Settings",
   },
+  photo: {
+    mode: "Photo mode",
+    shutter: "Take a photo",
+    near: "Zoom in",
+    far: "Zoom out",
+    openPrint: "Open print in Album",
+    fresh: "New",
+    added: "Added to notebook",
+    add: (name: string) => `Add to notebook: ${name}`,
+    addShort: (name: string) => `Add ${name}`,
+  },
   flyBook: {
     title: "Fly book",
     profile: "Profile",

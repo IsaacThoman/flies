@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { SLOTS } from "../src/ui/shell/slots.ts";
-import { pickKind, tapSlot } from "./shell.ts";
+import { pickCameraKind, tapSlot } from "./shell.ts";
 import { startServer as startRooms } from "../../server/src/server.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
@@ -170,6 +170,22 @@ try {
             }
           });
         }
+        if (slot.id === "camera") {
+          await waitFor(page, "screen=photo");
+          await shot("photo-gesture");
+          if (device === "remote") await page.keyboard.press("Enter");
+          else await press("kit:photo-shutter");
+          await waitFor(page, "photoReady=true,photoPrint~.");
+          await shot("photo-used");
+          if (device === "remote") await page.keyboard.press("Escape");
+          else await press("kit:photo-back");
+          await waitFor(page, "screen=play");
+          await pickCameraKind(page, "eyes");
+          await lesson("view");
+          await page.keyboard.press("ArrowDown");
+          await waitFor(page, "screen=play,view=follow");
+          continue;
+        }
         await shot(`${id}-gesture`);
         if (id === "build") {
           // The first Select has to land after the builder's camera and its preview are ready.
@@ -212,12 +228,6 @@ try {
           }
         }
         await lesson(id);
-        if (id === "photo") {
-          await pickKind(page, "eyes");
-          await lesson("view");
-          await page.keyboard.press("ArrowDown");
-          await waitFor(page, "view=follow,tool=photo");
-        }
         await shot(`${id}-used`);
       }
       // Exercise gestures before the brain arrives so a spontaneous takeoff
@@ -248,7 +258,7 @@ try {
         } finally { overlay.redraw = original; }
       });
       assert.equal(redrawProbe.distinctCallbacks, 1, "play reuses its draw callback on every frame");
-      for (const id of ["tools", "ring", "view", ...SLOTS.map(({ tools }) => tools[0])]) assert.equal(completed[id], true, `${device}: ${id}`);
+      for (const id of ["tools", "ring", ...SLOTS.map(({ tools }) => tools[0])]) assert.equal(completed[id], true, `${device}: ${id}`);
       // Switching hints off and on must not erase a player's history.
       await page.evaluate(() => {
         const game = (globalThis as unknown as { __fly: Game }).__fly;

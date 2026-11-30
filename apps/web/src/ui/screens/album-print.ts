@@ -6,21 +6,23 @@ import { printDate, printIcon, printSighting } from "./album-model.ts";
 export class AlbumPrint extends Widget {
   readonly #shadow: Scrim;
   readonly #target: Target;
-  readonly #large: boolean;
+  readonly #style: "thumbnail" | "detail" | "preview";
   #card: Card | null = null;
   #entry: Entry | undefined;
   #image: HTMLImageElement | null = null;
   #request = 0;
 
-  constructor(surface: Surface, id: string, parent: Quad, large = false) {
+  constructor(surface: Surface, id: string, parent: Quad, style: "thumbnail" | "detail" | "preview" = "thumbnail") {
     super(surface, id, parent);
-    this.#large = large;
+    this.#style = style;
     this.#shadow = this.layer.add(new Scrim(0.13, 0.27, 0.38, 0.19), this.root);
     this.#shadow.visible = false;
     this.#shadow.feather = 2;
     this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, id);
     this.#target.owner = surface.owner;
   }
+
+  get #detail() { return this.#style === "detail"; }
 
   get entry() { return this.#entry; }
 
@@ -55,14 +57,14 @@ export class AlbumPrint extends Widget {
   }
 
   protected override lift() {
-    if (this.#large) this.root.motion().scale.to(1);
+    if (this.#detail) this.root.motion().scale.to(1);
     else if (this.focused) this.root.motion().scale.to(1.025);
     else super.lift();
   }
 
   protected layout(w: number, h: number) {
-    this.ringRadius = this.#large ? 10 : 8;
-    this.ringInset = this.#large ? 5 : 2;
+    this.ringRadius = this.#detail ? 10 : 8;
+    this.ringInset = this.#detail ? 5 : 2;
     this.#shadow.place(-1, 2, w + 2, h + 2).radius = this.ringRadius;
     this.#target.place(0, 0, w, h);
     if (!this.#card || w <= 0 || h <= 0) return;
@@ -79,8 +81,8 @@ export class AlbumPrint extends Widget {
     roundedRect(g, 0, 0, w, h, this.ringRadius);
     g.fillStyle = paper;
     g.fill();
-    const rim = this.#large ? 9 : 6;
-    const caption = this.#large ? rim : 27;
+    const rim = this.#detail ? 9 : 6;
+    const caption = this.#detail ? rim : 27;
     const pw = Math.max(1, w - 2 * rim);
     const ph = Math.max(1, h - rim - caption);
     const bg = g.createLinearGradient(0, rim, 0, rim + ph);
@@ -91,7 +93,7 @@ export class AlbumPrint extends Widget {
     g.fill();
     if (this.#image) {
       const image = this.#image;
-      const scale = this.#large ? Math.min(pw / image.width, ph / image.height) : Math.max(pw / image.width, ph / image.height);
+      const scale = this.#style !== "thumbnail" ? Math.min(pw / image.width, ph / image.height) : Math.max(pw / image.width, ph / image.height);
       const iw = image.width * scale;
       const ih = image.height * scale;
       g.save();
@@ -99,14 +101,18 @@ export class AlbumPrint extends Widget {
       g.drawImage(image, rim + (pw - iw) / 2, rim + (ph - ih) / 2, iw, ih);
       g.restore();
     } else {
-      const d = Math.min(this.#large ? 84 : 40, pw * 0.55, ph * 0.66);
+      const d = Math.min(this.#detail ? 84 : 40, pw * 0.55, ph * 0.66);
       iconAt(g, printIcon(entry), d, (w - d) / 2, rim + (ph - d) / 2);
     }
-    if (this.#large) return;
+    if (this.#detail) return;
     const y = h - caption / 2;
     const stars = entry.assessment?.score.stars ?? 0;
     if (!stars) iconAt(g, printIcon(entry), 20, rim + 2, y - 10);
     for (let i = 0; i < stars; i++) iconAt(g, "star", 16, rim + 1 + 14 * i, y - 8);
+    if (this.#style === "preview") {
+      iconAt(g, "home-album", 19, w - rim - 20, y - 9);
+      return;
+    }
     const date = printDate(entry.at);
     write(g, date, w - rim - 3, y, { size: TYPE.min, align: "right", ink: "soft", width: w - 22 - Math.max(20, 14 * stars) });
     if (entry.kind !== "photo") {

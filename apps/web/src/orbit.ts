@@ -91,6 +91,11 @@ export class OrbitRig {
     return this.#goal.distance;
   }
 
+  /** Position of the zoom control across the orbit's multiplicative range. */
+  get zoomFraction() {
+    return Math.log(this.#farthest / this.#goal.distance) / Math.log(this.#farthest / NEAREST);
+  }
+
   /** A new place: as far out as it goes there, starting afresh. */
   useScene(scene: SceneCamera) {
     this.leaveBuild();

@@ -136,7 +136,7 @@ export class AlbumScreen implements Screen {
     this.#emptyText = this.#card("empty", this.#empty, (g, w, h) =>
       write(g, this.#emptyLabel, w / 2, h / 2, { size: TYPE.body, ink: "soft", align: "center", width: w }));
 
-    this.#picture = new AlbumPrint(surface, "album:print", this.#viewer, true);
+    this.#picture = new AlbumPrint(surface, "album:print", this.#viewer, "detail");
     this.#picture.arrow = (direction) => {
       if (direction !== "down") return false;
       const next = this.#link.cells.find((cell) => cell.focusable) ?? this.#viewerActions[0];

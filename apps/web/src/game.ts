@@ -46,7 +46,8 @@ import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
 import { Life, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
-import { photoSight, scoreFraming } from "./journal/framing.ts";
+import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
+import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
@@ -121,6 +122,8 @@ import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
 import { AlbumScreen } from "./ui/screens/album.ts";
 import { albumLayout } from "./ui/screens/album-model.ts";
+import { PhotoMode } from "./ui/screens/photo.ts";
+import { FRAMING_INTERVAL, framingHint } from "./ui/screens/photo-model.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
 import { PlayHud } from "./ui/shell/hud.ts";
@@ -156,7 +159,6 @@ const SWIPE_UP = DRAG_UP / 2;
  * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
  */
 const HUNGRY = 0.85;
-const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
 /** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
 const RING_ABOVE = 140;
 /** Away at least this long (ms), the fly is welcomed back. */
@@ -219,7 +221,7 @@ const isArrow = (button: RemoteButton) => button === "up" || button === "down" |
 
 /** How a tool is used on the table, by a pointer. */
 function toolUse(id: string): ToolUse {
-  return id === "feed" || id === "swoop" || id === "build" || id === "photo" ? "once" : id === "feather" || id === "blow" ? "hold" : id === "finger" ? "place" : "none";
+  return id === "feed" || id === "swoop" || id === "build" ? "once" : id === "feather" || id === "blow" ? "hold" : id === "finger" ? "place" : "none";
 }
 
 export class Game implements Shell {
@@ -258,6 +260,11 @@ export class Game implements Shell {
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   #notebookScreen: NotebookScreen | null = null;
   #placesScreen: PlacesScreen | null = null;
+  #photoMode: PhotoMode | null = null;
+  get photoMode() { return this.#photoMode; }
+  #photoHintAt = -Infinity;
+  #photoPreview: FramingPreview | null = null;
+  #foodOcclusion?: PhotoOcclusion;
   #pageSwipe = 0;
   #pageSwipeY = 0;
   #pageSwiped = false;
@@ -631,7 +638,7 @@ export class Game implements Shell {
     };
     this.ring = new Ring(this.uiKit);
     this.screens.home.paneOf = (id) => {
-      const screen = id === "play" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
+      const screen = id === "play" || id === "photo" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
       return screen instanceof KitScreen ? screen.pane : null;
     };
     this.ring.onTake = (slot) => this.#takeSlot(slot);
@@ -819,7 +826,7 @@ export class Game implements Shell {
       if (hit?.kind === KIT_HIT && hit.id) this.screens.online.typeNow(hit.id);
       return;
     }
-    if (hit?.kind !== MENU_HITS.row || current === "play") return;
+    if (hit?.kind !== MENU_HITS.row || current === "play" || current === "photo") return;
     const id = hit.id ?? "";
     if (current === "sync" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
       this.syncAction(id);
@@ -1305,8 +1312,7 @@ export class Game implements Shell {
     const p = this.#player;
     const playing = this.nav.current === "play" && !this.wallpaper;
     p.away = typeof document !== "undefined" && document.hidden;
-    // Holding the camera, the hand is off the table, for the others too.
-    p.handsOut = playing && this.hands.current.id !== "photo";
+    p.handsOut = playing;
     p.playing = playing && (performance.now() - Math.max(this.remote.lastInputAt, this.devices.at)) / 1000 < QUIET_AFTER;
     p.holding = playing && (this.remote.held.has("select") || (this.#controls.holding && this.#aim.onWorld));
     this.#copyEye();
@@ -1354,6 +1360,7 @@ export class Game implements Shell {
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
     this.#placesScreen?.layout(frame);
+    this.#photoMode?.layout(frame);
     this.#frameRoom();
     this.overlay.dirty = true;
   }
@@ -1538,6 +1545,7 @@ export class Game implements Shell {
     this.notebook = this.#progress.notebook(id);
     this.#notebookRewards.watch(this.notebook);
     this.photos = this.#photosFor(id);
+    if (this.nav.stack.includes("photo")) this.#photoMode?.watch(this.photos, this.notebook);
     this.#journalSeen = -1;
   }
 
@@ -2167,9 +2175,29 @@ export class Game implements Shell {
       this.#flyBook?.close();
       this.#bookTyped = false;
     }
-    if (this.#flyBook) this.ui.legacy.visible = current !== "fly-book";
+    this.ui.legacy.visible = current !== "fly-book" && current !== "photo";
     if (current !== "online" && current !== "fly-book" && !this.#transferPanel) this.typing?.end();
     if (current !== "album") this.screens.album.leave();
+    if (current === "photo") {
+      this.#photoMode ??= new PhotoMode(this.uiKit, {
+        back: () => this.back(),
+        snap: () => this.#snap(),
+        zoom: (direction) => this.#zoomCamera(direction < 0 ? 1 / NOTCH_ZOOM : NOTCH_ZOOM),
+        album: (id) => this.openAlbum(id),
+        refused: () => this.#refuse(),
+        changed: () => this.menuChanged(),
+      });
+      this.#foodOcclusion ??= this.handsView.photoOcclusion();
+      this.#photoMode.watch(this.photos, this.notebook);
+      this.#photoMode.layout(this.shape);
+      this.#photoMode.enter(this.devices.pointing);
+      this.#photoHintAt = -Infinity;
+      this.#aim.active = false;
+    } else if (this.#photoMode?.surface.root.visible) {
+      this.photos.cancelSnap();
+      this.#photoMode.leave();
+    }
+    if (!this.nav.stack.includes("photo")) this.#photoMode?.watch(null, null);
     for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== current) screen.hide();
     if (current === "places") {
       this.#placesScreen ??= new PlacesScreen(this.uiKit, this, loadPostcard);
@@ -2187,7 +2215,7 @@ export class Game implements Shell {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
       }
-      if (current !== "play" && current !== "fly-book" && current !== "places") {
+      if (current !== "play" && current !== "photo" && current !== "fly-book" && current !== "places") {
         const screen = this.screens[current];
         if (screen instanceof KitScreen) {
           if (screen === this.screens.home) this.screens.home.labelAll(this.devices.current === "touch");
@@ -2308,7 +2336,7 @@ export class Game implements Shell {
       for (const c of this.#roster) this.#tallies.get(c.life)?.update(c.life, at, dt);
       if (this.remembered.due(dt)) this.#keepFlies();
       this.#watchNotebook(dt, at);
-      this.photos.update(dt);
+      this.photos.update();
       for (let i = this.#finishingPhotos.length - 1; i >= 0; i--) {
         if (!this.#finishingPhotos[i].finish()) this.#finishingPhotos.splice(i, 1);
       }
@@ -2363,8 +2391,7 @@ export class Game implements Shell {
     }
     this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
     if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
-    // With the camera in hand, the hand is off the table.
-    this.handsView.opacity += ((this.nav.current === "play" && !this.wallpaper && this.hands.current.id !== "photo" ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
+    this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
     this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt, life.body.position);
     this.#buildAim = playing ? this.#pointBuild() : null;
     this.kit.update(this.builder, this.#buildAim, this.hands.variant.id === "remove", this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
@@ -2389,7 +2416,6 @@ export class Game implements Shell {
     this.#interface(dt);
     this.#drawBook(dt);
     this.cards?.update(dt, this.time);
-    this.ui.update(dt);
 
     // With the graphics context lost there is nothing to draw into: the fly lives on, unseen, until it is back.
     if (!this.glLost) {
@@ -2397,16 +2423,22 @@ export class Game implements Shell {
       // A picture is of the world alone: the hand's ring is left out of the frame it is taken from.
       const shot = living && this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
-      stage.render(director.camera, dt);
+      const camera = director.camera;
+      stage.render(camera, dt);
       if (shot) {
-        const assessment = shot === "own" ? this.#assessPhoto() : undefined;
+        // Score the world pass's projection before the eyes or UI draw.
+        const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
         this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        if (shot === "own" && this.nav.current === "photo") {
+          this.#photoMode?.flash();
+          this.haptics.feel("shutter");
+        }
       }
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
       const showEyes = this.#showEyes();
       const showWhy = this.#showWhy();
       // Either fills the middle of the screen: the corner pictures make way.
-      const full = showEyes || showWhy;
+      const full = showEyes || showWhy || this.nav.current === "photo";
       const screen = this.#loading ? "loading" : this.nav.current;
       const settings = this.settings;
       const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
@@ -2432,6 +2464,7 @@ export class Game implements Shell {
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
       this.why.update(dt, showWhy);
       if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      this.ui.update(dt);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
       stage.renderer.render(this.overlay.scene, this.overlay.camera);
@@ -2810,7 +2843,7 @@ export class Game implements Shell {
     const { remote, devices } = this;
     const { pointers, keyboard, pads } = this.#inputs;
     const nowMs = performance.now();
-    pads?.poll(dt, nowMs, this.nav.current !== "play" || this.#loading);
+    pads?.poll(dt, nowMs, (this.nav.current !== "play" && this.nav.current !== "photo") || this.#loading);
     // A press, a finger on the remote, a tap or a click, a key, a pad, a mouse moved as if meant: not a nudge of the desk.
     const pressed = remote.presses.length > 0 || remote.touch.touching || devices.at > this.#seenInput;
     this.#seenInput = devices.at;
@@ -2835,8 +2868,9 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home") && !this.ring.isOpen && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
+    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.ring.isOpen && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       // Not while a finger or a button is still down on something, however still.
+      if (current === "photo") this.back();
       this.#startWallpaper();
     }
     this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
@@ -2868,6 +2902,8 @@ export class Game implements Shell {
       if (screen === "play") {
         if (this.ring.isOpen) this.ring.press(press.button as KitButton, press.repeat);
         else this.#playPress(press.button, press.repeat);
+      } else if (screen === "photo") {
+        this.#photoMode?.press(press.button, press.repeat);
       } else if (press.button === "playPause" && !press.repeat) {
         // Play/Pause plays, or carries on, from anywhere outside Play, as on any TV.
         this.play();
@@ -2900,13 +2936,14 @@ export class Game implements Shell {
         else this.#home();
       }
     }
-    if (playing && (remote.dx !== 0 || remote.dy !== 0)) {
+    const photo = this.nav.current === "photo";
+    if ((playing || photo) && (remote.dx !== 0 || remote.dy !== 0)) {
       // The Ring open, a swipe or the stick points at a slot. A way of looking in hand, the hand has nothing to do, so a swipe turns the camera, as a drag does.
       if (this.ring.isOpen) this.ring.aim(remote.dx, remote.dy);
-      else if (this.hands.current.id === "view" || this.hands.current.id === "photo") this.#turnCamera(-remote.dx * SWIPE_ROUND, -remote.dy * SWIPE_UP);
+      else if (photo || this.hands.current.id === "view") this.#turnCamera(-remote.dx * SWIPE_ROUND, -remote.dy * SWIPE_UP);
       else this.#movePointer(remote.dx, remote.dy);
     }
-    if (playing) this.#steer(dt);
+    if (playing || photo) this.#steer(dt);
     if (pointers) {
       for (const g of pointers.gestures) this.#gesture(g);
       this.#followAim();
@@ -2991,7 +3028,7 @@ export class Game implements Shell {
   /** Which of the slot's kinds is in hand, or -1. */
   get #heldKind(): number {
     const hands = this.hands;
-    return this.#kinds.findIndex((k) => k.tool === hands.tool && k.variant === hands.variants[k.tool]);
+    return this.#kinds.findIndex((k) => k.tool === hands.tool && (k.photo ? this.#cameraFraming() : k.variant === hands.variants[k.tool]));
   }
 
   /** Takes a slot of the Ring into the hand (the Ring, or a number key), with the kind it last held. */
@@ -3013,27 +3050,30 @@ export class Game implements Shell {
     if (!kind) return;
     const hands = this.hands;
     const id = TOOLS[kind.tool].id;
-    if (hands.variants[kind.tool] !== kind.variant && hands.fixed.has(id)) {
+    if (!kind.photo && hands.variants[kind.tool] !== kind.variant && hands.fixed.has(id)) {
       this.#refuse();
       return;
     }
     // Into Build, the camera eases up to a builder's view; out of it, back where it was.
     const building = hands.current.id === "build";
     hands.chooseTool(kind.tool);
-    // A camera, after looking through its eyes or inside it: back to the camera's own framing.
-    if (id === "photo" && !(FRAMINGS as readonly string[]).includes(hands.view)) {
-      hands.chooseView("follow");
-      this.#syncCamera();
-    }
     if (!building && id === "build") this.director.enterBuild();
     else if (building && id !== "build") this.director.leaveBuild();
     this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
-    if (hands.variants[kind.tool] !== kind.variant) {
+    if (kind.photo) {
+      if (!this.#cameraFraming()) hands.chooseView("follow");
+      this.ring.close();
+      this.open("photo");
+    } else if (hands.variants[kind.tool] !== kind.variant) {
       hands.variants[kind.tool] = kind.variant;
       hands.events.variantChanged = true;
       this.#variantChanged();
     } else if (id === "view") this.#syncCamera();
     this.#shown = -2;
+  }
+
+  #cameraFraming() {
+    return (VIEWS as readonly string[]).includes(this.hands.view);
   }
 
   /** The kind before or after the one in hand, round and round. */
@@ -3060,8 +3100,6 @@ export class Game implements Shell {
     const hands = this.hands;
     const at = (FRAMINGS as readonly string[]).indexOf(hands.view);
     const view = at < 0 ? "follow" : FRAMINGS[(at + 1) % FRAMINGS.length];
-    // Looking through its eyes (or inside it, or back), the camera slot goes back to taking pictures.
-    if (hands.current.id === "view") hands.chooseTool(PHOTO_TOOL);
     hands.chooseView(view);
     this.#shelf.view = { kind: view, at: Date.now() };
     saveShelf(this.#shelf);
@@ -3111,10 +3149,6 @@ export class Game implements Shell {
       this.#build();
       return;
     }
-    if (hands.current.id === "photo") {
-      this.#snap();
-      return;
-    }
     if (hands.current.id === "finger") {
       this.finger.use();
       this.#learn("finger");
@@ -3131,21 +3165,23 @@ export class Game implements Shell {
       this.#refuse();
       return;
     }
-    this.#learn("photo");
-    this.haptics.feel("shutter");
   }
 
-  #assessPhoto() {
-    const { life, director, stage } = this;
-    const camera = director.camera;
+  #scorePhoto(camera: THREE.Camera) {
+    const { life, stage } = this;
     const v = life.body.velocity;
     const carrySpeed = this.finger.carries(life.body) ? this.finger.speed : 0;
     const speed = Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
-    const score = scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil);
+    return scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil, this.#foodOcclusion);
+  }
+
+  #assessPhoto(camera: THREE.Camera) {
+    const { life } = this;
+    const score = this.#scorePhoto(camera);
     const witness = this.#witnesses.get(life);
     let matches: string[] = [];
     if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
-      const visible = photoSight(camera, life.world);
+      const visible = photoSight(camera, life.world, this.#foodOcclusion);
       matches = witness.photoMatches(this.#notebookFrame, (position, peer) => {
         const p = peer ? this.others.companyPosition(this.#otherLocals.findIndex((c) => c.life === peer)) : position;
         return !!p && visible({ x: p.x, y: p.y + FLY_LENGTH * 0.3, z: p.z });
@@ -3173,7 +3209,7 @@ export class Game implements Shell {
     const owner = this.#loading ? "loading" : this.ring.isOpen && this.nav.current === "play" ? "ring" : this.nav.current;
     const { width, height } = this.shape.design;
     // Play targets already take a finger; padding them steals taps on the nearby world.
-    const slop = this.nav.current === "play" ? 0 : touchSlop(this.shape);
+    const slop = this.nav.current === "play" || this.nav.current === "photo" ? 0 : touchSlop(this.shape);
     // Cards are over the legacy overlay: a screen's own cards first, mapped through where they are now.
     const hitOwner = owner === "fly-book" ? this.#flyBook?.hitOwner ?? owner : owner;
     const card = this.ui.hitAt(x * width, y * height, slop, hitOwner);
@@ -3196,6 +3232,13 @@ export class Game implements Shell {
       if (g.type === "up" || g.type === "cancel") this.#letGo();
       return;
     }
+    if (this.nav.current === "photo") {
+      if (g.type === "down" && g.button === 2) {
+        this.back();
+        this.#grip = { kind: "spent" };
+      } else this.#controls.gesture(g, this.#target, this.devices.current === "mouse");
+      return;
+    }
     if (this.nav.current !== "play" || this.ring.isOpen) {
       this.#aim.active = false;
       const current = this.nav.current;
@@ -3208,13 +3251,17 @@ export class Game implements Shell {
   /** What the pointer's gestures act on in play. */
   #playTarget(): PlayTarget {
     return {
-      tool: () => toolUse(this.hands.current.id),
+      tool: () => this.nav.current === "photo" ? "once" : toolUse(this.hands.current.id),
       hudAt: (x, y) => this.#hitAt(x, y),
-      aim: (x, y, follow) => this.#aimAt(x, y, follow),
+      aim: (x, y, follow) => this.nav.current === "photo" || this.#aimAt(x, y, follow),
       unaim: () => {
         this.#aim.active = false;
       },
       use: () => {
+        if (this.nav.current === "photo") {
+          this.#photoMode?.snap();
+          return;
+        }
         this.#useTool();
         if (this.hands.events.dropped) this.#learn("feed");
         if (this.hands.events.swooped) this.#learn("swoop");
@@ -3229,7 +3276,8 @@ export class Game implements Shell {
         p.tap = tap;
         p.dx = p.dy = 0;
         p.hit = hit;
-        this.hud.surface.point(p);
+        if (this.nav.current === "photo") this.#photoMode?.point(p);
+        else this.hud.surface.point(p);
       },
       // What's in hand takes a swipe along it, through its kinds.
       swipes: (hit) => hit.kind === KIT_HIT && hit.id === this.hud.inHand.id,
@@ -3417,7 +3465,8 @@ export class Game implements Shell {
     if (this.devices.current === "mouse" && !this.#loading) {
       if (this.wallpaper) cursor = "none";
       else if (this.#controls.turning) cursor = "grabbing";
-      else if (this.nav.current === "play") cursor = !this.#aim.active || this.hands.current.id === "photo" ? "pointer" : this.#aim.onWorld ? "none" : "grab";
+      else if (this.nav.current === "photo") cursor = "pointer";
+      else if (this.nav.current === "play") cursor = !this.#aim.active ? "pointer" : this.#aim.onWorld ? "none" : "grab";
     }
     if (cursor === this.#cursor || !this.canvas.style) return;
     this.#cursor = cursor;
@@ -3427,7 +3476,6 @@ export class Game implements Shell {
   /** The remote in Play (docs/design.md, "Controls in Play"). */
   #playPress(button: RemoteButton, repeat: boolean) {
     const hands = this.hands;
-    const photo = hands.current.id === "photo";
     switch (button) {
       case "left":
       case "right":
@@ -3435,9 +3483,7 @@ export class Game implements Shell {
         break;
       case "up":
       case "down":
-        // Framing a photo, Up brings the camera in and Down takes it out, held or pressed.
-        if (photo) this.#zoomCamera(button === "up" ? 1 / NOTCH_ZOOM : NOTCH_ZOOM);
-        else if (repeat) break;
+        if (repeat) break;
         else if (button === "up") this.#openRing(false);
         else this.#nextFraming();
         break;
@@ -3448,6 +3494,7 @@ export class Game implements Shell {
         if (repeat) break;
         // The Sky's click steps the weather (Left and Right have the times of day); a way of looking has nothing to use.
         if (hands.current.id === "sky") this.#stepWeather();
+        else if (hands.current.id === "view" && this.#cameraFraming()) this.open("photo");
         else if (hands.current.id !== "view") {
           this.#useTool();
           if (hands.events.dropped) this.#learn("feed");
@@ -3550,7 +3597,7 @@ export class Game implements Shell {
       overlay.redraw(dt, current, this.#drawPlay);
       return;
     }
-    if (current === "fly-book") return;
+    if (current === "fly-book" || current === "photo") return;
     const screen = current === "notebook" ? this.#notebookScreen : current === "places" ? this.#placesScreen : this.screens[current];
     if (!screen) return;
     if (screen.update(dt)) overlay.dirty = true;
@@ -3578,6 +3625,7 @@ export class Game implements Shell {
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;
     if (playing) this.#syncHud();
+    if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     hud.behindRing(this.ring.isOpen);
     hud.update(dt, this.#badge);
     if (!playing && this.ring.isOpen) this.ring.close();
@@ -3585,12 +3633,27 @@ export class Game implements Shell {
     for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== this.nav.current) screen.update(dt);
   }
 
+  #updatePhoto(dt: number) {
+    const photo = this.#photoMode!;
+    const camera = this.director.camera;
+    camera.updateMatrixWorld();
+    if (this.time >= this.#photoHintAt) {
+      this.#photoHintAt = this.time + FRAMING_INTERVAL;
+      const preview = this.#photoPreview ??= new FramingPreview();
+      const { life } = this;
+      photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
+    }
+    const body = this.life.body.position;
+    const aim = this.#ndc.set(body.x, body.y + FLY_LENGTH / 4, body.z).project(camera);
+    photo.update(dt, this.director.zoomFraction, Math.abs(aim.z) <= 1 ? aim.x : Infinity, aim.y);
+  }
+
   /** What the HUD shows, from the fly and the hand as they are this frame: only what changed is told to it. */
   #syncHud() {
     const hud = this.hud;
     const hands = this.hands;
     // What's in hand may have changed without the Ring (a script, a table's sky).
-    const slot = slotOf(hands.current.id, hands.variant.id);
+    const slot = slotOf(hands.current.id);
     if (slot >= 0 && slot !== this.#slot) {
       this.#slot = slot;
       this.#shown = -1;
@@ -3662,7 +3725,7 @@ export class Game implements Shell {
     d.screen = this.#loading ? "loading" : this.nav.current;
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
-    const screen = shown === "play" || shown === "notebook" || shown === "fly-book" || shown === "places" ? null : this.screens[shown];
+    const screen = shown === "play" || shown === "photo" || shown === "notebook" || shown === "fly-book" || shown === "places" ? null : this.screens[shown];
     // What has the remote's focus, and whether it shows (it doesn't while a pointer is in use): in Play, only the Ring has focus.
     if (shown === "notebook" || shown === "fly-book" || shown === "places") {
       // Each publishes its own focus (below).
@@ -3693,6 +3756,7 @@ export class Game implements Shell {
     if (shown === "online") this.screens.online.publish(d);
     if (shown === "about") this.screens.about.publish(d);
     if (shown === "album") this.screens.album.publish(d);
+    this.#photoMode?.publish(d);
     if (shown === "notebook") this.#notebookScreen?.publish(d);
     if (shown === "places") this.#placesScreen?.publish(d);
     const reward = this.#notebookRewards.showing;

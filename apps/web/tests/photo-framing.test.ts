@@ -82,3 +82,15 @@ test("subject sight lines stop at the subject and meet the installed kit", () =>
   assert.equal(photoSight(view, built)(v(0, 1, 4)), true);
   assert.equal(photoSight(view, bare)(v(20, 1, 0)), false);
 });
+
+test("opaque rendered geometry can block a sight line even when the collision world is clear", () => {
+  const view = camera();
+  const cube = new THREE.Box3(v(-0.15, 0.8, 2), v(0.15, 1.2, 3));
+  const ray = new THREE.Ray();
+  const hit = v(0, 0, 0);
+  const occluded: Parameters<typeof photoSight>[2] = (eye, direction, distance) =>
+    !!ray.set(eye, direction).intersectBox(cube, hit) && hit.distanceTo(eye) < distance;
+  assert.equal(photoSight(view, open, occluded)(v(0, 1, 0)), false);
+  assert.equal(photoSight(view, open, occluded)(v(0, 1, 4)), true);
+  assert.equal(photoSight(view, open, occluded)(v(1, 1, 0)), true);
+});
