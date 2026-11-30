@@ -518,8 +518,9 @@ use local saves. Both Apple targets use the shipping App ID
    handoff after loss of connectivity, progress merge, and a JPEG round trip.
    Test sign-out and a different account before enabling distribution.
 4. In **CloudKit Console → CloudKit Database → iCloud.com.isaacthoman.flies →
-   Development**, verify the record types and fields exercised by the signed
-   development builds. Choose **Deploy Schema Changes** to promote them to
+   Development**, verify the record types exercised by the signed builds
+   (`Roster`, `Fly`, `Notebook`, `Build`, `AlbumEntry`, and `AlbumAsset`).
+   Choose **Deploy Schema Changes** to promote them to
    Production. TestFlight uses Production. Use separate test data for the
    distribution check because KVS is shared by identifier.
    [Deploying a CloudKit schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).

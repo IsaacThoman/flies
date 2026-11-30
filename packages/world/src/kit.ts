@@ -24,6 +24,19 @@ export type Piece = { kind: PieceKind; x: number; z: number; turns: number; y: n
 
 /** The most pieces a place keeps: a maze or an arena's worth, and a few dishes. */
 export const MAX_PIECES = 40;
+export const PlacementReason = {
+  Ok: "ok",
+  Fly: "fly",
+  Food: "food",
+  Slope: "slope",
+  Edge: "edge",
+  Overlap: "overlap",
+  Full: "full",
+  AwayFromHome: "away-from-home",
+  Locked: "locked",
+} as const;
+export type PlacementReason = (typeof PlacementReason)[keyof typeof PlacementReason];
+
 /** Pieces are set down on this grid (mm), so walls meet end to end and tiles side by side. */
 export const BUILD_GRID = 2.5;
 /** Pieces may touch, or overlap at their very edges (mm), as walls do at a corner. */
@@ -147,25 +160,26 @@ const points: number[] = [];
 const others: number[] = [];
 
 /**
- * Whether a piece fits where it is (its `y` from `restingHeight`), among the
+ * Static placement result for a piece (its `y` from `restingHeight`), among the
  * place's own things (`base`, the world without pieces) and the pieces
  * already down (all but `skip`): level support under all of it, nothing of
  * the place's or another piece's where it would stand, and room over it.
  */
-export function fits(base: World, pieces: readonly Piece[], piece: Piece, skip = -1): boolean {
+export function fits(base: World, pieces: readonly Piece[], piece: Piece, skip = -1): PlacementReason {
+  if (pieces.length >= MAX_PIECES && skip < 0) return PlacementReason.Full;
   const shape = PIECE_SHAPES[piece.kind];
   const f = shape.footprint(piece.x, piece.z, pieceAngle(piece));
   const y = piece.y;
   const top = y + shape.height;
   samples(f, points);
+  for (let i = 0; i < points.length; i += 2) if (!base.onTable(points[i], points[i + 1])) return PlacementReason.Edge;
   for (let i = 0; i < points.length; i += 2) {
     const x = points[i];
     const z = points[i + 1];
-    if (!base.onTable(x, z)) return false;
     const s = base.surface(x, z, support, y + LEVEL);
-    if (Math.abs(s.y - y) > LEVEL || s.normal.y < 0.97) return false;
-    if (base.underside(x, z, y + TOUCH) < top + 0.2) return false;
-    if (base.solidAt(x, y + 0.05, z) >= 0 || base.solidAt(x, (y + top) / 2, z) >= 0 || base.solidAt(x, top - 0.02, z) >= 0) return false;
+    if (Math.abs(s.y - y) > LEVEL || s.normal.y < 0.97) return PlacementReason.Slope;
+    if (base.underside(x, z, y + TOUCH) < top + 0.2) return PlacementReason.Overlap;
+    if (base.solidAt(x, y + 0.05, z) >= 0 || base.solidAt(x, (y + top) / 2, z) >= 0 || base.solidAt(x, top - 0.02, z) >= 0) return PlacementReason.Overlap;
   }
   // Other pieces: neither in the other's footprint, where they share heights.
   const radius = footprintRadius(f);
@@ -176,38 +190,42 @@ export function fits(base: World, pieces: readonly Piece[], piece: Piece, skip =
     const of = o.footprint(other.x, other.z, pieceAngle(other));
     if (Math.hypot(of.x - f.x, of.z - f.z) > radius + footprintRadius(of)) continue;
     if (other.y + o.height <= y + TOUCH || top <= other.y + TOUCH) continue;
-    for (let i = 0; i < points.length; i += 2) if (inside(of, points[i], points[i + 1])) return false;
+    for (let i = 0; i < points.length; i += 2) if (inside(of, points[i], points[i + 1])) return PlacementReason.Overlap;
     samples(of, others);
-    for (let i = 0; i < others.length; i += 2) if (inside(f, others[i], others[i + 1])) return false;
+    for (let i = 0; i < others.length; i += 2) if (inside(f, others[i], others[i + 1])) return PlacementReason.Overlap;
   }
-  return true;
+  return PlacementReason.Ok;
 }
 
 /**
- * Whether a piece would come down on something that moves or is eaten: a
- * fly (any of `flies`, its feet's positions, within KEEP_CLEAR of the piece,
+ * What a piece would come down on: a fly (any of `flies`, its feet's positions, within KEEP_CLEAR of the piece,
  * below its top or a little over it), where the place sets the fly down, or
  * food it would cover (`foods`, lying lower than the piece's top over it).
  */
-export function covers(piece: Piece, flies: readonly { x: number; y: number; z: number }[], start: { x: number; z: number }, foods: readonly { x: number; y: number; z: number; r: number }[]): boolean {
+export function placementObstruction(piece: Piece, flies: readonly { x: number; y: number; z: number }[], start: { x: number; z: number }, foods: readonly { x: number; y: number; z: number; r: number }[]): PlacementReason {
   const shape = PIECE_SHAPES[piece.kind];
   const f = shape.footprint(piece.x, piece.z, pieceAngle(piece));
   const top = piece.y + shape.height;
-  if (near(f, start.x, start.z, KEEP_CLEAR)) return true;
+  if (near(f, start.x, start.z, KEEP_CLEAR)) return PlacementReason.Fly;
   for (let i = 0; i < flies.length; i++) {
     const p = flies[i];
-    if (p.y < top + 3 && p.y > piece.y - 3 && near(f, p.x, p.z, KEEP_CLEAR)) return true;
+    if (p.y < top + 3 && p.y > piece.y - 3 && near(f, p.x, p.z, KEEP_CLEAR)) return PlacementReason.Fly;
   }
-  if (foods.length === 0) return false;
-  const solid = pieceSolid(piece);
+  if (foods.length === 0) return PlacementReason.Ok;
+  const solid = { name: shape.name, footprint: f, top: shape.top(piece.y) };
   for (let i = 0; i < foods.length; i++) {
     const food = foods[i];
     if (!near(f, food.x, food.z, food.r * 0.5)) continue;
     // Food under its top there is covered by it; food on it (a tile's) or in it (a dish's well) isn't.
     const inFoot = inside(f, food.x, food.z);
-    if (!inFoot || food.y < topHeight(solid, food.x, food.z) - 0.05) return true;
+    if (!inFoot || food.y < topHeight(solid, food.x, food.z) - 0.05) return PlacementReason.Food;
   }
-  return false;
+  return PlacementReason.Ok;
+}
+
+/** Whether a fly, its starting point, or food obstructs the piece. */
+export function covers(piece: Piece, flies: Parameters<typeof placementObstruction>[1], start: Place["start"], foods: Parameters<typeof placementObstruction>[3]): boolean {
+  return placementObstruction(piece, flies, start, foods) !== PlacementReason.Ok;
 }
 
 /** Whether a point is within `reach` of a footprint (on it or near its edge). */
@@ -248,12 +266,11 @@ export function pieceAt(pieces: readonly Piece[], x: number, y: number, z: numbe
 /** A piece's height over what it rests on, mm. */
 export const pieceHeight = (kind: PieceKind) => PIECE_SHAPES[kind].height;
 
-/** A place's pieces as kept: [kind, x, z, turns, y] each, to a hundredth of a millimetre. */
+/** Keep exact coordinates so touching pieces in rotated blueprints still fit after reload. */
 export type KeptPiece = [string, number, number, number, number];
 
 export function keepPieces(pieces: readonly Piece[]): KeptPiece[] {
-  const r = (v: number) => Math.round(v * 100) / 100;
-  return pieces.map((p) => [p.kind, r(p.x), r(p.z), p.turns, r(p.y)]);
+  return pieces.map((p) => [p.kind, p.x, p.z, p.turns, p.y]);
 }
 
 /**
@@ -273,7 +290,7 @@ export function keptPieces(saved: unknown, base: World): Piece[] {
     const rest = restingHeight(base, x, z, y + LEVEL);
     if (rest === null || Math.abs(rest - y) > 0.02) continue;
     const piece: Piece = { kind, x, z, turns, y: rest };
-    if (fits(base, pieces, piece)) pieces.push(piece);
+    if (fits(base, pieces, piece) === PlacementReason.Ok) pieces.push(piece);
   }
   return pieces;
 }
