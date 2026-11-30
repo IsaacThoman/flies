@@ -145,7 +145,12 @@ for (const [profile, frame] of profiles) describe(profile, () => {
 
   test("Home tiles and Soon keep their quads inside the safe area", () => {
     const { kit, layer, shell, start } = rig();
-    const home = homeRig(shell, kit, null, (notebook) => notebook.watchDay("2026-09-28", today, 1_790_582_400_000));
+    const home = homeRig(shell, kit, null, (notebook) => {
+      notebook.watchDay("2026-09-28", today, 1_790_582_400_000);
+      const daily = notebook.state.today;
+      assert.ok(daily);
+      notebook.apply({ ...notebook.state, today: { ...daily, entries: ["edge", "takeoff:backward", "feather:face"] } });
+    });
     home.labelAll(true);
     home.surface.showFocus(true);
     start(home);
@@ -156,6 +161,9 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     const previews = layer.quads.filter((q) =>
       (q instanceof Card || q instanceof Sprite) && q.image.name === "home:fly" && !q.culled && q.wOpacity > 0.05);
     assert.equal(previews.length, 1, "the growing tile owns the fly preview");
+    const labels = layer.quads.filter((q) => q instanceof Card && !q.culled && q.wOpacity > 0.05 &&
+      (q.image.name === "home:fly:label" || q.image.name === "home:growing-label"));
+    assert.equal(labels.length, 1, "the growing tile carries its label");
     home.hide();
     const soon = new SoonScreen(shell, kit);
     soon.about("settings-about", "About");
@@ -245,6 +253,8 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("Album / grid", (dt) => album.update(dt));
     album.start(print.id);
     settle("Album / print", (dt) => album.update(dt));
+    assert.equal(album.accessSurface.access({ id: "album:remove", action: "activate" }), true);
+    settle("Album / remove confirmation", (dt) => album.update(dt), 55, album.accessSurface.root);
   });
 
   test("Places and its postcard detail keep their quads inside the safe area", () => {
@@ -361,6 +371,8 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     palette.aimLabel({ ...builder.aim, showing: "target", target: 0 }, false);
     settle("Build palette / world target", update);
     assert.equal(palette.surface.showingFocus, false);
+    palette.away.open({ text: "Build at home", icon: "place-house", actionLabel: "Go home", cancel: true });
+    settle("Build / away from home", update, 55, palette.away.root);
   });
 
   test("Why? replay keeps its quads inside the safe area", (t) => {

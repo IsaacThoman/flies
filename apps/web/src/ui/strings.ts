@@ -20,7 +20,6 @@ export const STRINGS = {
   },
   homeDaily: {
     today: "Today’s sightings",
-    todayShort: "Today",
     notes: "Notes",
     setup: "Setup",
     empty: "No new sightings",

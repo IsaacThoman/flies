@@ -88,7 +88,9 @@ export function flyBookBounds(frame: Frame) {
   const short = safe.h < 370;
   const upright = safe.w < safe.h * 0.9;
   const phone = phoneLayout(frame);
-  const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : phone ? Math.min(522, safe.w - 2 * margin) : sheetWidth(safe.w, margin, short ? 522 : 494);
+  const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : phone
+    ? Math.min(safe.w - 2 * margin, Math.max(368, sheetWidth(safe.w, margin, 494)))
+    : sheetWidth(safe.w, margin, short ? 522 : 494);
   const narrow = upright && w < 445;
   const h = upright && !(phone && safe.w < 270) ? sheetHeight(safe.h, margin, 548) : Math.max(1, Math.min(upright ? 438 : 408, safe.h - 2 * margin));
   const x = upright ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
