@@ -1,17 +1,16 @@
-// How the hands look: the pointer (a glossy ring on whatever it rests on, with
-// the tool floating over it), food falling and lying where it fell, the beach
+// How the hands look: the target on the table, food falling and lying where it fell, the beach
 // ball, the feather and puffs of air. Each kind of thing is one instanced
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
-import type { Food, FoodKind, Pantry, ScentDropKind, Vec3, World } from "@fly/world";
+import type { Food, FoodKind, Pantry, ScentDropKind, World } from "@fly/world";
 import type { BuildClearance } from "../scene/build-clearance.ts";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import type { PhotoOcclusion } from "../journal/framing.ts";
-import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
-import type { Hands, ToolId } from "./hands.ts";
+import { FEATHER_BRUSH } from "./hands.ts";
+import type { Hands } from "./hands.ts";
 
 type FoodMesh = Exclude<FoodKind, ScentDropKind> | "scent";
 const KINDS: readonly FoodMesh[] = [...(Object.keys(FOODS) as FoodKind[]).filter((kind) => !isScentDrop(kind)), "scent"];
@@ -23,7 +22,6 @@ const SCENT_TINTS: Record<ScentDropKind, THREE.Color> = {
   "scent-soda": new THREE.Color("#b693ff"),
 };
 const MAX_FOOD = 8;
-const BALL_COLORS = ["#b0183a", "#4a2060", "#e0284a", "#4a2060", "#b0183a", "#2c4a3a"];
 const PUFFS = 24;
 /** How far (a share of its size) a use presses the ring in, a held tool keeps it in, and how long food's landing ripples (s). */
 const PRESS_IN = 0.22;
@@ -45,239 +43,23 @@ function ringTexture() {
   return canvasTexture(canvas);
 }
 
-/** The tool's picture, drawn on a glass bubble, for floating over the pointer. */
-function iconTexture(tool: ToolId) {
+/** A crosshair marks the point of use on the surface, even on a pale table. */
+function targetTexture() {
   const { canvas, g } = canvas2d(128, 128);
-  const body = g.createRadialGradient(48, 40, 6, 64, 64, 60);
-  body.addColorStop(0, "rgba(255,255,255,0.95)");
-  body.addColorStop(0.7, "rgba(190, 235, 255, 0.85)");
-  body.addColorStop(1, "rgba(80, 170, 240, 0.9)");
-  g.fillStyle = body;
   g.beginPath();
-  g.arc(64, 64, 58, 0, Math.PI * 2);
-  g.fill();
-  g.lineWidth = 4;
-  g.strokeStyle = "rgba(20, 100, 180, 0.8)";
-  g.stroke();
-  drawToolIcon(g, tool, 64, 66, 34);
-  g.fillStyle = "rgba(255,255,255,0.7)";
-  g.beginPath();
-  g.ellipse(52, 30, 26, 11, -0.3, 0, Math.PI * 2);
-  g.fill();
-  return canvasTexture(canvas);
-}
-
-/** What a tool's picture can be of: a tool, or one of the Sky's dials (its time of day, its weather). */
-export type ToolIcon = ToolId | "light" | "weather";
-
-export function drawToolIcon(g: CanvasRenderingContext2D, tool: ToolIcon, x: number, y: number, r: number) {
-  g.save();
-  g.translate(x, y);
-  g.lineCap = "round";
-  g.lineJoin = "round";
-  switch (tool) {
-    case "feed": {
-      // A sugar cube and a drop of honey.
-      g.fillStyle = "#ffffff";
-      g.strokeStyle = "#2a6fb0";
-      g.lineWidth = r * 0.08;
-      g.beginPath();
-      g.rect(-r * 0.7, -r * 0.2, r * 0.6, r * 0.6);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#ffb11c";
-      g.beginPath();
-      g.moveTo(r * 0.35, -r * 0.65);
-      g.quadraticCurveTo(r * 0.85, r * 0.05, r * 0.35, r * 0.4);
-      g.quadraticCurveTo(-r * 0.15, r * 0.05, r * 0.35, -r * 0.65);
-      g.fill();
-      g.stroke();
-      break;
-    }
-    case "finger": {
-      // A fingertip pointing down at the table from the top right, its nail toward us.
-      g.rotate(0.55);
-      g.fillStyle = "#f2b79c";
-      g.strokeStyle = "#b8604a";
-      g.lineWidth = r * 0.08;
-      g.beginPath();
-      g.moveTo(-r * 0.36, -r * 0.95);
-      g.lineTo(-r * 0.36, r * 0.42);
-      g.arc(0, r * 0.42, r * 0.36, Math.PI, 0, true);
-      g.lineTo(r * 0.36, -r * 0.95);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#fbe3dc";
-      g.beginPath();
-      g.moveTo(-r * 0.2, r * 0.05);
-      g.lineTo(-r * 0.2, r * 0.48);
-      g.arc(0, r * 0.48, r * 0.2, Math.PI, 0, true);
-      g.lineTo(r * 0.2, r * 0.05);
-      g.closePath();
-      g.fill();
-      g.lineWidth = r * 0.05;
-      g.stroke();
-      g.beginPath();
-      g.moveTo(-r * 0.22, -r * 0.35);
-      g.quadraticCurveTo(0, -r * 0.28, r * 0.22, -r * 0.35);
-      g.stroke();
-      break;
-    }
-    case "swoop": {
-      for (let i = 0; i < 6; i++) {
-        g.fillStyle = BALL_COLORS[i];
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.arc(0, 0, r * 0.75, (i / 6) * Math.PI * 2, ((i + 1) / 6) * Math.PI * 2);
-        g.fill();
-      }
-      g.strokeStyle = "#1d4f8a";
-      g.lineWidth = r * 0.08;
-      g.beginPath();
-      g.arc(0, 0, r * 0.75, 0, Math.PI * 2);
-      g.stroke();
-      break;
-    }
-    case "feather": {
-      g.rotate(-0.6);
-      g.fillStyle = "#ffd1ea";
-      g.strokeStyle = "#c2468a";
-      g.lineWidth = r * 0.07;
-      g.beginPath();
-      g.moveTo(0, -r * 0.9);
-      g.quadraticCurveTo(r * 0.55, -r * 0.2, 0, r * 0.7);
-      g.quadraticCurveTo(-r * 0.55, -r * 0.2, 0, -r * 0.9);
-      g.fill();
-      g.stroke();
-      g.beginPath();
-      g.moveTo(0, -r * 0.8);
-      g.lineTo(0, r * 0.95);
-      g.stroke();
-      break;
-    }
-    case "blow": {
-      g.strokeStyle = "#2a8fe0";
-      g.lineWidth = r * 0.14;
-      for (let i = -1; i <= 1; i++) {
-        g.beginPath();
-        g.moveTo(-r * 0.75, i * r * 0.38);
-        g.quadraticCurveTo(0, i * r * 0.38 - r * 0.25, r * 0.55, i * r * 0.38);
-        g.stroke();
-      }
-      break;
-    }
-    case "light": {
-      g.fillStyle = "#ffcf2e";
-      g.strokeStyle = "#e88a00";
-      g.lineWidth = r * 0.08;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        g.beginPath();
-        g.moveTo(Math.cos(a) * r * 0.5, Math.sin(a) * r * 0.5);
-        g.lineTo(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85);
-        g.stroke();
-      }
-      g.beginPath();
-      g.arc(0, 0, r * 0.4, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      break;
-    }
-    case "weather": {
-      // A cloud over the sun, raining.
-      g.fillStyle = "#ffcf2e";
-      g.strokeStyle = "#e88a00";
-      g.lineWidth = r * 0.07;
-      g.beginPath();
-      g.arc(r * 0.3, -r * 0.35, r * 0.34, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#ffffff";
-      g.strokeStyle = "#5a7ea8";
-      g.lineWidth = r * 0.08;
-      g.beginPath();
-      g.moveTo(-r * 0.62, r * 0.28);
-      g.arc(-r * 0.42, r * 0.08, r * 0.24, Math.PI * 0.6, Math.PI * 1.45);
-      g.arc(-r * 0.08, -r * 0.1, r * 0.34, Math.PI * 1.1, Math.PI * 1.9);
-      g.arc(r * 0.4, r * 0.08, r * 0.26, Math.PI * 1.45, Math.PI * 0.45);
-      g.closePath();
-      g.fill();
-      g.stroke();
-      g.strokeStyle = "#2a8fe0";
-      g.lineWidth = r * 0.1;
-      for (let i = -1; i <= 1; i++) {
-        g.beginPath();
-        g.moveTo(i * r * 0.32 + r * 0.06, r * 0.5);
-        g.lineTo(i * r * 0.32 - r * 0.04, r * 0.78);
-        g.stroke();
-      }
-      break;
-    }
-    case "sky": {
-      // The sun, rayed, with a cloud passing low in front of it: the time of day and the weather.
-      g.fillStyle = "#ffcf2e";
-      g.strokeStyle = "#e88a00";
-      g.lineWidth = r * 0.08;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        g.beginPath();
-        g.moveTo(r * 0.22 + Math.cos(a) * r * 0.42, -r * 0.22 + Math.sin(a) * r * 0.42);
-        g.lineTo(r * 0.22 + Math.cos(a) * r * 0.66, -r * 0.22 + Math.sin(a) * r * 0.66);
-        g.stroke();
-      }
-      g.beginPath();
-      g.arc(r * 0.22, -r * 0.22, r * 0.32, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#ffffff";
-      g.strokeStyle = "#5a7ea8";
-      g.beginPath();
-      g.moveTo(-r * 0.7, r * 0.5);
-      g.arc(-r * 0.5, r * 0.3, r * 0.24, Math.PI * 0.6, Math.PI * 1.45);
-      g.arc(-r * 0.14, r * 0.12, r * 0.34, Math.PI * 1.1, Math.PI * 1.9);
-      g.arc(r * 0.34, r * 0.3, r * 0.26, Math.PI * 1.45, Math.PI * 0.45);
-      g.closePath();
-      g.fill();
-      g.stroke();
-      break;
-    }
-    case "view": {
-      g.fillStyle = "#3a4a6a";
-      g.beginPath();
-      g.rect(-r * 0.7, -r * 0.35, r * 1.15, r * 0.75);
-      g.fill();
-      g.beginPath();
-      g.moveTo(r * 0.45, -r * 0.1);
-      g.lineTo(r * 0.85, -r * 0.35);
-      g.lineTo(r * 0.85, r * 0.4);
-      g.lineTo(r * 0.45, r * 0.15);
-      g.fill();
-      g.fillStyle = "#9fe0ff";
-      g.beginPath();
-      g.arc(-r * 0.12, r * 0.02, r * 0.22, 0, Math.PI * 2);
-      g.fill();
-      break;
-    }
-    case "place": {
-      // A map pin.
-      g.fillStyle = "#ff5a6e";
-      g.strokeStyle = "#b0183a";
-      g.lineWidth = r * 0.08;
-      g.beginPath();
-      g.moveTo(0, r * 0.9);
-      g.bezierCurveTo(-r * 0.25, r * 0.35, -r * 0.62, r * 0.05, -r * 0.62, -r * 0.3);
-      g.arc(0, -r * 0.3, r * 0.62, Math.PI, 0);
-      g.bezierCurveTo(r * 0.62, r * 0.05, r * 0.25, r * 0.35, 0, r * 0.9);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#ffffff";
-      g.beginPath();
-      g.arc(0, -r * 0.3, r * 0.24, 0, Math.PI * 2);
-      g.fill();
-      break;
-    }
+  g.arc(64, 64, 32, 0, Math.PI * 2);
+  for (const [x, y] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+    g.moveTo(64 + x * 25, 64 + y * 25);
+    g.lineTo(64 + x * 44, 64 + y * 44);
   }
-  g.restore();
+  g.lineCap = "round";
+  g.lineWidth = 9;
+  g.strokeStyle = "rgba(8, 59, 75, 0.85)";
+  g.stroke();
+  g.lineWidth = 4;
+  g.strokeStyle = "#e1fcff";
+  g.stroke();
+  return canvasTexture(canvas);
 }
 
 /** The feather's length, mm: a small plume next to a fly 2.5 mm long. */
@@ -345,10 +127,10 @@ function puffTexture() {
 }
 
 /** The textures every hand draws with, made the first time one is wanted: another player's hand at a table draws with the same ones. */
-let textures: { ring: THREE.Texture; icons: Map<ToolId, THREE.Texture>; feather: THREE.Texture; shadow: THREE.Texture; puff: THREE.Texture } | null = null;
+let textures: { ring: THREE.Texture; target: THREE.Texture; feather: THREE.Texture; shadow: THREE.Texture; puff: THREE.Texture } | null = null;
 
 function sharedTextures() {
-  return (textures ??= { ring: ringTexture(), icons: new Map(TOOLS.filter((t) => t.id !== "build").map((t) => [t.id, iconTexture(t.id)])), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
+  return (textures ??= { ring: ringTexture(), target: targetTexture(), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
 }
 
 /** Loose crystals on the same circular patch the tarsi and labellum taste. */
@@ -434,8 +216,6 @@ export class HandsView {
   #shakeAge = 9;
   #held = false;
   #hold = 0;
-  #icon: THREE.Sprite;
-  #icons: Map<ToolId, THREE.Texture>;
   #foods = new Map<FoodMesh, THREE.InstancedMesh>();
   #warm = true;
   #ball: THREE.Mesh;
@@ -454,13 +234,10 @@ export class HandsView {
   #surface = createSurface();
   #sugarUp = new WeakMap<Food, THREE.Quaternion>();
   #right = new THREE.Vector3();
-  #iconSide = 1;
   #rnd = random(9);
   #counts = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<FoodMesh, number>;
   /** 0 hides the pointer and tool (the wallpaper), 1 shows them. */
   opacity = 1;
-  /** The tool's picture floats by the ring (not for another player's hand at a table, whose ring in their colour is enough). */
-  icon = true;
 
   /** The things here that are really in the fly's world, for its eyes: the ball, the feather and the food. */
   get seen(): THREE.Object3D[] {
@@ -471,19 +248,13 @@ export class HandsView {
     this.#world = world;
     parent.add(this.group);
     const shared = sharedTextures();
-    this.#icons = shared.icons;
-    this.#ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shared.ring, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    this.#ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: shared.target, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.#ring.renderOrder = 8;
     this.group.add(this.#ring);
-    const ringMaterial = this.#ring.material as THREE.MeshBasicMaterial;
-    this.#ripple = new THREE.Mesh(this.#ring.geometry, new THREE.MeshBasicMaterial({ map: ringMaterial.map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    this.#ripple = new THREE.Mesh(this.#ring.geometry, new THREE.MeshBasicMaterial({ map: shared.ring, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     this.#ripple.renderOrder = 8;
     this.#ripple.visible = false;
     this.group.add(this.#ripple);
-    this.#icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.#icons.get("feed"), transparent: true, depthTest: false, depthWrite: false }));
-    this.#icon.renderOrder = 9;
-    this.group.add(this.#icon);
-
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
     const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, envMapIntensity: 0.28 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
@@ -584,7 +355,7 @@ export class HandsView {
 
   /** For this frame only, the pointer and the tool over it aren't drawn (a photo is being taken of it); the next update shows them again. */
   hidePointer() {
-    this.#ring.visible = this.#ripple.visible = this.#icon.visible = false;
+    this.#ring.visible = this.#ripple.visible = false;
   }
 
   /** Colours the pointer's ring and its ripple: another player's hand at a table shows in their colour. */
@@ -621,7 +392,7 @@ export class HandsView {
     if (scent) mesh.setColorAt(i, SCENT_TINTS[kind]);
   }
 
-  update(hands: Hands, pantry: Pantry, camera: THREE.Camera, time: number, dt: number, floorAt: (x: number, z: number, below: number) => number, fly: Vec3) {
+  update(hands: Hands, pantry: Pantry, camera: THREE.Camera, time: number, dt: number, floorAt: (x: number, z: number, below: number) => number) {
     const showPointer = this.opacity > 0.01;
     const p = hands.pointer;
     const ring = this.#ring;
@@ -649,24 +420,7 @@ export class HandsView {
       const shake = this.#shakeAge < 0.6 ? Math.sin(this.#shakeAge * 45) * Math.exp(-this.#shakeAge * 9) * distance * 0.12 : 0;
       ring.position.set(p.x + this.#n.x * 0.05 + r.x * shake, p.y + this.#n.y * 0.05, p.z + this.#n.z * 0.05 + r.z * shake);
       (ring.material as THREE.MeshBasicMaterial).opacity = this.opacity;
-      const icon = this.#icon;
-      const id = hands.current.id;
-      // The Build ghost, feather and fingertip already show what is in hand.
-      icon.visible = this.icon && !building && id !== "feather" && id !== "finger";
-      if (icon.visible) {
-        const map = this.#icons.get(id)!;
-        if (icon.material.map !== map) icon.material.map = map;
-        icon.material.opacity = this.opacity;
-        // Floating up beside the ring, on the side away from the fly, so it never covers it.
-        const s = size * 0.45;
-        icon.scale.set(s, s, 1);
-        const away = (p.x - fly.x) * r.x + (p.z - fly.z) * r.z;
-        this.#iconSide += ((away < -0.2 ? -1 : away > 0.2 ? 1 : this.#iconSide >= 0 ? 1 : -1) - this.#iconSide) * Math.min(1, dt * 4);
-        const bob = Math.sin(time * 2.4) * size * 0.05;
-        const out = size * 1.35 * this.#iconSide;
-        icon.position.set(p.x + r.x * out, p.y + size * 0.3 + bob, p.z + r.z * out);
-      }
-    } else this.#icon.visible = false;
+    }
 
     // Food landing leaves the ring's impression, spreading and fading where it fell.
     if (ev.landed !== null) {
