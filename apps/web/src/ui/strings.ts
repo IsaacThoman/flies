@@ -269,7 +269,9 @@ export const STRINGS = {
     /** An unseen entry's name. */
     unseen: "? ? ?",
     unseenSighting: "Unseen sighting",
-    observationSlots: ["Seen", "Elsewhere / night", "3-star photo"],
+    observationSlots: ["Seen", "Elsewhere or at night", "3-star photo"],
+    observationSlotLabels: ["Seen", "Elsewhere", "3 stars"],
+    seenAtNight: "or at night",
     photographed: "Photographed",
     today: "Today",
     sightings: "Today’s sightings",

@@ -232,7 +232,7 @@ export class NotebookDetail {
         { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 });
       if (detail.slots) {
         const span = width / 3;
-        const slotY = h - SIZE.pill - SPACE.lg - 61;
+        const slotY = h - SIZE.pill - SPACE.lg - 66;
         for (let i = 0; i < detail.slots.length; i++) {
           const cx = x + (i - 1) * span;
           const done = detail.slots[i];
@@ -245,7 +245,9 @@ export class NotebookDetail {
           g.translate(4, 4);
           drawIcon(g, SLOT_ICONS[i], 20);
           g.restore();
-          write(g, SLOT_NAMES[i], cx, slotY + 41, { size: TYPE.min, width: span, align: "center", ink: "soft" });
+          const style = { size: TYPE.min, width: span, align: "center", ink: "soft" } as const;
+          write(g, STRINGS.notebook.observationSlotLabels[i], cx, slotY + 38, style);
+          if (i === 1) write(g, STRINGS.notebook.seenAtNight, cx, slotY + 53, style);
         }
       }
     } else {
