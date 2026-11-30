@@ -250,11 +250,14 @@ export class CameraDirector {
       // In Build, the same optical boost at each distance keeps manual zoom effective.
       // Cap the fly's size for tight spaces, with room for wings.
       const fit = span * 0.62 / size;
-      zoom = building ? Math.min(1.8, fit) : Math.min(16, fit, Math.max(1, preferred / size));
-      const cx = (2 * free.x + free.w) / width - 1;
-      const cy = 1 - (2 * free.y + free.h) / height;
       const flyX = eye.x * pixels;
       const flyY = eye.y * pixels;
+      // Pull out when the fly and the grid anchor need to fit side by side.
+      zoom = building
+        ? Math.min(1.8, fit, free.w * 0.54 / (Math.abs(flyX) + size), free.h * 0.5 / (Math.abs(flyY) + size))
+        : Math.min(16, fit, Math.max(1, preferred / size));
+      const cx = (2 * free.x + free.w) / width - 1;
+      const cy = 1 - (2 * free.y + free.h) / height;
       if (stationary && this.#frameWeight === 1) {
         const actualX = flyX * this.#frameZoom + this.#frameX * width / 2;
         const actualY = flyY * this.#frameZoom + this.#frameY * height / 2;
