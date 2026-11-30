@@ -1,3 +1,7 @@
+import { Notebook } from "../src/notebook/notebook.ts";
+import type { Shell } from "../src/ui/screens/types.ts";
+import { HomeScreen } from "../src/ui/shell/home.ts";
+import { SoonScreen } from "../src/ui/shell/soon.ts";
 import { Kit, UiLayer } from "@fly/ui";
 import type { KitPoint } from "@fly/ui";
 import { TV_FRAME } from "../src/display.ts";
@@ -26,3 +30,15 @@ export function kitRig(frame: Frame = TV_FRAME) {
   return { kit, layer, step, tap };
 }
 
+
+export function homeRig(shell: Shell, kit: Kit) {
+  const host = Object.assign(shell, {
+    notebook: new Notebook(null, "home-test"),
+    notebookAlbum: "home-test",
+    homeJournal: null,
+    homeBadge: { name: "Pip", activity: "walking" as const, colour: "#43a8be", needs: [], companions: [] },
+    trySighting() {},
+  });
+  const atPicnic = { ...host, here: "picnic" as const };
+  return new HomeScreen(atPicnic, kit, new SoonScreen(shell, kit), null, async () => { throw Error("No postcards in this test"); });
+}

@@ -17,6 +17,9 @@ export class LabelPill {
   #shown = false;
   /** Its widest, design units: longer labels are cut with an ellipsis. */
   maxWidth = 220;
+  size: number = TYPE.label;
+  height: number = SIZE.labelPill;
+  padding: number = SPACE.md;
 
   constructor(kit: Kit, owner: string, name: string, parent: Quad, text = "") {
     this.#kit = kit;
@@ -27,7 +30,7 @@ export class LabelPill {
     layer.add(this.root, parent);
     this.#glass.shadow = 0.6;
     layer.add(this.#glass, this.root);
-    this.#card = layer.card(`${owner}:${name}`, 1, 1, (g, w, h) => write(g, this.#text, w / 2, h / 2, { size: TYPE.label, align: "center", width: w - 2 * SPACE.md }), this.root);
+    this.#card = layer.card(`${owner}:${name}`, 1, 1, (g, w, h) => write(g, this.#text, w / 2, h / 2, { size: this.size, align: "center", width: w - 2 * this.padding }), this.root);
     this.#card.owner = owner;
     this.#card.hittable = false;
     this.root.opacity = 0;
@@ -37,7 +40,7 @@ export class LabelPill {
   }
 
   get width() {
-    return Math.min(this.maxWidth, Math.ceil(measure(this.#kit.g, this.#text, TYPE.label)) + 2 * SPACE.md + 4);
+    return Math.min(this.maxWidth, Math.ceil(measure(this.#kit.g, this.#text, this.size)) + 2 * this.padding + 4);
   }
 
   get text() {
@@ -52,7 +55,7 @@ export class LabelPill {
   /** Centred on `cx`, its top at `y`, in its parent. */
   placeAt(cx: number, y: number) {
     const w = this.width;
-    const h = SIZE.labelPill;
+    const h = this.height;
     this.root.place(Math.round(cx - w / 2), Math.round(y), w, h);
     this.#glass.place(0, 0, w, h);
     this.#glass.radius = h / 2;

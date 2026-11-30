@@ -1,4 +1,4 @@
-import { CounterChip, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, slideIn, write } from "@fly/ui";
+import { Button, CounterChip, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, slideIn, write } from "@fly/ui";
 import type { Card, Kit, KitPoint, Sprite } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { LESSON_KINDS, LESSON_SMELLS, LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
@@ -18,6 +18,7 @@ export interface LessonsHost {
   /** Lessons use the followed fly's live brain at its own place. */
   lessonReady(): LessonReadiness;
   startLesson(smell: string, kind: LessonKind): void;
+  showToday(): void;
 }
 
 const WORDS = STRINGS.lessons;
@@ -39,6 +40,7 @@ export class LessonsScreen extends KitScreen {
   readonly #lockIcon: Sprite;
   readonly #lockText: Card;
   readonly #count: CounterChip;
+  readonly #today: Button;
   readonly #legends: readonly (readonly [Card, Card])[];
   readonly #note: Card;
   readonly #host: LessonsHost;
@@ -73,6 +75,8 @@ export class LessonsScreen extends KitScreen {
     this.#lockText.hittable = false;
     this.#count = new CounterChip(surface, "sightings", { text: `0/${LESSONS_SIGHTINGS}` }, parent);
     this.#count.semantic = { name: WORDS.opensAt(LESSONS_SIGHTINGS) };
+    this.#today = new Button(surface, "today", { label: STRINGS.homeDaily.today, primary: true, labelSize: TYPE.label }, parent);
+    this.#today.onActivate = () => host.showToday();
     this.#legends = [0, 1].map((i) => [
       this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
       this.#text(`fright-heading-${i}`, MEMORY.fright, TYPE.min, true),
@@ -148,6 +152,9 @@ export class LessonsScreen extends KitScreen {
       this.#lockIcon.place(inset + 5, header + 8, 22, 22);
       this.#placeText(this.#lockText, inset + labelX, header, Math.max(1, body - labelX - 86), banner - 4);
       this.#count.place(w - inset - 82, header + 5, 78, 29);
+      const todayWidth = Math.min(body, 220);
+      this.#today.place((w - todayWidth) / 2, h - footer + 6, todayWidth, 42);
+      return;
     }
     const { name, gauge } = smellRowColumns(rowWidth);
     for (const [i, [sugar, fright]] of this.#legends.entries()) {
@@ -180,7 +187,8 @@ export class LessonsScreen extends KitScreen {
 
   /** What assistive technology reads: why the lessons can't start yet, if they can't, then each smell's reading. */
   get accessBody() {
-    const status = this.#state.locked ? `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.` : this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
+    if (this.#state.locked) return `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.`;
+    const status = this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
     return [status, ...LESSON_SMELLS.map(({ smell }) => {
       const reading = this.#readings?.find((item) => item.smell === smell);
       return `${this.#smellName(smell)}. ${MEMORY.sweet} ${smellPercent(reading?.sweet ?? null)}. ${MEMORY.fright} ${smellPercent(reading?.fright ?? null)}.`;
@@ -230,7 +238,11 @@ export class LessonsScreen extends KitScreen {
     this.#lockGlass.visible = this.#lockIcon.visible = this.#lockText.visible = this.#count.root.visible = !!locked;
     if (ready !== "ready") this.#status.text = ready === "brain" ? WORDS.waking : WORDS.atHome;
     this.#status.show(!locked && ready !== "ready");
-    for (const { buttons } of this.#rows) {
+    this.#today.root.visible = !!locked;
+    this.#note.visible = !locked;
+    for (const pair of this.#legends) for (const title of pair) title.visible = !locked;
+    for (const { row, buttons } of this.#rows) {
+      row.root.visible = !locked;
       for (const button of buttons) {
         button.root.visible = !locked;
         button.enabled = canStart;
@@ -239,7 +251,7 @@ export class LessonsScreen extends KitScreen {
   }
 
   #focusFirst() {
-    this.surface.focusOn(this.#state.canStart ? this.#rows[0].buttons[0] : this.#back);
+    this.surface.focusOn(this.#state.locked ? this.#today : this.#state.canStart ? this.#rows[0].buttons[0] : this.#back);
   }
 
   #text(id: string, text: string, size: number, centered = false) {

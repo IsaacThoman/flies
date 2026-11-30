@@ -52,6 +52,7 @@ import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
+import type { NotebookEntry } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
 import { NOTEBOOK_KEY, merge, readNotebook } from "./notebook/notebook.ts";
@@ -115,7 +116,7 @@ import { UiRenderer, pageCanvas } from "./ui/cards.ts";
 import { FlyBook, flyBookRoom } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
-import { notebookLayout } from "./ui/screens/notebook-model.ts";
+import { entryIcon, notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
 import { PlacesScreen } from "./ui/screens/places.ts";
@@ -193,6 +194,17 @@ const QUIET_AFTER_ARRIVAL = 15;
 /** The Ring's food slot, which the arrival opens it on. */
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
+const DAILY_TOOLS: Partial<Record<string, ToolId>> = {
+  backing: "feather",
+  "feather:face": "feather",
+  "finger:board": "finger",
+  "finger:ride": "finger",
+  groom: "blow",
+  escape: "swoop",
+  "takeoff:forward": "swoop",
+  "takeoff:backward": "swoop",
+  swoop: "swoop",
+};
 const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
 /** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
 const RING_ABOVE = 140;
@@ -736,7 +748,7 @@ export class Game implements Shell {
       showResult: () => this.open("lesson"),
     }, strip, new LessonMark(this.stage.scene), lens, new LensBars(this.uiKit));
     this.screens = {
-      home: new HomeScreen(this, this.uiKit, soon),
+      home: new HomeScreen(this, this.uiKit, soon, saveStore.legacy, loadPostcard),
       settings: new SettingsScreen(this, this.uiKit),
       about: new AboutScreen(this, this.uiKit),
       online: new VisitScreen(this, this.uiKit, loadPostcard),
@@ -747,6 +759,11 @@ export class Game implements Shell {
         metSmells: () => this.remembered.metSmells(this.#followed.slot),
         lessonReady: () => this.online ? "table" : this.brain.status === "running" ? "ready" : "brain",
         startLesson: (smell, kind) => this.lessons.start(smell, kind),
+        showToday: () => {
+          this.back();
+          this.screens.home.focusToday();
+          this.menuChanged();
+        },
       }),
       lesson: new LessonResultScreen(this, this.uiKit, {
         get lesson() { return lessons().run; },
@@ -776,7 +793,10 @@ export class Game implements Shell {
       this.goHome();
     };
     this.screens.home.paneOf = (id) => {
-      const screen = id === "play" || id === "photo" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
+      if (id === "notebook") return notebookLayout(this.shape);
+      if (id === "album") return albumLayout(this.shape);
+      if (id === "places") return placesLayout(this.shape);
+      const screen = id === "play" || id === "photo" || id === "fly-book" ? null : this.screens[id];
       return screen instanceof KitScreen ? screen.pane : null;
     };
     this.ring.onTake = (slot) => {
@@ -1627,6 +1647,7 @@ export class Game implements Shell {
     const { overlaySize, statsKind } = this.settings;
     // A pointer brings the Home button, top right: the corner's picture moves down for it.
     const pointing = this.devices.pointing;
+    if (this.nav.current === "home") this.screens.home.labelAll(this.shape.coarse || this.devices.current === "touch");
     if (this.#pointingLaid !== pointing) {
       this.#pointingLaid = pointing;
       this.#hudLayout = hudLayout(this.display.frame, pointing);
@@ -1659,6 +1680,11 @@ export class Game implements Shell {
       const left = this.nameCard.left;
       if (left === null) room.low = (this.shape.safe.top + this.nameCard.top) / height - 1;
       else room.across = (this.shape.safe.left + left) / width - 1;
+    }
+    if (!this.#loading && this.nav.current === "home") {
+      const { across, low } = this.screens.home.frameFly(this.shape);
+      room.across = across;
+      room.low = low;
     }
     if (!this.#loading && this.nav.current === "notebook") {
       const layout = notebookLayout(this.shape);
@@ -2550,6 +2576,7 @@ export class Game implements Shell {
     }
     this.ui.legacy.visible = current !== "fly-book" && current !== "photo";
     if (current !== "online" && current !== "fly-book" && !this.#transferPanel) this.typing?.end();
+    this.screens.home.markViewed(current);
     if (current !== "album") this.screens.album.leave();
     if (current === "photo") {
       this.#photoMode ??= new PhotoMode(this.uiKit, {
@@ -2591,7 +2618,7 @@ export class Game implements Shell {
       if (current !== "play" && current !== "photo" && current !== "fly-book" && current !== "places") {
         const screen = this.screens[current];
         if (screen instanceof KitScreen) {
-          if (screen === this.screens.home) this.screens.home.labelAll(this.devices.current === "touch");
+          if (screen === this.screens.home) this.screens.home.labelAll(this.shape.coarse || this.devices.current === "touch");
           screen.show();
           // As on the legacy screens: focus shows unless a pointer was last in hand.
           screen.surface.showFocus(!this.devices.pointing);
@@ -2611,7 +2638,7 @@ export class Game implements Shell {
   #syncCamera() {
     // The fly stays in view beside sheets that reserve part of the frame for it.
     const current = this.nav.current;
-    const framed = this.#loading || current === "fly-book" || current === "notebook" || current === "lessons" || current === "lesson";
+    const framed = this.#loading || current === "home" || current === "fly-book" || current === "notebook" || current === "lessons" || current === "lesson";
     const playing = !framed;
     this.director.title = framed;
     if (!playing || this.wallpaper) {
@@ -3231,8 +3258,11 @@ export class Game implements Shell {
       }
     } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.lessons.running && !this.ring.isOpen && !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       // Not while a finger or a button is still down on something, however still.
-      if (current === "photo") this.back();
-      this.#startWallpaper();
+      if (current === "home") this.watch();
+      else {
+        if (current === "photo") this.back();
+        this.#startWallpaper();
+      }
     }
     this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
 
@@ -3414,6 +3444,52 @@ export class Game implements Shell {
     if (run?.phase !== "running") return "";
     const ndc = this.#ndc.set(run.mark.x, run.mark.y, run.mark.z).project(this.director.camera);
     return `${((ndc.x + 1) / 2).toFixed(4)},${((1 - ndc.y) / 2).toFixed(4)}`;
+  }
+
+  get homeJournal() { return this.photos.journal; }
+
+  get homeBadge() {
+    this.#syncBadge();
+    return this.#badge;
+  }
+
+  /** Set out the tool, offer a destination, or follow the fly so the player can watch. */
+  trySighting(entry: NotebookEntry) {
+    if (this.nav.current !== "home" || this.#loading) return;
+    const id = entry.id;
+    const tool = id.startsWith("meal:") ? "feed" : DAILY_TOOLS[id];
+    const slot = tool ? slotOf(tool) : -1;
+    const variant = tool === "feed" ? id.slice(5) : tool === "blow" ? "gentle" : undefined;
+    const kinds = slot >= 0 ? kindsOf(SLOTS[slot], (id) => this.notebook.isUnlocked(id)) : [];
+    const kind = kinds.findIndex((k) => !variant || TOOLS[k.tool].variants[k.variant].id === variant);
+    const target = entry.places && !entry.places.includes(this.#here)
+      ? entry.places.find((place) => this.#mayTravelTo(place))
+      : undefined;
+    if (kind < 0 && target && this.placesAvailable) {
+      this.open("places");
+      this.#placesScreen?.showPlace(target);
+      return;
+    }
+    const climb = id === "climb" && this.#canBuild;
+    const piece = entry.detector.kind === "piece" ? entry.detector.pieces[0]
+      : climb ? this.notebook.isUnlocked("ramp") ? "ramp" : "crumb" : null;
+    this.play();
+    this.director.setView("follow");
+    this.hands.chooseView("follow");
+    this.#home();
+    if (piece) {
+      this.#takeSlot(BUILD_SLOT);
+      const index = this.builder.availablePieces().indexOf(piece);
+      if (this.#building && index >= 0) this.buildPalette.choose(index);
+    } else if (kind >= 0) {
+      this.#slot = slot;
+      this.#offer();
+      this.#holdKind(kind);
+    } else {
+      this.#slot = slotOf("view");
+      this.hands.chooseTool(TOOLS.findIndex((tool) => tool.id === "view"));
+    }
+    this.hud.toast.show({ icon: entryIcon(entry), text: entry.hint });
   }
 
   /** A lesson's sugar or ball in hand. */

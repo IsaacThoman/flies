@@ -21,12 +21,12 @@ export function lessonsLayout(frame: Frame, locked: boolean) {
   const gap = portrait ? 5 : 7;
   const header = short ? 45 : portrait ? 49 : 65;
   const banner = locked ? 43 : 0;
-  const legend = 24;
-  const footer = 35;
+  const legend = locked ? 0 : 24;
+  const footer = locked ? 60 : 35;
   const columns = short ? 2 : 1;
-  const rows = Math.ceil(LESSON_SMELLS.length / columns);
-  const fixed = header + banner + legend + footer + (rows - 1) * gap;
-  const row = Math.max(1, Math.min(portrait ? 42 : 48, Math.floor((safe.h - 2 * margin - fixed) / rows)));
+  const rows = locked ? 0 : Math.ceil(LESSON_SMELLS.length / columns);
+  const fixed = header + banner + legend + footer + Math.max(0, rows - 1) * gap;
+  const row = rows ? Math.max(1, Math.min(portrait ? 42 : 48, Math.floor((safe.h - 2 * margin - fixed) / rows))) : 0;
   const h = fixed + rows * row;
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - margin : (safe.h - h) / 2);

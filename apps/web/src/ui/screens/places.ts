@@ -416,6 +416,13 @@ export class PlacesScreen implements Screen {
     this.#makeHome.place(both ? width / 2 - buttonWidth - 9 : (width - buttonWidth) / 2, actionY, buttonWidth, 38);
   }
 
+  showPlace(place: PlaceId) {
+    const index = this.#cards.findIndex(({ id, locked }) => id === place && !locked);
+    if (index < 0 || !this.#grid) return;
+    this.#grid.focusIndex(index);
+    this.#show(index);
+  }
+
   #show(index: number) {
     const card = this.#cards[index];
     this.#selected = index;
