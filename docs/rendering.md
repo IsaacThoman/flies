@@ -214,6 +214,49 @@ TV 320×240 or 214×160) under the full-resolution menus. Resizing or
 turning the screen lays the frame and every layout out again at the start of
 the next frame; nothing in the world is built again.
 
+The menus and HUD are composited at more pixels than the world: 1280×720 on
+the TV, and in a browser the window's own device pixels (at most 2 to a CSS
+pixel and 2560×1600 in all, `uiPixelsFor`). There the world is drawn into a
+target the frame's size, which photos and the touch loupe read back, and
+scaled up into the canvas with square, sharp pixels before the UI is drawn
+over it (`apps/web/src/stage.ts`, `beginUi`). The design units (854×480 on
+the TV) are the same at any number of pixels, and so is where a pointer lands.
+
+## The UI layer
+
+Everything over the world is drawn by one retained layer
+(`packages/ui/src/cards/`, on the GPU in `apps/web/src/ui/cards.ts`), in one
+instanced draw call. A full-canvas redraw and upload every frame cost the
+Apple TV a quarter of its frame rate at 720p, so motion never draws:
+
+- A **card** (a panel, a tile, a sheet) owns a rectangle of an atlas page, a
+  shared 2D canvas, and draws its content there with the kit's usual
+  drawing only when `invalidate`d. Only the rectangles drawn are uploaded
+  (`texSubImage2D` from the canvas, which the Apple TV's host crops natively).
+- Every quad (card, icon sprite, effect) has a layout rectangle in design
+  units and a transform over it: offset, scale, turn, opacity, tint, and a
+  clip from a parent that `clipChildren`. Children move with their parents.
+  Springs (`Spring`, critically damped or bouncy, solved exactly each step)
+  and tweens drive them; `slideIn`, `popIn`, `fadeTo` and the rest move a
+  card without drawing it again.
+- The soap-bubble focus ring (`FocusRing`), glass panes (`Glass`, lit but not
+  frosted: nothing reads the world back) and dimming scrims (`Scrim`) are
+  drawn by the shader from their shapes' signed distances, so their shimmer
+  and motion cost no drawing either.
+- Icons are drawn once at startup onto the atlas (`apps/web/src/ui/icons.ts`)
+  and shown as sprites.
+- A pointer is mapped back through each card's current transform to the
+  target its drawing recorded (`UiLayer.hitAt`), and a card belongs to a
+  screen (`Card.owner`) as the legacy hit map does.
+
+The legacy overlay (today's screens and HUD, drawn whole onto a canvas the
+frame's size, `apps/web/src/ui/overlay.ts`) is the layer's first quad, so
+screens move onto cards one at a time. `?ui=gallery` shows the layer's
+primitives animating over the game, for developers and reviewers
+(`apps/web/src/ui/gallery.ts`; `node scripts/play.ts --query ui=gallery`); its
+soak on a TV is `npm run tvos:soak -- --device <udid> --minutes 2 --url '?alone&ui=gallery'`.
+The layer's per-frame CPU cost has a budget (`apps/web/tests/ui-cards.budget.ts`).
+
 The shots are framed for 16:9. On a wider screen the camera keeps their
 height and sees more to the sides; on a narrower one it keeps seven tenths of
 the extra height as field of view (`display.ts`, `fieldOfView`), so on a phone

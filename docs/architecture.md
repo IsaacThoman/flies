@@ -17,7 +17,7 @@ The game has no sound, by design.
 | `packages/body` | Movement, senses, hunger, daily rhythm and the body reflexes that interpret brain commands. |
 | `packages/world` | Collision shapes, walkable surfaces, food and place geometry, apart from how they are drawn. |
 | `packages/fly` | The fly's appearance: a 3D model that knows how a fly moves its legs, wings and mouthparts, with its nervous system drawn inside it. |
-| `packages/ui` | Reusable menu state, navigation, hit targets, drawing and QR codes. |
+| `packages/ui` | Reusable menu state, navigation, hit targets, drawing, QR codes, and the retained UI layer the menus are drawn with: cards on atlas pages, effects, springs ([The UI layer](rendering.md#the-ui-layer)). |
 | `packages/contracts` | The interfaces the parts agree on: the remote, the fly's pose, the brain driver, the weather outside, a table's line to its room, typing into a field the game draws. |
 | `packages/net` | How flies share a table: the wire format, the room's clock, other flies as they are heard of, the shared food, balls and bubbles, and what a player may do. Runs in a browser and in Node. |
 | `apps/web` | The game: the world, each fly's life and senses, the remote's tools and menus. `apps/web/src/company.ts` keeps this device's companion flies. Runs in a browser as it is. |
