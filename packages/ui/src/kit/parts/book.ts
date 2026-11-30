@@ -185,6 +185,7 @@ export class BookSpread extends Widget {
   #grid: Grid;
   #wide: boolean;
   #rows = 2;
+  #tabsAtFoot = false;
   onEntry: ((index: number) => void) | null = null;
   onChapter: ((index: number) => void) | null = null;
 
@@ -247,13 +248,15 @@ export class BookSpread extends Widget {
   protected layout(w: number, h: number) {
     const wide = w >= 540;
     const rows = this.#heading && h < 320 ? 1 : wide ? 2 : 3;
+    const foot = !!this.#heading && !wide && h >= 360;
     let focused = -1;
-    if (wide !== this.#wide || rows !== this.#rows) {
+    if (wide !== this.#wide || rows !== this.#rows || foot !== this.#tabsAtFoot) {
       const current = this.surface.focus.current;
       if (current) focused = this.#grid.cells.indexOf(current);
       this.#grid.dispose();
       this.#wide = wide;
       this.#rows = rows;
+      this.#tabsAtFoot = foot;
       this.#left.invalidate();
       this.#grid = this.#makeGrid();
     }
@@ -263,13 +266,15 @@ export class BookSpread extends Widget {
     const tabRows = Math.max(1, Math.ceil(this.tabs.widgets.length / columns));
     const tabHeight = (wide ? SIZE.pill : SIZE.target) * tabRows + (tabRows - 1) * SPACE.sm;
     const paged = this.#grid.pages > 1;
-    const bookH = Math.max(1, h - (paged ? SPACE.xl : 0));
-    const paperY = inset + tabHeight + (this.#heading ? SPACE.xs : -SPACE.xs);
+    const bookH = Math.max(1, h - (paged && !foot ? SPACE.xl : 0));
+    const paperY = foot ? inset : inset + tabHeight + (this.#heading ? SPACE.xs : -SPACE.xs);
     const paperW = Math.max(1, w - 2 * inset);
-    const paperH = Math.max(1, bookH - paperY - inset);
+    const tabY = foot ? bookH - tabHeight - inset : inset;
+    const paperBottom = foot ? tabY - SPACE.md : bookH - inset;
+    const paperH = Math.max(1, paperBottom - paperY);
     const gridY = paperY + SIZE.labelPill + (this.#heading ? SPACE.xs : SPACE.sm);
-    const gridH = Math.max(1, bookH - gridY - 2 * inset);
-    const rail = paged ? SIZE.target + SPACE.xs : 0;
+    const gridH = Math.max(1, paperBottom - gridY - inset - (paged && foot ? SIZE.target : 0));
+    const rail = paged && !foot ? SIZE.target + SPACE.xs : 0;
     this.#backing.place(0, 0, w, bookH);
     this.#right.visible = wide;
     const pageW = wide ? paperW / 2 : paperW;
@@ -281,7 +286,7 @@ export class BookSpread extends Widget {
       this.resize(this.#heading, paperW, SIZE.labelPill);
       this.#heading.place(inset, paperY + SPACE.xs, paperW, SIZE.labelPill);
     }
-    this.tabs.placeRows(inset, inset, tabsWidth, tabHeight, columns);
+    this.tabs.placeRows(inset, tabY, tabsWidth, tabHeight, columns);
     this.#placeCount(w);
     if (focused >= 0) this.#grid.focusIndex(focused);
   }
@@ -295,7 +300,8 @@ export class BookSpread extends Widget {
       gutter: this.#wide ? SPACE.xl : 0,
       peek: false,
       rememberFocus: !!this.#heading,
-      dotsBelow: 2 * SPACE.md,
+      dotsBelow: this.#tabsAtFoot ? SPACE.xs : 2 * SPACE.md,
+      pagingAtFoot: this.#tabsAtFoot,
       cell: (index, parent) => {
         const cell = new EntryCell(this.surface, `${this.id}:entry:${index}`, this.#entries[index], parent, index, this.tabs.selectedColor, !!this.#heading);
         cell.onActivate = () => this.onEntry?.(index);

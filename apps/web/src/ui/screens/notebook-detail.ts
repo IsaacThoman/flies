@@ -4,6 +4,7 @@ import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import { safeRect } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
+import { notebookLayout } from "./notebook-model.ts";
 
 export type Detail = {
   title: string;
@@ -116,7 +117,10 @@ export class NotebookDetail {
     const w = Math.max(1, Math.min(wide ? 550 : 360, safe.w - 24));
     const h = Math.max(1, Math.min(wide ? 308 : 420, safe.h - 20));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
-    this.#sheet.place(safe.x + (safe.w - w) / 2, safe.y + (safe.h - h) * (wide ? 0.5 : 0.78), w, h);
+    const book = notebookLayout(frame);
+    const sheetX = book.side ? book.x + book.w - w : safe.x + (safe.w - w) / 2;
+    this.#scrim.opacity = book.side ? 0.23 : 0.38;
+    this.#sheet.place(sheetX, safe.y + (safe.h - h) * (wide ? 0.5 : 0.78), w, h);
     const backing = this.#paper.parent!;
     backing.place(0, 0, w, h);
     layer.resizeCard(this.#paper, w - 4, h - 4);
@@ -138,7 +142,7 @@ export class NotebookDetail {
     const stars = this.#detail?.stars ?? 0;
     for (let i = 0; i < this.#stars.length; i++) {
       this.#stars[i].visible = i < stars;
-      this.#stars[i].place(cx + 19 * (i - stars / 2), cy + height / 2 + 2, 19, 19);
+      this.#stars[i].place(cx + 19 * (i - stars / 2), cy + ph / 2 + (this.#openPhoto ? 11 : 2), 19, 19);
     }
     const y = h - SIZE.pill - SPACE.lg;
     const two = this.#album.root.visible;
@@ -156,9 +160,13 @@ export class NotebookDetail {
     g.beginPath();
     g.roundRect(0, 0, w, h, RADIUS.panel - 2);
     g.clip();
-    g.fillStyle = COLOR.paper;
+    const sheen = g.createLinearGradient(0, 0, 0, h);
+    sheen.addColorStop(0, "#ffffff");
+    sheen.addColorStop(0.46, COLOR.paper);
+    sheen.addColorStop(1, "#f2f8fb");
+    g.fillStyle = sheen;
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = COLOR.hairline;
+    g.strokeStyle = "rgba(52, 109, 139, 0.12)";
     g.beginPath();
     for (let y = 24; y < h - 64; y += 22) {
       g.moveTo(16, y + 0.5);

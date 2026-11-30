@@ -51,8 +51,9 @@ class Tab extends Widget {
   choose(on: boolean) {
     this.#chosen = on;
     this.#showLabel();
-    this.#rim.visible = this.#underline.visible = on;
-    this.#glass.shadow = on ? 1.2 : 0.55;
+    this.#rim.visible = on && !this.#labelAbove;
+    this.#underline.visible = on;
+    this.#glass.shadow = this.#labelAbove ? 0.32 : on ? 1.2 : 0.55;
     this.root.motion().dy.to(on ? -SPACE.xs : 0);
   }
 
@@ -75,7 +76,9 @@ class Tab extends Widget {
     this.onFocusStyle?.();
   }
   #showLabel() {
-    this.#label.show(this.enabled && (!this.#labelAbove || !this.#chosen) && (this.focused || this.hovered));
+    const pointed = this.focused || this.hovered;
+    if (this.#labelAbove) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.9 : 0.58;
+    this.#label.show(this.enabled && pointed);
   }
 }
 

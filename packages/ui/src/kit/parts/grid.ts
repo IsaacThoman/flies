@@ -21,6 +21,8 @@ export type GridOptions = {
   dotsBelow?: number;
   /** Remembers the last focused cell on each page independently. */
   rememberFocus?: boolean;
+  /** Put the chevrons under the pictures beside the page dots. */
+  pagingAtFoot?: boolean;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
@@ -215,11 +217,12 @@ export class Grid extends Widget {
       const y = inset + Math.floor(slot / columns) * (height + gap);
       this.#cells[i].place(x, y, width, height);
     }
+    const foot = this.#options.pagingAtFoot;
     const d = Math.min(SIZE.target, w / 5, bodyHeight / 3);
-    const y = (bodyHeight - d) / 2;
+    const y = foot ? bodyHeight + (dotsBelow ?? 0) + (dotsHeight - d) / 2 : (bodyHeight - d) / 2;
     // Just outside its sides, clear of the cells (a pointer's way to turn the page; the remote turns it at the edge).
-    this.#previous.bubble.place(-d - SPACE.xs, y, d, d);
-    this.#next.bubble.place(w + SPACE.xs, y, d, d);
+    this.#previous.bubble.place(foot ? 0 : -d - SPACE.xs, y, d, d);
+    this.#next.bubble.place(foot ? w - d : w + SPACE.xs, y, d, d);
     this.#previous.hit.place(0, 0, d, d);
     this.#next.hit.place(0, 0, d, d);
     this.#strip.dx = this.#strip.motion().dx.snap(-this.#page * this.#stride).value;

@@ -1,5 +1,5 @@
 import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, SIZE, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
-import type { BookEntry, Card, HitMap, Kit } from "@fly/ui";
+import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
@@ -14,6 +14,7 @@ import type { Stamp } from "./notebook-model.ts";
 import type { Point, Screen, ScreenId } from "./types.ts";
 
 const WORDS = STRINGS.notebook;
+const LEAVE: KitPoint = { type: "leave", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
 
 export function openNotebook(shell: { open(screen: ScreenId): void }) {
   shell.open("notebook");
@@ -97,7 +98,6 @@ export class NotebookScreen implements Screen {
   readonly #sheet: Group;
   readonly #book: BookSpread;
   readonly #today: Group;
-  readonly #title: Card;
   readonly #titleGlass: Glass;
   readonly #stampsTitle: Card;
   readonly #emptyToday: Card;
@@ -132,10 +132,10 @@ export class NotebookScreen implements Screen {
     this.#titleGlass = kit.layer.add(new Glass(), this.#sheet);
     this.#titleGlass.radius = 18;
     this.#titleGlass.shadow = 0.4;
-    this.#title = kit.layer.card("notebook:title", 142, 36,
+    const title = kit.layer.card("notebook:title", 142, 36,
       (g, w, h) => write(g, STRINGS.home.notebook, w / 2, h / 2, { size: TYPE.emphasis, width: w - 12, align: "center" }), this.#titleGlass);
-    this.#title.hittable = false;
-    this.#title.place(0, 0, 142, 36);
+    title.hittable = false;
+    title.place(0, 0, 142, 36);
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
     this.#back.onActivate = () => this.#host.back();
     this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, columns: 4 }, this.#sheet);
@@ -223,9 +223,11 @@ export class NotebookScreen implements Screen {
 
   press(button: RemoteButton, repeat: boolean) {
     if (this.#detail.open) {
+      this.#detail.point(LEAVE);
       this.#detail.press(button, repeat);
       return;
     }
+    this.surface.point(LEAVE);
     if (this.surface.press(button, repeat) === "back") this.#host.back();
     this.#remember();
   }

@@ -29,15 +29,16 @@ function unlock(id: string) {
 }
 
 type RewardView = { x: number; y: number; radius: number };
+const EDGES = [true, false] as const;
 type Corner = { left: boolean; x: number; y: number };
 
 /** The descending print travels along the selected screen edge. */
 export function rewardCorner(frame: Frame, fly: RewardView) {
   let best: Corner | null = null;
   let score = -Infinity;
-  for (const left of [false, true]) {
+  for (const left of EDGES) {
     const x = left ? frame.safe.left + INSET : frame.design.width - frame.safe.right - INSET - WIDTH;
-    const y = frame.safe.top + INSET;
+    const y = frame.safe.top + (left ? 54 : 116);
     if (!clearsFly(x, y, fly)) continue;
     const value = Math.abs(fly.x - x - WIDTH / 2);
     if (value > score) {
@@ -129,7 +130,7 @@ export class NotebookRewards {
     this.#corner = corner;
     if (this.#print) {
       this.#print.corner = corner.left ? "top-left" : "top-right";
-      this.#print.layout(frame.design.width, frame.design.height, frame.safe);
+      this.#print.layout(frame.design.width, frame.design.height, { ...frame.safe, top: corner.y - INSET });
     }
     this.#ornament?.place(corner.x, corner.y, WIDTH, HEIGHT);
   }
