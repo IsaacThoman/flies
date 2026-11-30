@@ -152,7 +152,10 @@ async function run() {
         const opened = await waitFor(page, "screen=arrival,arrival=name,nameCard=open");
         let name = opened.flyName;
         assert.ok(name, "the fly has a suggested name");
-        await shot(page, `${device}/name`);
+        if (shots) {
+          await targetOf(page, "kit:name-keep");
+          await shot(page, `${device}/name`);
+        }
         if (device === "keys") {
           name = "Bean";
           await page.keyboard.press("ArrowLeft");
@@ -164,17 +167,23 @@ async function run() {
           await waitFor(page, "nameCard=open");
         }
         await press("kit:name-keep");
-        await waitFor(page, `screen=play,arrival=offer,nameCard=,flyName=${name},ringOpen=true,focus=food,hint=${glyphs[device]}`);
-        await shot(page, `${device}/sugar`);
+        const offered = await waitFor(page, `screen=play,arrival=offer,nameCard=,flyName=${name},ringOpen=true,focus=food,tool=feed,variant=sugar,hint=${glyphs[device]}`);
+        if (shots) {
+          await waitForGameTime(page, 0.6);
+          await shot(page, `${device}/sugar`);
+        }
         await press("kit:slot-food");
+        await waitFor(page, `ringOpen=false,food>${offered.food}`, 5_000);
         const fed = await waitFor(page, "arrival=fed", Math.max(0, 60_000 - (performance.now() - began)));
         const firstMealMs = Math.round(performance.now() - began);
         console.log(JSON.stringify({ device, firstMealMs }));
         assert.ok(firstMealMs < 60_000, `${device} reached its first meal in ${firstMealMs} ms`);
-        assert.equal(fed.ringOpen, "false");
-        assert.equal((await learned(page)).feed, true, "one press dropped the sugar");
         assert.match(fed.notebookLatest, /^meal:/);
-        await shot(page, `${device}/fed`);
+        if (shots) {
+          await waitFor(page, "arrival=fed,notebookReward=sighting");
+          await waitForGameTime(page, 0.6);
+          await shot(page, `${device}/fed`);
+        }
         await waitFor(page, "screen=play,arrival=");
         assert.equal((await learned(page)).arrival, true);
         await page.reload({ waitUntil: "domcontentloaded" });
