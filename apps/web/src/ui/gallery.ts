@@ -46,7 +46,6 @@ export class Gallery {
   #toastIn = false;
   #nextPanel = PANEL_EVERY;
   #seconds = 0;
-  #tile = 92;
 
   constructor(ui: UiLayer, icons: Icons, display: Display, canvas: HTMLCanvasElement) {
     this.#ui = ui;
@@ -60,7 +59,7 @@ export class Gallery {
     this.#title.owner = "gallery";
     for (let i = 0; i < LABELS.length; i++) {
       const label = LABELS[i];
-      const tile = ui.card(`gallery:tile${i}`, this.#tile, this.#tile, (g, w, h, hits) => {
+      const tile = ui.card(`gallery:tile${i}`, 92, 92, (g, w, h, hits) => {
         glassPanel(g, 2, 2, w - 4, h - 4, 18, { shadow: false });
         text(g, label, w / 2, h - 12, { size: Math.round(h * 0.17), align: "center" });
         hits.add("tile", 0, 0, w, h, i);
@@ -138,15 +137,23 @@ export class Gallery {
     const top = inset.top + EDGE;
     const bottom = H - inset.bottom - EDGE;
     this.#scrim.place(0, 0, W, H);
-    // Between the toast's row and the bottom row: as many tiles across as fit, no more than four, smaller where the screen is short.
+    // Between the toast's row and the bottom row, in as many columns as make the tiles biggest.
     const room = right - left;
     const above = top + 56 + GAP;
     const below = bottom - 56 - GAP;
-    const cols = Math.max(2, Math.min(4, Math.floor((room - 2 * EDGE + GAP) / (92 + GAP))));
-    const rows = Math.ceil(this.#tiles.length / cols);
     const tall = below - above - 56 - EDGE;
-    const tile = Math.max(40, Math.min(92, Math.floor((room - 2 * EDGE - GAP * (cols - 1)) / cols), Math.floor((tall - GAP * (rows - 1)) / rows)));
-    this.#tile = tile;
+    let cols = 2;
+    let tile = 0;
+    for (let c = 2; c <= this.#tiles.length; c++) {
+      const r = Math.ceil(this.#tiles.length / c);
+      const size = Math.min(92, Math.floor((room - 2 * EDGE - GAP * (c - 1)) / c), Math.floor((tall - GAP * (r - 1)) / r));
+      if (size > tile) {
+        tile = size;
+        cols = c;
+      }
+    }
+    tile = Math.max(32, tile);
+    const rows = Math.ceil(this.#tiles.length / cols);
     const pw = cols * tile + (cols - 1) * GAP + 2 * EDGE;
     const ph = 56 + rows * tile + (rows - 1) * GAP + EDGE;
     this.#panel.place(Math.round((left + right - pw) / 2), Math.round(above + Math.max(0, (below - above - ph) / 2)), pw, ph);
