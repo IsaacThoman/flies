@@ -193,7 +193,7 @@ export const STRINGS = {
     /** A place's landmark, named with its place: the seal is often seen before the place is. */
     landmarks: {
       "spot:picnic": "On the saucer", "spot:kitchen": "On the kitchen peach", "spot:windowsill": "On the sill's sea glass",
-      "spot:greenhouse": "On the greenhouse trowel", "spot:lab": "On the lab forceps", "spot:restaurant": "On the restaurant menu",
+      "spot:greenhouse": "On the garden trowel", "spot:lab": "On the lab forceps", "spot:restaurant": "On the restaurant menu",
     } as Readonly<Record<string, string>>,
   },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },

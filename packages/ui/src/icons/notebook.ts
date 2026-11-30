@@ -388,14 +388,14 @@ export const stamps = {
   },
   "stamp-chapter": book,
   "stamp-place": postcard,
-  // A day done: a sun with three ticks across it, one for each of the day's sightings. Never a clock: nothing here runs out.
+  // A day done: a sun with a tick across it. Never a clock: nothing here runs out.
   "stamp-today": (g: Ctx) => {
     for (let i = 0; i < 8; i++) {
       const a = i * Math.PI / 4 + Math.PI / 8;
       line(g, HONEY.edge, 7, [50 + 33 * Math.cos(a), 50 + 33 * Math.sin(a), 50 + 43 * Math.cos(a), 50 + 43 * Math.sin(a)]);
     }
     oval(g, HONEY, 50, 50, 27);
-    for (const x of [33, 50, 67]) line(g, HONEY.edge, 6, [x - 7, 50, x - 2, 56, x + 6, 44]);
-    gloss(g, 41, 34, 6, 2.5, -0.5);
+    line(g, LEAF.edge, 9, [36, 51, 46, 61, 65, 39]);
+    gloss(g, 40, 34, 6, 2.5, -0.5);
   },
 } as const;

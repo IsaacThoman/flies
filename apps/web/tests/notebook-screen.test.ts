@@ -141,7 +141,7 @@ test("seal moments describe the action that opens them", () => {
   const labels = {
     "meal:honey": "Eats honey", "meal:grape juice": "Eats grape juice", "meal:fig flesh": "Eats fig",
     "place:kitchen": "At the kitchen counter", "spot:kitchen": "On the kitchen peach", "spot:windowsill": "On the sill's sea glass",
-    "spot:greenhouse": "On the greenhouse trowel", "spot:picnic": "On the saucer", "spot:lab": "On the lab forceps", "spot:restaurant": "On the restaurant menu",
+    "spot:greenhouse": "On the garden trowel", "spot:picnic": "On the saucer", "spot:lab": "On the lab forceps", "spot:restaurant": "On the restaurant menu",
     "kit:dish": "In a dish", "kit:leaf": "On a leaf", "walk:metre": "A metre on foot", "kit:ramp": "Onto a ramp", "kit:wall": "Wall top",
   };
   for (const [id, label] of Object.entries(labels)) assert.equal(momentLabel(ENTRY_BY_ID[id]!), label, id);
