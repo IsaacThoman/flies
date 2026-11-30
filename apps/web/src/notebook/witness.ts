@@ -7,7 +7,7 @@ import type { PlaceId } from "../places/catalog.ts";
 import { entryForMoment } from "./catalog.ts";
 import type { NotebookEntry } from "./catalog.ts";
 import { NotebookObserver } from "./observer.ts";
-import type { NotebookContext } from "./observer.ts";
+import type { NotebookContext, VisibleCompany } from "./observer.ts";
 import type { Notebook } from "./notebook.ts";
 
 /** Each local fly keeps its own observation windows. The notebook credits the earliest witness. */
@@ -41,6 +41,21 @@ export class Witness {
     this.#time = time;
     this.#place = context.place;
     this.#observer.watch(this.#life, context, dt, this.#emit);
+  }
+
+  /** Most recognizable activity first, then supporting context. The live
+   * observers have already had their chance to grant on this frame. */
+  photoMatches(context: Pick<NotebookContext, "place" | "kit" | "peers">, visible: VisibleCompany): string[] {
+    const ids: string[] = [];
+    const grants = this.#notebook.state.grants;
+    for (const key of this.#moments.photoKeys(this.#life)) {
+      const entry = entryForMoment(key);
+      if (entry && grants[entry.id]) ids.push(entry.id);
+    }
+    for (const entry of this.#observer.photoEntries(this.#life, context, visible)) {
+      if (grants[entry.id]) ids.push(entry.id);
+    }
+    return ids;
   }
 
   arrived(place: PlaceId, at: number, time: number) {

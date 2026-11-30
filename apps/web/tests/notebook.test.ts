@@ -152,6 +152,21 @@ test("a journal migration preserves the original witness and an eligible player 
   assert.ok(merge(new Notebook(null, id).state, reopened.state).migrated);
 });
 
+test("an attachment that cannot be saved leaves the best photo and emits no change", () => {
+  const store = storage();
+  const book = new Notebook(store, id);
+  const entry = ordinary[0].id;
+  book.grant(entry, 20, id, "picnic");
+  assert.ok(book.photograph(entry, "first", 1));
+  const events: unknown[] = [];
+  book.onPhotograph((event) => events.push(event));
+  store.setItem = () => { throw new Error("storage full"); };
+  assert.equal(book.photograph(entry, "better", 3), false);
+  assert.deepEqual(book.state.grants[entry][4], ["first", 1]);
+  assert.deepEqual(new Notebook(store, id).state.grants[entry], book.state.grants[entry]);
+  assert.deepEqual(events, []);
+});
+
 test("merge is a pure union with deterministic firsts, photos and daily selection", () => {
   const [one, two, three] = ordinary.map((entry) => entry.id);
   const a = new Notebook(null, id);
