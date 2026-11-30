@@ -19,6 +19,7 @@ import { SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import type { Game } from "../src/game.ts";
+import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
 
 const profiles = [
   { name: "iPhone 15 landscape", input: "touch", device: "iPhone 15", landscape: true, rounds: 8 },
@@ -29,7 +30,6 @@ const profiles = [
 ] as const;
 type Profile = (typeof profiles)[number];
 
-const homeOrder: readonly HomeTileId[] = ["fly", "notebook", "album", "places", "lessons", "visit", "watch", "settings"];
 const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
@@ -91,19 +91,7 @@ async function soak(page: Page, profile: Profile) {
   const check = (where: string) => checkAtlas(page, where);
 
   const openTile = async (tile: HomeTileId, to: string) => {
-    if (keys) {
-      let { focus } = await wait("screen=home,ring=true");
-      const wanted = homeOrder.indexOf(tile);
-      for (let step = 0; step < homeOrder.length && focus !== tile; step++) {
-        const from = homeOrder.indexOf(focus as HomeTileId);
-        assert.ok(from >= 0, `Home focus ${focus}`);
-        const key = from < 4 && wanted >= 4 ? "ArrowDown" : from >= 4 && wanted < 4 ? "ArrowUp"
-          : from < wanted ? "ArrowRight" : "ArrowLeft";
-        await press(key);
-        ({ focus } = await wait(`focus~^(?!${focus}$).+`));
-      }
-      assert.equal(focus, tile);
-    }
+    if (keys) await focusHome(page, tile);
     await activate(tile);
     await wait(to);
     if (tile !== "watch") await check(to);
@@ -112,18 +100,21 @@ async function soak(page: Page, profile: Profile) {
   const selectSlot = async (slot: SlotId, to: string) => {
     if (keys) await press("ArrowUp");
     else await tap("in-hand");
-    const ring = await wait("screen=play,ringOpen=true");
+    await wait("screen=play,ringOpen=true");
     await check(`Ring before ${slot}`);
-    if (keys) {
-      const from = SLOTS.findIndex(({ id }) => id === ring.focus);
-      const wanted = SLOTS.findIndex(({ id }) => id === slot);
-      assert.ok(from >= 0, `Ring focus ${ring.focus}`);
-      for (let i = from; i !== wanted; i = (i + 1) % SLOTS.length) {
-        await press("ArrowRight");
-        await wait(`focus=${SLOTS[(i + 1) % SLOTS.length].id}`);
-      }
+    if (keys) await focusRingSlot(page, slot);
+    if (slot === "camera") {
+      if (keys) {
+        await press("ArrowUp");
+        await waitForCameraFocus(page, "photo");
+      } else await tap("slot-camera");
+      const photo = await targetOf(page, "kit:camera-photo");
+      await check("Ring / Camera kinds");
+      if (keys) await press("Enter");
+      else await point(photo);
+    } else {
+      await activate(`slot-${slot}`);
     }
-    await activate(`slot-${slot}`);
     await wait(`ringOpen=false,${to}`);
     await check(to);
   };
@@ -132,6 +123,7 @@ async function soak(page: Page, profile: Profile) {
   let completed = 0;
   try {
     await waitFor(page, "screen=play,brain=running", 120_000);
+    await seedHomeSightings(page);
     for (let round = 1; round <= profile.rounds; round++) {
       if (keys) await press("Escape");
       else await tap("home");
@@ -139,11 +131,7 @@ async function soak(page: Page, profile: Profile) {
       await check("Home");
 
       await openTile("fly", "screen=fly-book,flyBookPage=profile");
-      if (keys) {
-        // The book starts with focus hidden until the first direction.
-        await press("ArrowRight");
-        await waitForGameTime(page, 0.03);
-      }
+      if (keys) await revealFlyBookFocus(page);
       for (const tab of flyBookPages.slice(1)) {
         if (keys) await press("ArrowRight");
         else await tap(`fly-book-tab:${tab}`);
@@ -214,11 +202,27 @@ async function soak(page: Page, profile: Profile) {
       await activate("sync");
       await wait("screen=sync");
       await check("Fly storage");
-      // This panel still draws its Back button through the legacy overlay.
-      if (keys) await press("Escape");
-      else await point(await targetOf(page, "back"));
-      await wait("screen=settings");
+      await back("back", "screen=settings");
       await back("back", "screen=home");
+
+      if (round === 1) {
+        await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
+        await activate("today");
+        await wait(keys ? "screen=home,focus=try-0" : "screen=home");
+        await check("Home / Today's sightings");
+        await activate("try-0");
+        await wait("screen=places,placesDetail=kitchen");
+        await check("Try / kitchen postcard");
+        await back("places:close", "screen=places,placesDetail=");
+        // The postcard still consumes taps while it shrinks into the grid.
+        if (!keys) await waitForGameTime(page, 0.6);
+        await back("places:back", "screen=home");
+        if (keys) await focusHome(page, "play");
+        await activate("play");
+        await wait("screen=play");
+        await check("Play from Home footer");
+        await back("home", "screen=home");
+      }
 
       await openTile("watch", "screen=play,wallpaper=true");
       await checkAtlas(page, "Watch", false);

@@ -12,14 +12,11 @@ import {
 import type { Game } from "../src/game.ts";
 import { safeRect } from "../src/ui/layout.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
-import { SLOTS } from "../src/ui/shell/slots.ts";
-import type { SlotId } from "../src/ui/shell/slots.ts";
 import { outsideSafe, quadOverflows } from "../tests/tv-safe-bounds.ts";
-import { pickCameraKind } from "./shell.ts";
+import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
 
 const viewport = { width: 1920, height: 1080 };
 const insets = { top: 60, right: 80, bottom: 60, left: 80 };
-const homeOrder: readonly HomeTileId[] = ["fly", "notebook", "album", "places", "lessons", "visit", "watch", "settings"];
 
 async function tour(page: Page) {
   const failures: string[] = [];
@@ -66,46 +63,21 @@ async function tour(page: Page) {
     console.log(`${screen}: ${results.checked} quads`);
   };
   const openTile = async (tile: HomeTileId, spec: string) => {
-    let { focus } = await wait("screen=home,ring=true");
-    const wanted = homeOrder.indexOf(tile);
-    for (let step = 0; step < homeOrder.length && focus !== tile; step++) {
-      const from = homeOrder.indexOf(focus as HomeTileId);
-      assert.ok(from >= 0, `Home focus ${focus}`);
-      await press(from < 4 && wanted >= 4 ? "ArrowDown" : from >= 4 && wanted < 4 ? "ArrowUp"
-        : from < wanted ? "ArrowRight" : "ArrowLeft");
-      ({ focus } = await wait(`focus~^(?!${focus}$).+`));
-    }
-    assert.equal(focus, tile);
+    await focusHome(page, tile);
     await press("Enter");
     await wait(spec);
   };
 
-  const openSlot = async (slot: SlotId, spec: string) => {
-    await press("ArrowUp");
-    const { focus } = await wait("screen=play,ringOpen=true");
-    await check(`Tool ring / ${slot}`);
-    const from = SLOTS.findIndex(({ id }) => id === focus);
-    const to = SLOTS.findIndex(({ id }) => id === slot);
-    assert.ok(from >= 0, `Tool ring focus ${focus}`);
-    for (let i = from; i !== to; i = (i + 1) % SLOTS.length) {
-      await press("ArrowRight");
-      await wait(`focus=${SLOTS[(i + 1) % SLOTS.length].id}`);
-    }
-    await press("Enter");
-    await wait(`ringOpen=false,${spec}`);
-  };
-
   await waitFor(page, "screen=play,brain=running", 120_000);
-  await wait("eyesInset=top-right,nerves=top-right,statsPanel~^top-(?:left|right)$");
+  await waitFor(page, "eyesInset=top-right,nerves=top-right,statsPanel~^top-(?:left|right)$", 60_000);
   await check("Play with corner lenses", true);
+  await seedHomeSightings(page);
   await back("screen=home");
   await check("Home");
 
   await openTile("fly", "screen=fly-book,flyBookPage=profile");
   await check("Fly Book / profile");
-  // The first arrow restores the focus ring on the current tab.
-  await press("ArrowRight");
-  await waitForGameTime(page, 0.03);
+  await revealFlyBookFocus(page);
   for (const tab of ["needs", "today", "memories", "companions"]) {
     await press("ArrowRight");
     await wait(`flyBookPage=${tab}`);
@@ -151,16 +123,49 @@ async function tour(page: Page) {
   await check("About");
   await back("screen=settings");
   await back("screen=home");
+
+  await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
+  await press("Enter");
+  await wait("screen=home,focus=try-0");
+  await check("Home / Today's sightings");
+  await press("Enter");
+  await wait("screen=places,placesDetail=kitchen");
+  await check("Try / kitchen postcard");
+  await back("screen=places,placesDetail=");
+  await back("screen=home");
+  await focusHome(page, "play");
+  await check("Home / Play");
+  await press("Enter");
+  await wait("screen=play");
+  await back("screen=home");
   await back("screen=play");
 
-  await openSlot("build", "screen=play,buildMode=on");
+  await press("ArrowUp");
+  await focusRingSlot(page, "build");
+  await check("Tool ring / Build");
+  await press("Enter");
+  await wait("ringOpen=false,screen=play,buildMode=on");
   await check("Build");
   await back("screen=play,buildMode=off");
 
-  await openSlot("camera", "screen=photo,slot=camera");
+  const cameraKinds = async () => {
+    await press("ArrowUp");
+    await focusRingSlot(page, "camera");
+    await check("Tool ring / Camera");
+    await press("ArrowUp");
+    await waitForCameraFocus(page, "photo");
+  };
+  await cameraKinds();
+  await check("Tool ring / Camera kinds");
+  await press("Enter");
+  await wait("ringOpen=false,screen=photo,slot=camera");
   await check("Photo viewfinder");
-  await pickCameraKind(page, "why");
-  await wait("screen=play,view=why,why~.+");
+  await back("screen=play");
+  await cameraKinds();
+  await press("ArrowLeft");
+  await waitForCameraFocus(page, "why");
+  await press("Enter");
+  await wait("ringOpen=false,screen=play,view=why,why~.+");
   await check("Why?");
   assert.deepEqual(failures, [], "UI outside the 1080p title-safe area (design units)");
 }
@@ -183,8 +188,9 @@ try {
         await context.addInitScript(({ property, insets, origin }) => {
           if (location.origin !== origin) return;
           Object.defineProperty(window, property, { value: insets });
+          // The display migration discards the legacy always-on eyes default.
           localStorage.setItem("flies.settings", JSON.stringify({
-            eyesInset: "always", nerves: "always", statsPanel: "always", wallpaperAfter: 0,
+            displayRevision: 1, eyesInset: "always", nerves: "always", statsPanel: "always", wallpaperAfter: 0,
           }));
         }, { property: SAFE_AREA_PROPERTY, insets, origin: url.origin });
         const page = await context.newPage();
