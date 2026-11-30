@@ -287,7 +287,8 @@ try {
   step("Watch opens with a clear screen, and the wake press leaves the tool in hand");
   await pickSlot(page, "ball");
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.watch());
-  await waitFor(page, "wallpaper=true,eyesInset=hidden,nerves=hidden,statsPanel=hidden");
+  const firstWatch = await waitFor(page, "wallpaper=true,eyesInset=hidden,nerves=hidden,statsPanel=hidden");
+  assert.equal(firstWatch.hint, "", "Watch has no input cue on first entry");
   await page.evaluate(() => {
     const { settings } = (globalThis as unknown as { __fly: Game }).__fly;
     settings.eyesInset = "always";
@@ -451,7 +452,7 @@ try {
   const again = await waitFor(page, "screen=play");
   assert.deepEqual([again.tool, again.variant, again.view, again.time, again.weather], ["feed", "sugar", "wide", "noon", "clear"]);
   const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true | number>);
-  assert.deepEqual(learned, { arrival: true, name: true, ring: true, watch: true }, "the Ring, opened more than once, and Watch aren't taught again");
+  assert.deepEqual(learned, { arrival: true, name: true, ring: true }, "the Ring, opened more than once, isn't taught again");
 
   step("three flies on the roster live, see and meet each other, survive a reload, then return to one");
   await chooseFlies(page, 3);
