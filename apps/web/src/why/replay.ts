@@ -556,7 +556,8 @@ export class ReplayView {
     const button = pageButton(shape);
     const bw = 86;
     frostedPane(g, button.x - bw / 2, button.y - 14, bw, 29, 12);
-    write(g, this.#details ? "Summary" : "More", button.x, button.y, { size: TYPE.label, align: "center" });
+    const pageSize = this.#details ? TYPE.label : Math.max(TYPE.label, TYPE.min / this.#layout.scale);
+    write(g, this.#details ? "Summary" : "More", button.x, button.y, { size: pageSize, align: "center" });
     if (!this.#details) {
       this.#drawStory(g);
       return;
@@ -630,8 +631,11 @@ export class ReplayView {
   #drawStory(g: CanvasRenderingContext2D) {
     const { width, picture, line } = STORY;
     const why = this.#why;
-    const align = { size: TYPE.caption, align: "center" } as const;
-    write(g, "Recorded replay", width / 2, 23, { size: TYPE.label, align: "center" });
+    // The story still scales with the chart, so hold its labels at the kit
+    // floor in screen space as the narrower card makes everything else smaller.
+    const minimum = TYPE.min / this.#layout.scale;
+    const align = { size: Math.max(TYPE.caption, minimum), align: "center" } as const;
+    write(g, "Recorded replay", width / 2, 23, { size: Math.max(TYPE.label, minimum), align: "center" });
     write(g, "Senses", 66, 135, align);
     write(g, "Brain", width / 2, 154, align);
     write(g, why.action ? ACTION_LABEL[why.action] : "No action", width - 66, 135, align);

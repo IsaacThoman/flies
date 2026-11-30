@@ -552,6 +552,9 @@ try {
   await waitFor(one.page, "place=picnic,moving=", 240_000);
   await waitForGameTime(one.page, 3);
   assert.equal((await readState(one.page)).table, "", "still alone");
+  // The other tab has said all it has to: let its fly rest, so its frames don't starve the reloading
+  // page's startup on Chromium's shared software GPU in CI (as for the locked invite).
+  await hide(two.page, true);
   await one.page.reload();
   await gameUp(one.page);
   await waitFor(one.page, "brain=running,screen=play", 120_000);

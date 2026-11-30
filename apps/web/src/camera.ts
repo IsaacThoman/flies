@@ -168,6 +168,15 @@ export class CameraDirector {
     this.#rig.leaveBuild();
   }
 
+  /** Arriving somewhere: the whole place, then (endWhole) back to the player's own orbit. */
+  showWhole() {
+    this.#rig.showWhole();
+  }
+
+  endWhole() {
+    this.#rig.endWhole();
+  }
+
   /** Back to Follow's distance and pitch, at the same yaw. */
   home() {
     this.#rig.setView("follow");

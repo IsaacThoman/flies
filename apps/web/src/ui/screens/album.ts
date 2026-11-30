@@ -129,7 +129,7 @@ export class AlbumScreen implements Screen {
     this.#picker.visible = false;
 
     this.#title = this.#card("title", this.#sheet, (g, w, h) =>
-      write(g, STRINGS.home.album, 0, h / 2, { size: TYPE.heading, width: w }));
+      write(g, STRINGS.home.album, 0, h / 2, { size: w < 105 ? TYPE.emphasis : TYPE.heading, width: w }));
     this.#caption = this.#card("capacity", this.#sheet, (g, w, h) =>
       write(g, this.#counter, w - 2, h / 2, { size: TYPE.min, ink: "soft", align: "right", width: w }));
     this.#back = new IconBubble(surface, "album:back", { icon: "back" }, this.#sheet);
@@ -155,8 +155,8 @@ export class AlbumScreen implements Screen {
     this.#gridCaption = this.#card("grid-caption", this.#gallery, (g, w) => {
       const entry = this.#captionEntry;
       if (!entry) return;
-      paragraph(g, printTitle(entry), w / 2, 10, w, { size: TYPE.label, align: "center", lines: 2, leading: 1.1 });
-      write(g, notebookDate(entry.at), w / 2, 37, { size: TYPE.min, ink: "soft", align: "center", width: w });
+      paragraph(g, printTitle(entry), w / 2, 19, w, { size: TYPE.caption, align: "center", lines: 2, leading: 1.05 });
+      write(g, notebookDate(entry.at), w / 2, 38, { size: TYPE.min, ink: "soft", align: "center", width: w });
     });
 
     this.#picture = new AlbumPrint(surface, "album:print", this.#viewer, "detail");
@@ -292,7 +292,7 @@ export class AlbumScreen implements Screen {
     this.#sheet.place(x, y, w, h);
     this.#tray.place(0, 0, w, h);
     this.#back.place(16, 12, SIZE.target, SIZE.target);
-    this.#place(this.#title, 64, 10, Math.max(80, w - 175), 40);
+    this.#place(this.#title, 64, 10, Math.max(85, w - 167), 40);
     this.#place(this.#caption, w - 98, 10, 78, 40);
     if (!portrait && h < 320) {
       this.#empty.place(16, 138, w - 32, h - 152);
@@ -306,7 +306,7 @@ export class AlbumScreen implements Screen {
       this.#place(this.#emptyText, 0, 72, w - 32, 28);
       this.#camera.place((w - 32 - 172) / 2, 105, 172, 44);
     }
-    this.#place(this.#gridCaption, 16, h - 53, w - 32, 46);
+    this.#place(this.#gridCaption, 57, h - 47, w - 114, 46);
     const tw = Math.min(w - 16, 328);
     this.#tabs.place((w - tw) / 2, portrait ? 72 : 67, tw, 55);
     const wellY = portrait ? 137 : 131;
@@ -412,6 +412,7 @@ export class AlbumScreen implements Screen {
       this.#captionEntry = caption;
       this.#gridCaption.visible = !!caption;
       this.#gridCaption.invalidate();
+      this.#grid?.showPageDots(!caption);
     }
     if (this.#save.root.visible && this.#host.canSharePictures) this.#save.enabled = this.#picture.ready && !!this.#printUrl;
     this.#surface.update(dt);
@@ -489,13 +490,14 @@ export class AlbumScreen implements Screen {
     this.#grid?.dispose();
     const { columns, rows } = this.#layout;
     this.#grid = new Grid(this.#surface, "album:grid", {
-      count: this.#entries.length, columns, rows, gap: 12, peek: false, dotsBelow: 11, pagingAtFoot: true,
+      count: this.#entries.length, columns, rows, gap: 12, peek: false, dotsBelow: 8, pagingAtFoot: true, pagingTarget: SIZE.target,
       cell: (index, parent) => {
         const cell = new AlbumPrint(this.#surface, `album:cell:${index}`, parent);
         cell.onActivate = () => this.#open(this.#entries[index]);
         return cell;
       },
     }, this.#gallery);
+    this.#grid.showPageDots(!this.#captionEntry);
     this.#grid.onPage = () => {
       this.#hoverEntry = undefined;
       this.#loadPage();
@@ -508,7 +510,7 @@ export class AlbumScreen implements Screen {
   #layoutGrid() {
     const { w, h, portrait } = this.#layout;
     const y = portrait ? 138 : 132;
-    this.#grid?.place(15, y, w - 30, Math.max(1, h - y - 56));
+    this.#grid?.place(15, y, w - 30, Math.max(1, h - y - 49));
   }
 
   #loadPage() {

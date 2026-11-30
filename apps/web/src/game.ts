@@ -577,8 +577,8 @@ export class Game implements Shell {
   #soloDestination: PlaceId | null = null;
   /** Game time after which a place just arrived at has been seen, lit, and prints may come. */
   #establishedAt = 0;
-  /** The player's view, while a place just arrived at is shown whole. */
-  #establishView: View | null = null;
+  /** A place just arrived at is shown whole, until the camera goes back to the player's own orbit. */
+  #establishing = false;
   /** Being carried to another place: where, and seconds since the veil began to fall. */
   #moving: { to: PlaceId; t: number; arrived: boolean } | null = null;
   /** Going round the places in the screensaver, if the player chose to. */
@@ -2740,9 +2740,9 @@ export class Game implements Shell {
     this.finger.clear();
     this.director.useScene(scene.camera);
     // Behind the veil: the new place opens on the whole of it.
-    if (!this.wallpaper && !this.online && this.director.view !== "table") {
-      this.#establishView = this.director.view;
-      this.director.setView("table");
+    if (!this.wallpaper && !this.online) {
+      this.#establishing = true;
+      this.director.showWhole();
     }
     this.#settle();
     // The place's postcard comes first; what was seen where the fly was is news in the notebook.
@@ -3058,9 +3058,9 @@ export class Game implements Shell {
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures, subject), this.corners, statsAt, opacity, stats);
-      if (this.#establishView && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
-        if (!this.wallpaper) this.director.setView(this.#establishView);
-        this.#establishView = null;
+      if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
+        this.director.endWhole();
+        this.#establishing = false;
       }
       {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
@@ -3777,6 +3777,8 @@ export class Game implements Shell {
     const wasWhy = hands.current.id === "view" && hands.view === "why";
     hands.chooseTool(kind.tool);
     this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
+    // Choosing what to hold is using the hand too: an unlocked food doesn't take it from under a player stepping through the kinds.
+    this.#usedAt = this.time;
     if (kind.photo) {
       if (!this.#cameraFraming()) hands.chooseView("follow");
       this.ring.close();

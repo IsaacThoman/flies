@@ -24,7 +24,7 @@ test("the spread fits the safe area at the TV, phone and tablet sizes", () => {
   const portrait = frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true);
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
   const tablet = frameFor(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, true);
-  for (const [frame, wide, side] of [[TV_FRAME, true, true], [portrait, false, false], [landscape, false, true], [tablet, true, true]] as const) {
+  for (const [frame, wide, side] of [[TV_FRAME, true, true], [portrait, false, false], [landscape, true, true], [tablet, true, true]] as const) {
     const { x, y, w, h, header, wide: spread, side: atSide } = notebookLayout(frame);
     assert.equal(spread, wide);
     assert.equal(atSide, side);
@@ -269,6 +269,24 @@ test("a portrait phone can show a readable print beside its controls and all thr
   const half = PRINT_H * print.scale / 2;
   assert.ok(print.y + PRINT_H / 2 - half >= fly.y + fly.radius);
   assert.ok(print.y + PRINT_H / 2 + half < hud.hand.y, "the print keeps above both neighbours");
+});
+
+test("a stamp earned by a quiet sighting lands on its own slip, and the fly glints", () => {
+  const notebook = new Notebook(null, "seed");
+  const layer = new UiLayer(notebookCanvas);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  rewards.watch(notebook);
+  const fly = { x: 680, y: 100, radius: 40 };
+  const hud = hudLayout(TV_FRAME);
+  notebook.grant("walk", 1, "fly", "picnic");
+  const seen = new Set<string>();
+  for (let now = 0; now < 40; now += 0.1) {
+    rewards.update(0.1, stage(fly, hud, { now }));
+    layer.update(0.1);
+    seen.add(rewards.showing);
+  }
+  assert.ok(seen.has("stamp"));
+  assert.equal(rewards.pending, false);
 });
 
 test("a print's paper given up to other cards between prints is placed and drawn again for the next", () => {
