@@ -268,8 +268,6 @@ export class LessonStrip extends Widget {
   }
 }
 
-export const LESSON_STRIP_H = H;
-
 /** The lens's optically separate kit controls share the brain picture's opacity. */
 export class LensBars {
   readonly surface: Surface;
@@ -295,9 +293,9 @@ export class LensBars {
     surface.root.visible = false;
   }
 
-  place({ x, y, w, side, rows }: LensLayout) {
+  place({ x, y, w, stacked, rows }: LensLayout) {
     this.surface.root.place(x, y, w, 0);
-    this.details.place(6, 4, w - 12, 30);
+    this.details.place(6, 4, w - 12, Math.min(30, rows.y - 7));
     const labelWidth = 106;
     for (const [i, { meter, icon, glow }] of this.#rates.entries()) {
       const top = rows.y + i * rows.h;
@@ -305,8 +303,10 @@ export class LensBars {
       icon.place(rows.x, cy - 8, 16, 16);
       glow.place(rows.x - 2, cy - 10, 20, 20);
       glow.radius = 10;
-      meter.place(side ? rows.x + labelWidth : rows.x + 22, side ? cy - 3 : top + rows.h - 5,
-        side ? Math.max(1, rows.w - labelWidth) : Math.max(1, rows.w - 22), 6);
+      const meterBeside = !stacked || rows.h < 20;
+      const meterLeft = meterBeside ? labelWidth : 22;
+      meter.root.visible = rows.w - meterLeft >= 10;
+      meter.place(rows.x + meterLeft, meterBeside ? cy - 3 : top + rows.h - 5, Math.max(1, rows.w - meterLeft), 6);
     }
   }
 

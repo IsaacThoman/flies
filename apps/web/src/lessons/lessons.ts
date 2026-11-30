@@ -6,11 +6,10 @@
 
 import { KENYON_CELLS_RATE, PAM_SWEET_RATE, PPL1_FRIGHT_RATE } from "@fly/brain";
 import type { GlyphSet, KitPoint, WidgetSemantics } from "@fly/ui";
-import { SIZE, SPACE } from "@fly/ui";
 import { kcGlow } from "../nerves/lens.ts";
 import type { BrainLens } from "../nerves/lens.ts";
 import type { LensBars, LessonStrip } from "../ui/shell/lesson-strip.ts";
-import { LESSON_COLOR, LESSON_STRIP_H } from "../ui/shell/lesson-strip.ts";
+import { LESSON_COLOR } from "../ui/shell/lesson-strip.ts";
 import type { Frame, Pixels } from "../display.ts";
 import type { HudLayout } from "../ui/layout.ts";
 import type { LessonKind } from "./catalog.ts";
@@ -103,8 +102,7 @@ export class Lessons {
     const beside = hud.badge.x + hud.badge.w + 8 < hud.cx - half && hud.home.x - 8 > hud.cx + half;
     this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear, hud.width);
     this.#layout = { frame, hud, pixels };
-    const topClear = this.#strip.root.y + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm;
-    this.#lens.layout(frame, frame.aspect > 1.05 ? hud : { ...hud, topClear }, pixels, this.#strip.root.x);
+    this.#lens.layout(frame, hud, pixels, this.#strip.root);
     this.#bars.place(this.#lens.layoutNow);
   }
 

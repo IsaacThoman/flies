@@ -56,6 +56,8 @@ export class CameraDirector {
   #lessonMark: Vec3 | null = null;
   #ballNear: Vec3 | null = null;
   #lessonPull = 0;
+  #diveWeight = 0;
+  #diveYaw = 0;
   readonly #world: World;
   readonly #sight = new THREE.Vector3();
   readonly #direction = new THREE.Vector3();
@@ -241,11 +243,34 @@ export class CameraDirector {
     } else {
       if (this.#handing === "rig") this.#rig.enter(body, this.#keepOrbit);
       this.#rig.update(body, dt, this.room.lower, this.room.wider);
-      if (inside) this.#clearInside(body);
+      if (this.#ballNear || this.#diveWeight > 0) this.#frameDive(body, dt);
+      else if (inside) this.#clearInside(body);
     }
     this.#handing = null;
     this.#started = true;
     this.#frameFly(body, dt);
+  }
+
+  /** Keep the approaching ball on the far side of the fly so it cannot fill the view in front of it. */
+  #frameDive(body: FlyBody, dt: number) {
+    const ball = this.#ballNear;
+    const cam = this.camera, eye = cam.position, p = body.position;
+    const x = eye.x - p.x, y = eye.y - p.y, z = eye.z - p.z;
+    const yaw = Math.atan2(x, z);
+    if (ball && this.#diveWeight === 0) {
+      const bx = p.x - ball.x, bz = p.z - ball.z;
+      const side = x * bz - z * bx < 0 ? -1 : 1;
+      this.#diveYaw = Math.atan2(bx, bz) + side * 0.65;
+    }
+    const target = ball ? 1 : 0;
+    const step = uiPreferences.reduceMotion ? 1 : Math.min(1, dt / (ball ? 0.14 : 0.5));
+    const weight = this.#diveWeight = THREE.MathUtils.clamp(this.#diveWeight + (target ? step : -step), 0, 1);
+    if (!weight) return;
+    const turn = this.#diveYaw - yaw;
+    const around = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * weight;
+    const across = THREE.MathUtils.lerp(Math.hypot(x, z), 78, weight);
+    eye.set(p.x + Math.sin(around) * across, p.y + THREE.MathUtils.lerp(y, 60, weight), p.z + Math.cos(around) * across);
+    this.#clearInside(body);
   }
 
   #frameFly(body: FlyBody, dt: number) {

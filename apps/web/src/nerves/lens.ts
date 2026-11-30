@@ -18,8 +18,9 @@ import * as THREE from "three";
 import { KENYON_CELLS_RATE, PAM_SWEET_RATE, PPL1_FRIGHT_RATE } from "@fly/brain";
 import { NERVE_PARTS, SOMA_GROUPS, createNervesPanelMaterial } from "@fly/fly";
 import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
-import { COLOR, TYPE, frostedPane, roundedRect, text } from "@fly/ui";
+import { COLOR, SIZE, SPACE, TYPE, frostedPane, roundedRect, text } from "@fly/ui";
 import { TV_FRAME, pixelsPerUnit } from "../display.ts";
+import type { Bounds } from "../framing.ts";
 import type { Frame, Pixels } from "../display.ts";
 import { hudLayout, safeRect } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
@@ -42,30 +43,39 @@ export type LensLayout = {
   w: number;
   h: number;
   side: boolean;
+  stacked: boolean;
   picture: { x: number; y: number; w: number; h: number };
   rows: { x: number; y: number; w: number; h: number };
 };
 
 /** Leave the middle to the action. Only the picture shrinks on short screens. */
-export function lensLayout(frame: Frame, hud: HudLayout, stripLeft = Infinity): LensLayout {
+export function lensLayout(frame: Frame, hud: HudLayout, strip?: Bounds): LensLayout {
   const a = safeRect(frame);
   const side = a.w > a.h * 1.05;
   const left = a.x + Math.max(12, a.w * 0.03);
-  const w = side ? Math.min(210, a.w * 0.28, Math.max(126, stripLeft - left - 8)) : Math.min(340, a.w - 24);
+  const beside = strip ? strip.x - left - 8 : Infinity;
+  const stacked = !side || beside < 126;
+  const w = !side ? Math.min(340, a.w - 24) : stacked ? Math.min(216, a.w - 24) : Math.min(210, a.w * 0.28, beside);
   const x = side ? left : a.x + (a.w - w) / 2;
-  const top = hud.topClear + 4;
-  if (!side) {
-    const picture = { x: 9, y: 39, w: Math.min(128, w * 0.33), h: 78 };
+  const foot = a.y + a.h - 4;
+  const stripEnd = strip ? strip.y + strip.h + SIZE.labelPill + SPACE.sm : hud.topClear;
+  const top = (stacked ? stripEnd : hud.topClear) + 4;
+  if (stacked) {
+    const compact = side && foot - top < 124;
+    const row = compact ? 16 : 26;
+    const y = compact ? 30 : 38;
+    const picture = { x: 9, y, w: Math.min(128, w * 0.31), h: 3 * row };
     const rowLeft = picture.x + picture.w + 9;
-    return { x, y: top, w, h: 124, side, picture, rows: { x: rowLeft, y: 38, w: w - rowLeft - 8, h: 26 } };
+    const h = y + 3 * row + (compact ? 4 : 6);
+    return { x, y: Math.max(hud.topClear, Math.min(top, foot - h)), w, h, side, stacked, picture,
+      rows: { x: rowLeft, y, w: w - rowLeft - 8, h: row } };
   }
   const row = 22;
-  const foot = a.y + a.h - 8;
   const picture = { x: 9, y: 39, w: w - 18, h: Math.max(36, Math.min(112, foot - top - 3 * row - 54)) };
   const rows = { x: 9, y: picture.y + picture.h + 6, w: w - 18, h: row };
   const h = rows.y + 3 * row + 8;
   const y = top + Math.max(0, Math.min(foot, hud.handZone.y) - top - h) / 2;
-  return { x, y, w, h, side, picture, rows };
+  return { x, y, w, h, side, stacked, picture, rows };
 }
 
 const partIndex = (id: string) => NERVE_PARTS.findIndex((p) => p.id === id);
@@ -115,8 +125,8 @@ export class BrainLens {
   }
 
   /** `pixels`: the size the interface is composited at, which the overlay draws into. */
-  layout(frame: Frame, hud: HudLayout, pixels: Pixels = frame, stripLeft?: number) {
-    const layout = (this.#layout = lensLayout(frame, hud, stripLeft));
+  layout(frame: Frame, hud: HudLayout, pixels: Pixels = frame, strip?: Bounds) {
+    const layout = (this.#layout = lensLayout(frame, hud, strip));
     const ppu = pixelsPerUnit(frame, pixels);
     const width = Math.round(layout.w * ppu.x), height = Math.round(layout.h * ppu.y);
     if (this.#canvas.width !== width || this.#canvas.height !== height) {

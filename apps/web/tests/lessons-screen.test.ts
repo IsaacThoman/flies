@@ -198,3 +198,12 @@ test("the lens controls fade with the picture even when their own springs update
   assert.equal(lens.surface.root.visible, false);
   assert.deepEqual(lens.surface.describe(), []);
 });
+
+test("the lens clears the strip and stays on screen on a short landscape phone", () => {
+  const shape = frameFor(568, 320, undefined, true);
+  const hud = hudLayout(shape, true);
+  const strip = { x: hud.cx - 140, y: hud.topClear, w: 280, h: 52 };
+  const lens = lensLayout(shape, hud, strip);
+  assert.ok(lens.y >= strip.y + strip.h + 38);
+  assert.ok(lens.y + lens.h <= shape.design.height - shape.safe.bottom);
+});

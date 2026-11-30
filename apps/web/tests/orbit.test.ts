@@ -478,5 +478,10 @@ test("a fright lesson fits the fly, mark and the end of the ball's approach as t
     fits(middleOf(body));
     fits(ball.via);
     fits(approach);
+    if (i >= 9) {
+      const eye = director.camera.position, p = body.position;
+      assert.ok((eye.x - p.x) * (ball.via.x - p.x) + (eye.z - p.z) * (ball.via.z - p.z) < 0,
+        "the camera films the fly from the side away from the ball");
+    }
   }
 });
