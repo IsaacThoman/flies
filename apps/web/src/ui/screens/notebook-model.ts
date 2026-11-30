@@ -14,7 +14,10 @@ const WORDS = STRINGS.notebook;
 const CHAPTERS = Object.entries(STRINGS.chapters) as [keyof typeof STRINGS.chapters, Chapter][];
 export const NOTEBOOK_TABS: readonly TabItem[] = [
   { id: "today", icon: "home-notebook", label: WORDS.today },
-  ...CHAPTERS.map(([id, label]): TabItem => ({ id, label, icon: `chapter-${id}`, color: CHAPTER_COLOR[id] })),
+  ...CHAPTERS.map(([id, label]): TabItem => ({
+    id, label, icon: `chapter-${id}`, color: CHAPTER_COLOR[id],
+    shortLabel: (WORDS.shortChapters as Partial<Record<string, string>>)[id],
+  })),
 ];
 export const CHAPTER_ENTRIES = [[], ...CHAPTERS.map(([, name]) => CATALOG.filter((entry) => entry.chapter === name))];
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });

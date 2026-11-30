@@ -1,13 +1,14 @@
 import { Glass, Scrim, Target } from "../../cards/quad.ts";
-import type { Quad, Sprite } from "../../cards/quad.ts";
+import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { COLOR, GLASS, MOTION, RADIUS, SIZE, SPACE } from "../tokens.ts";
+import { COLOR, GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import type { Rgb } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 import { LabelPill } from "./pill.ts";
+import { write } from "../type.ts";
 
-export type TabItem = { id: string; icon: IconId; label: string; color?: Rgb | `#${string}` };
+export type TabItem = { id: string; icon: IconId; label: string; shortLabel?: string; color?: Rgb | `#${string}` };
 export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelsAbove?: boolean; hideSelectedLabel?: boolean; quiet?: boolean };
 
 function colorOf(color: TabItem["color"]): Rgb {
@@ -23,6 +24,7 @@ class Tab extends Widget {
   readonly #underline: Scrim;
   readonly #icon: Sprite;
   readonly #label: LabelPill;
+  readonly #shortLabel: Card | null;
   readonly #target = new Target();
   readonly color: Rgb;
   readonly #labelsAbove: boolean;
@@ -50,6 +52,10 @@ class Tab extends Widget {
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
+    const short = item.shortLabel;
+    this.#shortLabel = short ? this.card("short", 1, 1, (g, w, h) =>
+      write(g, short, w / 2, h / 2, { size: TYPE.min, width: w, align: "center" })) : null;
+    if (this.#shortLabel) this.#shortLabel.hittable = false;
     this.root.motion().dy.tune(MOTION.spring.response, MOTION.spring.damping);
   }
 
@@ -68,11 +74,16 @@ class Tab extends Widget {
     const rim = 1.5;
     this.#rim.place(-rim, -rim, w + 2 * rim, h + 2 * rim).radius = r + rim;
     this.#glass.place(0, 0, w, h).radius = r;
-    const icon = Math.min(38, w * 0.8, h * 0.72);
-    this.#icon.place((w - icon) / 2, (h - icon) / 2 - SPACE.xs / 2, icon, icon);
+    const iconRoom = this.#shortLabel ? h - 14 : h;
+    const icon = Math.min(38, w * 0.8, iconRoom * (this.#shortLabel ? 0.84 : 0.72));
+    this.#icon.place((w - icon) / 2, (iconRoom - icon) / 2 - (this.#shortLabel ? 0 : SPACE.xs / 2), icon, icon);
+    if (this.#shortLabel) {
+      this.resize(this.#shortLabel, Math.max(1, w - 4), 15);
+      this.#shortLabel.place(2, h - 17, w - 4, 15);
+    }
     const mark = Math.min(this.#quiet ? 34 : 2 * SPACE.sm, w * (this.#quiet ? 0.58 : 1 / 3));
     const thickness = this.#quiet ? 3 : 2;
-    this.#underline.place((w - mark) / 2, h - SPACE.xs - thickness, mark, thickness).radius = thickness / 2;
+    this.#underline.place((w - mark) / 2, h - (this.#shortLabel ? 1 : SPACE.xs) - thickness, mark, thickness).radius = thickness / 2;
     this.#target.place(0, 0, w, h);
     if (this.#labelsAbove && this.root.parent) {
       const rowWidth = this.root.parent.w;

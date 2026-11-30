@@ -70,7 +70,7 @@ class StampRow extends Widget {
   get stamp() { return this.#model; }
 
   protected override restyle() {
-    if (this.#glass) this.#glass.opacity = this.hovered || this.focused ? 0.95 : 0.24;
+    this.#glass.visible = this.hovered || this.focused;
   }
 
   protected layout(w: number, h: number) {
@@ -83,6 +83,25 @@ class StampRow extends Widget {
     const width = Math.max(1, w - x - 10);
     this.resize(this.#label, width, h);
     this.#label.place(x, 0, width, h);
+  }
+}
+
+class SightingLine extends ListRow {
+  readonly #rule: Scrim;
+
+  constructor(surface: Surface, id: string, parent: Group) {
+    super(surface, id, { label: "", icon: "entry-unseen" }, parent);
+    this.#rule = this.layer.add(new Scrim(0.40, 0.46, 0.48, 0.22), this.root);
+    this.restyle();
+  }
+
+  protected override restyle() {
+    this.glass.visible = this.hovered || this.focused;
+  }
+
+  protected override layout(w: number, h: number) {
+    super.layout(w, h);
+    this.#rule.place(14, h + 1, Math.max(1, w - 28), 1);
   }
 }
 
@@ -155,9 +174,8 @@ export class NotebookScreen implements Screen {
     this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album }, this.#sheet);
     this.#album.onActivate = () => host.openAlbum();
     for (let i = 0; i < 3; i++) {
-      const row = new ListRow(this.surface, `today:${i}`, { label: "", icon: "entry-unseen" }, this.#today);
+      const row = new SightingLine(this.surface, `today:${i}`, this.#today);
       row.group = "daily";
-      row.glass.opacity = 0.32;
       row.onActivate = () => this.#showEntry(this.#rows[i]?.entry);
       this.#daily.push(row);
     }
@@ -300,7 +318,7 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);

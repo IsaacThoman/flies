@@ -23,6 +23,8 @@ export type GridOptions = {
   rememberFocus?: boolean;
   /** Put the chevrons under the pictures beside the page dots. */
   pagingAtFoot?: boolean;
+  /** A short list can use the chevrons without drawing page dots. */
+  showDots?: boolean;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
@@ -200,7 +202,7 @@ export class Grid extends Widget {
     this.#viewport.place(0, 0, w, bodyHeight);
     this.#background.place(0, 0, w, bodyHeight);
     this.#dots.place(0, bodyHeight + (dotsBelow ?? 0), w, dotsHeight);
-    this.#dots.visible = this.pages > 1;
+    this.#dots.visible = this.pages > 1 && this.#options.showDots !== false;
     for (let p = 0; p < this.pages; p++) {
       const page = this.#pages[p];
       page.root.place(p * this.#stride, 0, this.#stride, bodyHeight);
