@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
 import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
+import type { BuildClearance } from "../scene/build-clearance.ts";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
@@ -433,7 +434,7 @@ export class HandsView {
     return [this.#ball, this.#ballShadow, this.#feather, ...this.#foods.values()];
   }
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, clearance?: BuildClearance) {
     parent.add(this.group);
     const shared = sharedTextures();
     this.#icons = shared.icons;
@@ -451,6 +452,8 @@ export class HandsView {
 
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
+    clearance?.apply(glossy);
+    clearance?.apply(clear);
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.
       const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;

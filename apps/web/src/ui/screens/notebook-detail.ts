@@ -63,6 +63,8 @@ export class NotebookDetail {
     this.#album.onActivate = () => this.#openPhoto?.();
   }
 
+  get pane() { return this.open ? this.#sheet : null; }
+
   get open() { return this.#detail !== null; }
 
   get accessBody() {

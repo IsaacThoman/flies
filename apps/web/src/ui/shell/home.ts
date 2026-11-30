@@ -73,6 +73,10 @@ export class HomeScreen extends KitScreen {
     return this.tiles[TILES.findIndex((t) => t.id === id)];
   }
 
+  readonly #shelf = { x: 0, y: 0, w: 0, h: 0 };
+
+  override get pane() { return this.#shelf; }
+
   layout(frame: Frame) {
     const { width: W, height: H } = frame.design;
     const safe = frame.safe;
@@ -84,22 +88,29 @@ export class HomeScreen extends KitScreen {
     // Four across, two down, wherever there's room for it; on a phone held upright, three across, low, in reach of a thumb, with the fly in view above.
     const upright = w < h;
     const columns = upright ? 3 : 4;
+    const board = upright ? w : w * 0.72;
     const rows = Math.ceil(TILES.length / columns);
     // Wide enough apart for two names side by side (a touch screen names every tile).
     const gap = upright ? SPACE.xl : Math.max(SPACE.lg, Math.min(SPACE.xxl, w * 0.03));
     // Room under each tile for its label pill.
     const below = 30 + SPACE.sm;
     const rowGap = upright ? SPACE.md : gap;
-    const side = Math.floor(Math.min(MOST, (w - gap * (columns - 1)) / columns, (h - (rowGap + below) * (rows - 1) - below) / rows));
+    const side = Math.floor(Math.min(MOST, (board - gap * (columns - 1)) / columns, (h - (rowGap + below) * (rows - 1) - below) / rows));
     const gridH = rows * side + (rows - 1) * (rowGap + below);
     const y0 = upright ? top + h - gridH - below : top + (h - gridH - below) / 2;
+    const gridW = columns * side + (columns - 1) * gap;
+    const x0 = left + w - board;
+    this.#shelf.x = x0 + (board - gridW) / 2;
+    this.#shelf.y = y0;
+    this.#shelf.w = gridW;
+    this.#shelf.h = gridH + below;
     this.tiles.forEach((tile, i) => {
       const r = Math.floor(i / columns);
       // A short last row is centred under the others.
       const inRow = Math.min(columns, TILES.length - r * columns);
       const rowW = inRow * side + (inRow - 1) * gap;
       const c = i % columns;
-      tile.place(Math.round(left + (w - rowW) / 2 + c * (side + gap)), Math.round(y0 + r * (side + rowGap + below)), side, side);
+      tile.place(Math.round(x0 + (board - rowW) / 2 + c * (side + gap)), Math.round(y0 + r * (side + rowGap + below)), side, side);
     });
     this.#whole.x = safe.left + SPACE.lg;
     this.#whole.y = safe.top + SPACE.lg;

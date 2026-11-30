@@ -17,6 +17,7 @@ import type { Piece, PieceKind } from "@fly/world";
 import type { Aim, Builder } from "../tools/build.ts";
 import { BLUEPRINTS } from "../tools/blueprints.ts";
 import type { BlueprintId } from "../tools/blueprints.ts";
+import type { BuildClearance } from "./build-clearance.ts";
 import { freeze, paint } from "./build.ts";
 import type { Daylight } from "./light.ts";
 import { shaded } from "./shade.ts";
@@ -345,7 +346,7 @@ export class KitView {
   #env = -1;
   #wetNow = -1;
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, clearance?: BuildClearance) {
     parent.add(this.group);
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 1 });
     const wet = this.#wet;
@@ -379,6 +380,7 @@ export class KitView {
     material.customProgramCacheKey = () => "kit";
     shaded(material);
     snowDust(material, this.#snow);
+    clearance?.apply(material);
     this.#material = material;
     this.built = new THREE.Mesh(new THREE.BufferGeometry(), material);
     this.built.visible = false;

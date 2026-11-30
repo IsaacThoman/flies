@@ -131,6 +131,7 @@ export const STRINGS = {
     exit: "Back",
     undo: "Undo",
     redo: "Redo",
+    recentre: "Centre on fly",
     bin: "Remove",
     away: "Build at home",
     hints: {

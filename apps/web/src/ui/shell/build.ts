@@ -50,6 +50,7 @@ export class BuildPalette {
   readonly bin: IconBubble;
   readonly undo: IconBubble;
   readonly redo: IconBubble;
+  readonly recentre: IconBubble;
   readonly #tray = new Group();
   readonly #glass = new Glass();
   readonly #shield = new Target();
@@ -63,6 +64,7 @@ export class BuildPalette {
   #hintWidth = 0;
   #compact = false;
   #headingSpace = 0;
+  readonly #occupied = { x: 0, y: 0, w: 0, h: 0 };
   #worldBottom = 0;
   #frame: Frame | null = null;
   #pointing = false;
@@ -109,11 +111,13 @@ export class BuildPalette {
     this.undo = bubble("undo", "undo", WORDS.undo);
     this.redo = bubble("redo", "redo", WORDS.redo);
     this.bin = bubble("bin", "bin", WORDS.bin);
+    this.recentre = bubble("recentre", "frame-follow", WORDS.recentre);
     this.#hint = new CounterChip(s, "hint", { icon: "remote-press", iconSize: HINT_ICON, text: "" });
     this.#hint.root.visible = false;
     this.away = new Dialog(kit, "build-away");
   }
 
+  get pane() { return this.#occupied; }
   get selected() { return this.#ids[this.palette.index]; }
   get items() { return this.#itemsText; }
   get visibleHint() { return this.#hint.root.visible ? this.#hintLesson : null; }
@@ -203,6 +207,7 @@ export class BuildPalette {
     const exitX = compactLandscape ? rightEdge - d : alongside ? x - d - chip - 22 : x;
     const binX = compactLandscape ? rightEdge - d : alongside ? x + band + 12 + 2 * (d + gap) : x + band - d;
     this.exit.place(exitX, compactLandscape ? y - d - 4 : controlsY, d, d);
+    this.recentre.place(left + margin, frame.safe.top + margin, d, d);
     const remoteDocked = available >= band + 2 * (chip + d + 20);
     const remoteCountX = remoteDocked ? x + band + 12 : cx - chip / 2;
     const countX = exitX + d + gap;
@@ -214,6 +219,9 @@ export class BuildPalette {
     if (pointing) this.bin.place(binX, controlsY, d, d);
     else this.bin.place(chipX + chip + 8, chipY + (31 - d) / 2, d, d);
     this.#worldBottom = y - this.#headingSpace;
+    this.#occupied.y = Math.min(this.#worldBottom, this.exit.root.y);
+    this.#occupied.w = width;
+    this.#occupied.h = height - this.#occupied.y;
     this.away.layout(width, height, frame.safe);
   }
 
@@ -278,7 +286,7 @@ export class BuildPalette {
     this.bin.enabled = count > 0;
     this.bin.glass.jelly = removing || overBin;
     this.bin.root.visible = pointing || removing;
-    this.exit.root.visible = this.undo.root.visible = this.redo.root.visible = pointing;
+    this.exit.root.visible = this.undo.root.visible = this.redo.root.visible = this.recentre.root.visible = pointing;
     this.surface.showFocus(!pointing && this.#shown);
     this.surface.update(dt);
     if (!this.#shown && this.surface.root.opacity < 0.002) this.surface.root.visible = false;

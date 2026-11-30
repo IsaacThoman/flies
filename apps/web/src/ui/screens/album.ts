@@ -95,6 +95,10 @@ export class AlbumScreen implements Screen {
   #returning = 0;
   #viewerActions: Button[] = [];
 
+  get modalPane() { return this.#dialog.pane; }
+
+  get pane() { return this.#sheet; }
+
   constructor(kit: Kit, host: AlbumHost) {
     this.#host = host;
     this.#layout = albumLayout(host.shape);

@@ -82,6 +82,7 @@ import { Bubbles } from "./scene/bubbles.ts";
 import { Fireflies } from "./scene/fireflies.ts";
 import { clockHours, timeAt } from "./scene/light.ts";
 import { Outside, nativeWeather } from "./scene/outside.ts";
+import { BuildClearance } from "./scene/build-clearance.ts";
 import { KitView } from "./scene/kit.ts";
 import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
@@ -112,26 +113,21 @@ import { Overlay } from "./ui/overlay.ts";
 import { drawEyesLabels } from "./ui/eyes-labels.ts";
 import { STRINGS } from "./ui/strings.ts";
 import { UiRenderer, pageCanvas } from "./ui/cards.ts";
-import { FlyBook, flyBookRoom } from "./ui/fly-book.ts";
+import { FlyBook } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
-import { notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
-import { placesLayout } from "./ui/screens/places-model.ts";
 import { PlacesScreen } from "./ui/screens/places.ts";
 import { LessonsScreen } from "./ui/screens/lessons.ts";
-import { lessonsLayout } from "./ui/screens/lessons-model.ts";
-import { LESSONS_UNLOCK } from "./lessons/catalog.ts";
 import type { LessonKind } from "./lessons/catalog.ts";
 import { Lessons } from "./lessons/lessons.ts";
 import { LessonMark } from "./lessons/mark.ts";
 import { BrainLens } from "./nerves/lens.ts";
-import { LessonResultScreen, lessonResultLayout } from "./ui/screens/lesson-result.ts";
+import { LessonResultScreen } from "./ui/screens/lesson-result.ts";
 import { LensBars, LessonStrip } from "./ui/shell/lesson-strip.ts";
 import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
 import { AlbumScreen } from "./ui/screens/album.ts";
-import { albumLayout } from "./ui/screens/album-model.ts";
 import { PhotoMode } from "./ui/screens/photo.ts";
 import { FRAMING_INTERVAL, framingHint } from "./ui/screens/photo-model.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
@@ -312,6 +308,7 @@ export class Game implements Shell {
   readonly builder: Builder;
   readonly kit: KitView;
   /** What the Build tool in hand points at this frame, if it is in hand. */
+  readonly #buildClearance = new BuildClearance();
   #buildAim: Aim | null = null;
   readonly buildPalette: BuildPalette;
   #beforeBuild = -1;
@@ -641,8 +638,8 @@ export class Game implements Shell {
     this.prints = new Footprints(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     this.bubbles = new Bubbles(this.stage.scene, world);
-    this.handsView = new HandsView(this.stage.scene);
-    this.kit = new KitView(this.stage.scene);
+    this.handsView = new HandsView(this.stage.scene, this.#buildClearance);
+    this.kit = new KitView(this.stage.scene, this.#buildClearance);
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
     this.builder.keepOut = (piece) => this.finger.blocks(piece);
@@ -764,6 +761,7 @@ export class Game implements Shell {
     this.nameCard.onKeep = (name) => this.#named(name);
     const build = this.buildPalette = new BuildPalette(this.uiKit);
     build.exit.onActivate = () => this.#leaveBuild();
+    build.recentre.onActivate = () => this.#home();
     build.turn.onActivate = () => this.#rotateBuild();
     build.bin.onActivate = () => {
       if (this.builder.moving) this.#buildResult(this.builder.removeHeld());
@@ -1378,7 +1376,7 @@ export class Game implements Shell {
     this.#letGo();
     this.#beforeBuild = this.hands.tool;
     this.hands.chooseTool(BUILD_TOOL);
-    this.director.enterBuild(this.hands.pointer);
+    this.director.enterBuild(this.life.body.position);
     this.#buildHover = true;
     this.#buildUnlocks = -1;
     this.#offerBuild();
@@ -1605,6 +1603,11 @@ export class Game implements Shell {
     const page = uiPageSize(pixels);
     this.ui.resize(frame.design.width, frame.design.height, pixels.width, pixels.height, page.width, page.height);
     this.#hudLayout = hudLayout(frame, this.devices.pointing);
+    const play = playRoom(frame);
+    this.director.room.across = 0;
+    this.director.room.low = 0.05;
+    this.director.room.lower = play.lower;
+    this.director.room.wider = play.wider;
     this.#loadingLayout = loadingLayout(frame);
     this.eyes.layout(frame, this.#hudLayout);
     this.#layCorners(true);
@@ -1618,7 +1621,7 @@ export class Game implements Shell {
     this.#notebookScreen?.layout(frame);
     this.#placesScreen?.layout(frame);
     this.#photoMode?.layout(frame);
-    this.#frameRoom();
+
     this.overlay.dirty = true;
   }
 
@@ -1647,68 +1650,60 @@ export class Game implements Shell {
     this.why.layout(frame, this.#hudLayout);
   }
 
-  /** Where the camera leaves the fly at the launch (above the name card while it asks), beside the pages that film it, and while playing, clear of the HUD. */
+  /** The drawn panels reserve space in the same coordinates as their hit targets. */
   #frameRoom() {
-    const room = this.director.room;
-    const book = this.nav.current === "fly-book" ? flyBookRoom(this.shape) : null;
-    room.across = book?.across ?? 0;
-    room.low = book?.low ?? 0.05;
-    if (!book && (this.nameCard.isOpen || this.#arrival?.step === "dawn")) {
-      // In the middle of what the card leaves (coming down to the fly, where the card will be): above it, or left of it on a short wide screen.
-      const { width, height } = this.shape.design;
-      const left = this.nameCard.left;
-      if (left === null) room.low = (this.shape.safe.top + this.nameCard.top) / height - 1;
-      else room.across = (this.shape.safe.left + left) / width - 1;
-    }
-    if (!this.#loading && this.nav.current === "notebook") {
-      const layout = notebookLayout(this.shape);
-      if (layout.side) room.across = 2 * (layout.x * 0.52 / this.shape.design.width) - 1;
-      else if (!layout.wide && layout.y > 90) {
-        room.across = 0;
-        room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
+    const { director, shape } = this;
+    const { width, height } = shape.design;
+    const framing = director.framing;
+    framing.begin(width, height, shape.safe);
+    const current = this.nav.current;
+    if (this.nameCard.isOpen) framing.cover(this.nameCard.pane);
+    else if (this.#loading && this.brain.status === "failed") framing.cover(this.#loadingLayout.failure);
+    if (!this.#loading && !this.wallpaper) {
+      switch (current) {
+        case "play":
+          if (this.#building) framing.cover(this.buildPalette.pane);
+          framing.cover(this.buildPalette.away.pane);
+          break;
+        case "photo": break;
+        case "fly-book":
+          framing.cover(this.#flyBook?.pane);
+          framing.cover(this.#flyBook?.modalPane);
+          break;
+        case "notebook":
+          framing.cover(this.#notebookScreen?.pane);
+          framing.cover(this.#notebookScreen?.modalPane);
+          break;
+        case "places": framing.cover(this.#placesScreen?.pane); break;
+        case "sync": framing.cover(this.screens.sync.pane.panel); break;
+        case "album":
+        case "online":
+          framing.cover(this.screens[current].pane);
+          framing.cover(this.screens[current].modalPane);
+          break;
+        default: framing.cover(this.screens[current].pane); break;
+      }
+      const lens = this.lessons.lens;
+      if (lens.alpha > 0.04) {
+        framing.cover(lens.layoutNow);
+        if (current === "play" && !this.#building) {
+          const hud = this.#hudLayout;
+          if (lens.layoutNow.side) {
+            framing.cover(hud.handZone);
+          } else {
+            // Keep the fly between the teaching strip and the tool, even on a short phone.
+            framing.coverRect(0, 0, width, lens.layoutNow.y + lens.layoutNow.h);
+            framing.coverRect(0, hud.handZone.y, width, height - hud.handZone.y);
+          }
+        }
+      }
+      if (this.#showWhy()) {
+        const rect = this.why.area;
+        framing.coverRect(rect.x, rect.y, rect.width, rect.height);
+        framing.cover(this.#hudLayout.handZone);
       }
     }
-    if (!this.#loading && this.nav.current === "album") {
-      const layout = albumLayout(this.shape);
-      if (layout.side) room.across = 2 * (layout.x * 0.52 / this.shape.design.width) - 1;
-      else if (layout.portrait) {
-        room.across = 0;
-        room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
-      }
-    }
-    if (!this.#loading && (this.nav.current === "places" || this.nav.current === "lessons")) {
-      const layout = this.nav.current === "places"
-        ? placesLayout(this.shape)
-        : lessonsLayout(this.shape, !this.notebook.isUnlocked(LESSONS_UNLOCK));
-      if (layout.side || (this.nav.current === "lessons" && !layout.portrait)) {
-        room.across = 2 * (layout.x * 0.50 / this.shape.design.width) - 1;
-      }
-      if (layout.portrait) {
-        room.across = 0;
-        const sky = this.shape.safe.top;
-        room.low = 2 * ((sky + (layout.y - sky) * 0.68) / this.shape.design.height) - 1;
-      }
-    }
-    // A lesson's card at the side, and while it settles its brain lens at the other: the fly between them.
-    const lens = this.lessons.lens;
-    const { width: W, height: H } = this.shape.design;
-    if (!this.#loading && this.nav.current === "lesson") {
-      const card = lessonResultLayout(this.shape);
-      // Between the lens, while it settles, and the card.
-      const left = lens.layoutNow.side && this.lessons.run?.phase !== "result" ? lens.layoutNow.x + lens.layoutNow.w : card.a.x;
-      if (card.side) room.across = (left + card.x) / W - 1;
-      else if (lens.layoutNow.y + lens.layoutNow.h < H * 0.5) {
-        room.across = 0;
-        room.low = (lens.layoutNow.y + lens.layoutNow.h + H * 0.5) / H - 1;
-      }
-    }
-    if (!this.#loading && this.nav.current === "online" && this.screens.online.sideSheet) {
-      const pane = this.screens.online.pane;
-      if (pane) room.across = 2 * (pane.x * 0.52 / this.shape.design.width) - 1;
-    }
-    const play = playRoom(this.shape);
-    room.lower = play.lower;
-    room.wider = play.wider;
+    director.frameFor(width, height);
   }
 
   get brain(): BrainDriver {
@@ -2245,7 +2240,7 @@ export class Game implements Shell {
     if (slot !== 0) this.#learn("company");
     this.#progress.saveSettings(this.settings);
     this.#companyChanged();
-    this.#frameRoom();
+
   }
 
   #addBookFly() {
@@ -2599,7 +2594,7 @@ export class Game implements Shell {
         screen.enter();
       }
     }
-    this.#frameRoom();
+
     this.#syncCamera();
     this.#grip = this.#grip && { kind: "spent" };
     this.#controls.spend();
@@ -2609,13 +2604,11 @@ export class Game implements Shell {
   }
 
   #syncCamera() {
-    // The fly stays in view beside sheets that reserve part of the frame for it.
     const current = this.nav.current;
-    const framed = this.#loading || current === "fly-book" || current === "notebook" || current === "lessons" || current === "lesson";
-    const playing = !framed;
+    const framed = this.#loading || (current !== "play" && current !== "photo" && this.nav.stack.includes("home"));
     this.director.title = framed;
-    if (!playing || this.wallpaper) {
-      if (!this.director.wallpaper) this.director.startWallpaper();
+    if (framed || this.wallpaper) {
+      if (!this.director.wallpaper) this.director.startWallpaper(!this.#loading);
     } else {
       this.director.stopWallpaper();
       const view = this.hands.view;
@@ -2736,6 +2729,8 @@ export class Game implements Shell {
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
     }
     this.online?.send(this.#playerNow());
+    this.#frameRoom();
+    if (this.#building && !this.#buildGesture && !this.builder.moving) director.keepBuildNear(life.body.position);
     director.update(life.body, dt);
     this.#xray(dt);
     if (this.time > this.#clockAt) this.#followLight();
@@ -2775,7 +2770,12 @@ export class Game implements Shell {
       const shot = living && this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
       const camera = director.camera;
-      stage.render(camera, dt);
+      if (this.#building) {
+        this.#buildClearance.show(camera, middle.x, middle.y, middle.z);
+        stage.render(camera, dt);
+        // The fly's own eyes sample the world later in the frame.
+        this.#buildClearance.hide();
+      } else stage.render(camera, dt);
       if (shot) {
         // Score the world pass's projection before the eyes or UI draw.
         const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
@@ -3002,7 +3002,7 @@ export class Game implements Shell {
    */
   #drawOthers(dt: number) {
     const camera = this.director.camera;
-    const pixels = this.shape.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    const pixels = this.shape.height * camera.zoom / (2 * Math.tan((camera.fov * Math.PI) / 360));
     const body = this.life.body;
     this.others.update(this.online?.now ?? 0, dt, camera.position, pixels, body);
     this.others.crowd(this.life.crowd, body, body);
@@ -3298,10 +3298,10 @@ export class Game implements Shell {
       this.#pageSwiped = false;
     }
     const playing = this.nav.current === "play" && !this.wallpaper && !this.nameCard.isOpen;
-    if (keyboard && playing && !this.#building && !this.buildPalette.away.isOpen) {
+    if (keyboard && playing && !this.buildPalette.away.isOpen) {
       for (const action of keyboard.actions) {
-        if (action.kind === "slot") this.#takeSlot(action.index);
-        else this.#home();
+        if (action.kind !== "slot") this.#home();
+        else if (!this.#building) this.#takeSlot(action.index);
       }
     }
     const photo = this.nav.current === "photo";
@@ -3388,6 +3388,10 @@ export class Game implements Shell {
 
   /** The camera back to Follow's distance and pitch, at the same yaw. */
   #home() {
+    if (this.#building) {
+      this.director.recentreBuild(this.life.body.position);
+      return;
+    }
     if (this.hands.view === "eyes") return;
     this.director.home();
     this.#viewFollows();
@@ -3651,7 +3655,7 @@ export class Game implements Shell {
     if (!fly) return;
     this.#nameOfferIn = -1;
     this.nameCard.open(fly.name, this.#primary.life.mirrored);
-    this.#frameRoom();
+
     this.menuChanged();
   }
 
@@ -3661,7 +3665,7 @@ export class Game implements Shell {
     if (fly && name !== fly.name) this.remembered.rename(0, name, this.#primary.life, this.#here, Date.now());
     this.#learn("name");
     this.#arrival?.named(this.#primary.life.brain.status === "running");
-    this.#frameRoom();
+
     this.menuChanged();
   }
 

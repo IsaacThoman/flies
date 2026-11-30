@@ -235,6 +235,8 @@ export class ReplayView {
     this.layout(TV_FRAME, hudLayout(TV_FRAME));
   }
 
+  get area() { return this.#layout.rect; }
+
   get why(): Readonly<Why> {
     return this.#why;
   }

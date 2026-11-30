@@ -6,7 +6,10 @@
 // into play and out of it is one smooth move, never a cut.
 
 import * as THREE from "three";
+import { FLY_LENGTH } from "@fly/body";
 import type { FlyBody } from "@fly/body";
+import { uiPreferences } from "@fly/ui";
+import { Framing } from "./framing.ts";
 import type { World } from "@fly/world";
 import type { SceneCamera } from "./places/types.ts";
 import { Cameraman } from "./cameraman.ts";
@@ -37,17 +40,33 @@ export class CameraDirector {
    * much wider the field of view (the tangent of half of it, over 1).
    */
   readonly room = { across: -0.56, low: 0.1, lower: 0, wider: 1 };
+  readonly framing = new Framing();
+  #screenWidth = 1;
+  #screenHeight = 1;
+  #covered = false;
+  #frameWeight = 0;
+  #frameX = 0;
+  #frameY = 0;
+  #frameZoom = 1;
+  readonly #flyEye = new THREE.Vector3();
   readonly #rig: OrbitRig;
   readonly #cameraman: Cameraman;
   /** Who takes the camera from the other on the next frame, if anyone. */
   #handing: "rig" | "cameraman" | null = null;
   #started = false;
+  #keepOrbit = false;
 
   constructor(world: World, aspect: number, scene: SceneCamera) {
     this.camera = new THREE.PerspectiveCamera(30, aspect, 0.5, 4000);
     this.#rig = new OrbitRig(this.camera, scene);
     this.#cameraman = new Cameraman(world, this.camera, scene, this.room);
     this.useScene(scene);
+  }
+
+  frameFor(width: number, height: number) {
+    this.#screenWidth = width;
+    this.#screenHeight = height;
+    this.#covered = this.framing.finish();
   }
 
   /** The screen changed shape. */
@@ -130,6 +149,14 @@ export class CameraDirector {
     this.#rig.enterBuild(at);
   }
 
+  keepBuildNear(at: THREE.Vector3Like) {
+    this.#rig.keepBuildNear(at);
+  }
+
+  recentreBuild(at: THREE.Vector3Like) {
+    this.#rig.recentreBuild(at);
+  }
+
   leaveBuild() {
     this.#rig.leaveBuild();
   }
@@ -157,13 +184,14 @@ export class CameraDirector {
   }
 
   /** The screensaver (or the title) takes the camera, or moves on to its next shot. */
-  startWallpaper() {
+  startWallpaper(keepOrbit = false) {
+    this.#keepOrbit = keepOrbit;
     const was = this.wallpaper;
     this.wallpaper = true;
     this.held = false;
     this.#cameraman.start();
     // The whole place cuts straight to its shot.
-    if (!was && this.#started && this.#cameraman.style !== "whole") this.#handing = "cameraman";
+    if (!was && this.#started && (this.title || this.#cameraman.style !== "whole")) this.#handing = "cameraman";
   }
 
   /** The player has the camera again, from where the screensaver left it. */
@@ -177,6 +205,7 @@ export class CameraDirector {
   update(body: FlyBody, dt: number) {
     const cam = this.camera;
     if (this.pinned) {
+      this.#projection(0, 0, 1);
       cam.position.copy(this.pinned.eye);
       cam.lookAt(this.pinned.target.x, this.pinned.target.y, this.pinned.target.z);
       if (this.pinned.fov && cam.fov !== this.pinned.fov) {
@@ -190,10 +219,60 @@ export class CameraDirector {
       if (this.#handing === "cameraman") this.#cameraman.enter(body);
       this.#cameraman.update(body, dt);
     } else {
-      if (this.#handing === "rig") this.#rig.enter(body);
+      if (this.#handing === "rig") this.#rig.enter(body, this.#keepOrbit);
       this.#rig.update(body, dt, this.room.lower, this.room.wider);
     }
     this.#handing = null;
     this.#started = true;
+    this.#frameFly(body, dt);
+  }
+
+  #frameFly(body: FlyBody, dt: number) {
+    const covered = this.#covered;
+    if (!covered && this.#frameWeight === 0) return;
+    const step = uiPreferences.reduceMotion ? 1 : 1 - Math.exp(-dt / 0.16);
+    const weight = covered ? 1 : 0;
+    this.#frameWeight += (weight - this.#frameWeight) * step;
+    if (Math.abs(weight - this.#frameWeight) < 0.001) this.#frameWeight = weight;
+    const cam = this.camera;
+    const p = body.position;
+    const eye = this.#flyEye.set(p.x, p.y + 0.3 * FLY_LENGTH, p.z).applyMatrix4(cam.matrixWorldInverse);
+    let zoom = 1, x = 0, y = 0;
+    if (covered && -eye.z > cam.near) {
+      const free = this.framing.window;
+      const width = this.#screenWidth, height = this.#screenHeight;
+      const pixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * -eye.z);
+      const size = FLY_LENGTH * pixels;
+      const span = Math.min(free.w, free.h);
+      const preferred = Math.max(32, Math.min(95, span * 0.37));
+      // Preserve a close view where it still fits, and leave room for wings and movement.
+      zoom = Math.min(span * 0.62, Math.max(size, preferred)) / size;
+      zoom = Math.min(this.#rig.building ? 2.5 : 16, zoom);
+      x = (2 * free.x + free.w) / width - 1 - 2 * eye.x * pixels * zoom / width;
+      y = 1 - (2 * free.y + free.h) / height - 2 * eye.y * pixels * zoom / height;
+    }
+    this.#frameX += (x - this.#frameX) * step;
+    this.#frameY += (y - this.#frameY) * step;
+    this.#frameZoom *= Math.pow(zoom / this.#frameZoom, step);
+    if (this.#frameWeight === 0) {
+      this.#frameX = this.#frameY = 0;
+      this.#frameZoom = 1;
+    }
+    this.#projection(this.#frameX, this.#frameY, this.#frameZoom);
+  }
+
+  #projection(x: number, y: number, zoom: number) {
+    const cam = this.camera;
+    if (x === 0 && y === 0 && zoom === 1) {
+      if (cam.view?.enabled || cam.zoom !== 1) {
+        cam.zoom = 1;
+        cam.clearViewOffset();
+      }
+      return;
+    }
+    cam.zoom = zoom;
+    // Three keeps the inverse projection in sync for the hand's raycasts.
+    const aspect = cam.aspect;
+    cam.setViewOffset(aspect, 1, -x * aspect / 2, y / 2, aspect, 1);
   }
 }

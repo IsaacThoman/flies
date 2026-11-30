@@ -289,6 +289,8 @@ export class PlacesScreen implements Screen {
   #disposed = false;
   #locked = "";
 
+  get pane() { return this.#sheet; }
+
   constructor(kit: Kit, host: PlacesHost, loadImage: (id: PlaceId) => Promise<HTMLImageElement>) {
     this.#host = host;
     this.#loadImage = loadImage;
