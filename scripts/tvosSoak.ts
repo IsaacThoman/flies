@@ -90,8 +90,8 @@ function remoteDrive() {
     drive.push(["log", `${flies} flies`]);
   };
   const openRing = (from: string) => {
-    // Photo uses Up for zoom, and spatial focus reads the bubbles' animated positions.
-    press(from === "camera" ? "MediaPlayPause" : "ArrowUp");
+    // Spatial focus reads the bubbles' animated positions.
+    press("ArrowUp");
     wait({ ringOpen: "true", focus: from });
     drive.push(["sleep", 650]);
   };
@@ -171,7 +171,10 @@ export function soakConfig(minutes = 30, flies?: number) {
 
   openRing("ball");
   pointRing("ArrowLeft", "camera");
-  takeSlot("camera", "photo");
+  takeSlot("camera", "view");
+  wait({ screen: "photo" });
+  press("Escape");
+  wait({ screen: "play" });
   press("ArrowRight");
   wait({ view: "eyes" });
   const focusEyes = () => {

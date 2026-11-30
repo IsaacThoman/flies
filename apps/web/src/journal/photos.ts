@@ -21,9 +21,6 @@ export const MOMENT_WAIT = 10;
 /** Arriving somewhere, the picture waits this long (s) for the place to be seen, and the camera to settle. */
 export const ARRIVAL_DELAY = 3;
 export const ARRIVAL_WAIT = 60;
-/** The player's photos waiting for a frame, at most. */
-const OWN_QUEUE = 2;
-
 type Pending = { moment: Moment; at: number; place: string; due: number; until: number; target: Life | null; onPicture?: (id: string) => void };
 
 /** What `wants` says of this frame: take the player's photo, a first's, or nothing. */
@@ -89,10 +86,10 @@ export class Photos {
     });
   }
 
-  /** The player takes a photo: false when it can't be (no journal yet, or photos still waiting). */
+  /** Accept a shutter only when the next frame can be read. */
   snap(): boolean {
-    if (!this.journal || this.#own >= OWN_QUEUE) return false;
-    this.#own++;
+    if (!this.journal || !this.#photographer || this.#photographer.busy || this.#own) return false;
+    this.#own = 1;
     return true;
   }
 

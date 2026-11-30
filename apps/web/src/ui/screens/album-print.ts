@@ -93,7 +93,7 @@ export class AlbumPrint extends Widget {
     g.fill();
     if (this.#image) {
       const image = this.#image;
-      const scale = this.#detail ? Math.min(pw / image.width, ph / image.height) : Math.max(pw / image.width, ph / image.height);
+      const scale = this.#style !== "thumbnail" ? Math.min(pw / image.width, ph / image.height) : Math.max(pw / image.width, ph / image.height);
       const iw = image.width * scale;
       const ih = image.height * scale;
       g.save();

@@ -361,9 +361,12 @@ test("the player's photo is taken from the next frame, whatever it shows; a firs
   assert.ok(photos.journal);
   assert.equal(photos.wants(0, "picnic", no), null);
   assert.ok(photos.snap());
+  assert.equal(photos.snap(), false, "a second press waits for another frame");
   assert.equal(photos.wants(0, "picnic", no), "own");
   photos.record(arrival, 1, 0, "picnic", null);
   assert.equal(photos.wants(4, "picnic", yes), "own", "the player's photo first");
+  photos.shoot(countingRenderer().renderer, 640, 480, 16 / 9, "picnic");
+  assert.equal(photos.snap(), false, "a press during encoding cannot queue a later picture");
   // Arriving, its picture waits for the place to be seen.
   const fresh = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
   await new Promise((resolve) => setTimeout(resolve, 0));

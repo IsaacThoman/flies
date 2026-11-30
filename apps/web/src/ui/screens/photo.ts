@@ -1,5 +1,5 @@
 import { Button, Group, IconBubble, LabelPill, Scrim, Sparkle, Surface, TYPE, slideIn } from "@fly/ui";
-import type { GlyphSet, Kit, KitButton, Sprite, Widget } from "@fly/ui";
+import type { GlyphSet, IconId, Kit, KitButton, KitPoint, Sprite, Widget } from "@fly/ui";
 import type { AccessibleItem } from "../../accessibility/model.ts";
 import type { Frame } from "../../display.ts";
 import { TV_FRAME } from "../../display.ts";
@@ -18,6 +18,8 @@ const HINT_COLORS = {
   close: [1, 0.84, 0.48],
   ready: [1, 0.66, 0.19],
 } as const;
+
+const SELECT_ICON: Record<GlyphSet, IconId> = { keys: "key-enter", remote: "remote-click", pad: "pad-a" };
 
 type PhotoFocus = "shutter" | "offer" | "print";
 
@@ -47,6 +49,9 @@ export class PhotoMode {
   readonly #print: AlbumPrint;
   readonly #new: LabelPill;
   readonly #controls: LabelPill;
+  readonly #selectIcon: Sprite;
+  readonly #zoomOut: Sprite;
+  readonly #zoomIn: Sprite;
   readonly #offerButton: Button;
   readonly #reward: Sparkle;
   #frame: Frame | null = null;
@@ -55,12 +60,14 @@ export class PhotoMode {
   #unsubscribePhoto?: () => void;
   #unsubscribeNotebook?: () => void;
   #offer: ReturnType<typeof photoOffer> = null;
-  #linked = false;
+  #journalVersion = -1;
   #attaching = false;
   #focus: PhotoFocus = "shutter";
   #zoom = 0;
   #glyphs: GlyphSet | null = null;
-  #printHint = false;
+  #controlsKey = -1;
+  #controlsX = 0;
+  #controlsY = 0;
   #hint: ReturnType<typeof framingHint> = "hidden";
   #warmth = 0;
 
@@ -96,6 +103,9 @@ export class PhotoMode {
     this.#track = layer.add(new Scrim(0.05, 0.17, 0.25, 0.62), this.#finder);
     this.#fill = layer.add(new Scrim(0.52, 0.92, 0.95, 0.95), this.#finder);
     this.#knob = layer.add(new Scrim(0.92, 1, 1, 1), this.#finder);
+    this.#zoomOut = layer.sprite(kit.icon("remote-down"), this.#finder);
+    this.#zoomIn = layer.sprite(kit.icon("remote-up"), this.#finder);
+    this.#zoomOut.visible = this.#zoomIn.visible = false;
     this.#track.radius = this.#fill.radius = 2;
     this.#knob.radius = 4;
     this.#flash = layer.add(new Scrim(0.93, 1, 1, 0), surface.content);
@@ -105,7 +115,9 @@ export class PhotoMode {
     this.#shutter = new IconBubble(surface, "photo-shutter", { icon: "slot-camera", jelly: true, tint: [0.26, 0.78, 0.89] });
     this.#shutter.onActivate = actions.snap;
     this.#controls = new LabelPill(kit, "photo", "controls", surface.content);
-    this.#controls.maxWidth = 280;
+    this.#selectIcon = layer.sprite(kit.icon("remote-click"), surface.content);
+    this.#selectIcon.visible = false;
+    this.#selectIcon.opacity = 0.92;
 
     this.#result = layer.add(new Group(), surface.content);
     this.#result.originX = 0.5;
@@ -125,6 +137,7 @@ export class PhotoMode {
   enter(pointing: boolean) {
     const root = this.surface.root;
     root.visible = true;
+    this.#checkPrint();
     slideIn(this.#finder, 0, 0, 0.36).motion().scale.tune(0.36).snap(1.035).to(1);
     this.#select("shutter", !pointing);
   }
@@ -143,17 +156,15 @@ export class PhotoMode {
     this.#unsubscribeNotebook?.();
     this.#photos = photos;
     this.#notebook = notebook;
-    this.#offer = null;
-    this.#linked = this.#attaching = false;
-    this.#print.show(undefined);
-    this.#result.visible = this.#offerButton.root.visible = false;
-    this.#new.show(false);
+    this.#journalVersion = -1;
+    this.#clearPrint();
     this.#select("shutter", this.surface.showingFocus);
     this.#unsubscribePhoto = photos?.onPhoto((entry) => {
       if (!entry.size) return;
       const journal = photos.journal;
       if (!journal) return;
-      this.#linked = this.#attaching = false;
+      this.#attaching = false;
+      this.#journalVersion = journal.changes;
       this.#result.visible = true;
       this.#print.show(entry, (photo) => journal.picture(photo));
       this.#refreshOffer();
@@ -161,7 +172,6 @@ export class PhotoMode {
     });
     this.#unsubscribeNotebook = notebook?.onPhotograph(({ entryId, photo }) => {
       if (photo?.[0] === this.#print.entry?.id && entryId === this.#offer?.entry.id) {
-        this.#linked = true;
         this.#reward.burst(this.#result.x + this.#result.w / 2, this.#result.y + this.#result.h / 2, 42);
       }
       this.#refreshOffer();
@@ -192,41 +202,56 @@ export class PhotoMode {
     c[6].place(right - arm, bottom - 2, arm, 2);
     c[7].place(right - 2, bottom - arm, 2, arm);
 
-    const compact = safe.w < 690;
+    const portrait = safe.w < safe.h * 0.9;
     const shutter = frame.coarse ? 54 : 56;
-    const controlsY = bottom - shutter - (frame.coarse ? 10 : 24);
+    const showOffer = this.#offerButton.root.visible;
+    const offerW = Math.min(right - left - 24, Button.widthFor(this.surface.kit, { label: this.#offerButton.label, labelSize: TYPE.label, icon: this.#offerButton.icon }));
+    const offerX = right - offerW - 12;
+    const stack = !portrait && showOffer && offerX < mid + shutter / 2 + 12;
+    const controlsY = bottom - shutter - (frame.coarse ? 10 : 24) - (portrait && showOffer ? 48 : 0);
+    const shutterX = mid - (portrait ? 13 : 0);
     this.#back.place(left + 12, controlsY + (shutter - 44) / 2, 44, 44);
-    this.#shutter.place(mid - shutter / 2, controlsY, shutter, shutter);
-    this.#controls.placeAt(mid, bottom - 20);
+    this.#shutter.place(shutterX - shutter / 2, controlsY, shutter, shutter);
+    this.#controlsX = shutterX;
+    this.#controlsY = portrait && showOffer ? controlsY - 33 : bottom - 20;
+    this.#placeControls();
 
     this.#track.place(mid - 45, top + 16, 90, 4);
+    this.#zoomOut.place(mid - 71, top + 8, 20, 20);
+    this.#zoomIn.place(mid + 51, top + 8, 20, 20);
     this.#setZoom();
-    const offerW = Math.min(right - left - 24, Button.widthFor(this.surface.kit, { label: this.#offerButton.label, labelSize: TYPE.label, icon: this.#offerButton.icon }));
-    const showOffer = this.#offerButton.root.visible;
-    const offerX = right - offerW - 12;
-    const stack = showOffer && offerX < mid + shutter / 2 + 12;
-    const offerY = stack ? controlsY - 58 : controlsY + 2;
-    this.#offerButton.place(offerX, offerY, offerW, 44);
+    const offerY = portrait ? bottom - 46 : stack ? controlsY - 58 : controlsY + 2;
+    this.#offerButton.place(portrait ? mid - offerW / 2 : offerX, offerY, offerW, 44);
 
     const print = this.#print.entry;
-    const printW = Math.min(compact ? 132 : 182, (right - left) * 0.54);
+    const printRight = right - 12;
+    const printMax = portrait ? printRight - shutterX - shutter / 2 - 11 : safe.w < 690 ? 132 : 182;
+    const printW = Math.max(1, Math.min(printMax, (right - left) * 0.54));
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
-    const printBottom = (showOffer ? offerY : controlsY) - 10;
-    const printH = Math.min(printBottom - top, 33 + Math.max(43, Math.min(printW * 0.86, (printW - 12) / ratio)));
-    const printY = printBottom - printH;
-    this.#result.place(right - printW - 12, printY, printW, printH);
+    const printBottom = portrait ? (showOffer ? offerY - 10 : bottom - 10) : (showOffer ? offerY : controlsY) - 10;
+    const printH = Math.max(1, Math.min(printBottom - top, 33 + Math.max(43, Math.min(printW * 0.86, (printW - 12) / ratio))));
+    this.#result.place(printRight - printW, printBottom - printH, printW, printH);
     this.#print.place(0, 0, printW, printH);
     this.#new.placeAt(32, -8);
   }
 
+  point(point: KitPoint) {
+    if (point.type === "down") this.#select("shutter", false);
+    return this.surface.point(point);
+  }
+
   press(button: KitButton, repeat: boolean) {
     if (button === "up" || button === "down") {
+      this.surface.showFocus(true);
       this.#actions.zoom(button === "up" ? -1 : 1);
       return;
     }
     if (repeat) return;
     if (button === "back") this.#actions.back();
-    else if (button === "select") this.#widget().select();
+    else if (button === "select") {
+      this.surface.showFocus(true);
+      this.#widget().select();
+    }
     else if (button === "right" && this.#print.entry) {
       this.#select(this.#focus === "shutter" && this.#offerButton.focusable ? "offer" : "print");
     } else if (button === "left") {
@@ -248,14 +273,18 @@ export class PhotoMode {
   }
 
   update(dt: number, zoom: number, x: number, y: number, glyphs: GlyphSet | null) {
-    const printHint = !!this.#print.entry;
-    if (this.#glyphs !== glyphs || this.#printHint !== printHint) {
+    this.#checkPrint();
+    const key = (this.#print.entry ? 1 : 0) + (this.#offer ? 2 : 0) + (this.#focus === "offer" ? 4 : this.#focus === "print" ? 8 : 0);
+    if (this.#glyphs !== glyphs || this.#controlsKey !== key) {
       this.#glyphs = glyphs;
-      this.#printHint = printHint;
-      const shutter = glyphs === "keys" ? WORDS.keys : glyphs === "pad" ? WORDS.pad : WORDS.remote;
-      this.#controls.text = printHint ? shutter + WORDS.printHint : shutter;
+      this.#controlsKey = key;
+      const action = this.#focus === "shutter" ? WORDS.take : this.#focus === "offer" ? WORDS.attach : WORDS.album;
+      const next = this.#focus === "shutter" && this.#offer ? WORDS.toOffer : this.#focus !== "print" && this.#print.entry ? WORDS.toPrint : "";
+      this.#controls.text = action + next;
       this.#controls.show(!!glyphs);
-      this.#controls.placeAt(this.#controls.root.x + this.#controls.root.w / 2, this.#controls.root.y);
+      this.#selectIcon.visible = this.#zoomOut.visible = this.#zoomIn.visible = !!glyphs;
+      if (glyphs) this.#selectIcon.image = this.surface.kit.icon(SELECT_ICON[glyphs]);
+      this.#placeControls();
     }
     this.#zoom += (zoom - this.#zoom) * Math.min(1, dt * 12);
     this.#setZoom();
@@ -312,6 +341,11 @@ export class PhotoMode {
     data.photoZoom = this.#zoom.toFixed(3);
   }
 
+  #placeControls() {
+    this.#controls.placeAt(this.#controlsX + 13, this.#controlsY);
+    this.#selectIcon.place(this.#controls.root.x - 27, this.#controlsY + 3, 23, 23);
+  }
+
   #setZoom() {
     const { x, y, w, h } = this.#track;
     this.#fill.place(x, y, Math.max(2, w * this.#zoom), h);
@@ -331,15 +365,38 @@ export class PhotoMode {
     if (changed && this.surface.root.visible) this.#actions.changed();
   }
 
+  #checkPrint() {
+    const print = this.#print.entry;
+    const journal = this.#photos?.journal;
+    if (!print || !journal || journal.changes === this.#journalVersion) return;
+    this.#journalVersion = journal.changes;
+    if (!journal.entries.some((entry) => entry.id === print.id && entry.size > 0)) {
+      this.#clearPrint();
+      this.#select("shutter", this.surface.showingFocus);
+      this.#actions.changed();
+    }
+  }
+
+  #clearPrint() {
+    const wasShowing = this.#result.visible;
+    this.#offer = null;
+    this.#attaching = false;
+    this.#print.show(undefined);
+    this.#result.visible = this.#offerButton.root.visible = false;
+    this.#new.show(false);
+    if (wasShowing && this.#frame) this.layout(this.#frame);
+  }
+
   #refreshOffer() {
     const print = this.#print.entry;
     const notebook = this.#notebook;
-    this.#offer = print && notebook && !this.#linked ? photoOffer(print, notebook.state) : null;
+    const linked = !!(print && notebook?.hasPhoto(print.id));
+    this.#offer = print && notebook && !linked ? photoOffer(print, notebook.state) : null;
     const offer = this.#offer;
     this.#new.show(!!offer?.fresh);
-    this.#offerButton.root.visible = !!offer || this.#linked;
-    this.#offerButton.label = this.#linked ? WORDS.added : offer ? WORDS.add(offer.entry.name) : "";
-    this.#offerButton.icon = this.#linked ? "check" : undefined;
+    this.#offerButton.root.visible = !!offer || linked;
+    this.#offerButton.label = linked ? WORDS.added : offer ? WORDS.add(offer.entry.name) : "";
+    this.#offerButton.icon = linked ? "check" : undefined;
     this.#offerButton.enabled = !!offer && !this.#attaching;
     if (this.#focus === "offer" && !offer) this.#select("shutter", this.surface.showingFocus);
     if (this.#frame) this.layout(this.#frame);

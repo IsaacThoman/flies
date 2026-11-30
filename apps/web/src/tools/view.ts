@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
 import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
+import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
 import type { Hands, ToolId } from "./hands.ts";
 
@@ -531,6 +532,27 @@ export class HandsView {
     for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
     this.group.removeFromParent();
+  }
+
+  /** The largest dropped foods can hide the fly but aren't world solids. Use
+   * the cubes' rendered positions, spin and size as they shrink. */
+  photoOcclusion(): PhotoOcclusion {
+    const cubes = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
+    for (const cube of cubes) cube.geometry.computeBoundingBox();
+    const ray = new THREE.Ray();
+    const instance = new THREE.Matrix4();
+    const hit = new THREE.Vector3();
+    return (eye, direction, distance) => {
+      for (const cube of cubes) {
+        for (let i = 0; i < cube.count; i++) {
+          cube.getMatrixAt(i, instance);
+          ray.set(eye, direction).applyMatrix4(instance.invert());
+          if (!ray.intersectBox(cube.geometry.boundingBox!, hit)) continue;
+          if (hit.applyMatrix4(instance.invert()).distanceToSquared(eye) < distance * distance) return true;
+        }
+      }
+      return false;
+    };
   }
 
   /** For this frame only, the pointer and the tool over it aren't drawn (a photo is being taken of it); the next update shows them again. */

@@ -46,7 +46,8 @@ import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
 import { Life, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
-import { photoSight, scoreFraming } from "./journal/framing.ts";
+import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
+import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
@@ -262,6 +263,8 @@ export class Game implements Shell {
   #photoMode: PhotoMode | null = null;
   get photoMode() { return this.#photoMode; }
   #photoHintAt = -Infinity;
+  #photoPreview: FramingPreview | null = null;
+  #foodOcclusion?: PhotoOcclusion;
   #pageSwipe = 0;
   #pageSwipeY = 0;
   #pageSwiped = false;
@@ -2135,6 +2138,7 @@ export class Game implements Shell {
         refused: () => this.#refuse(),
         changed: () => this.menuChanged(),
       });
+      this.#foodOcclusion ??= this.handsView.photoOcclusion();
       this.#photoMode.watch(this.photos, this.notebook);
       this.#photoMode.layout(this.shape);
       this.#photoMode.enter(this.devices.pointing);
@@ -2813,8 +2817,9 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home") && !this.ring.isOpen && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
+    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home" || current === "photo") && !this.ring.isOpen && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       // Not while a finger or a button is still down on something, however still.
+      if (current === "photo") this.back();
       this.#startWallpaper();
     }
     this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
@@ -3117,7 +3122,7 @@ export class Game implements Shell {
     const v = life.body.velocity;
     const carrySpeed = this.finger.carries(life.body) ? this.finger.speed : 0;
     const speed = Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
-    return scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil);
+    return scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil, this.#foodOcclusion);
   }
 
   #assessPhoto() {
@@ -3127,7 +3132,7 @@ export class Game implements Shell {
     const witness = this.#witnesses.get(life);
     let matches: string[] = [];
     if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
-      const visible = photoSight(camera, life.world);
+      const visible = photoSight(camera, life.world, this.#foodOcclusion);
       matches = witness.photoMatches(this.#notebookFrame, (position, peer) => {
         const p = peer ? this.others.companyPosition(this.#otherLocals.findIndex((c) => c.life === peer)) : position;
         return !!p && visible({ x: p.x, y: p.y + FLY_LENGTH * 0.3, z: p.z });
@@ -3222,7 +3227,8 @@ export class Game implements Shell {
         p.tap = tap;
         p.dx = p.dy = 0;
         p.hit = hit;
-        (this.nav.current === "photo" ? this.#photoMode?.surface : this.hud.surface)?.point(p);
+        if (this.nav.current === "photo") this.#photoMode?.point(p);
+        else this.hud.surface.point(p);
       },
       // What's in hand takes a swipe along it, through its kinds.
       swipes: (hit) => hit.kind === KIT_HIT && hit.id === this.hud.inHand.id,
@@ -3583,7 +3589,9 @@ export class Game implements Shell {
     camera.updateMatrixWorld();
     if (this.time >= this.#photoHintAt) {
       this.#photoHintAt = this.time + FRAMING_INTERVAL;
-      photo.hint(framingHint(this.#scorePhoto()));
+      const preview = this.#photoPreview ??= new FramingPreview();
+      const { life } = this;
+      photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
     }
     const body = this.life.body.position;
     const aim = this.#ndc.set(body.x, body.y + FLY_LENGTH / 4, body.z).project(camera);

@@ -1,7 +1,7 @@
 // The fly's journal with the real brain: its first visit and first meal of
 // sugar (dropped at its mouth; whether it eats is its brain's choice, so the
 // drops are bounded), each kept in the notebook and with a picture taken as
-// it happened, and a photo taken with the Photo tool. The journal shows their
+// it happened, and a photo taken in Photo mode. The journal shows their
 // pictures, and after a reload they are all still there.
 //
 //   node apps/web/e2e/journal.e2e.ts [--url http://localhost:5173/] [--shots dir]
@@ -97,8 +97,8 @@ try {
       if (this.sweetBite?.name.toLowerCase() !== "sugar" || !photos.state.startsWith("idle") || !photos.snap()) return;
       this.step = stepLife;
       const { x, y, z } = this.body.position;
-      const yaw = this.body.yaw + 0.55;
-      director.pinned = { eye: { x: x + 9 * Math.sin(yaw), y: y + 4, z: z + 9 * Math.cos(yaw) }, target: { x, y: y + 0.8, z }, fov: 37 };
+      const yaw = this.body.yaw + 1.4;
+      director.pinned = { eye: { x: x + 9 * Math.sin(yaw), y: y + 4.8, z: z + 9 * Math.cos(yaw) }, target: { x, y: y + 0.8, z }, fov: 37 };
     };
   });
   const countBeforeMeal = Number((await readState(page)).notebookCount);
@@ -185,13 +185,15 @@ try {
   await waitFor(page, "screen=play");
   await shot(page, "first-meal-play");
 
-  step("the Photo tool: Select takes the world as the camera shows it, without the HUD");
+  step("Photo mode: Select takes the world as the camera shows it, without the HUD");
   await pickSlot(page, "camera");
-  await waitFor(page, "tool=photo");
+  await waitFor(page, "screen=photo");
   await page.keyboard.press("ArrowUp");
   await waitForGameTime(page, 1);
   await page.keyboard.press("Enter");
   assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play");
 
   step("the Album from Home: newest first, the pictures drawn, one opened big");
   await homeTile(page, "album", "album");
