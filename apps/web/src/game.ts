@@ -137,7 +137,7 @@ import type { MenuItem } from "@fly/ui";
 import type { Knock, NewRoom, Point, Screen, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
 import { drawStats } from "./ui/stats.ts";
 import { MENU_HITS } from "./ui/menu-view.ts";
-import { OnlineScreen } from "./ui/screens/online.ts";
+import { VisitScreen } from "./ui/screens/visit.ts";
 import { BrowserTextEntry, NativeTextEntry, nativeKeyboard } from "./ui/text-entry.ts";
 
 /** Seconds the loading screen stays after the brain wakes, so "Awake!" is seen; longer when it has more to say. */
@@ -326,7 +326,7 @@ export class Game implements Shell {
   readonly outside = new Outside(nativeWeather());
   /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
   readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: OnlineScreen; album: AlbumScreen; sync: MenuScreen; soon: SoonScreen };
+  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; sync: MenuScreen; soon: SoonScreen };
   /** Play's few things on screen, and the Ring. */
   readonly hud: PlayHud;
   readonly ring: Ring;
@@ -363,7 +363,7 @@ export class Game implements Shell {
   /** At a room with others (docs/online.md), its line to the room and the others there; null alone. */
   online: Online | null = null;
   /** How the room this device was last at, or tried to sit at, ended: it left, or was turned away (removed, the room gone, locked). */
-  tableEnded: Ended | null = null;
+  tableEnded: Ended | "offline" | null = null;
   /** A locked room's door, waiting for its password; and how many doors have been come to, each its own (a refusal at the same door is news). */
   knock: Knock | null = null;
   #knocks = 0;
@@ -616,6 +616,7 @@ export class Game implements Shell {
     this.hud.inHand.onActivate = () => this.#openRing(true);
     this.hud.weather.onActivate = () => this.#stepWeather();
     this.hud.home.onActivate = () => this.back();
+    this.hud.visit.onActivate = () => this.open("online");
     // The badge opens the followed fly's book; a companion's dot follows that fly.
     this.hud.badge.onFollow = (i) => (i === 0 ? this.openFlyBook() : this.#follow(this.#mateSlots[i - 1]));
     const soon = new SoonScreen(this, this.uiKit);
@@ -623,7 +624,7 @@ export class Game implements Shell {
       home: new HomeScreen(this, this.uiKit, soon),
       settings: new SettingsScreen(this, this.uiKit),
       about: new AboutScreen(this, this.uiKit),
-      online: new OnlineScreen(this),
+      online: new VisitScreen(this, this.uiKit, loadPostcard),
       album: new AlbumScreen(this.uiKit, this),
       sync: syncScreen(this),
       soon,
@@ -720,6 +721,7 @@ export class Game implements Shell {
     this.#belongIn(code);
     this.#auto?.begin();
     this.#sit(code, null, null, true);
+    this.#explicitVisit = true;
   }
 
   /** A room open to everyone, chosen by the player (from the list, by its code or its link): the fly visits its series now, and comes back to that room, this launch and later ones, until it goes home. */
@@ -813,6 +815,10 @@ export class Game implements Shell {
       if (hit?.id && this.#flyBook?.typeNow(hit.id)) this.#bookTyped = true;
       return;
     }
+    if (current === "online") {
+      if (hit?.kind === KIT_HIT && hit.id) this.screens.online.typeNow(hit.id);
+      return;
+    }
     if (hit?.kind !== MENU_HITS.row || current === "play") return;
     const id = hit.id ?? "";
     if (current === "sync" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
@@ -904,12 +910,35 @@ export class Game implements Shell {
     return link ? share(link) : Promise.resolve("failed");
   }
 
+  #visitors: Other[] = [];
+  #participants: Device[] = [];
+  #tableSince = 0;
+  #explicitVisit = false;
+  #tableView: TableNow | null = null;
+
   /** The room as the screens show it: each other device there by its player, with its flies' colours. */
   get table(): TableNow | null {
     const online = this.online;
+    if (!online || this.#pending) return null;
+    const others = online.others.list;
+    const flies = others.length + online.mine.length;
+    const place = online.place ?? this.#here;
+    const name = online.room?.name ?? null;
+    const disconnect = !online.joined && online.welcomed && this.time - this.#tableSince >= 10 ? "offline" : "";
+    if (this.#visitors.length !== others.length || others.some((other, index) => this.#visitors[index] !== other)) {
+      this.#visitors = others.slice();
+      this.#participants = devicesOf(others, this.#devices);
+    }
+    const before = this.#tableView;
+    if (before?.code === online.code && before.name === name && before.joined === online.joined &&
+      before.starting === online.starting && before.place === place && before.flies === flies &&
+      before.disconnect === disconnect && before.others === this.#participants) return before;
     const link = this.tableLink;
-    if (!online || !link || this.#pending) return null;
-    return { name: online.room?.name ?? null, code: online.code, link, starting: online.starting, joined: online.joined, everyone: online.everyone, others: devicesOf(online.others.list, this.#devices) };
+    if (!link) return null;
+    return this.#tableView = {
+      name, code: online.code, link, starting: online.starting, joined: online.joined, everyone: online.everyone,
+      place, flies, disconnect, others: this.#participants,
+    };
   }
 
   /** A fly's clock, as every fly's here keeps it: the real time of day, and the sun's times where the TV can tell them. */
@@ -1091,6 +1120,9 @@ export class Game implements Shell {
   /** `auto`: a visit's room (AutoJoin): how it ends is not news. */
   #sit(code: string, start: TableStart | null, password: string | null = null, auto = false) {
     this.tableEnded = null;
+    this.#tableSince = this.time;
+    this.#explicitVisit = false;
+    this.#tableView = null;
     if (!this.#openSocket) return;
     this.#alone = this.life.pantry;
     this.online = new Online(this.#tableHost, this.#openSocket, roomsUrl(location.href, this.#app), code, this.#seat.key, start, password);
@@ -1103,12 +1135,16 @@ export class Game implements Shell {
   }
 
   /** Takes the table out of the world: it ended (`why`), or the player left. `quiet`: a visit's try, which nobody needs to hear about. */
-  #stand(why: Ended, quiet = false) {
+  #stand(why: Ended | "offline", quiet = false) {
     const online = this.online;
     if (!online) return;
     online.dispose();
     this.online = null;
+    this.#tableView = null;
+    this.#visitors = [];
+    this.#participants = [];
     this.#autoOnline = false;
+    this.#explicitVisit = false;
     this.tableEnded = quiet ? null : why;
     if (this.canvas.dataset) Online.unpublish(this.canvas.dataset);
     // A locked room: its door, to try its password (again). Quietly, there is no door to come to.
@@ -1213,17 +1249,24 @@ export class Game implements Shell {
       saveTableSeat(this.#seat, saveStore.legacy);
       this.#auto?.at(online.code);
     }
-    const ended = online.ended;
+    if (online.joined) {
+      this.#tableSince = this.time;
+      this.#explicitVisit = false;
+    }
+    const ended = online.ended ?? (!this.#autoOnline && !online.welcomed && this.time - this.#tableSince >= 10 ? "offline" : null);
     if (!ended) return;
     // A page from before the server's last deploy: the newer page speaks its protocol.
     if (ended === "version" && tryProtocolReload(this.#app, reloadForNewerProtocol)) return;
     // On a visit: alone again, quietly, and perhaps another try later.
     const quiet = this.#autoOnline;
-    if (quiet) this.#auto?.ended(ended);
+    const explicit = this.#explicitVisit;
+    if (quiet && ended !== "offline") this.#auto?.ended(ended);
     this.#stand(ended, quiet);
+    if (quiet && explicit) this.tableEnded = ended;
     // A room of someone's own gone: home again (a visit, unless it can't be, waits there to try again).
     if (!quiet) this.#settlePlace();
-    if (ended === "version" && !quiet && this.nav.current !== "online") this.open("online");
+    if (!quiet && this.nav.current !== "online" &&
+      (ended === "version" || ended === "removed" || ended === "unknown" || ended === "full" || ended === "offline")) this.open("online");
   }
 
   /** On a visit, sitting in the room open to everyone it is visiting once the brain is awake, and going to another place's room when the visit moves there: or giving up a try that comes to nothing, quietly. */
@@ -1250,8 +1293,10 @@ export class Game implements Shell {
       if (place !== null && isPlaceId(place)) this.moveTo(place);
       this.#sit(auto.code, null, null, true);
     } else if (act === "abandon" && mine) {
+      const explicit = this.#explicitVisit;
       mine.leave();
       this.#stand("left", true);
+      if (explicit) this.tableEnded = "offline";
     }
   }
 
@@ -1367,6 +1412,10 @@ export class Game implements Shell {
         const sky = this.shape.safe.top;
         room.low = 2 * ((sky + (layout.y - sky) * 0.68) / this.shape.design.height) - 1;
       }
+    }
+    if (!this.#loading && this.nav.current === "online" && this.screens.online.sideSheet) {
+      const pane = this.screens.online.pane;
+      if (pane) room.across = 2 * (pane.x * 0.52 / this.shape.design.width) - 1;
     }
     const play = playRoom(this.shape);
     room.lower = play.lower;
@@ -3229,6 +3278,7 @@ export class Game implements Shell {
           this.#grip = { kind: "spent" };
           if (showingBook) this.#flyBook?.press("back");
           else if (current === "album") this.screens.album.back();
+          else if (current === "online") this.screens.online.backVisit();
           else if (!(current === "notebook" && this.#notebookScreen?.closeDetail()) && !(current === "places" && this.#placesScreen?.closeDetail())) this.back();
           return;
         }
@@ -3558,6 +3608,8 @@ export class Game implements Shell {
     // Until the Ring has been opened once, the button that opens it, beside what's in hand.
     const glyphs = this.glyphs;
     hud.hint(this.#learned.ring || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");
+    const online = this.online;
+    hud.showVisit(online?.joined ? online.place ?? this.#here : null, online ? online.mine.length + online.others.list.length : 0);
     this.#syncBadge();
   }
 
@@ -3624,8 +3676,8 @@ export class Game implements Shell {
       d.focus = screen.focusId;
       d.ring = String(screen.semanticFocus);
     } else {
-      d.focus = screen === this.screens.online ? (this.screens.online.menu.focused?.id ?? "") : "";
-      d.ring = String(this.#ringShown || (screen === this.screens.online && this.screens.online.semanticFocus));
+      d.focus = "";
+      d.ring = String(this.#ringShown);
     }
     d.tab = shown === "settings" ? this.screens.settings.tab : "";
     // The Ring, open or not; the slot in hand; and which of this device's flies the camera follows.

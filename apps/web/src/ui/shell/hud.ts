@@ -6,10 +6,13 @@
 // away. All cards and springs: nothing here is drawn again unless the kind in
 // hand changes its name.
 
-import { Carousel, Glass, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
+import { Button, Carousel, Glass, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
 import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
+import { placeInfo } from "../../places/catalog.ts";
+import type { PlaceId } from "../../places/catalog.ts";
+import { flyCount } from "../screens/visit-art.ts";
 import type { HudLayout } from "../layout.ts";
 
 /** What the badge shows: the followed fly (its enamel, its name, what it does, its notable needs) and the others this device lives. */
@@ -37,6 +40,7 @@ const ACTIVITY_ICONS: Readonly<Record<Activity, IconId>> = {
   waiting: "act-waiting",
 };
 
+const SIZE_VISIT = 40;
 const DOT = 22;
 const ICON = 32;
 const NEED = 26;
@@ -207,6 +211,7 @@ export class PlayHud {
   readonly inHand: Carousel;
   readonly weather: IconBubble;
   readonly home: IconBubble;
+  readonly visit: Button;
   readonly toast: Toast;
   /** The remote's button that opens the Ring, shown beside what's in hand until the Ring has been opened once. */
   readonly #hint: Sprite;
@@ -215,6 +220,8 @@ export class PlayHud {
   #hintShown = false;
   #behind = false;
   #homeShown = false;
+  #visitPlace: PlaceId | null = null;
+  #visitors = 0;
   #cx = 0;
   #nameY = 0;
 
@@ -224,6 +231,8 @@ export class PlayHud {
     this.inHand = new Carousel(s, "in-hand", { items: [], index: 0 });
     this.weather = new IconBubble(s, "weather", { icon: "weather-now" });
     this.home = new IconBubble(s, "home", { icon: "home" });
+    this.visit = new Button(s, "visit-table", { labelSize: TYPE.min, icon: "home-visit" });
+    this.visit.root.visible = false;
     this.home.root.visible = false;
     this.home.root.motion().opacity.tune(MOTION.fade);
     this.#name = new LabelPill(kit, "play", "in-hand:name", s.content);
@@ -243,6 +252,12 @@ export class PlayHud {
     this.#name.placeAt(L.cx, L.nameY);
     this.#hint.place(L.hint.x, L.hint.y, L.hint.w, L.hint.h);
     this.home.place(L.home.x, L.home.y, L.home.w, L.home.h);
+    const beside = L.home.x + L.home.w - L.weather.x - L.weather.w - SPACE.md;
+    const side = beside >= 202;
+    const chipW = Math.min(side ? beside : 242, width - safe.left - safe.right - 2 * SPACE.lg);
+    const x = side ? L.home.x + L.home.w - chipW : L.cx - chipW / 2;
+    const y = side ? L.hand.y + L.hand.h - SIZE_VISIT : L.hand.y - SIZE_VISIT - SPACE.sm;
+    this.visit.place(x, y, chipW, SIZE_VISIT);
     this.toast.layout(width, height, safe);
   }
 
@@ -265,6 +280,18 @@ export class PlayHud {
     if (icon) this.weather.icon = icon;
   }
 
+  showVisit(place: PlaceId | null, flies: number) {
+    this.visit.root.visible = place !== null && !this.#behind;
+    if (place === this.#visitPlace && flies === this.#visitors) return;
+    this.#visitPlace = place;
+    this.#visitors = flies;
+    if (place) {
+      this.visit.label = `${placeInfo(place).name} · ${flyCount(flies)}`;
+      const { x, y, w, h } = this.visit.root;
+      this.visit.place(x, y, w, h);
+    }
+  }
+
   /** The hand is a pointer: Home has a button. The remote has Back. */
   pointing(on: boolean) {
     if (on === this.#homeShown) return;
@@ -278,6 +305,7 @@ export class PlayHud {
   behindRing(on: boolean) {
     if (on === this.#behind) return;
     this.#behind = on;
+    this.visit.root.visible = !on && this.#visitPlace !== null;
     for (const q of [this.inHand.root, this.weather.root]) q.motion().opacity.tune(MOTION.fade).to(on ? 0 : 1);
     this.#name.show(false);
     this.#nameFor = 0;

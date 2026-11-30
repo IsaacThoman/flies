@@ -26,8 +26,8 @@ Open Home → Visit to reach Online.
   lives, where a launch finds it. In solo play, Home → Places → Make home
   sets that place.
   Nothing joins a room by itself. Rooms are somewhere the player takes it.
-  Choosing a room open to everyone (below) from Online's list, by its code
-  or by its link starts a **visit** there. From then on, until Online → Go
+  Choosing a room open to everyone (below) from Visit, by its code
+  or by its link starts a **visit** there. From then on, until Visit → Go
   home, once the brain is awake the game keeps this device's flies in that
   room's series, this launch and later ones. A reload, or opening the game
   again, comes back to the room it was last let into, if it is still of that
@@ -39,14 +39,14 @@ Open Home → Visit to reach Online.
   not let in within 10 s, or whose line fails once, is given up the same way.
   Unknown rooms, incompatible versions, removal and another window taking
   the same seat stop retries for that launch.
-  Until it is let in, the fly eats its own food and Online shows the rooms
-  as if it were alone, with Go home above them. At a player-created room
+  Until it is let in, the fly eats its own food and Visit shows the rooms
+  with Go home available. At a player-created room
   nothing is tried; Go home there leaves it for home, and a room of someone's
   own that ends by itself (closed, removed) is home again too, or back to the
   visit, on one.
 - **Going somewhere else on a visit.** Choose another room open to
-  everyone in Online, by its code or by its link. The visit moves to that
-  room's series. Online → Go home ends the visit. You can then change the
+  everyone in Visit, by its code or by its link. The visit moves to that
+  room's series. Visit → Go home ends the visit. You can then change the
   fly's home through Places.
 - **The rooms open to everyone** (`EVERYONE_ROOMS`, `SCENE_ROOMS`,
   `packages/net/src/protocol.ts`) come in series of up to 64 each.
@@ -77,35 +77,28 @@ Open Home → Visit to reach Online.
     by its own pace, and each device lets pass any its own sky doesn't suit
     (no butterfly in its rain, no gull in its night); the shared bubbles
     don't burst in anyone's rain.
-  - Online, in one of them, shows its name, its QR code and code, and Share
-    the link, Browse rooms and Go home. Browse rooms is the list, with
-    the fly still in the room until another is chosen (or Back).
-- **The rooms.** Online lists the rooms open to everyone first (the first of
-  each series always, the others while someone is there),
-  each with a globe, Everyone's saying where they are now,
-  then other public rooms with someone in them, fullest first (at most 50 rooms in all): its name, its place's colour, its eight seats as pips
-  (one per present or still-connected fly, plus a departed starter's reserved first seat)
-  and a padlock if it has a password. The list follows the room server as
-  rooms open, fill and empty. A full one can't be chosen, but for a room
-  open to everyone, which sends whoever chooses it on to the next. Above the list are
-  Go home (on a visit not yet let in; not while browsing from a room),
-  New room, and Code, for an unlisted room's code (the ten letters and digits of its
-  link).
-- **A new room.** New room → its name (two words are suggested, to keep or
-  type over), its place (the fly's own to start with), Public or Unlisted
-  and a password (none, unless one is typed). Create sits this device's
-  flies there, under its light and weather. Share the link opens the system's
-  share sheet, or copies the link where there is none. At the site root the link is
-  `https://<site>/?table=<code>`; browsers keep their current path and scheme. Ten letters and digits (about 50 bits):
-  for an unlisted room without a password, they are the only permission
-  there is.
-- **A locked room.** Choosing one from the list, or opening its link or
-  code, comes to its door: its password, then Join. With a remote or the
-  keys in hand the password is typed at once; with a finger, a tap on it.
-  A wrong one says so where the room's name was, in pink, and the password
-  is typed again. A device whose seat is still kept comes back to it
-  (a dropped line, a reload) without it; the server also exempts its starter. Choosing a locked list
-  entry still opens the password form before asking the server.
+  - At a shared table, a chip in Play shows the place and how many flies
+    are there. Open Visit from the chip or Home to see the invitation, browse
+    other tables from a room open to everyone, or go home.
+- **The rooms.** Visit shows Everyone’s table with its current place and
+  occupancy, and a postcard for each place’s own table. Public tables made
+  by players appear in the live directory, with their name, place,
+  occupancy and a padlock if locked. On narrower screens Public tables
+  opens its own sheet. A full player-made table says it has no seats left
+  when chosen. A table open to everyone can seat arriving flies in another
+  room of its series.
+- **A new room.** Make a table suggests a name and starts at the fly’s place.
+  Change either, choose whether to require a password and whether to list
+  the table, then Create. The invitation shows a QR code and a ten-character
+  code. Share the link opens the system share sheet or copies the link where
+  supported. The site uses `https://<site>/?table=<code>` at its root, and
+  browsers keep their current path and scheme. For an unlisted table without
+  a password the code is the invitation.
+- **A locked room.** Choose a listed table, enter its code on the Visit
+  keypad or with the keyboard, or open its link. At the door, select the
+  password field, type the password and choose Join. If it doesn’t match,
+  dismiss the message and try again. A device whose seat is still kept
+  comes back without a password. The server also exempts the starter.
 - **Joining.** Choosing an open room, typing its code, or opening its link sits this device's flies at the room, set
   down around the place's start, at its height (in the
   restaurant, on the window table, not the floor under it). The device remembers its table: a reload, or opening
@@ -144,13 +137,14 @@ Open Home → Visit to reach Online.
   device's flies at the table, resting together: wings folded, still, their
   near models dimmed. After 10 minutes away they leave; when the device comes
   back, retained seats keep their colours and positions are checked (Coming back).
-- **Going home.** Online → Go home, in any room or on the way to one: the
+- **Going home.** Visit → Go home, in any room or on the way to one: the
   flies leave it, alone again, with the place's own food and the light and
   weather they had before the visit, and are carried home, to the place they live. A
   later launch is at home too, until the player visits again.
-- **What goes wrong** is said in the heading's place, in a few words: a
-  wrong password, too many tries, a full room, one that has closed, being
-  taken off one.
+- **What goes wrong.** Visit shows one message and one dismiss action if
+  the password is wrong, a table is full or closed, the host removes your
+  flies, or the room server cannot be reached. Automatic visits keep
+  retrying quietly.
 
 Discovery gives a connection or first list 10 seconds before saying it
 cannot reach rooms. It retries automatically. A quiet list is checked by
@@ -159,10 +153,10 @@ seconds, the retained list is marked reconnecting and cannot be chosen.
 A fresh list clears the failure. A protocol mismatch says “Update needed”;
 installed apps need an app update and never reload their bundled game.
 Browsers try an immediate reload for each protocol; further attempts use
-backoff while Online discovery is active (The wire). Automatic Everyone
-joining stops on version refusal for that launch. Back from a door or new-room form returns
-to the list; Back from Other rooms returns to the Everyone room. Back from
-the main Online view returns to Home while the fly stays in the room.
+backoff while Visit discovery is active (The wire). Automatic Everyone
+joining stops on version refusal for that launch. Back from a form returns
+to where it opened. Back from Browse tables returns to the current table.
+Leaving Visit keeps the flies at the table.
 
 ### Typing
 
@@ -618,7 +612,7 @@ npm run dev          # the game; Vite proxies /rooms to it
 
 Open the game and it sits in Everyone once awake; open it in another
 browser (or a private window: a device is its storage) and the two flies are
-together. Or Online → New room → Create, and open the copied link in
+together. Or Visit → Make a table → Create, and open the copied link in
 another browser (or a private window: a device is its storage), or choose
 the room from that browser's own list. `?rooms=ws://host:port/rooms`
 points a page at another room server. Shared links drop that override;
@@ -663,7 +657,7 @@ food, rest while hidden, survive a server restart and a removal; then a
 named, locked room is made from Online with the keys and joined from
 another tab's list, a wrong password first, and its link alone opens only
 its door; two tabs that just open the game stay at home until each visits
-Everyone from Online's list, where they find each other, one goes home from
+Everyone from Visit, where they find each other, one goes home from
 Online and stays there, across a reload, and a tab on a visit whose room
 server can't be reached plays alone without a word. It also
 checks eight flies against draw and triangle caps on its enumerated screen shapes, and checks
@@ -704,7 +698,7 @@ arrived. The browser's is a WebSocket (`apps/web/src/online/socket.ts`).
   name, a password, a code) is tvOS's own keyboard, as
   `globalThis.__native.keyboard`, made a `TextEntry` (`NativeTextEntry`,
   `apps/web/src/ui/text-entry.ts`). There is no share sheet or clipboard, so
-  no Share the link: at a room, Online shows its QR code and its code (as it
+  no Share the link: at a room, Visit shows its QR code and its code (as it
   does everywhere) for a phone to scan or another TV to type. The simulator
   check opens the app `?alone`, so that a visit kept from an earlier run
   never sits it with everyone on the site's room server, and then sits it at a table of eight of its own. A
