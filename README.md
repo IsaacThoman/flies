@@ -60,6 +60,7 @@ unknown capture dates and machines are identified rather than inferred.
 | To do or understand | Reference |
 | --- | --- |
 | Find the package boundaries and platform runtimes | [Architecture](docs/architecture.md) |
+| See what the game is for and how it should look and feel | [Game design](docs/design.md) |
 | Use the controls, settings and neural displays | [Playing](docs/playing.md) |
 | Understand places, weather and visitors | [The world](docs/world.md) |
 | Add a place, including shared world registration | [Place authoring](docs/places.md) |
