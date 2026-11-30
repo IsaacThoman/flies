@@ -186,6 +186,8 @@ const QUIET_AFTER_ARRIVAL = 8;
 /** Seconds after the veil lifts on a place just arrived at before any print: the place is seen first, lit, the whole of it, then the camera eases in to the fly. */
 const ESTABLISH = 2.2;
 const ESTABLISH_WIDE = 1.1;
+/** Seconds since the player last used what's in hand before an unlocked food may take its place: never mid-experiment. */
+const HAND_OVER_IDLE = 6;
 const NOTEBOOK_TRY: Readonly<Record<string, readonly [ToolId, string]>> = {
   "meal:sugar": ["feed", "sugar"],
   "meal:honey": ["feed", "honey"],
@@ -508,6 +510,8 @@ export class Game implements Shell {
   #newsGlowed = 0;
   /** Home's tiles an unlock left something in: they glow the next time Home opens. */
   readonly #homeGlows = new Set<"places" | "lessons">();
+  /** Game time the player last used what's in hand. */
+  #usedAt = -Infinity;
   /** A Build piece an unlock handed over, chosen when Build next opens. */
   #handedPiece: string | null = null;
   /** Seconds the brain has been on its way, for the waking pill. */
@@ -3870,8 +3874,8 @@ export class Game implements Shell {
     } else {
       const kind = kindsOf(SLOTS[FOOD_SLOT], (unlock) => this.notebook.isUnlocked(unlock)).find((k) => TOOLS[k.tool].variants[k.variant]?.id === id);
       if (!kind) return;
-      // Holding food, it is in hand at once; holding something else, it is what the Food slot gives next, and the player's tool is left alone.
-      if (this.#slot === FOOD_SLOT && this.nav.current === "play" && !this.#building && !this.ring.isOpen) {
+      // Holding food and between uses, it is in hand at once; otherwise it is what the Food slot gives next, and what the player is doing is left alone.
+      if (this.#slot === FOOD_SLOT && this.time - this.#usedAt > HAND_OVER_IDLE && this.nav.current === "play" && !this.#building && !this.ring.isOpen) {
         this.#holdKind(this.#kinds.findIndex((k) => k.tool === kind.tool && k.variant === kind.variant));
       } else this.#slotHeld[FOOD_SLOT] = { tool: kind.tool, variant: kind.variant };
     }
@@ -3980,6 +3984,7 @@ export class Game implements Shell {
     if (this.#arrival && hands.current.id === "feed") hands.catchUp(this.life.body);
     hands.update(0, { use: true, holding: true, eye: this.#eye, mirrored: this.life.mirrored }, this.life.body, this.life.pantry);
     if (hands.events.blocked) this.#refuse();
+    this.#usedAt = this.time;
   }
 
   /** Takes a photo of the world as the camera shows it now, for the journal. */
