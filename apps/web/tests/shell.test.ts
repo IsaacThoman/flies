@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Card, Glass, HitMap, ICON_IDS, MOTION, Sprite, Target } from "@fly/ui";
-import { TV_FRAME } from "../src/display.ts";
+import { Card, Glass, HitMap, ICON_IDS, MOTION, Sprite, Target, SIZE } from "@fly/ui";
+import { TV_FRAME, frameFor } from "../src/display.ts";
 import { Notebook, UNLOCKS } from "../src/notebook/notebook.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
+import { BuildPalette } from "../src/ui/shell/build.ts";
 import { HomeScreen } from "../src/ui/shell/home.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
@@ -200,5 +201,30 @@ test("every Home tile is reachable by a pointer on TV, phone and tablet frames",
       assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, "home")?.hit.id, tile.id, name);
       if (frame.coarse) assert.ok(w * frame.unit >= 44, `${name}: ${tile.id}`);
     }
+  }
+});
+
+
+test("Build leaves thumb-sized targets inside the phone's safe area", () => {
+  for (const [width, height] of [[320, 568], [568, 320], [390, 844], [844, 390]]) {
+    const portrait = height > width;
+    const frame = frameFor(width, height, portrait
+      ? { top: 20, left: 0, bottom: 12, right: 0 }
+      : { top: 0, left: 24, bottom: 8, right: 24 }, true);
+    const { kit } = kitRig(frame);
+    const palette = new BuildPalette(kit);
+    palette.layout(frame, true);
+    const safe = safeRect(frame);
+    const tray = palette.palette.root.parent!;
+    assert.ok(palette.palette.root.w * 0.88 >= SIZE.target, "neighbouring pieces are targets too");
+    for (const action of [palette.exit, palette.undo, palette.redo, palette.bin]) {
+      const { x, y, w, h } = action.root;
+      assert.ok(w >= SIZE.target && h >= SIZE.target);
+      assert.ok(x >= safe.x && x + w <= safe.x + safe.w && y >= safe.y && y + h <= safe.y + safe.h);
+    }
+    if (portrait) {
+      assert.ok(tray.w >= safe.w - 16, "the palette spans the safe width");
+      assert.ok(palette.undo.root.y > tray.y + tray.h, "edit controls have their own row");
+    } else assert.ok(palette.undo.root.x >= tray.x + tray.w, "edit controls sit beside the palette");
   }
 });

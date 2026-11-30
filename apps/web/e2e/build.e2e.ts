@@ -211,7 +211,9 @@ try {
   const before = await kitDraws(page);
   assert.equal(before, 1, `the ghost alone: ${before} draws`);
   await press(page, "ArrowUp");
+  await waitFor(page, "buildHint=build-place");
   await build(page, "tile-blue", 1);
+  await waitFor(page, "buildHint~^(?!build-place$)");
   const [tile] = await pieces(page);
   assert.equal(tile.kind, "tile-blue");
   assert.equal(tile.turns, 1, "Up turns the ghost an eighth");
@@ -341,9 +343,16 @@ try {
     { url },
     { url, device: "iPhone 15" },
     { url, device: "iPhone 15", landscape: true },
+    { url, device: "iPhone SE", width: 320, height: 568 },
+    { url, device: "iPhone SE", width: 568, height: 320, landscape: true },
     { url, device: "iPad Pro 11" },
   ]) {
-    const context = await browser.newContext(contextFor(options));
+    const emulation = contextFor(options);
+    if (options.width && options.height) {
+      emulation.viewport = { width: options.width, height: options.height };
+      emulation.screen = emulation.viewport;
+    }
+    const context = await browser.newContext(emulation);
     try {
       await holdSteady(context);
       const pointingPage = await context.newPage();

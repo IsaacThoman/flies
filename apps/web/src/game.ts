@@ -85,7 +85,7 @@ import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
 import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, read, saveDay, saveLearned, saveShelf, saveTableSeat } from "./settings.ts";
-import type { Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
+import type { BuildLesson, Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt } from "./tools/aim.ts";
 import { Builder } from "./tools/build.ts";
@@ -278,7 +278,6 @@ export class Game implements Shell {
   #buildAim: Aim | null = null;
   readonly buildPalette: BuildPalette;
   #beforeBuild = -1;
-  #buildHintsSeen = false;
   #removing = false;
   #overBuildBin = false;
   #buildEdge = false;
@@ -1226,7 +1225,6 @@ export class Game implements Shell {
     this.hands.chooseTool(BUILD_TOOL);
     this.director.enterBuild(this.hands.pointer);
     this.#buildHover = true;
-    this.#buildHintsSeen = false;
     this.#buildUnlocks = -1;
     this.#offerBuild();
     this.buildPalette.show();
@@ -1243,7 +1241,6 @@ export class Game implements Shell {
     this.#aim.active = false;
     this.director.leaveBuild();
     this.buildPalette.hide();
-    if (this.#buildHintsSeen) this.#learn("build");
   }
 
   #pointBuildAction(action: BuildAction): Aim {
@@ -1274,7 +1271,10 @@ export class Game implements Shell {
     const action = this.#buildAction(placing);
     if (!action) return;
     this.#pointBuildAction(action);
-    this.#buildResult(this.builder.use(action, this.#fliesAt, this.life.pantry.foods));
+    const done = this.builder.use(action, this.#fliesAt, this.life.pantry.foods);
+    this.#buildResult(done);
+    if (done && action === "pick-up") this.#learn("build-pick-up");
+    else if (done && action !== "remove") this.#learn("build-place");
   }
 
   #buildResult(ok: boolean) {
@@ -1294,13 +1294,16 @@ export class Game implements Shell {
       const index = this.builder.target(this.hands.pointer);
       const reason = this.builder.rotatePiece(index, this.#fliesAt, this.life.pantry.foods);
       this.#buildResult(reason === PlacementReason.Ok);
-      if (reason !== PlacementReason.Ok) this.#turnRefused = { piece: this.builder.pieces[index], reason };
-    } else if (!this.#removing) this.builder.rotateGhost();
+      if (reason === PlacementReason.Ok) this.#learn("build-turn");
+      else this.#turnRefused = { piece: this.builder.pieces[index], reason };
+    } else if (!this.#removing && this.builder.rotateGhost()) this.#learn("build-turn");
     this.#buildHover = true;
   }
 
   #buildHistory(undo: boolean) {
-    this.#buildResult(undo ? this.builder.undo(this.#fliesAt, this.life.pantry.foods) : this.builder.redo(this.#fliesAt, this.life.pantry.foods));
+    const done = undo ? this.builder.undo(this.#fliesAt, this.life.pantry.foods) : this.builder.redo(this.#fliesAt, this.life.pantry.foods);
+    this.#buildResult(done);
+    if (undo && done) this.#learn("build-undo");
   }
 
   #buildPress(button: RemoteButton, repeat: boolean) {
@@ -1309,6 +1312,7 @@ export class Game implements Shell {
       this.#removing = false;
       this.#buildHover = true;
       this.buildPalette.step(button === "left" ? -1 : 1);
+      this.#learn("build-choose");
     } else if (!repeat) {
       this.#buildHover = true;
       switch (button) {
@@ -1316,12 +1320,16 @@ export class Game implements Shell {
         case "down":
           this.builder.cancelMove();
           this.#removing = !this.#removing;
+          if (this.#removing) this.#learn("build-remove");
           break;
         case "select": this.#useBuild(); break;
         case "playPause":
           if (!this.builder.cancelMove()) this.#buildHistory(true);
           break;
-        case "back": this.#leaveBuild(); break;
+        case "back":
+          this.#learn("build-exit");
+          this.#leaveBuild();
+          break;
       }
     }
   }
@@ -3817,23 +3825,37 @@ export class Game implements Shell {
     this.buildPalette.offer(this.builder);
   }
 
+  #nextBuildHint(aim: Aim | null, visible: boolean): BuildLesson | null {
+    const learned = this.#learned;
+    if (visible && aim?.showing === "piece" && aim.ok && !learned["build-place"]) return "build-place";
+    if (!learned["build-choose"] && !this.builder.moving && !this.#removing) return "build-choose";
+    if (visible && aim?.showing === "piece" && !this.#removing && !learned["build-turn"]) return "build-turn";
+    if (visible && aim?.showing === "target" && !this.#removing && !learned["build-pick-up"]) return "build-pick-up";
+    if (this.builder.count > 0 && !this.#removing && !learned["build-remove"]) return "build-remove";
+    if (this.builder.canUndo && !learned["build-undo"]) return "build-undo";
+    return learned["build-exit"] ? null : "build-exit";
+  }
+
   #buildInterface(dt: number) {
     const palette = this.buildPalette;
     if (this.#building) this.#offerBuild();
-    const hints = this.#building && !this.#learned.build && this.settings.hints ? this.glyphs : null;
-    this.#buildHintsSeen ||= !!hints;
-    palette.update(dt, this.devices.pointing, this.builder, this.#removing, this.#overBuildBin, hints);
+    palette.update(dt, this.devices.pointing, this.builder, this.#removing, this.#overBuildBin);
+    const glyphs = this.#building && this.settings.hints ? this.glyphs : null;
     const aim = this.#buildAim;
     const { width, height } = this.shape.design;
     if (!aim || aim.showing === "none") {
       palette.marker(this.#buildEdge, PlacementReason.Edge, this.#aim.x * width, this.#aim.y * height, false);
+      palette.hint(glyphs ? this.#nextBuildHint(null, false) : null, glyphs);
       return;
     }
     const piece = aim.piece;
     const ndc = this.#ndc.set(piece.x, piece.y, piece.z).project(this.director.camera);
     const visible = ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+    const x = (ndc.x + 1) * width / 2;
+    const y = (1 - ndc.y) * height / 2;
     const turn = aim.showing === "piece" && !this.#buildGesture?.dragging;
-    palette.marker(visible, aim.reason, (ndc.x + 1) * width / 2, (1 - ndc.y) * height / 2, turn);
+    palette.marker(visible, aim.reason, x, y, turn);
+    palette.hint(glyphs ? this.#nextBuildHint(aim, visible) : null, glyphs, x, y, visible);
   }
 
   /** What the HUD shows, from the fly and the hand as they are this frame: only what changed is told to it. */
@@ -3933,6 +3955,7 @@ export class Game implements Shell {
     d.ringOpen = String(this.ring.isOpen);
     d.slot = this.#building ? "build" : SLOTS[this.#slot].id;
     d.buildMode = this.#building ? "on" : this.buildPalette.away.isOpen ? "away" : "off";
+    d.buildHint = this.buildPalette.visibleHint ?? "";
     d.buildKind = this.#building ? this.buildPalette.selected ?? "" : "";
     d.buildItems = this.#building ? this.buildPalette.items : "";
     d.buildRemoving = String(this.#removing);

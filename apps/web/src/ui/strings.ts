@@ -101,6 +101,15 @@ export const STRINGS = {
     redo: "Redo",
     bin: "Remove",
     away: "Build at home",
+    hints: {
+      "build-choose": "Choose a piece",
+      "build-place": "Set it down",
+      "build-turn": "Turn",
+      "build-pick-up": "Pick it up",
+      "build-remove": "Remove mode",
+      "build-undo": "Undo",
+      "build-exit": "Back to play",
+    },
   },
   places: {
     home: "Home",

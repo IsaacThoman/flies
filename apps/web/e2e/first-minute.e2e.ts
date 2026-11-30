@@ -208,7 +208,7 @@ try {
           if (device === "remote") await page.keyboard.press("Escape");
           else await press("kit:exit");
           await waitFor(page, "buildMode=off");
-          if (device === "remote") await lesson("build");
+          if (device === "remote") await lesson("build-place");
           continue;
         }
         await shot(`${id}-gesture`);
@@ -275,7 +275,7 @@ try {
       });
       assert.equal(redrawProbe.distinctCallbacks, 1, "play reuses its draw callback on every frame");
       for (const id of ["tools", "ring", "view", ...SLOTS.filter(({ id }) => id !== "build").map(({ tools }) => tools[0])]) assert.equal(completed[id], true, `${device}: ${id}`);
-      assert.equal(completed.build, device === "remote" ? true : undefined, `${device}: Build saves the hint when it was shown`);
+      assert.equal(completed["build-place"], true, `${device}: Build remembers the first placement`);
       // Switching hints off and on must not erase a player's history.
       await page.evaluate(() => {
         const game = (globalThis as unknown as { __fly: Game }).__fly;
