@@ -1,3 +1,4 @@
+import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { NotebookDocument } from "../../notebook/notebook.ts";
 import { STRINGS } from "../strings.ts";
 
@@ -31,7 +32,8 @@ export function notebookWeek(doc: NotebookDocument, requested = 0, at = new Date
   const today = civilTime(at);
   const current = weekStart(today, first);
   let earliest = today;
-  for (const grant of Object.values(doc.grants)) {
+  for (const [id, grant] of Object.entries(doc.grants)) {
+    if (ENTRY_BY_ID[id]?.quiet) continue;
     const day = civilTime(new Date(grant[0]));
     if (day < earliest) earliest = day;
   }

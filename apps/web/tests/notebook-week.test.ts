@@ -20,6 +20,7 @@ test("paging stops at the week of the first sighting, and at the current week", 
   const book = new Notebook(null, "seed");
   const now = new Date(2026, 10, 30, 9);
   const week = (offset: number) => notebookWeek(book.state, offset, now, 1);
+  book.grant("walk", new Date(2026, 10, 1).getTime(), "fly", "picnic");
   assert.deepEqual([week(-10).offset, week(0).previous, week(0).next], [0, false, false]);
 
   book.grant("meal:sugar", new Date(2026, 10, 17, 23).getTime(), "fly", "picnic");

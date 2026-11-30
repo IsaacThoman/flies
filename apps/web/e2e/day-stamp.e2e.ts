@@ -45,7 +45,7 @@ try {
     const done = [start.getTime() + 1, fly, "picnic"] as const;
     const saved = {
       ...game.notebook.state,
-      grants: { "place:picnic": [done[0] - 14 * 86_400_000, fly, "picnic"], "meal:sugar": done, "kit:dish": done },
+      grants: { "meal:raspberry": [done[0] - 14 * 86_400_000, fly, "picnic"], "meal:sugar": done, "kit:dish": done },
       stamps: ["first"],
       today: { date, at: start.getTime(), endsAt: end.getTime(), entries },
       dailyProgress: { [`${date}/${[...entries].sort().join("/")}`]: 6 },
@@ -96,6 +96,17 @@ try {
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=home");
   await waitForGameTime(page, 0.65);
+  const tomorrow = await page.evaluate(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const home = game.screens.home.surface.describe();
+    const viewed = JSON.parse(localStorage.getItem(`flies.home.viewed.${game.notebookAlbum}`) ?? "{}");
+    return {
+      upcoming: game.notebook.upcoming?.entries.length,
+      tryButtons: home.filter(({ id }) => id.startsWith("try-")).length,
+      shown: viewed[`day:${game.tally.day.date}`],
+    };
+  });
+  assert.deepEqual(tomorrow, { upcoming: 3, tryButtons: 0, shown: true });
   await shot("home-tomorrow");
   await clickKit(page, "notebook");
   await waitFor(page, "screen=notebook,notebookChapter=today");
