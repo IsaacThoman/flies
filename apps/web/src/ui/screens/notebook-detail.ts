@@ -114,12 +114,15 @@ export class NotebookDetail {
     const safe = safeRect(frame);
     const layer = this.surface.kit.layer;
     const wide = safe.w >= 510;
-    const w = Math.max(1, Math.min(wide ? 550 : 360, safe.w - 24));
-    const h = Math.max(1, Math.min(wide ? 308 : 420, safe.h - 20));
-    this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     const book = notebookLayout(frame);
+    const print = !this.#detail || !!this.#detail.facts;
+    const maxWidth = book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
+    const maxHeight = print ? (wide ? 308 : 420) : wide ? 220 : 305;
+    const w = Math.max(1, Math.min(maxWidth, safe.w - 24));
+    const h = Math.max(1, Math.min(maxHeight, safe.h - 20));
+    this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     const sheetX = book.side ? book.x + book.w - w : safe.x + (safe.w - w) / 2;
-    this.#scrim.opacity = book.side ? 0.23 : 0.38;
+    this.#scrim.opacity = book.side ? 0.16 : 0.38;
     this.#sheet.place(sheetX, safe.y + (safe.h - h) * (wide ? 0.5 : 0.78), w, h);
     const backing = this.#paper.parent!;
     backing.place(0, 0, w, h);
@@ -128,9 +131,9 @@ export class NotebookDetail {
     const width = wide ? w * 0.45 : w - 52;
     const height = wide ? h - 100 : h * 0.41;
     const image = this.#picture.image;
-    const scale = Math.min(width / image.w, height / image.h, this.#openPhoto ? Infinity : 1.75);
+    const scale = Math.min(width / image.w, height / image.h, this.#openPhoto ? Infinity : this.#detail?.silhouette ? 1.25 : 1.75);
     const cx = wide ? w * 0.257 : w / 2;
-    const cy = wide ? (h - 63) / 2 : height / 2 + 20;
+    const cy = wide ? (h - 63) / 2 : height / 2 + (print ? 20 : 10);
     const pw = image.w * scale;
     const ph = image.h * scale;
     this.#print.place(cx - pw / 2, cy - ph / 2, pw, ph);
@@ -166,20 +169,20 @@ export class NotebookDetail {
     sheen.addColorStop(1, "#f2f8fb");
     g.fillStyle = sheen;
     g.fillRect(0, 0, w, h);
+    const wide = this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
     g.strokeStyle = "rgba(52, 109, 139, 0.12)";
     g.beginPath();
-    for (let y = 24; y < h - 64; y += 22) {
-      g.moveTo(16, y + 0.5);
+    for (let y = wide ? 38 : h * 0.46; y < h - 64; y += 22) {
+      g.moveTo(wide ? w * 0.48 : 16, y + 0.5);
       g.lineTo(w - 16, y + 0.5);
     }
     g.stroke();
-    const wide = this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
     const x = wide ? w * 0.73 : w / 2;
-    const y = wide ? (detail.facts ? 65 : h * 0.32) : h * 0.53;
+    const y = wide ? (detail.facts ? 65 : h * 0.28) : h * 0.46;
     const width = wide ? w * 0.46 : w - 36;
     const size = wide ? TYPE.heading : TYPE.emphasis;
     const titleH = paragraph(g, detail.title, x, y, width, { size, align: "center", lines: 2, leading: 1.1 });
-    if (detail.note) paragraph(g, detail.note, x, y + titleH / 2 + 34, width,
+    if (detail.note) paragraph(g, detail.note, x, y + titleH / 2 + (wide ? 30 : 24), width,
       { size: TYPE.label, align: "center", lines: 4, ink: "soft", weight: 400 });
     detail.facts?.forEach((fact, i) => write(g, fact, x, y + titleH / 2 + 18 + i * 26,
       { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 }));

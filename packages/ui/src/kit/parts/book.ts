@@ -145,9 +145,11 @@ function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 |
   g.fillRect(0, 0, w, h);
   if (edge !== 0) {
     const outer = edge < 0 ? 0 : w - 5;
-    g.fillStyle = "rgba(149, 123, 91, 0.12)";
-    g.fillRect(outer + 1, 0, 1, h);
-    g.fillRect(outer + 4, 0, 1, h);
+    g.fillStyle = "rgba(149, 123, 91, 0.15)";
+    g.fillRect(outer + 1, 1, 1, h - 2);
+    g.fillRect(outer + 4, 1, 1, h - 2);
+    g.fillStyle = "rgba(255, 255, 255, 0.82)";
+    g.fillRect(outer + 2, 1, 1, h - 2);
   }
   g.strokeStyle = COLOR.hairline;
   g.lineWidth = 0.75;
@@ -161,7 +163,7 @@ function paintPage(g: CanvasRenderingContext2D, w: number, h: number, edge: -1 |
   if (edge !== 0) {
     const x = edge < 0 ? w : 0;
     const shadow = g.createLinearGradient(x, 0, x + edge * SPACE.xl, 0);
-    shadow.addColorStop(0, "rgba(66, 50, 39, 0.19)");
+    shadow.addColorStop(0, "rgba(66, 50, 39, 0.25)");
     shadow.addColorStop(0.36, "rgba(66, 50, 39, 0.07)");
     shadow.addColorStop(1, "rgba(66, 50, 39, 0)");
     g.fillStyle = shadow;
@@ -207,11 +209,13 @@ export class BookSpread extends Widget {
     this.#heading = options.paperHeading ? this.card("heading", 1, 1, (g, w, h) => {
       const chapter = this.#chapters[this.tabs.selected];
       write(g, (this.tabs.selected === 0 && options.firstHeading) || chapter.label, SPACE.lg, h / 2, { size: w < 320 ? TYPE.label : TYPE.emphasis, width: w - 2 * SPACE.md - 70 });
+      write(g, this.#count.text, w - SPACE.lg, h / 2, { size: TYPE.label, align: "right", ink: "soft", width: 75 });
     }) : null;
     if (this.#heading) this.#heading.hittable = false;
     this.#count = new LabelPill(this.kit, surface.owner, `${id}:count`, this.root, options.count);
     this.#count.maxWidth = 104;
-    this.#count.show(true);
+    this.#count.show(!this.#heading);
+    if (this.#heading) this.#count.root.visible = false;
     this.#grid = this.#makeGrid();
     this.tabs.onChange = (index) => {
       this.#grid.turn(-this.#grid.page);
@@ -229,8 +233,10 @@ export class BookSpread extends Widget {
     return this.#count.text;
   }
   set count(text: string) {
+    if (text === this.#count.text) return;
     this.#count.text = text;
-    if (this.root.w > 0) this.#placeCount(this.root.w);
+    if (this.#heading) this.#heading.invalidate();
+    else if (this.root.w > 0) this.#placeCount(this.root.w);
   }
 
   setEntries(entries: readonly BookEntry[], count?: string) {
@@ -287,7 +293,7 @@ export class BookSpread extends Widget {
       this.#heading.place(inset, paperY + SPACE.xs, paperW, SIZE.labelPill);
     }
     this.tabs.placeRows(inset, tabY, tabsWidth, tabHeight, columns);
-    this.#placeCount(w);
+    if (!this.#heading) this.#placeCount(w);
     if (focused >= 0) this.#grid.focusIndex(focused);
   }
 
@@ -330,6 +336,6 @@ export class BookSpread extends Widget {
   }
 
   #placeCount(w: number) {
-    this.#count.placeAt(w - SPACE.md - this.#count.width / 2 - (this.#heading ? SPACE.sm : 0), this.#heading?.y ?? SPACE.md);
+    this.#count.placeAt(w - SPACE.md - this.#count.width / 2, SPACE.md);
   }
 }

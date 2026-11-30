@@ -98,7 +98,6 @@ export class NotebookScreen implements Screen {
   readonly #sheet: Group;
   readonly #book: BookSpread;
   readonly #today: Group;
-  readonly #titleGlass: Glass;
   readonly #stampsTitle: Card;
   readonly #emptyToday: Card;
   #stamps: Grid;
@@ -129,13 +128,13 @@ export class NotebookScreen implements Screen {
     this.#scrim = kit.layer.add(new Scrim(0.04, 0.12, 0.19, 0.28), this.surface.content);
     this.#sheet = kit.layer.add(new Group(), this.surface.content);
     this.#sheet.originX = 0.5;
-    this.#titleGlass = kit.layer.add(new Glass(), this.#sheet);
-    this.#titleGlass.radius = 18;
-    this.#titleGlass.shadow = 0.4;
-    const title = kit.layer.card("notebook:title", 142, 36,
-      (g, w, h) => write(g, STRINGS.home.notebook, w / 2, h / 2, { size: TYPE.emphasis, width: w - 12, align: "center" }), this.#titleGlass);
+    const title = kit.layer.card("notebook:title", 142, 36, (g, w, h) => {
+      const heading = { size: TYPE.heading, width: w - 4 };
+      write(g, STRINGS.home.notebook, 1, h / 2 + 1.5, { ...heading, color: "#18334f" });
+      write(g, STRINGS.home.notebook, 0, h / 2, { ...heading, color: "#fbfdff" });
+    }, this.#sheet);
     title.hittable = false;
-    title.place(0, 0, 142, 36);
+    title.place(48, 0, 142, 36);
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
     this.#back.onActivate = () => this.#host.back();
     this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, columns: 4 }, this.#sheet);
@@ -197,6 +196,7 @@ export class NotebookScreen implements Screen {
     if (!this.#detail.open) return false;
     this.#detailId = this.#detailKey = "";
     this.#detail.hide();
+    this.#sheet.motion().opacity.to(1);
     this.surface.showFocus(!!this.#host.glyphs);
     return true;
   }
@@ -214,7 +214,6 @@ export class NotebookScreen implements Screen {
     this.#album.icon = "home-album";
     this.#album.label = w < 320 ? "" : STRINGS.home.album;
     this.#album.place(w - albumWidth, 0, albumWidth, SIZE.target);
-    this.#titleGlass.place(44, 0, 142, 36);
     this.#book.place(0, header, w, h);
     this.#layoutToday();
     this.#book.grid.onPage = () => this.#loadPage();
@@ -463,6 +462,7 @@ export class NotebookScreen implements Screen {
     this.#detailId = entry.id;
     const grant = this.#host.notebook.state.grants[entry.id];
     this.#detailKey = bookEntryState(this.#host.notebook, entry.id);
+    if (this.#layout.side) this.#sheet.motion().opacity.to(0.46);
     this.#detail.show(grant ? {
       title: entry.name, icon: entryIcon(entry), stars: grant[4]?.[1],
       facts: [notebookDate(grant[0]), placeInfo(grant[2]).name, this.#host.notebookFlyName(grant[1])],
@@ -482,6 +482,7 @@ export class NotebookScreen implements Screen {
   #showStamp(stamp: Stamp) {
     this.#detailId = stamp.id;
     this.#detailKey = stamp.earned ? "earned" : "unearned";
+    if (this.#layout.side) this.#sheet.motion().opacity.to(0.46);
     this.#detail.show({
       title: stamp.name, icon: stamp.icon, stamp: stamp.earned,
       note: stamp.rule,

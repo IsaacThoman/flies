@@ -78,7 +78,7 @@ class Tab extends Widget {
   #showLabel() {
     const pointed = this.focused || this.hovered;
     if (this.#labelAbove) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.9 : 0.58;
-    this.#label.show(this.enabled && pointed);
+    this.#label.show(this.enabled && pointed && (!this.#labelAbove || !this.#chosen));
   }
 }
 
