@@ -287,10 +287,9 @@ try {
   await press("Escape");
   await waitFor(page, "screen=play,stack=home>play");
 
-  step("the wallpaper comes when nobody touches the remote, and any press brings the controls back");
-  await page.evaluate(() => {
-    (globalThis as unknown as { __fly: { settings: { wallpaperAfter: number } } }).__fly.settings.wallpaperAfter = 2;
-  });
+  step("Watch opens with a clear screen, and the wake press leaves the tool in hand");
+  await pickSlot(page, "ball");
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.watch());
   await waitFor(page, "wallpaper=true,eyesInset=hidden,nerves=hidden,statsPanel=hidden");
   await page.evaluate(() => {
     const { settings } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -303,15 +302,8 @@ try {
   assert.equal(corner.statsPanel, "hidden", "no stats unless asked for");
   console.log(`  what it sees and its nervous system, in the ${corner.eyesInset} corner`);
   await waitForGameTime(page, 1.5);
-  // A game-time wait after this press can exceed the two wall-clock seconds
-  // on software GL. Observe the waking frame and end the idle test together.
   await page.keyboard.press("ArrowRight");
-  await page.waitForFunction(() => {
-    if (document.getElementById("game")?.dataset.wallpaper !== "false") return false;
-    (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter = 0;
-    return true;
-  });
-  const back = await readState(page);
+  const back = await waitFor(page, "wallpaper=false");
   assert.equal(back.tool, "swoop", "the press that woke it did nothing else");
   assert.equal(back.screen, "play");
 
@@ -383,7 +375,7 @@ try {
     (globalThis as unknown as { __fly: { settings: { xray: string } } }).__fly.settings.xray = "off";
   });
   await pickKind(page, "inside");
-  await waitFor(page, "view=inside,nerves=top-right,xray>0.9");
+  await waitFor(page, "view=inside,eyesInset=hidden,nerves=hidden,xray>0.9");
   await press("ArrowDown");
   await waitFor(page, "screen=play,tool=view,view=follow");
   await pickSlot(page, "food");
@@ -405,11 +397,7 @@ try {
     (globalThis as unknown as { __fly: { settings: { statsPanel: string } } }).__fly.settings.statsPanel = "wallpaper";
   });
   await waitFor(page, "statsPanel=hidden", 3000);
-  // Only then the wallpaper, sooner: nothing has been pressed for a while, so it comes at once, and
-  // a slow machine may draw no frame in between.
-  await page.evaluate(() => {
-    (globalThis as unknown as { __fly: { settings: { wallpaperAfter: number } } }).__fly.settings.wallpaperAfter = 2;
-  });
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.watch());
   const together = await waitFor(page, "wallpaper=true,statsPanel~^(top|bottom)-(left|right)$,eyesInset~^(top|bottom)-(left|right)$");
   assert.equal(together.statsPanel.split("-")[0], together.eyesInset.split("-")[0], "at the same edge as the others");
   assert.notEqual(together.statsPanel, together.eyesInset, "across the screen from them");
