@@ -96,6 +96,13 @@ export class UiLayer {
     return this.add(new Card(image), parent);
   }
 
+  /** A card's content takes a new size (design units): it is placed again on its page and drawn again. */
+  resizeCard(card: Card, w: number, h: number) {
+    this.atlas.resize(card.image, w, h);
+    card.w = w;
+    card.h = h;
+  }
+
   /** An image drawn once and shown by any number of sprites: an icon. */
   icon(name: string, w: number, h: number, paint: Paint): AtlasImage {
     const image = new AtlasImage(name, w, h, paint);
