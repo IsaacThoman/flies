@@ -100,6 +100,17 @@ test("a double click or tap in the air takes the camera back to Follow", () => {
   assert.ok(asked.includes("home"));
 });
 
+test("a double click or tap on the table uses the tool once and goes back to Follow", () => {
+  for (const tool of ["once", "place", "hold"] as const) {
+    for (const mouse of [true, false]) {
+      const { asked, send } = rig(tool);
+      send(mouse, down(0.5, 0.6, 0, !mouse), up(0.5, 0.6), down(0.5, 0.6, 0, !mouse), up(0.5, 0.6, true, true));
+      assert.equal(asked.filter((a) => a === "use").length, tool === "hold" ? 0 : 1, `${tool}: used once`);
+      assert.equal(asked.filter((a) => a === "home").length, 1, `${tool}: recentred`);
+    }
+  }
+});
+
 test("a trackpad: a pinch brings the camera in or out, and a scroll turns it round and up as a drag would; over the carousel the wheel and the trackpad step kinds", () => {
   const { asked, send, tick } = rig();
   send(true, wheel(-6, false, true), wheel(0, false, false, 30), wheel(-30, false), wheel(20, false));
