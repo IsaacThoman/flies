@@ -237,7 +237,7 @@ try {
   await waitFor(page, "focus=stats");
   await press("Escape");
   await waitFor(page, "screen=title,focus=settings");
-  await press("ArrowDown", 4);
+  await press("ArrowDown", 5);
   await press("Enter");
   await waitFor(page, "screen=about");
   await press("Enter");
@@ -251,7 +251,7 @@ try {
   await press("ArrowDown", 3);
   await press("Escape");
   await waitFor(page, "screen=title,focus=about");
-  await press("ArrowUp", 6);
+  await press("ArrowUp", 7);
   await waitFor(page, "focus=play");
 
   step("play: the fly is on the table, and its brain is moving it");

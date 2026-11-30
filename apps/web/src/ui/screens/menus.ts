@@ -20,6 +20,7 @@ import type { EyesDetail, OverlayOpacity, OverlaySize, Settings, ShowWhen, Stats
 import { fitMenu, menuSpace, titleLayout } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
 import { drawWordmark } from "../wordmark.ts";
+import { openPlaces } from "./places.ts";
 import { openNotebook } from "./notebook.ts";
 import { MenuScreen } from "./menu-screen.ts";
 import type { SettingsPage, Shell } from "./types.ts";
@@ -31,6 +32,7 @@ export function titleScreen(shell: Shell) {
     { kind: "action", id: "settings", label: "Settings" },
     // With others, where there is a way to reach them.
     ...(shell.canPlayOnline ? [{ kind: "action" as const, id: "online", label: "Online" }] : []),
+    { kind: "action", id: "places", label: STRINGS.home.places },
     { kind: "action", id: "notebook", label: STRINGS.home.notebook },
     ...(shell.openFlyBook ? [{ kind: "action" as const, id: "fly-book", label: STRINGS.flyBook.title }] : []),
     { kind: "action", id: "about", label: "About" },
@@ -49,6 +51,7 @@ export function titleScreen(shell: Shell) {
       if (shell.titleAction?.(item.id)) return;
       if (item.id === "play") shell.play();
       else if (item.id === "watch") shell.watch();
+      else if (item.id === "places") openPlaces(shell);
       else if (item.id === "notebook") openNotebook(shell);
       else if (item.id === "fly-book") shell.openFlyBook?.();
       else shell.open(item.id as "about" | "settings" | "online");

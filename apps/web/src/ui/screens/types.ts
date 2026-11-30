@@ -18,7 +18,7 @@ import type { SmellMemoryReading } from "../../smell-memory.ts";
 /** The settings' tabs. */
 export type SettingsPage = "wallpaper" | "screen" | "picture";
 /** The menu (the title, at launch and from play alike), play, and what the menu opens. */
-export type ScreenId = "title" | "play" | "settings" | "about" | "online" | "journal" | "notebook" | "fly-book";
+export type ScreenId = "title" | "play" | "settings" | "about" | "online" | "journal" | "notebook" | "fly-book" | "places";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {

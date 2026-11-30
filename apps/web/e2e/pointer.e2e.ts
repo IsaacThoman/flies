@@ -311,7 +311,8 @@ async function fingers() {
     // Outside the pane is Back.
     await touch.tap([0.5, 0.97]);
     await waitFor(page, "screen=title");
-    await tapOn("row", 6);
+    const about = await game<number>(page, "g.screens.title.menu.items.findIndex((i) => i.id === 'about')");
+    await tapOn("row", about);
     await waitFor(page, "screen=about");
     await tapOn("notice", 0);
     await waitFor(page, "acknowledgement=0");
