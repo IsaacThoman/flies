@@ -5,7 +5,8 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import type { BrowserContext, BrowserContextOptions, Page } from "playwright";
-import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import type { Pt } from "../../../scripts/play.ts";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import { FLY_VERSION, flySlotKey, suggestedName } from "../src/fly-record.ts";
 import type { Game } from "../src/game.ts";
@@ -136,9 +137,9 @@ async function run() {
         // The TV host's DOM input is exercised here with the real worker brain.
         if (device === "remote") await page.addInitScript(() => { (globalThis as unknown as { __native: object }).__native = {}; });
         const fingers = device === "touch" ? await Fingers.on(page) : null;
-        const press = async (kind: string) => {
+        const press = async (target: () => Promise<Pt>) => {
           if (device === "keys" || device === "remote") return enter(page);
-          const point = await targetOf(page, kind);
+          const point = await target();
           if (fingers) await fingers.tap(point);
           else {
             const { x, y } = await canvasPoint(page, point);
@@ -148,7 +149,11 @@ async function run() {
 
         const began = performance.now();
         await launch(page);
-        if (device === "remote") await swipe(page, [0, 0], [0.02, 0.01]);
+        if (device === "remote") {
+          await swipe(page, [0, 0], [0.02, 0.01]);
+          await waitForGameTime(page, 0.6);
+          assert.equal((await readState(page)).arrival, "dawn", "a touch-surface swipe leaves the opening playing");
+        }
         const opened = await waitFor(page, "screen=arrival,arrival=name,nameCard=open");
         let name = opened.flyName;
         assert.ok(name, "the fly has a suggested name");
@@ -166,19 +171,39 @@ async function run() {
           await enter(page);
           await waitFor(page, "nameCard=open");
         }
-        await press("kit:name-keep");
+        await press(() => targetOf(page, "kit:name-keep"));
         const offered = await waitFor(page, `screen=play,arrival=offer,nameCard=,flyName=${name},ringOpen=true,focus=food,tool=feed,variant=sugar,hint=${glyphs[device]}`);
         if (shots) {
           await waitForGameTime(page, 0.6);
           await shot(page, `${device}/sugar`);
         }
-        await press("kit:slot-food");
+        await press(() => targetOf(page, "kit:slot-food"));
         await waitFor(page, `ringOpen=false,food>${offered.food}`, 5_000);
-        const fed = await waitFor(page, "arrival=fed", Math.max(0, 60_000 - (performance.now() - began)));
+        let prompted = false;
+        let reminders = 0;
+        for (;;) {
+          const change = await page.waitForFunction(([glyph, prompted]) => {
+            const state = document.getElementById("game")?.dataset;
+            if (state?.arrival === "fed") return { fed: true, latest: state.notebookLatest ?? "" } as const;
+            const hint = state?.arrival === "meal" && state.hint === glyph;
+            return hint !== prompted ? { fed: false, hint } as const : false;
+          }, [glyphs[device], prompted] as const, { timeout: Math.max(1, 60_000 - (performance.now() - began)) });
+          const next = await change.jsonValue();
+          await change.dispose();
+          if (next.fed) {
+            assert.match(next.latest, /^meal:/);
+            break;
+          }
+          prompted = next.hint;
+          // The brain can walk away from the food. Follow each new hand prompt once.
+          if (prompted) {
+            await press(() => screenOf(page, "hand"));
+            reminders++;
+          }
+        }
         const firstMealMs = Math.round(performance.now() - began);
-        console.log(JSON.stringify({ device, firstMealMs }));
+        console.log(JSON.stringify({ device, firstMealMs, reminders }));
         assert.ok(firstMealMs < 60_000, `${device} reached its first meal in ${firstMealMs} ms`);
-        assert.match(fed.notebookLatest, /^meal:/);
         if (shots) {
           await waitFor(page, "arrival=fed,notebookReward=sighting");
           await waitForGameTime(page, 0.6);
