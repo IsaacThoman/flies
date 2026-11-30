@@ -232,8 +232,11 @@ try {
   assert.equal(first.starter, "1", "who starts the table is its starter");
   const link = await fly<string>(a.page, "g.tableLink");
   assert.match(link, /\?table=[2-9a-z]{10}$/);
+  // Let the seated page rest while Chromium compiles the invite's first frames.
+  await hide(a.page, true);
   await b.page.goto(`${link}&rooms=${roomsAt}`);
   const second = await waitFor(b.page, "online=joined,brain=running", 120_000);
+  await hide(a.page, false);
   assert.equal(second.player, "2", "a player of its own");
   assert.equal(second.starter, "1");
   await seesFly(a.page, 2);

@@ -19,6 +19,7 @@ import { SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import type { Game } from "../src/game.ts";
+import { LEVELS } from "../src/quality.ts";
 import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
 
 const profiles = [
@@ -211,6 +212,8 @@ async function soak(page: Page, profile: Profile) {
       await back("back", "screen=home");
 
       if (round === 1) {
+        // Home publishes as soon as the returning board starts to come back.
+        await waitForGameTime(page, 0.6);
         await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
         await activate("today");
         await wait(keys ? "screen=home,focus=try-0" : "screen=home");
@@ -293,7 +296,8 @@ try {
         console.log(`Atlas soak on ${profile.name}`);
         const context = await browser.newContext(contextFor({ ...profile, url: url.href, arrival: false }));
         try {
-          await holdSteady(context);
+          // Keep the atlas at the device's density while making the background cheap.
+          await holdSteady(context, LEVELS.length - 1);
           const page = await context.newPage();
           const errors: string[] = [];
           page.on("pageerror", (error) => errors.push(error.message));

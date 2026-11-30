@@ -91,6 +91,14 @@ try {
   await waitFor(page, "brain=running", 180_000);
   await waitFor(page, "screen=play");
 
+  // Keep the fly's eye readbacks at full detail. The spectator's view only
+  // needs to render, so it can use cheaper world pixels in software.
+  await page.evaluate(() => {
+    const { __fly: game } = globalThis as unknown as Hooked;
+    game.settings.pixels = "chunkier";
+    game.applySettings();
+  });
+
   step("midday and clear, so the finger is seen against a bright table and sky");
   // The Sky: Select steps its weather, Left and Right its time of day.
   await pickSlot(page, "sky");
