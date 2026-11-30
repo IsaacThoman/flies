@@ -12,7 +12,7 @@
 // browser has no weather outside but what the test feeds it.
 //
 //   npm run e2e            (starts its own Vite server)
-//   npm run e2e -- --url http://localhost:5173/
+//   node apps/web/e2e/play.e2e.ts --url http://localhost:5173/
 //
 // Needs the connectome (npm run brain:fetch) and a Playwright Chromium.
 

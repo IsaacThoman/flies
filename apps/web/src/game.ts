@@ -2863,6 +2863,7 @@ export class Game implements Shell {
     this.buildPalette.away.close();
     this.#buildAfterGoingHome = false;
     this.wallpaper = true;
+    this.#hint.hide();
     this.hands.release();
     this.#controls.reset();
     this.director.startWallpaper();

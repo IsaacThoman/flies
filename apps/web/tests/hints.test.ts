@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Sprite } from "@fly/ui";
 import { TV_FRAME } from "../src/display.ts";
 import { hudLayout } from "../src/ui/layout.ts";
-import { PlayHud } from "../src/ui/shell/hud.ts";
+import { PlayHud, WorldHint } from "../src/ui/shell/hud.ts";
 import { kitRig } from "./shell-rig.ts";
 
 test("the Ring hint shows the input device's button in its HUD rect and fades when dismissed", () => {
@@ -27,4 +27,17 @@ test("the Ring hint shows the input device's button in its HUD rect and fades wh
   hud.hint(null);
   advance();
   assert.ok(hint.wOpacity < 0.05);
+});
+
+test("clearing a world hint for Watch hides it before the next frame", () => {
+  const { kit, step } = kitRig();
+  const hint = new WorldHint(kit);
+  hint.show("key-enter", 100, 100);
+  step((dt) => hint.update(dt));
+  assert.ok(hint.root.visible && hint.root.opacity > 0.85);
+  hint.hide();
+  assert.equal(hint.shown, null);
+  assert.equal(hint.root.visible, false);
+  step((dt) => hint.update(dt));
+  assert.equal(hint.root.opacity, 0);
 });
