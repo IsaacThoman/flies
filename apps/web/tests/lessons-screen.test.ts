@@ -47,15 +47,16 @@ test("the lessons sheet leaves room for the fly on TV, tablet and phone", () => 
   for (const locked of [false, true]) {
     const bottom = lessonsLayout(phone, locked);
     assert.equal(bottom.portrait, true);
-    assert.ok(bottom.row >= 36);
+    assert.ok(locked ? bottom.rows === 0 : bottom.row >= 36);
     assert.ok(bottom.y > phone.safe.top);
     assert.ok(bottom.y + bottom.h < phone.design.height - phone.safe.bottom);
   }
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
-  const compact = lessonsLayout(landscape, true);
+  const compact = lessonsLayout(landscape, false);
   assert.equal(compact.columns, 1);
   assert.ok(compact.row >= 28);
   assert.ok(compact.y + compact.h < landscape.design.height - landscape.safe.bottom);
+  assert.equal(lessonsLayout(landscape, true).rows, 0);
   assert.equal(lessonsLayout(frameFor(320, 568, undefined, true), false).narrow, true);
 });
 
@@ -74,6 +75,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
     metSmells: () => met,
     lessonReady: () => readiness,
     startLesson: (smell, kind) => calls.push(`${smell}:${kind}`),
+    showToday: () => calls.push("today"),
   });
   const d: DOMStringMap = {};
   const tick = () => {
@@ -86,13 +88,15 @@ test("the lessons sheet preserves readings through gates and activates the selec
   const access = new MenuAccess({
     nameCard: { isOpen: false }, screen: "lessons", screens: { lessons: screen, online: { view: "" } }, brain: { status: "running" }, accessInput() {}, menuChanged() {},
   } as unknown as Game);
-  assert.equal(d.lessonsFocus, "back");
+  assert.equal(d.lessonsFocus, "today");
   assert.equal(d.lessonsLocked, "29");
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:—/—,`));
   assert.equal(access.read().name, "Lessons");
   assert.match(access.read().body ?? "", /Opens at 29 sightings\. 12\/29/);
   const locked = access.read().items.map(({ id }) => id);
   assert.ok(locked.includes("back"));
+  access.send({ id: "today", action: "activate" });
+  assert.deepEqual(calls.splice(0), ["today"]);
   const lessonIds = LESSON_SMELLS.flatMap(({ smell }) => [`${smell}:sweet`, `${smell}:fright`]);
   assert.ok(!locked.some((id) => lessonIds.includes(id)), `no lesson can be chosen while locked: ${locked}`);
 

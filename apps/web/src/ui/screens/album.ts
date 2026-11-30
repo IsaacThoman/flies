@@ -34,6 +34,7 @@ export interface AlbumHost {
   openNotebookEntry(id: string): void;
   attachPicture(entry: Entry, id: string): Promise<boolean>;
   back(): void;
+  markAlbumViewed?(): void;
   openPhotoMode(): void;
 }
 
@@ -41,6 +42,8 @@ export class AlbumScreen implements Screen {
   readonly id = "album" as const;
   readonly #surface: Surface;
   readonly #host: AlbumHost;
+  #viewedJournal: Journal | null = null;
+  #viewedChanges = -1;
   readonly #scrim: Scrim;
   readonly #sheet: Group;
   readonly #tray: Glass;
@@ -394,6 +397,14 @@ export class AlbumScreen implements Screen {
         this.#restoreGridFocus();
         this.#surface.showFocus(!!this.#host.glyphs);
       }
+    }
+    const journal = this.#journal;
+    if (journal && !this.#pendingId && !this.#viewer.visible && this.#gallery.visible &&
+      this.#tabs.selected === 0 && this.#grid?.page === 0 &&
+      (journal !== this.#viewedJournal || journal.changes !== this.#viewedChanges)) {
+      this.#viewedJournal = journal;
+      this.#viewedChanges = journal.changes;
+      this.#host.markAlbumViewed?.();
     }
     const widget = this.#surface.focus.current;
     const caption = this.#gallery.visible ? this.#hoverEntry ?? (widget instanceof AlbumPrint ? widget.entry : undefined) : undefined;
