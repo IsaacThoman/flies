@@ -35,9 +35,9 @@ test("lessons require both the notebook unlock and a ready brain at home", () =>
   assert.deepEqual(lessonsState(true, "ready"), { locked: "", ready: "ready", canStart: true });
 });
 
-test("the lessons sheet centres on TV, leaves room on a tablet and respects phone safe areas", () => {
+test("the lessons sheet leaves room for the fly on TV, tablet and phone", () => {
   const tv = lessonsLayout(TV_FRAME, true);
-  assert.equal(tv.x, (TV_FRAME.design.width - tv.w) / 2);
+  assert.ok(tv.x > (TV_FRAME.design.width - tv.w) / 2);
   assert.equal(tv.y, (TV_FRAME.design.height - tv.h) / 2);
   const tablet = frameFor(1194, 834, undefined, true);
   const side = lessonsLayout(tablet, false);
@@ -52,10 +52,11 @@ test("the lessons sheet centres on TV, leaves room on a tablet and respects phon
     assert.ok(bottom.y + bottom.h < phone.design.height - phone.safe.bottom);
   }
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
-  const compact = lessonsLayout(landscape, true);
-  assert.equal(compact.columns, 2);
-  assert.equal(compact.rows, 0);
+  const compact = lessonsLayout(landscape, false);
+  assert.equal(compact.columns, 1);
+  assert.ok(compact.row >= 28);
   assert.ok(compact.y + compact.h < landscape.design.height - landscape.safe.bottom);
+  assert.equal(lessonsLayout(landscape, true).rows, 0);
   assert.equal(lessonsLayout(frameFor(320, 568, undefined, true), false).narrow, true);
 });
 

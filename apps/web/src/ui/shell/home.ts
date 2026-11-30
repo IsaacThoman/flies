@@ -136,7 +136,6 @@ export class HomeScreen extends KitScreen {
   #date = "";
   #backgroundDown = false;
   #touch = false;
-  #flyAbove = false;
 
   constructor(shell: HomeHost, kit: Kit, soon: SoonScreen, store: Storage | null, postcard: (place: PlaceId) => Promise<HTMLImageElement>) {
     super(shell, kit, "home", "row");
@@ -217,6 +216,7 @@ export class HomeScreen extends KitScreen {
   }
 
   override get pane() { return this.#whole; }
+  get growerPane() { return this.#grower.visible ? this.#grower : null; }
 
   /** The tile with this id, for the first-launch glow and tests. */
   tile(id: HomeTileId) {
@@ -237,7 +237,7 @@ export class HomeScreen extends KitScreen {
     const usableH = bottom - top;
     const portrait = usableW < usableH * 0.9;
     const short = usableH < 368;
-    const flyAbove = this.#flyAbove = portrait || short;
+    const flyAbove = portrait || short;
     const w = Math.min(usableW, short ? 550 : portrait ? 416 : Math.min(432, usableW * 0.62));
     const pad = w < 335 ? 8 : 12;
     const gap = w < 335 ? 7 : 12;
@@ -292,15 +292,6 @@ export class HomeScreen extends KitScreen {
     this.#footerGlass.place(0, footerY, w, footer);
     this.#placeCard(this.#footer, pad, footerY, w - 2 * pad - 79, footer);
     this.#play.place(w - pad - 76, footerY + 6, 76, 39);
-  }
-
-  /** Leave the followed fly in the rectangle Home leaves uncovered. */
-  frameFly(frame: Frame) {
-    const { safe, design } = frame;
-    const { x, y } = this.#whole;
-    return this.#flyAbove
-      ? { across: 0, low: 2 * (safe.top + Math.max(0, y - safe.top) * 0.44) / design.height - 1 }
-      : { across: (safe.left + x) / design.width - 1, low: 0 };
   }
 
   #card(id: string, parent: Quad, paint: (g: CanvasRenderingContext2D, w: number, h: number) => void) {

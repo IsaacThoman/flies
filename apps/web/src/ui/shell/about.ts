@@ -5,6 +5,7 @@ import type { Frame } from "../../display.ts";
 import NOTICES from "../notices.json" with { type: "json" };
 import type { Point, Shell } from "../screens/types.ts";
 import { STRINGS } from "../strings.ts";
+import { sheetHeight, sheetWidth } from "../layout.ts";
 import { KitScreen } from "./screen.ts";
 
 type Block = { heading?: string; body: string };
@@ -111,11 +112,12 @@ export class AboutScreen extends KitScreen {
   layout({ design, safe }: Frame) {
     const width = design.width - safe.left - safe.right;
     const height = design.height - safe.top - safe.bottom;
-    const margin = width < height ? SPACE.sm : SPACE.lg;
-    const w = Math.min(620, Math.max(1, width - 2 * margin));
-    const h = Math.min(560, Math.max(1, height - 2 * margin));
-    const x = safe.left + (width >= 1024 ? width - w - margin : (width - w) / 2);
-    const y = safe.top + (width < height ? height - h - margin : (height - h) / 2);
+    const portrait = width < height * 0.9;
+    const margin = portrait ? SPACE.sm : SPACE.lg;
+    const w = portrait ? Math.min(620, Math.max(1, width - 2 * margin)) : sheetWidth(width, margin, 620);
+    const h = portrait ? sheetHeight(height, margin, 560) : Math.max(1, Math.min(560, height - 2 * margin));
+    const x = safe.left + (portrait ? (width - w) / 2 : width - w - margin);
+    const y = safe.top + (portrait ? height - h - margin : (height - h) / 2);
     this.#panel.place(x, y, w, h);
 
     const layer = this.kit.layer;

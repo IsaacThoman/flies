@@ -12,7 +12,7 @@ import type { flyNeeds } from "../life.ts";
 import type { Day } from "../settings.ts";
 import type { SmellMemoryReading } from "../smell-memory.ts";
 import { loadFlyPortrait, paintFlyPortrait } from "./fly-portrait.ts";
-import { safeRect } from "./layout.ts";
+import { safeRect, sheetHeight, sheetWidth } from "./layout.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.flyBook;
@@ -82,23 +82,17 @@ type BookActions = {
   offer?(slot: number, food: "sugar" | "water"): void;
 };
 
-function paneBounds(frame: Frame) {
+export function flyBookBounds(frame: Frame) {
   const safe = safeRect(frame);
   const margin = frame.coarse ? 9 : Math.min(44, safe.w * 0.055);
   const short = safe.h < 370;
-  const narrow = safe.w < 445;
-  const w = Math.max(1, Math.min(short ? 522 : 494, safe.w - 2 * margin));
-  const h = Math.max(1, Math.min(narrow ? 548 : 408, safe.h - 2 * margin));
-  const x = narrow || short ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
-  const y = narrow ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
+  const upright = safe.w < safe.h * 0.9;
+  const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : sheetWidth(safe.w, margin, short ? 522 : 494);
+  const narrow = upright && w < 445;
+  const h = upright ? sheetHeight(safe.h, margin, 548) : Math.max(1, Math.min(408, safe.h - 2 * margin));
+  const x = upright ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
+  const y = upright ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
   return { safe, margin, x, y, w, h, narrow, short };
-}
-
-/** Leave the fly in the space alongside the sheet on screens wide enough to show both. */
-export function flyBookRoom(frame: Frame) {
-  const { safe, x, narrow, short } = paneBounds(frame);
-  if (narrow || short || x - safe.x < 140) return null;
-  return { across: (safe.x + x) / frame.design.width - 1, low: 0.1 };
 }
 
 function put(kit: Kit, card: Card, x: number, y: number, w: number, h: number) {
@@ -339,6 +333,10 @@ export class FlyBook {
   #rosterCount = -1;
   #adding = false;
   #rosterFooter = false;
+
+  get modalPane() { return this.#namePad.visible ? this.#entryGlass : this.#dialog.pane; }
+
+  get pane() { return this.#pane; }
 
   constructor(kit: Kit, typing: TextEntry | null, actions: BookActions) {
     this.#kit = kit;
@@ -901,7 +899,7 @@ export class FlyBook {
   }
 
   #layout(frame: Frame) {
-    const { safe, margin, x, y, w, h, narrow, short } = paneBounds(frame);
+    const { safe, margin, x, y, w, h, narrow, short } = flyBookBounds(frame);
     this.#w = w;
     this.#h = h;
     this.#narrow = narrow;

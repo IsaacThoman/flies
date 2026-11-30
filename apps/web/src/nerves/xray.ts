@@ -31,7 +31,7 @@ export function xrayForSize(pixels: number): number {
 /** How many of the world's pixels a thing `length` long at `at` spans on screen, seen by `camera` in a world `rows` pixels high. */
 export function pixelsLong(camera: THREE.PerspectiveCamera, at: THREE.Vector3, length: number, rows: number): number {
   const distance = Math.max(1e-6, camera.position.distanceTo(at));
-  return (length / (2 * distance * Math.tan((camera.fov * Math.PI) / 360))) * rows;
+  return (length * camera.zoom / (2 * distance * Math.tan((camera.fov * Math.PI) / 360))) * rows;
 }
 
 export class Xray {

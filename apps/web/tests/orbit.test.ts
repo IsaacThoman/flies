@@ -403,3 +403,38 @@ test("Build eases to a turnable three-quarter view and back to the player's exac
   settle(director, body, 7);
   assert.ok(director.camera.position.distanceTo(eye) < 1e-5);
 });
+
+test("sheets and lenses reframe the fly without taking over the player's orbit or raycasts", () => {
+  const director = new CameraDirector(world, 0.5, picnic.camera);
+  const body = fakeBody(world, -8, -8, 0.6);
+  director.turnBy(0.65, 0.3);
+  director.zoomBy(3);
+  settle(director, body, 2);
+  const before = { yaw: director.yaw, pitch: director.pitch, reach: director.reach };
+  const projection = director.camera.projectionMatrix.clone();
+  const eye = director.camera.position.clone();
+
+  const { framing } = director;
+  const safe = { left: 0, right: 0, top: 20, bottom: 10 };
+  framing.begin(300, 600, safe);
+  framing.cover({ x: 0, y: 10, w: 300, h: 190 });
+  framing.cover({ x: 5, y: 360, w: 290, h: 230 });
+  director.frameFor(300, 600);
+  director.update(body, 1 / 60);
+  const midway = project(director.camera, middleOf(body));
+  assert.ok(midway.y < 0.1, "opening eases in");
+  settle(director, body, 2);
+  const at = project(director.camera, middleOf(body));
+  assert.ok(Math.abs(at.x) < 0.01 && at.y > 0.04 && at.y < 0.22, "the fly is between the lens and the lower card");
+  assert.ok(director.camera.zoom > 1, "a wide orbit still makes the fly large enough to see");
+  assert.ok(director.camera.position.distanceTo(eye) < 0.01);
+  assert.deepEqual({ yaw: director.yaw, pitch: director.pitch, reach: director.reach }, before);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(at.x, at.y), director.camera);
+  assert.ok(ray.ray.distanceToPoint(new THREE.Vector3().copy(middleOf(body))) < 1e-5, "the hand and the camera use the same shifted projection");
+
+  framing.begin(300, 600, safe);
+  director.frameFor(300, 600);
+  settle(director, body, 2);
+  assert.ok(director.camera.projectionMatrix.equals(projection), "closing restores the full projection");
+});

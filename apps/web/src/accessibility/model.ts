@@ -100,7 +100,7 @@ export class MenuAccess {
     }
     if (build) {
       items.push({ id: "place", kind: "action", ...g.accessBuildAim });
-      for (const [widget, name] of [[g.buildPalette.turn, "Turn"], [g.buildPalette.bin, "Remove"], [g.buildPalette.undo, "Undo"], [g.buildPalette.redo, "Redo"]] as const) {
+      for (const [widget, name] of [[g.buildPalette.turn, "Turn"], [g.buildPalette.bin, "Remove"], [g.buildPalette.undo, "Undo"], [g.buildPalette.redo, "Redo"], [g.buildPalette.recentre, STRINGS.build.recentre]] as const) {
         if (!items.some((item) => item.id === widget.id)) items.push({ id: widget.id, name, kind: "action", disabled: !widget.enabled });
       }
     }
