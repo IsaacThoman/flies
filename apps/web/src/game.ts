@@ -163,8 +163,8 @@ const SWIPE_UP = DRAG_UP / 2;
  */
 const HUNGRY = 0.85;
 const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
-/** The arrival films the first meal from this far round from the fly's face (rad): its head, and the sugar ahead of it. */
-const MEAL_SIDE = 0.8;
+/** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
+const MEAL_SIDE = 1.35;
 /** The arrival's Ring opens this far (design units) beside the fly, so the fly stays in view. */
 const RING_ASIDE = 150;
 /** Seconds after the Ring opens (its bubbles out) before the arrival shows the button over the sugar. */
