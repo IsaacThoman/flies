@@ -84,8 +84,13 @@ export function fullChromiumPath(): string | undefined {
   return chromiumPath();
 }
 
-/** Headless Chromium falls back to software WebGL unless told to use the GPU. */
-export const gpuFlags = () => (process.platform === "darwin" ? ["--use-angle=metal"] : ["--ignore-gpu-blocklist", "--enable-gpu"]);
+/** Select the software renderer explicitly on Linux CI so it matches local CI reproductions. */
+export function gpuFlags() {
+  if (process.platform === "darwin") return ["--use-angle=metal"];
+  const flags = ["--ignore-gpu-blocklist", "--enable-gpu"];
+  if (process.platform === "linux" && process.env.CI === "true") flags.push("--use-angle=swiftshader", "--enable-unsafe-swiftshader");
+  return flags;
+}
 
 /** Waits for the owned server to exit; an unresponsive child cannot hold cleanup open. */
 export async function stopServer(server: ChildProcess) {
