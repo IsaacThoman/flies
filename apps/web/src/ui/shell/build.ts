@@ -211,10 +211,11 @@ export class BuildPalette {
     this.hint(null, null);
   }
 
-  aimLabel(aim: Aim | null, removing: boolean, moving = false) {
-    const verb = aim?.showing === "target" ? (removing ? WORDS.bin : WORDS.pickUp)
+  aimLabel(aim: Aim | null, removing: boolean, moving = false, cueInWorld = false) {
+    const target = aim?.showing === "target";
+    const verb = target ? (cueInWorld ? "" : removing ? WORDS.bin : WORDS.pickUp)
       : aim?.showing === "piece" && moving ? WORDS.move : "";
-    const kind = verb && aim ? aim.piece.kind : null;
+    const kind = aim && (target || verb) ? aim.piece.kind : null;
     if (verb === this.#targetVerb && kind === this.#targetKind) return;
     this.#targetVerb = verb;
     this.#targetKind = kind;
@@ -224,7 +225,8 @@ export class BuildPalette {
   #label() {
     const id = this.selected;
     if (!id) return;
-    this.#name.text = this.#targetKind ? `${this.#targetVerb} · ${PIECES[this.#targetKind]}` : PIECES[id];
+    const name = PIECES[this.#targetKind ?? id];
+    this.#name.text = this.#targetVerb ? `${this.#targetVerb} · ${name}` : name;
     this.#name.placeAt(this.#nameX, -this.#headingSpace);
     const selectedGroup = groupOf(id);
     for (const [group, tab] of this.#tabs.entries()) {

@@ -4486,11 +4486,11 @@ export class Game implements Shell {
     const palette = this.buildPalette;
     if (this.#building) this.#offerBuild();
     palette.update(dt, this.devices.pointing, this.builder, this.#removing, this.#overBuildBin);
-    const glyphs = this.#building && this.settings.hints ? this.glyphs : null;
+    const glyphs = this.#building && this.settings.hints && !this.devices.pointing ? this.glyphs : null;
     const aim = this.#buildAim;
     const { width, height } = this.shape.design;
-    palette.aimLabel(aim, this.#removing, this.builder.moving);
     if (!aim || aim.showing === "none") {
+      palette.aimLabel(null, false);
       palette.marker(this.#buildEdge, PlacementReason.Edge, this.#aim.x * width, this.#aim.y * height);
       palette.hint(glyphs ? this.#nextBuildHint(null, false) : null, glyphs);
       return;
@@ -4500,8 +4500,10 @@ export class Game implements Shell {
     const visible = ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
     const x = (ndc.x + 1) * width / 2;
     const y = (1 - ndc.y) * height / 2;
+    const hint = glyphs ? this.#nextBuildHint(aim, visible) : null;
+    palette.aimLabel(aim, this.#removing, this.builder.moving, hint === "build-pick-up");
     palette.marker(visible, aim.reason, x, y);
-    palette.hint(glyphs ? this.#nextBuildHint(aim, visible) : null, glyphs, x, y, visible);
+    palette.hint(hint, glyphs, x, y, visible);
   }
 
   #updatePhoto(dt: number) {
