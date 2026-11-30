@@ -255,7 +255,7 @@ export class OtherFlies {
         if (this.#companyMarks[i] !== c.colour) view.model.mark((this.#companyMarks[i] = c.colour));
         view.model.update(c.pose, dt);
         view.place(body.position, body.yaw, body.up);
-      }
+      } else view.root.position.copy(body.position);
       this.#standIn(body.position, body.yaw, body.up, true, !near, true);
     }
     const list = this.list;
@@ -325,6 +325,11 @@ export class OtherFlies {
     commit(this.#eyes, this.#eyeCount);
     commit(this.#far, this.#farCount);
     commit(this.#shadows, this.#shadowCount);
+  }
+
+  /** Where a companion is drawn this frame, including when it is a stand-in. */
+  companyPosition(index: number): Vec3 | undefined {
+    return this.#companyViews[index]?.root.position;
   }
 
   #near(p: Vec3, camera: THREE.Vector3, pixels: number) {

@@ -150,15 +150,17 @@ export function read(store: Storage | null, key: string): Record<string, unknown
 }
 
 export function write(store: Storage | null, key: string, value: unknown) {
-  writeText(store, key, JSON.stringify(value));
+  return writeText(store, key, JSON.stringify(value));
 }
 
 /** Saves what is already JSON. */
 export function writeText(store: Storage | null, key: string, text: string) {
   try {
     store?.setItem(key, text);
+    return true;
   } catch {
     // Full or blocked: it lasts until the app closes.
+    return false;
   }
 }
 

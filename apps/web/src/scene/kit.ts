@@ -15,6 +15,8 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { PIECE_KINDS, PIECE_SHAPES, pieceAngle, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, PieceKind } from "@fly/world";
 import type { Aim, Builder } from "../tools/build.ts";
+import { BLUEPRINTS } from "../tools/blueprints.ts";
+import type { BlueprintId } from "../tools/blueprints.ts";
 import { freeze, paint } from "./build.ts";
 import type { Daylight } from "./light.ts";
 import { shaded } from "./shade.ts";
@@ -285,6 +287,9 @@ export class KitView {
   readonly built: THREE.Mesh;
   readonly #shadows: THREE.Mesh;
   readonly #ghost: THREE.Mesh;
+  #blueprint: BlueprintId | null = null;
+  readonly #blueprintGhost = new THREE.BufferGeometry();
+  readonly #ghostHeights: number[] = [];
   readonly #material: THREE.MeshStandardMaterial;
   readonly #ghostMaterial: THREE.MeshBasicMaterial;
   readonly #wet = { value: 0 };
@@ -355,15 +360,54 @@ export class KitView {
     ghost.visible = !!aim && aim.showing !== "none" && opacity > 0.01;
     if (!ghost.visible || !aim) return;
     const p = aim.piece;
-    const geometry = kitGeometries().get(p.kind)!;
-    if (ghost.geometry !== geometry) ghost.geometry = geometry;
+    ghost.geometry = aim.blueprint ? this.#previewBlueprint(aim.blueprint, aim.pieces) : kitGeometries().get(p.kind)!;
     const target = aim.showing === "target";
     ghost.position.set(p.x, p.y, p.z);
-    ghost.quaternion.setFromAxisAngle(UP, pieceAngle(p));
+    ghost.quaternion.setFromAxisAngle(UP, aim.blueprint ? aim.turns * Math.PI / 4 : pieceAngle(p));
     // The piece the hand is on, a little larger than it, so it glows over it.
     ghost.scale.setScalar(target ? 1.05 : 1);
     this.#ghostMaterial.color.copy(!aim.ok || (target && removing) ? GHOST_NO : GHOST_OK);
     this.#ghostMaterial.opacity = opacity * (0.42 + 0.08 * Math.sin(time * 4));
+  }
+
+  /** One draw for the layout, rebuilding only when its pieces change support heights. */
+  #previewBlueprint(id: BlueprintId, pieces: readonly Piece[]) {
+    const y = pieces[0].y;
+    let changed = this.#blueprint !== id;
+    for (let i = 0; i < pieces.length; i++) {
+      const height = pieces[i].y - y;
+      if (this.#ghostHeights[i] !== height) changed = true;
+      this.#ghostHeights[i] = height;
+    }
+    const geometry = this.#blueprintGhost;
+    if (!changed) return geometry;
+    this.#blueprint = id;
+    const layout = BLUEPRINTS[id];
+    const kinds = kitGeometries();
+    let count = 0;
+    for (const [kind] of layout) count += kinds.get(kind)!.attributes.position.count;
+    // A blueprint can have a different vertex count from the last one.
+    const old = geometry.getAttribute("position");
+    const position = old?.count === count ? old.array as Float32Array : new Float32Array(count * 3);
+    let dst = 0;
+    for (let i = 0; i < layout.length; i++) {
+      const [kind, x, z, turns = 0] = layout[i];
+      const src = kinds.get(kind)!.attributes.position.array as Float32Array;
+      const c = Math.cos(turns * Math.PI / 4);
+      const s = Math.sin(turns * Math.PI / 4);
+      for (let j = 0; j < src.length; j += 3) {
+        position[dst++] = src[j] * c + src[j + 2] * s + x - layout[0][1];
+        position[dst++] = src[j + 1] + this.#ghostHeights[i];
+        position[dst++] = -src[j] * s + src[j + 2] * c + z - layout[0][2];
+      }
+    }
+    if (old?.count === count) old.needsUpdate = true;
+    else {
+      geometry.dispose();
+      geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+    }
+    geometry.computeBoundingSphere();
+    return geometry;
   }
 
   /** Merges every piece into one mesh, and their shadows into another. */

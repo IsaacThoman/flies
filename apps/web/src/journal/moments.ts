@@ -57,11 +57,7 @@ export class Moments {
     const { activity, body, sweetBite } = life;
     if (sweetBite) {
       const name = sweetBite.name;
-      let key = this.#foodKeys.get(name);
-      if (key === undefined) {
-        key = mealKey(name);
-        this.#foodKeys.set(name, key);
-      }
+      const key = this.#mealKey(name);
       if (!this.#had.has(key)) this.#first("meal", key, name.toLowerCase(), out);
     }
     if (body.events.jumped) this.#first("escape", "escape", "", out);
@@ -73,6 +69,25 @@ export class Moments {
     if (life.walkedOnto >= 0) {
       this.#first("climb", "climb", life.world.solids[life.walkedOnto]?.name ?? "", out);
     }
+  }
+
+  /** Repeatable states with a recognizable subject in a single frame. */
+  photoKeys(life: Lived): string[] {
+    const keys: string[] = [];
+    if (life.sweetBite) keys.push(this.#mealKey(life.sweetBite.name));
+    if (this.#flying > 0) keys.push("flight");
+    if (this.#grooming > 0) keys.push("groom");
+    if (life.activity === "sleeping") keys.push("sleep");
+    return keys;
+  }
+
+  #mealKey(name: string) {
+    let key = this.#foodKeys.get(name);
+    if (key === undefined) {
+      key = mealKey(name);
+      this.#foodKeys.set(name, key);
+    }
+    return key;
   }
 
   /** The fly is somewhere: the first time, a first visit. */
