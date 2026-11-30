@@ -108,7 +108,7 @@ test("on the TV the corners leave a title-safe gutter", () => {
 
 test("an opted-in Watch picture gives the fly space and moves to another corner", () => {
   const deck = new CornerDeck();
-  const picture = { placement: new CornerPlacement(), at: insetRect };
+  const picture = { placement: new CornerPlacement(), at: (corner: typeof deck.goal) => insetRect(corner) };
   const frame = insetRect(deck.goal);
   const fly = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, radius: 20 };
   deck.update(1, true, true, 0);
