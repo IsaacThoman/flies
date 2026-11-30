@@ -221,8 +221,8 @@ home.
 
 1. From black, the picnic table at the hour it is; the camera finds a fly.
 2. A name card: a suggested name, kept with one press or typed.
-3. The Ring opens by itself on sugar; one press drops it near the fly, the
-   one button shown.
+3. A sugar bubble appears beside the fly with the one button shown. Press
+   it to drop sugar by the fly’s mouth.
 4. When it eats, the first notebook entry arrives and the notebook's tile
    glows once. That's all. Later things are taught when first met (the first
    Build, the first lesson).
