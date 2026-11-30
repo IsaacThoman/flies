@@ -35,7 +35,7 @@ import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime 
 import type { Game } from "../src/game.ts";
 import { pickSlot } from "./shell.ts";
 import { FAST } from "../src/tools/finger.ts";
-import { FLY_HEIGHT } from "@fly/body";
+import { FLY_HEIGHT, RHYTHM } from "@fly/body";
 
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
@@ -393,19 +393,28 @@ try {
     await drivenThere();
     await waitFor(page, "fingerSpeed<1", 20_000);
     await waitForGameTime(page, 3);
-    // Its clock at 01:00 (the game sets every fly's clock from the real hour now and then: not this one, for now), still five minutes.
-    await page.evaluate(() => {
-      const g = globalThis as unknown as Hooked;
-      const r = g.__fly.life.rhythm!;
-      r.setTime(1);
-      r.setTime = () => {};
-      r.still = 300;
-      g.__hold = false;
+    // Give the brain a night clock and a full day's sleep pressure.
+    const until = await page.evaluate(() => {
+      const { __fly: game } = globalThis as unknown as Hooked;
+      const rhythm = game.life.rhythm!;
+      rhythm.setTime(1);
+      rhythm.setTime = () => {};
+      rhythm.pressure = 1;
+      return game.time + 20;
     });
-    await waitForGameTime(page, 4);
-    const before = await state();
-    if (before.activity !== "sleeping") {
-      console.log(`  try ${attempt}: not asleep (${before.activity})`);
+    // Let the brain come to rest before advancing the stillness counter. Walking resets it.
+    const result = await page.waitForFunction(([until, still]) => {
+      const { __fly: game } = globalThis as unknown as Hooked;
+      const { activity, rhythm } = game.life;
+      if (activity === "sleeping" || game.time >= until) return activity;
+      if (activity === "resting" && rhythm!.still < still) rhythm!.still = still;
+      return false;
+    }, [until, RHYTHM.still] as const, { timeout: 120_000 });
+    const before = await result.jsonValue();
+    await result.dispose();
+    await hold(false);
+    if (before !== "sleeping") {
+      console.log(`  try ${attempt}: not asleep (${before})`);
       continue;
     }
     await fingerDown(true);
