@@ -34,6 +34,7 @@ export class AtlasPage {
   /** Rectangles drawn since the last upload, pixels. */
   readonly dirty: Rect[] = [];
   dirtyCount = 0;
+  #merged = false;
 
   constructor(index: number, canvas: AtlasCanvas) {
     this.index = index;
@@ -48,7 +49,7 @@ export class AtlasPage {
   /** Notes pixels as drawn. Past MAX_DIRTY rectangles, they all become one round them. */
   mark(x: number, y: number, w: number, h: number) {
     if (this.full) return;
-    if (this.dirtyCount < MAX_DIRTY) {
+    if (!this.#merged && this.dirtyCount < MAX_DIRTY) {
       const r = this.dirty[this.dirtyCount++];
       r.x = x;
       r.y = y;
@@ -73,12 +74,14 @@ export class AtlasPage {
     r.w = x1 - x0;
     r.h = y1 - y0;
     this.dirtyCount = 1;
+    this.#merged = true;
   }
 
   /** The uploader took what was dirty. */
   uploaded() {
     this.full = false;
     this.dirtyCount = 0;
+    this.#merged = false;
   }
 }
 
