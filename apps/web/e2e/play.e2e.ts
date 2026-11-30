@@ -464,8 +464,8 @@ try {
   // Rest is a valid answer. Observe the real commands through the game's exposed
   // Life objects, including their handoff to each body's intent, without asking
   // the connectome to choose walking (or any other particular action).
-  const driving = await page.evaluate(() => new Promise<{
-    updates: number; ownCommands: boolean; ownIntent: boolean; live: boolean;
+  const driving = await page.evaluate((eyesBefore) => new Promise<{
+    updates: number; ownCommands: boolean; ownIntent: boolean; live: boolean; eyes: number;
   }[]>((resolve, reject) => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
     const lives = game.company.list.map((c) => c.life);
@@ -504,25 +504,28 @@ try {
       finish();
       reject(new Error("companion command observation: game did not advance in 120 s"));
     }, 120_000);
+    // Eye readbacks can finish later than the motor commands, especially on a software GPU.
+    const ready = () => probes.every(({ probe }, i) =>
+      probe.updates >= 2 && probe.live && game.eyes.companyUpdates(i) > eyesBefore[i]);
     const sample = () => {
-      if ((game.time >= started + 2 && probes.every(({ probe }) => probe.updates >= 2 && probe.live)) || game.time >= until) {
+      if ((game.time >= started + 2 && ready()) || game.time >= until) {
         finish();
-        resolve(probes.map(({ probe }) => probe));
+        resolve(probes.map(({ probe }, i) => ({ ...probe, eyes: game.eyes.companyUpdates(i) })));
       } else frame = requestAnimationFrame(sample);
     };
     sample();
-  }));
+  }), companions.map(({ eyes }) => eyes));
   for (const [i, result] of driving.entries()) {
     assert.ok(result.updates >= 2, `companion ${i}: its own brain keeps producing motor commands`);
     assert.ok(result.ownCommands, `companion ${i}: behavior consumes its own brain's commands`);
     assert.ok(result.ownIntent && result.live, `companion ${i}: its body receives its own live intent`);
+    assert.ok(result.eyes > companions[i].eyes, `companion ${i}: each fly keeps seeing`);
   }
   const living = companyOf(await readState(page));
   assert.equal(living.length, 2);
-  for (const [i, c] of living.entries()) {
+  for (const c of living) {
     assert.equal(c.brain, "running");
     assert.equal(c.crowd, 2, "each fly meets the other two");
-    assert.ok(c.eyes > companions[i].eyes, "each fly keeps seeing");
   }
   await page.reload();
   await disableScreensaver(page);
