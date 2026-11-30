@@ -2856,7 +2856,8 @@ export class Game implements Shell {
       const failed = this.brain.status === "failed";
       const touched = remote.touch.touching && !this.#touchWas;
       this.#touchWas = remote.touch.touching;
-      let select = touched;
+      // A thumb coming to rest on the remote's surface is only Try again: it doesn't cut the arrival short.
+      let select = touched && failed;
       for (const press of remote.presses) if (press.button === "select" && !press.repeat) select = true;
       if (pointers) for (const g of pointers.gestures) {
         if (g.type === "up" && g.tap && (!failed || this.#hitAt(g.x, g.y)?.kind === LOADING_HITS.retry)) select = true;
