@@ -1,4 +1,4 @@
-import { MEMORY } from "../../../packages/brain/src/learning.ts";
+import { MEMORY } from "@fly/brain";
 
 export type SmellMemoryMap = {
   layoutHash: number;
