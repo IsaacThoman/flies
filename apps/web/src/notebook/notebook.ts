@@ -10,14 +10,14 @@ export const NOTEBOOK_KEY = "flies.notebook";
 export const STARTER_UNLOCKS = ["picnic", "sugar", "honey", "water", "tile-blue", "tile-yellow", "crumb"] as const;
 
 /**
- * Each unlock follows a moment that leads to it: the next food after the fly
- * eats one you gave it, the next piece after it walks on one you built, the
- * next place after it finds that place's own food (not where it stands: it
- * may be set down there), a
- * first lesson on arriving at the kitchen. `after` is any one of those
- * sightings; `count` (of ordinary sightings the player had a hand in, not the
- * quiet ones every fly gives on its own) is the way there for a player who
- * only watches.
+ * The first hour's unlocks each follow a moment that leads to it: the next
+ * food after the fly eats one you gave it, the kitchen after it eats the jam,
+ * a first lesson on arriving there, the next piece after it walks on one you
+ * built. `after` is any one of those sightings. `count` (of ordinary
+ * sightings the player had a hand in, not the quiet ones every fly gives on
+ * its own) is the way there for a player who only watches, and paces the
+ * places after the kitchen: a place's own food is often where the fly is set
+ * down, and would open the next at once.
  */
 export type UnlockRule = { readonly count: number; readonly ids: readonly string[]; readonly after?: readonly string[] };
 const PIECES = ["kit:tile", "kit:crumb", "kit:leaf", "kit:dish", "kit:twig", "kit:ramp", "kit:wall"] as const;
@@ -30,13 +30,13 @@ export const UNLOCKS: readonly UnlockRule[] = [
   { count: 9, ids: ["leaf"], after: ["kit:dish", "spot:picnic"] },
   { count: 11, ids: ["banana"], after: ["meal:banana"] },
   { count: 11, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
-  { count: 13, ids: ["windowsill", "blueprint-path"], after: ["meal:peach juice", "meal:grape juice"] },
-  { count: 18, ids: ["greenhouse", "dish-yellow"], after: ["meal:plum juice"] },
+  { count: 13, ids: ["windowsill", "blueprint-path"] },
+  { count: 18, ids: ["greenhouse", "dish-yellow"] },
   { count: 20, ids: ["blueprint-feeding-station"] },
   { count: 22, ids: ["ramp", "blueprint-garden"], after: ["kit:twig", "land:high"] },
-  { count: 24, ids: ["lab"], after: ["meal:fig flesh", "meal:tomato juice"] },
+  { count: 24, ids: ["lab"] },
   { count: 27, ids: ["wall"], after: ["kit:ramp"] },
-  { count: 30, ids: ["restaurant"], after: ["meal:fly food", "meal:grape agar"] },
+  { count: 30, ids: ["restaurant"] },
   { count: 33, ids: ["blueprint-maze"] },
 ];
 

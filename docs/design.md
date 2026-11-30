@@ -175,12 +175,13 @@ It is a book: a two-page spread, entries as pictures in a grid, the count
 - **Quiet sightings**: what every fly does by itself in its first minutes
   (steps, a pause, grooming, a takeoff, flight, a changed connection) goes
   into the book without a print, and counts towards no unlock.
-- **Unlocks** each follow a moment that leads to it: the next food after
-  the fly eats one you gave it (honey opens jam), the kitchen after it eats
-  the jam, a first lesson on arriving at the kitchen, the next piece after it
-  walks on one you built, the next place after it eats the last place's own
-  food. A count of sightings (not the quiet ones) is the
-  way there for a player who only watches. Each is announced once, and handed
+- **Unlocks** in the first hour each follow a moment that leads to it: the
+  next food after the fly eats one you gave it (honey opens jam), the
+  kitchen after it eats the jam, a first lesson on arriving at the kitchen,
+  the next piece after it walks on one you built. A count of sightings (not
+  the quiet ones) opens the places after the kitchen, one every few days of
+  play, and is the way there for a player who only watches. Each is
+  announced once, and handed
   over ready to use. They are things to use, never decoration.
 
 ## Your fly
@@ -212,7 +213,7 @@ The memory is the reward. No lesson says what the fly will do next.
 ## Places
 
 Six places as postcards. A locked place is a sealed envelope with the count
-of sightings it needs (or the moment that opens it sooner). Choosing one carries the fly there. One of them is
+of sightings it needs (the kitchen also opens when the fly first eats jam). Choosing one carries the fly there. One of them is
 home.
 
 ## Visit, Watch, Settings
