@@ -9,7 +9,7 @@
 // else, in play, to the world and the camera (controls.ts).
 
 import * as THREE from "three";
-import { Contacts, FLY_LENGTH, Rhythm, SUMMER, TOUCH_PARTS } from "@fly/body";
+import { Contacts, FLY_LENGTH, Rhythm, SUMMER, TOUCH_PARTS, press } from "@fly/body";
 import type { FlyBody } from "@fly/body";
 import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
@@ -17,7 +17,7 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { Navigator, sameTarget } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap } from "@fly/ui";
-import { BALL_RADIUS, Pantry, TOUCH, World, WORLDS, forecastHours, hourOfDay, isDropped } from "@fly/world";
+import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, isDropped } from "@fly/world";
 import type { RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
@@ -42,6 +42,12 @@ import type { HandedOn } from "./journal/hand-on.ts";
 import { Photos } from "./journal/photos.ts";
 import { journalShelf } from "./journal/store.ts";
 import type { Entry, Journal } from "./journal/store.ts";
+import { entryForMemory } from "./notebook/catalog.ts";
+import { migrateNotebook } from "./notebook/migration.ts";
+import type { NotebookContext } from "./notebook/observer.ts";
+import { Notebook } from "./notebook/notebook.ts";
+import type { SightingContext } from "./notebook/notebook.ts";
+import { Witness } from "./notebook/witness.ts";
 import { inApp, inviteLink, invitedTo, newDeviceKey, newTableCode, roomsUrl, share, showInAddress, tableStart, tryProtocolReload } from "./online/invite.ts";
 import type { Shared } from "./online/invite.ts";
 import { AutoJoin, launchSeat } from "./online/auto-join.ts";
@@ -70,7 +76,7 @@ import { KitView } from "./scene/kit.ts";
 import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
-import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadLearned, loadSettings, loadShelf, loadTableSeat, saveLearned, saveSettings, saveShelf, saveTableSeat } from "./settings.ts";
+import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadLearned, loadSettings, loadShelf, loadTableSeat, saveLearned, saveSettings, saveShelf, saveTableSeat, storage } from "./settings.ts";
 import type { Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt } from "./tools/aim.ts";
@@ -141,6 +147,7 @@ type MenuScreenId = Exclude<ScreenId, "play">;
 const FIXED_AT_TABLE: ReadonlySet<ToolId> = new Set(["sky", "place", "build"]);
 /** Away from home building is off: every fly at a table meets the place as it is made (docs/online.md). */
 const BUILD_FIXED: ReadonlySet<ToolId> = new Set(["build"]);
+const EMPTY_KIT = [] as const;
 const NOTHING_FIXED: ReadonlySet<ToolId> = new Set();
 
 /** Adds each of `from` to `to`, without the iterator a for…of would make: it runs every frame for every fly. */
@@ -234,6 +241,18 @@ export class Game implements Shell {
   readonly screens: { title: MenuScreen; settings: MenuScreen; about: AboutScreen; online: OnlineScreen; journal: JournalScreen };
   /** The fly's journal of firsts and the player's photos, and the pictures taken for it. */
   readonly photos: Photos;
+  readonly notebook: Notebook;
+  readonly #witnesses = new Map<Life, Witness>();
+  readonly #notebookPeers: Life[] = [];
+  readonly #visits: { place: PlaceId; at: number; time: number }[] = [];
+  readonly #notebookFrame: NotebookContext = {
+    place: "picnic", dayKey: "", kit: [], peers: this.#notebookPeers,
+    rain: false, leaf: false, bubble: false, gust: false, shadow: false, snow: false,
+    featherFace: false, swoop: false, onFinger: false, carried: false,
+  };
+  readonly #sightingContext: { -readonly [K in keyof SightingContext]: SightingContext[K] } = { place: "picnic", period: "day" };
+  readonly #featherParts = new Float64Array(TOUCH_PARTS.length);
+  readonly #photoAt = new THREE.Vector3();
   /** At a room with others (docs/online.md), its line to the room and the others there; null alone. */
   online: Online | null = null;
   /** How the room this device was last at, or tried to sit at, ended: it left, or was turned away (removed, the room gone, locked). */
@@ -301,7 +320,7 @@ export class Game implements Shell {
   #ndc = new THREE.Vector3();
   /** The journal's changes last published. */
   #journalSeen = -1;
-  readonly #framed = () => this.#framedWell();
+  readonly #framed = (target: Life | null) => this.#framedWell(target);
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
   #hit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, solid: -1, t: 0 };
@@ -417,8 +436,12 @@ export class Game implements Shell {
       (c) => {
         c.life.rhythm = this.#rhythm();
         this.remembered.arrive(c.slot, c.life, Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+        if (this.#witnesses.has(this.life)) this.#watchCompanion(c.life, c.slot, Date.now());
       },
-      (c) => this.remembered.leave(c.slot, c.life, this.#here, Date.now()),
+      (c) => {
+        this.#witnesses.delete(c.life);
+        this.remembered.leave(c.slot, c.life, this.#here, Date.now());
+      },
     );
     this.others = new OtherFlies(this.stage.scene, world);
     this.others.company = this.company.list;
@@ -452,8 +475,15 @@ export class Game implements Shell {
     this.#pictures = [this.inset, this.nerves, this.statsPanel];
     this.tally = new Tally(this.life, Date.now());
     // The followed fly's journal: its firsts are its own, by its record's id.
-    this.photos = new Photos(journalShelf(), this.remembered.get(0)!.id);
-    this.photos.arrived(this.#here, placeInfo(this.#here).name, 0);
+    const fly = this.remembered.get(0)!;
+    this.notebook = new Notebook(storage(), fly.id);
+    this.photos = new Photos(journalShelf(), fly.id, (journal) => this.#openNotebook(journal, fly.id));
+    this.#notebookArrival(this.#here);
+    this.remembered.onMemory = (life, place, at, bytes) => {
+      if (this.notebook.state.grants["memory:changed"]) return;
+      const entry = entryForMemory(bytes);
+      if (entry) this.#witnesses.get(life)?.note(entry, at, this.time, place);
+    };
     this.#statsState = { spikes: 0, active: 0, speed: 0, history: this.meter.history, head: 0, day: this.tally.day, sensed: this.life.sensed, brain: null };
     this.glow = new NerveGlow(this.fly.model.nerves.glow);
     this.#settle();
@@ -1250,7 +1280,7 @@ export class Game implements Shell {
     this.finger.clear();
     this.director.useScene(scene.camera);
     this.#settle();
-    this.photos.arrived(id, placeInfo(id).name, this.time);
+    this.#notebookArrival(id);
     this.online?.arrived();
   }
 
@@ -1365,9 +1395,10 @@ export class Game implements Shell {
     life.step(dt, now);
     this.#record(dt);
     this.#liveCompany(dt, now);
-    this.tally.update(life, Date.now(), dt);
+    const at = Date.now();
+    this.tally.update(life, at, dt);
     if (this.remembered.due(dt)) this.#keepFlies();
-    this.photos.watch(life, dt, this.time, this.#here);
+    this.#watchNotebook(dt, at);
     this.photos.update(dt);
     this.#reactions();
     this.#paddle(dt);
@@ -1430,10 +1461,10 @@ export class Game implements Shell {
     if (!this.glLost) {
       stage.beginFrame();
       // A picture is of the world alone: the hand's ring is left out of the frame it is taken from.
-      const shot = this.photos.wants(this.time, this.#framed);
+      const shot = this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
       stage.render(director.camera, dt);
-      if (shot) this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.time, this.#here);
+      if (shot) this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here);
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
       const showEyes = this.#showEyes();
       const showWhy = this.#showWhy();
@@ -1525,6 +1556,92 @@ export class Game implements Shell {
     this.#eye.z = c.z;
   }
 
+  #openNotebook(journal: Journal, fly: string) {
+    const notebook = this.notebook;
+    const now = Date.now();
+    migrateNotebook(notebook, journal.entries, fly, storage(), now);
+    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key));
+    this.#witnesses.set(this.life, witness);
+    for (const visit of this.#visits) witness.arrived(visit.place, visit.at, visit.time);
+    this.#visits.length = 0;
+    for (const c of this.company.list) this.#watchCompanion(c.life, c.slot, now);
+  }
+
+  #watchCompanion(life: Life, slot: number, at: number) {
+    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false);
+    this.#witnesses.set(life, witness);
+    witness.arrived(this.#here, at, this.time);
+  }
+
+  #notebookArrival(place: PlaceId) {
+    const at = Date.now();
+    if (!this.#witnesses.size) this.#visits.push({ place, at, time: this.time });
+    else for (const witness of this.#witnesses.values()) witness.arrived(place, at, this.time);
+  }
+
+  #watchNotebook(dt: number, at: number) {
+    const main = this.#witnesses.get(this.life);
+    if (!main || !(dt > 0)) return;
+    const frame = this.#notebookFrame;
+    const place = frame.place = this.#here;
+    frame.dayKey = this.tally.day.date;
+    if (this.builder.active) frame.kit = this.builder.pieces;
+    else frame.kit = EMPTY_KIT;
+    const open = place === "picnic";
+    frame.snow = open && this.stage.weather.snow > 0.3;
+    const list = this.company.list;
+    const peers = this.#notebookPeers;
+    peers[0] = this.life;
+    for (let i = 0; i < list.length; i++) peers[i + 1] = list[i].life;
+    peers.length = list.length + 1;
+    if (this.notebook.state.today?.date !== frame.dayKey) {
+      const hours = this.life.rhythm?.hours ?? 12;
+      const sun = this.outside.sunTimes ?? SUMMER;
+      const daily = this.#sightingContext;
+      daily.place = place;
+      daily.period = hours >= sun.sunrise && hours < sun.sunset ? "day" : "night";
+      daily.company = list.length > 0 || this.life.crowd.count > 0;
+      daily.building = this.builder.active;
+      const table = this.online?.pantry;
+      daily.meals = table !== this.life.pantry || !table.confirmed;
+      this.notebook.watchDay(frame.dayKey, daily, at);
+    }
+    this.#watchFly(main, this.life, this.#felt, this.bubbles.brushed > 0, dt, at);
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const witness = this.#witnesses.get(c.life);
+      if (witness) this.#watchFly(witness, c.life, c.felt, this.bubbles.brushedBy[i] > 0, dt, at);
+    }
+  }
+
+  #watchFly(witness: Witness, life: Life, felt: Felt, bubble: boolean, dt: number, at: number) {
+    const frame = this.#notebookFrame;
+    const { body } = life;
+    frame.rain = !!felt.rain;
+    frame.leaf = !!felt.leaf;
+    frame.shadow = !!felt.shadow;
+    frame.bubble = bubble;
+    frame.gust = frame.place === "picnic" && felt.air.x ** 2 + felt.air.z ** 2 >= 50 ** 2;
+    frame.featherFace = !!felt.featherFace;
+    frame.onFinger = body.onFeet && this.finger.isFinger(body.surface.solid);
+    frame.carried = this.finger.speed > 1 && this.finger.carries(body);
+    const ball = this.hands.ball;
+    const p = body.position;
+    frame.swoop = body.events.jumped && ball.active && ball.t <= SWOOP_DIVE + SWOOP_HOLD &&
+      Math.hypot(ball.position.x - p.x, ball.position.y - p.y, ball.position.z - p.z) < 140;
+    witness.watch(frame, dt, at, this.time);
+  }
+
+  /** Reads the feather's contribution before it is mixed with other contacts. */
+  #featherFace(body: FlyBody, contacts: Contacts, index: number) {
+    if (contacts.count === index || this.notebook.state.grants["feather:face"]) return false;
+    const parts = this.#featherParts;
+    parts.fill(0);
+    press(body, contacts.x[index], contacts.y[index], contacts.z[index], contacts.reach[index], contacts.strength[index], parts);
+    // The eyes and the front of the head are first in TOUCH_PARTS.
+    return parts[0] > 0 || parts[1] > 0 || parts[2] > 0 || parts[3] > 0;
+  }
+
   /** The place's own goings-on this frame (wind, rain, visitors): what they do to the fly is left in #felt. */
   #live(dt: number) {
     const felt = this.#felt;
@@ -1533,6 +1650,7 @@ export class Game implements Shell {
     felt.air.z = 0;
     felt.contacts.clear();
     felt.looming.length = 0;
+    felt.rain = felt.leaf = felt.shadow = false;
     const live = this.stage.set.live;
     if (!live || this.#moving) return;
     const around = this.#around;
@@ -1576,6 +1694,7 @@ export class Game implements Shell {
       felt.air.x = felt.air.y = felt.air.z = 0;
       felt.contacts.clear();
       felt.looming.length = 0;
+      felt.rain = felt.leaf = felt.shadow = false;
       set?.feel?.(dt, life.body.position, felt);
       air.x = felt.air.x;
       air.y = felt.air.y;
@@ -1588,7 +1707,9 @@ export class Game implements Shell {
       const contacts = stimuli.contacts;
       contacts.clear();
       contacts.addAll(felt.contacts);
+      const feather = contacts.count;
       hands.touch(life.body, contacts);
+      felt.featherFace = this.#featherFace(life.body, contacts, feather);
       this.finger.touch(life.body, contacts);
       this.bubbles.touch(i + 1, contacts);
       if (online) {
@@ -1622,7 +1743,9 @@ export class Game implements Shell {
     const contacts = stimuli.contacts;
     contacts.clear();
     contacts.addAll(felt.contacts);
+    const feather = contacts.count;
     hands.touch(this.life.body, contacts);
+    felt.featherFace = this.#featherFace(this.life.body, contacts, feather);
     this.finger.touch(this.life.body, contacts);
     this.bubbles.touch(0, contacts);
     online?.touch(this.life.body, contacts);
@@ -1950,13 +2073,15 @@ export class Game implements Shell {
   }
 
   /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */
-  #framedWell(): boolean {
+  #framedWell(target: Life | null): boolean {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
     const camera = this.director.camera;
-    const p = this.fly.root.position;
+    if (target && !this.#witnesses.has(target)) return false;
+    const at = target?.body.position;
+    const p = at ? this.#photoAt.set(at.x, at.y, at.z) : this.fly.root.position;
     const ndc = this.#ndc.set(p.x, p.y, p.z).project(camera);
     if (!(ndc.z < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
-    const rows = worldSize(this.display.frame, this.stage.pixels).height;
+    const rows = this.stage.worldRows;
     const long = pixelsLong(camera, p, FLY_LENGTH, rows);
     return long >= 12 && long <= rows * 0.8;
   }
@@ -2410,6 +2535,9 @@ export class Game implements Shell {
     d.photos = this.photos.state;
     d.photosMs = this.photos.costMs.toFixed(1);
     d.photosShots = String(this.photos.shots);
+    d.notebookCount = String(this.notebook.count);
+    d.notebookLatest = this.notebook.latest;
+    d.notebookToday = this.notebook.todayText;
     const journal = this.photos.journal;
     if (journal && journal.changes !== this.#journalSeen) {
       this.#journalSeen = journal.changes;

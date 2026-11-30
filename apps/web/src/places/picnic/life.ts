@@ -51,11 +51,13 @@ type Found = { food: Food | null; mesh: THREE.Mesh; age: number; lasts: number; 
 
 /** The gull's shadow, drawn the first time the picnic is built and kept: every visit casts the same one. */
 let gull: THREE.CanvasTexture | null = null;
+const SHADOW_SIZE = 128;
+let shadowPixels: Uint8ClampedArray | undefined;
 
 /** The gull's shadow from above, wings spread, its length along x: white where it shades, soft at the edge as a shadow from high up is. */
 function gullShadow() {
   if (gull) return gull;
-  const S = 128;
+  const S = SHADOW_SIZE;
   const canvas = document.createElement("canvas");
   canvas.width = S;
   canvas.height = S;
@@ -82,6 +84,7 @@ function gullShadow() {
   g.quadraticCurveTo(76, 98, 52, 122);
   g.quadraticCurveTo(64, 98, 62, 66);
   g.fill();
+  shadowPixels = g.getImageData(0, 0, S, S)?.data;
   const texture = new THREE.CanvasTexture(canvas);
   // Sampled only where a shadow can fall (scene/shade.ts), where a mipmap level couldn't be chosen; it's soft anyway.
   texture.generateMipmaps = false;
@@ -89,6 +92,23 @@ function gullShadow() {
   texture.needsUpdate = true;
   gull = texture;
   return texture;
+}
+
+/** Samples the drawn gull across the fly's height, with the same projection as shade.ts. */
+function inGullShadow(at: Readonly<Vec3>) {
+  const shade = SHADE.uShadeSize.value;
+  if (!(shade.z > 0.05) || !shadowPixels) return false;
+  const sun = SHADE.uShadeSun.value;
+  const pose = SHADE.uShadeAt.value;
+  const height = at.y + FLY_HEIGHT / 2;
+  const x = at.x - sun.x * height - pose.x;
+  const z = at.z - sun.z * height - pose.y;
+  const u = ((x * pose.z + z * pose.w) / shade.x + 1) / 2;
+  const v = ((-x * pose.w + z * pose.z) / shade.y + 1) / 2;
+  if (!(u > 0 && u < 1 && v > 0 && v < 1)) return false;
+  const column = Math.floor(u * SHADOW_SIZE);
+  const row = SHADOW_SIZE - 1 - Math.floor(v * SHADOW_SIZE);
+  return shade.z * shadowPixels[4 * (row * SHADOW_SIZE + column)] > 255 * 0.05;
 }
 
 export class Goings {
@@ -225,11 +245,13 @@ export class Goings {
     felt.air.x += outside.gust.x;
     felt.air.z += outside.gust.z;
     const brushed = this.#leaves.step(dt, this.#time, world, fly, outside.gust);
+    felt.leaf = brushed > 0;
     if (brushed > 0) felt.contacts.add(this.#leaves.at.x, this.#leaves.at.y, this.#leaves.at.z, POINT_REACH, brushed);
     this.#butterfly.step(dt, this.#time, world, this.#nearest(this.#butterfly.looming.position, around));
     this.#ladybird.step(dt, this.#time, world, this.#nearest(this.#ladybird.looming.position, around));
     if (weather.rain > 0.3) this.#ladybird.hurryOff();
     this.#stepGull(dt, weather);
+    felt.shadow = inGullShadow(fly);
     this.#stepBoat(dt, weather);
     this.#stepFound(dt, around);
     this.#rainOn(dt, around);
@@ -243,6 +265,8 @@ export class Goings {
     felt.air.x += outside.gust.x;
     felt.air.z += outside.gust.z;
     const brushed = this.#leaves.brush(at);
+    felt.leaf = brushed > 0;
+    felt.shadow = inGullShadow(at);
     if (brushed > 0) felt.contacts.add(this.#leaves.at.x, this.#leaves.at.y, this.#leaves.at.z, POINT_REACH, brushed);
     const rain = this.#around?.weather.rain ?? 0;
     if (rain >= 0.01 && Math.random() < (dt * rain) / RAIN_HIT_EVERY) this.#dropOn(at, felt, true);
@@ -524,6 +548,7 @@ export class Goings {
     const x = at.x + Math.cos(a) * r;
     const z = at.z + Math.sin(a) * r;
     felt.contacts.add(x, at.y + FLY_HEIGHT, z, RAIN_DROP, RAIN_TOUCH);
+    felt.rain = true;
     this.rain.splash(x, at.y + 0.9, z, 0.9, ring);
   }
 

@@ -165,7 +165,7 @@ export function drawMomentIcon(g: CanvasRenderingContext2D, entry: Pick<Entry, "
     }
     case "place": {
       // A pin in the place's own colour.
-      g.fillStyle = placeColour(entry.key.slice("place:".length));
+      g.fillStyle = placeColour(entry.key.slice(entry.key.lastIndexOf(":") + 1));
       g.strokeStyle = "rgba(0, 40, 80, 0.55)";
       g.lineWidth = r * 0.08;
       g.beginPath();
@@ -181,6 +181,9 @@ export function drawMomentIcon(g: CanvasRenderingContext2D, entry: Pick<Entry, "
       g.fill();
       break;
     }
+    case "notebook":
+      drawToolIcon(g, "photo", 0, 0, r);
+      break;
     case "photo":
       break;
   }

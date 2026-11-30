@@ -133,13 +133,20 @@ export function mirroredFly(id: string): boolean {
 
 /** The fly in this place in line, as saved; or, if there is none or it can't be read, a new one, saved at once so that it is the same fly from now on. */
 export function loadFly(slot: number, now: number, make: () => string, store: Storage | null = storage()): FlyRecord {
+  const existing = readFly(slot, now, store);
+  if (existing) return existing;
+  const fly: FlyRecord = { id: make(), born: now, at: now, body: null, where: null, learned: null, others: {} };
+  saveFly(slot, fly, store);
+  return fly;
+}
+
+/** A slot that has lived here before, without creating a record for an empty slot. */
+export function readFly(slot: number, now: number, store: Storage | null = storage()): FlyRecord | null {
   const saved = read(store, KEY + slot);
   const v = saved?.v;
   const id = saved?.id;
   if (!saved || typeof v !== "number" || !Number.isInteger(v) || v < 1 || typeof id !== "string" || !/^[0-9a-f]{8,64}$/.test(id)) {
-    const fly: FlyRecord = { id: make(), born: now, at: now, body: null, where: null, learned: null, others: {} };
-    saveFly(slot, fly, store);
-    return fly;
+    return null;
   }
   const others: Record<string, unknown> = {};
   for (const key of Object.keys(saved)) if (!KNOWN.includes(key)) others[key] = saved[key];
@@ -221,6 +228,7 @@ export const KEEP_EVERY = 30;
 
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
+  onMemory?: (life: Life, place: PlaceId, at: number, bytes: Uint8Array) => void;
   readonly #flies = new Map<number, FlyRecord>();
   readonly #make: () => string;
   readonly #store: Storage | null;
@@ -260,8 +268,11 @@ export class Remembered {
       // Not if another fly, or this one come again, has the slot by now: its record is newer.
       const current = this.#flies.get(slot);
       if (!memory || (current && current !== fly)) return;
-      fly.learned = { v: LEARNED_VERSION, data: toBase64(memory) };
+      const data = toBase64(memory);
+      const changed = fly.learned?.data !== data;
+      fly.learned = { v: LEARNED_VERSION, data };
       saveFly(slot, fly, this.#store);
+      if (changed) this.onMemory?.(life, here, now, memory);
     });
   }
 

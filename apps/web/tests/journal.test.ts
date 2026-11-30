@@ -35,8 +35,8 @@ class Commands implements BrainDriver {
 }
 
 /** A life as the moments read it, set by hand. */
-function lived(): { -readonly [K in keyof Lived]: Lived[K] } & { body: { mode: string; surface: { solid: number } }; senses: { tasting: { food: { name: string } | null } } } {
-  return { activity: "resting", meals: 0, takeOffs: 0, body: { mode: "standing", surface: { solid: -1 } }, world: { solids: [{ name: "terracotta pot" }, { name: "fallen tomato" }] }, senses: { tasting: { food: null } } };
+function lived(): { -readonly [K in keyof Lived]: Lived[K] } {
+  return { activity: "resting", sweetBite: null, walkedOnto: -1, body: { events: { jumped: false } }, world: { solids: [{ name: "terracotta pot" }, { name: "fallen tomato" }] } };
 }
 
 const keys = (found: Moment[]) => found.map((m) => m.key);
@@ -69,6 +69,8 @@ test("a real life's first meal of each food is a first, once; a meal before the 
   assert.equal(life.meals, 2);
   assert.deepEqual(keys(found), ["meal:honey"]);
   // Watched only from now on, an earlier meal is no first.
+  brain.state.command.feed = 0;
+  for (let i = 0; i < 30; i++) live();
   const later = new Moments();
   const none: Moment[] = [];
   later.watch(life, 1 / 30, none);
@@ -114,22 +116,21 @@ test("grooming, sleep and walking onto something are firsts as the life does the
   step();
   assert.deepEqual(keys(found), ["groom", "sleep"]);
   // Landing on the pot from the air isn't walking onto it.
-  life.body.mode = "airborne";
+  life.activity = "falling";
   step();
-  life.body.mode = "standing";
-  life.body.surface.solid = 0;
+  life.activity = "resting";
   step();
   assert.deepEqual(keys(found), ["groom", "sleep"]);
   // Walking from the pot onto the tomato is.
-  life.body.surface.solid = 1;
+  life.walkedOnto = 1;
   step();
   assert.deepEqual(found.at(-1), { kind: "climb", key: "climb", label: "fallen tomato" });
-  life.body.surface.solid = 0;
+  life.walkedOnto = 0;
   step();
   assert.equal(found.length, 3, "only the first time");
 });
 
-test("arriving somewhere is a first visit once per place, and a set-down there isn't walking onto it", () => {
+test("arriving somewhere is a first visit once per place, and resets ongoing flight and groom observations", () => {
   const moments = new Moments();
   const found: Moment[] = [];
   moments.arrived("picnic", "Picnic table", found);
@@ -137,12 +138,11 @@ test("arriving somewhere is a first visit once per place, and a set-down there i
   moments.arrived("picnic", "Picnic table", found);
   assert.deepEqual(keys(found), ["place:picnic", "place:kitchen"]);
   const life = lived();
-  life.body.surface.solid = 0;
-  moments.watch(life, 0.1, found);
+  life.activity = "flying";
+  moments.watch(life, FLIGHT_SECONDS / 2, found);
   moments.arrived("lab", "Lab bench", found);
-  life.body.surface.solid = 1;
-  moments.watch(life, 0.1, found);
-  assert.ok(!found.some((m) => m.kind === "climb"));
+  moments.watch(life, FLIGHT_SECONDS / 2, found);
+  assert.ok(!found.some((m) => m.kind === "flight"));
 });
 
 test("a journal's firsts are not had again", () => {
@@ -152,8 +152,7 @@ test("a journal's firsts are not had again", () => {
   const life = lived();
   moments.watch(life, 0.1, found);
   life.activity = "sleeping";
-  life.meals = 1;
-  life.senses.tasting.food = { name: "Sugar" };
+  life.sweetBite = { name: "Sugar" };
   moments.watch(life, 0.1, found);
   assert.deepEqual(found, []);
 });
@@ -296,6 +295,7 @@ test("pictures take the screen's shape, at the host's size", () => {
 
 const yes = () => true;
 const no = () => false;
+const arrival: Moment = { kind: "place", key: "place:picnic", label: "Picnic table" };
 
 /** A renderer that counts what the journal asks of the GPU, and reads back at once. */
 function countingRenderer() {
@@ -317,12 +317,13 @@ test("a first waiting for a frame that shows the fly costs the GPU nothing; it i
   const { gpu, renderer } = countingRenderer();
   let shows = false;
   let asked = 0;
+  let pictureId: string | undefined;
   const good = () => (asked++, shows);
   const frame = (time: number) => {
-    if (photos.wants(time, good)) photos.shoot(renderer, 640, 480, 16 / 9, time, "picnic");
+    if (photos.wants(time, "picnic", good)) photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
     photos.update(1 / 60);
   };
-  photos.arrived("picnic", "Picnic table", 0);
+  photos.record(arrival, 5, 0, "picnic", null, (id) => { pictureId = id; });
   // Before it is due, nothing is even asked of the frame.
   for (let f = 0; f < 120; f++) frame(f / 60);
   assert.equal(asked, 0);
@@ -339,6 +340,7 @@ test("a first waiting for a frame that shows the fly costs the GPU nothing; it i
   assert.equal(photos.shots, 1);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(photos.journal!.entries.map((e) => [e.key, e.size > 0]), [["place:picnic", true]]);
+  assert.equal(pictureId, photos.journal!.entries[0].id);
 });
 
 test("the player's photo is taken from the next frame, whatever it shows; a first's only from one that shows the fly, or kept bare in time", async () => {
@@ -346,20 +348,21 @@ test("the player's photo is taken from the next frame, whatever it shows; a firs
   assert.equal(photos.snap(), false, "not before the journal is open");
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.ok(photos.journal);
-  assert.equal(photos.wants(0, no), null);
+  assert.equal(photos.wants(0, "picnic", no), null);
   assert.ok(photos.snap());
-  assert.equal(photos.wants(0, no), "own");
-  photos.arrived("picnic", "Picnic table", 0);
-  assert.equal(photos.wants(1, yes), "own", "the player's photo first");
+  assert.equal(photos.wants(0, "picnic", no), "own");
+  photos.record(arrival, 1, 0, "picnic", null);
+  assert.equal(photos.wants(4, "picnic", yes), "own", "the player's photo first");
   // Arriving, its picture waits for the place to be seen.
   const fresh = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
   await new Promise((resolve) => setTimeout(resolve, 0));
-  fresh.arrived("picnic", "Picnic table", 0);
-  assert.equal(fresh.wants(1, yes), null);
-  assert.equal(fresh.wants(4, no), null, "not with the fly out of the picture");
-  assert.equal(fresh.wants(4, yes), "moment");
+  fresh.record(arrival, 1, 0, "picnic", null, () => assert.fail("no picture was taken"));
+  assert.equal(fresh.wants(1, "picnic", yes), null);
+  assert.equal(fresh.wants(4, "kitchen", yes), null, "cannot picture a picnic first in the kitchen");
+  assert.equal(fresh.wants(4, "picnic", no), null, "not with the fly out of the picture");
+  assert.equal(fresh.wants(4, "picnic", yes), "moment");
   // Never framed: kept without a picture.
-  fresh.wants(1000, no);
+  fresh.wants(1000, "picnic", no);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(fresh.journal!.entries.map((e) => [e.key, e.size]), [["place:picnic", 0]]);
 });

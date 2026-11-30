@@ -263,6 +263,11 @@ export class Stage {
     }
   }
 
+  /** Pixel rows in the world pass, before it is stretched over the overlays. */
+  get worldRows() {
+    return this.#lowRes?.height ?? this.frame.height;
+  }
+
   setPixels(pixels: PixelSize) {
     this.pixels = pixels;
     this.#lowRes?.dispose();
