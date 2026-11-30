@@ -1,5 +1,5 @@
-import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
-import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
+import { BookSpread, Button, Glass, Grid, Group, IconBubble, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, paragraph, slideIn, write } from "@fly/ui";
+import type { BookEntry, Card, HitMap, Kit, KitPoint, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
@@ -56,7 +56,8 @@ class StampRow extends Widget {
     this.#stamp = new StampEmblem(surface, `${this.id}:emblem`, { icon: stamp.icon, earned: stamp.earned, focusable: false }, this.root);
     this.#stamp.semanticVisible = () => false;
     this.#label = this.card("name", 1, 1, (g, w, h) => {
-      write(g, this.#model.name, 0, h / 2, { size: w < 130 ? TYPE.caption : TYPE.label, width: w, ink: this.#model.earned ? "ink" : "soft" });
+      const size = w < 95 ? TYPE.min : w < 130 ? TYPE.caption : TYPE.label;
+      write(g, this.#model.name, 0, h / 2, { size, width: w, ink: this.#model.earned ? "ink" : "soft" });
     });
     this.#label.hittable = false;
     this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, this.id);
@@ -87,33 +88,75 @@ class StampRow extends Widget {
 
   protected layout(w: number, h: number) {
     const d = Math.max(1, Math.min(h - 6, 48));
+    const inset = w < 150 ? 6 : 10;
     this.#glass.place(0, 0, w, h);
     this.#rule.place(10, h + 2, w - 20, 1);
     this.#target.place(0, 0, w, h);
-    this.#stamp.place(10, (h - d) / 2, d, d);
-    const x = d + 22;
-    const width = Math.max(1, w - x - 10);
+    this.#stamp.place(inset, (h - d) / 2, d, d);
+    const x = d + 2 * inset + 2;
+    const width = Math.max(1, w - x - inset);
     this.resize(this.#label, width, h);
     this.#label.place(x, 0, width, h);
   }
 }
 
-class SightingLine extends ListRow {
+class SightingLine extends Widget {
+  readonly #glass: Glass;
+  readonly #face: Card;
+  readonly #icon: Sprite;
   readonly #rule: Scrim;
+  readonly #target: Target;
+  #row?: ReturnType<typeof dailyRows>[number];
 
   constructor(surface: Surface, id: string, parent: Group) {
-    super(surface, id, { label: "", icon: "entry-unseen" }, parent);
+    super(surface, id, parent);
+    this.#glass = this.layer.add(new Glass(), this.root);
+    this.#glass.radius = this.ringRadius = RADIUS.control;
     this.#rule = this.layer.add(new Scrim(0.40, 0.46, 0.48, 0.22), this.root);
+    this.#icon = this.layer.sprite(this.kit.icon("entry-unseen"), this.root);
+    this.#face = this.card("label", 1, 1, (g, w, h) => {
+      if (!this.#row) return;
+      const compact = w < 170;
+      const inset = compact ? 7 : 14;
+      const x = compact ? 31 : 53;
+      const size = compact ? TYPE.min : TYPE.body;
+      paragraph(g, this.#row.entry.name, x, h / 2, w - x - inset - 19,
+        { size, lines: compact && h >= 29 ? 2 : 1, leading: 1.05 });
+      if (this.#row.checked) write(g, "✓", w - inset, h / 2, { size, align: "right", ink: "soft" });
+    });
+    this.#face.hittable = false;
+    this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, id);
+    this.#target.owner = surface.owner;
     this.restyle();
   }
 
+  show(row?: ReturnType<typeof dailyRows>[number]) {
+    this.root.visible = !!row;
+    if (this.#row?.entry === row?.entry && this.#row?.checked === row?.checked) return;
+    this.#row = row;
+    if (row) this.#icon.image = this.kit.icon(entryIcon(row.entry));
+    this.semantic = row && {
+      name: row.entry.name,
+      value: row.checked ? WORDS.seen : WORDS.unseenSighting,
+      description: row.checked ? undefined : row.entry.hint,
+    };
+    this.#face.invalidate();
+  }
+
   protected override restyle() {
-    this.glass.visible = this.hovered || this.focused;
+    this.#glass.visible = this.hovered || this.focused;
   }
 
   protected override layout(w: number, h: number) {
-    super.layout(w, h);
-    this.#rule.place(14, h + 1, Math.max(1, w - 28), 1);
+    const compact = w < 170;
+    const inset = compact ? 7 : 14;
+    const d = Math.max(1, Math.min(h - 4, compact ? 18 : 28));
+    this.#glass.place(0, 0, w, h);
+    this.#target.place(0, 0, w, h);
+    this.#icon.place(inset, (h - d) / 2, d, d);
+    this.resize(this.#face, w, h);
+    this.#face.place(0, 0, w, h);
+    this.#rule.place(inset, h + 1, Math.max(1, w - 2 * inset), 1);
   }
 }
 
@@ -140,7 +183,7 @@ export class NotebookScreen implements Screen {
   #stampRows = 0;
   readonly #back: IconBubble;
   readonly #album: Button;
-  readonly #daily: ListRow[] = [];
+  readonly #daily: SightingLine[] = [];
   readonly #memory = new Map<number, ChapterFocus>();
   readonly #pictures = new Map<string, Loaded | null>();
   #notebook: Notebook | null = null;
@@ -464,16 +507,7 @@ export class NotebookScreen implements Screen {
     this.#weekStrip.show(notebookWeek(notebook.state));
     if (this.#weekPage.open) this.#weekPage.refresh(notebook.state);
     this.#emptyToday.visible = this.#rows.length === 0;
-    for (let i = 0; i < this.#daily.length; i++) {
-      const row = this.#daily[i];
-      const today = this.#rows[i];
-      row.root.visible = !!today;
-      if (!today) continue;
-      row.label = today.entry.name;
-      row.value = today.checked ? "✓" : "";
-      row.semantic = { value: today.checked ? WORDS.seen : WORDS.unseenSighting, description: today.checked ? undefined : today.entry.hint };
-      row.icon = entryIcon(today.entry);
-    }
+    for (let i = 0; i < this.#daily.length; i++) this.#daily[i].show(this.#rows[i]);
     const stamps = notebookStamps(notebook.state);
     for (let i = 0; i < stamps.length; i++) (this.#stamps.cells[i] as StampRow).stamp = stamps[i];
     this.#setEntries();
