@@ -455,8 +455,8 @@ try {
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false, "rumble stays off after reloading");
   const again = await waitFor(page, "screen=play");
   assert.deepEqual([again.tool, again.variant, again.view, again.time, again.weather], ["feed", "sugar", "wide", "noon", "clear"]);
-  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true>);
-  assert.deepEqual(Object.keys(learned).sort(), ["arrival", "name", "ring", "watch"], "the hints for what was used aren't taught again");
+  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true | number>);
+  assert.deepEqual(learned, { arrival: true, name: true, ring: true }, "the Ring, opened more than once, isn't taught again");
 
   step("three flies on the roster live, see and meet each other, survive a reload, then return to one");
   await chooseFlies(page, 3);

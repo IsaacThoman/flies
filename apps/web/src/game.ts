@@ -86,8 +86,8 @@ import { KitView } from "./scene/kit.ts";
 import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
-import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, read, saveDay, saveLearned, saveShelf, saveTableSeat } from "./settings.ts";
-import type { BuildLesson, Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
+import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, practise, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
+import type { BuildLesson, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt } from "./tools/aim.ts";
 import { Builder } from "./tools/build.ts";
@@ -543,7 +543,8 @@ export class Game implements Shell {
   /** The shelf's choices a launch comes back to, as saved. */
   #shelf: ShelfChoices;
   /** What the player has done that a hint would show, as saved: a hint, once its lesson is learned, goes for good. */
-  #learned: Learned = loadLearned(saveStore.legacy);
+  readonly #lessons = loadLearned(saveStore.legacy);
+  readonly #learned = this.#lessons.learned;
   /** The weather outside's state when last logged. */
   #outsideState = "";
   readonly #inputs: Inputs;
@@ -2637,7 +2638,6 @@ export class Game implements Shell {
 
   #stopWallpaper() {
     this.wallpaper = false;
-    this.#learn("watch");
     this.#syncCamera();
     // Gone round the places while watched: home for play.
     this.#settlePlace();
@@ -3709,9 +3709,9 @@ export class Game implements Shell {
   /**
    * The one hint at a time, a glyph where its action happens, until it has
    * been done (docs/design.md, "Look", teaching), and never with Hints off:
-   * the arrival's sugar in the Ring, then at the hand; and, as each is first
-   * met, following a companion (at its dot, for a pointer) and coming back
-   * from the screensaver. Build mode teaches its own steps (ui/shell/build.ts),
+   * the arrival's sugar in the Ring, then at the hand; and, as it is first
+   * met, following a companion (at its dot, for a pointer). Never in Watch.
+   * Build mode teaches its own steps (ui/shell/build.ts),
    * and Photo mode shows its framing; both with the same glyphs.
    */
   #teach() {
@@ -3722,14 +3722,8 @@ export class Game implements Shell {
       const a = this.#arrival;
       const hands = this.hands;
       const glyph = selectGlyph(this.devices.current);
-      const { width, height } = this.shape.design;
       if (this.wallpaper) {
-        if (!this.#learned.watch) {
-          icon = glyph;
-          // Low in the middle: WorldHint sits up and to the right of the point it is given.
-          at[0] = width / 2 - HINT_SIZE / 2 - SPACE.lg;
-          at[1] = height - this.shape.safe.bottom - SPACE.lg;
-        }
+        // Watching is the world alone: no button to press is shown over it.
       } else if (a?.step === "offer" && this.ring.isOpen && this.time - this.#ringOpenedAt > OFFER_HINT_AFTER) {
         // Over the sugar, outside the Ring (food is its top slot), clear of the other slots' icons.
         const b = this.ring.bubbles[FOOD_SLOT].root;
@@ -4291,11 +4285,9 @@ export class Game implements Shell {
     }
   }
 
-  /** The player has done what a hint shows: it goes, now and on later launches. */
+  /** The player has done what a hint shows: once it is learned (settings.ts `practise`) it goes, now and on later launches. */
   #learn(lesson: Lesson) {
-    if (this.#learned[lesson]) return;
-    this.#learned[lesson] = true;
-    saveLearned(this.#learned, saveStore.legacy);
+    practise(lesson, this.#learned, this.#lessons.practised, saveStore.legacy);
   }
 
   /** The finger moved on the touch surface: the pointer moves the same way across the screen, staying on the world. */

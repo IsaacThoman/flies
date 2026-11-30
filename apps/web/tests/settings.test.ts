@@ -9,7 +9,7 @@ import type { RemoteButton } from "@fly/contracts";
 import { World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
-import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, saveDay, saveLearned, saveSettings, saveShelf } from "../src/settings.ts";
+import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDay, saveSettings, saveShelf } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
 import { Kit, UiLayer } from "@fly/ui";
@@ -213,15 +213,21 @@ test("a time of day and a weather chosen on the Light and Weather tools come bac
   assert.deepEqual([hands.labelOf(0), hands.labelOf(1)], ["Golden hour", "Snow"]);
 });
 
-test("what the hints have taught comes back, of the lessons this build has", () => {
+test("what the hints have taught comes back, of the lessons this build has, a button's hint at its second use", () => {
   const store = memory();
-  saveLearned({ arrival: true, name: true, ring: true, company: true, watch: true, "build-place": true }, store);
-  assert.deepEqual(loadLearned(store), { arrival: true, name: true, ring: true, company: true, watch: true, "build-place": true });
-  // A lesson since dropped (the tools' old hints), or a value that isn't a plain yes, is passed over.
-  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, sky: true, swoop: 1, ring: "yes", "build-turn": true }) });
-  assert.deepEqual(loadLearned(old), { arrival: true, "build-turn": true });
-  for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), {}, raw);
-  assert.deepEqual(loadLearned(null), {});
+  const { learned, practised } = loadLearned(store);
+  assert.equal(practise("arrival", learned, practised, store), true, "the first launch's steps are learned as they are done");
+  assert.equal(practise("ring", learned, practised, store), false, "once may be an accident");
+  assert.deepEqual(loadLearned(store), { learned: { arrival: true }, practised: { ring: 1 } }, "and is remembered on the next launch");
+  assert.equal(practise("ring", learned, practised, store), true);
+  assert.equal(practise("ring", learned, practised, store), false, "already learned");
+  for (const lesson of ["name", "company", "build-place", "build-place"] as const) practise(lesson, learned, practised, store);
+  assert.deepEqual(loadLearned(store), { learned: { arrival: true, ring: true, name: true, "build-place": true }, practised: { company: 1 } });
+  // A lesson since dropped (the tools' old hints, Watch's), or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
+  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, watch: true, swoop: 1, ring: "yes", company: 0.5, "build-turn": true }) });
+  assert.deepEqual(loadLearned(old), { learned: { arrival: true, "build-turn": true }, practised: {} });
+  for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), { learned: {}, practised: {} }, raw);
+  assert.deepEqual(loadLearned(null), { learned: {}, practised: {} });
 });
 
 const bare: Place = { floor: { kind: "rect", hx: 500, hz: 500 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 300 };
