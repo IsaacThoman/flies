@@ -113,10 +113,11 @@ import { Overlay } from "./ui/overlay.ts";
 import { drawEyesLabels } from "./ui/eyes-labels.ts";
 import { STRINGS } from "./ui/strings.ts";
 import { UiRenderer, pageCanvas } from "./ui/cards.ts";
-import { FlyBook } from "./ui/fly-book.ts";
+import { FlyBook, flyBookBounds } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
+import { placesLayout } from "./ui/screens/places-model.ts";
 import { PlacesScreen } from "./ui/screens/places.ts";
 import { LessonsScreen } from "./ui/screens/lessons.ts";
 import type { LessonKind } from "./lessons/catalog.ts";
@@ -125,8 +126,10 @@ import { LessonMark } from "./lessons/mark.ts";
 import { BrainLens } from "./nerves/lens.ts";
 import { LessonResultScreen } from "./ui/screens/lesson-result.ts";
 import { LensBars, LessonStrip } from "./ui/shell/lesson-strip.ts";
+import { notebookLayout } from "./ui/screens/notebook-model.ts";
 import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
+import { albumLayout } from "./ui/screens/album-model.ts";
 import { AlbumScreen } from "./ui/screens/album.ts";
 import { PhotoMode } from "./ui/screens/photo.ts";
 import { FRAMING_INTERVAL, framingHint } from "./ui/screens/photo-model.ts";
@@ -318,6 +321,7 @@ export class Game implements Shell {
   #turnRefused: { piece: Readonly<Piece>; reason: PlacementReason } | null = null;
   #buildHover = true;
   #buildUnlocks = -1;
+  #buildUndoHeld = false;
   #buildGesture: {
     kind: "palette" | "piece" | "camera" | "ui";
     index: number;
@@ -604,7 +608,7 @@ export class Game implements Shell {
     this.outside.enabled = this.settings.realWeather;
     this.outside.update(Date.now(), true);
     const time = this.hands.timeOfDay;
-    this.stage = new Stage(canvas, time === "clock" ? timeAt(this.outside.lightHours(clockHours(new Date()))) : time, scene);
+    this.stage = new Stage(canvas, time === "clock" ? timeAt(this.outside.lightHours(clockHours(new Date()))) : time, scene, this.#buildClearance);
     this.#primary = this.#followed = companyFly(new Life(world, brains.first), 0);
     this.#roster.push(this.#primary);
     this.#followLight(true);
@@ -774,8 +778,19 @@ export class Game implements Shell {
       this.goHome();
     };
     this.screens.home.paneOf = (id) => {
-      const screen = id === "play" || id === "photo" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
-      return screen instanceof KitScreen ? screen.pane : null;
+      switch (id) {
+        case "play":
+        case "photo": return null;
+        case "notebook": {
+          const { x, y, w, h, header } = notebookLayout(this.shape);
+          return { x, y, w, h: h + header };
+        }
+        case "fly-book": return flyBookBounds(this.shape);
+        case "places": return placesLayout(this.shape);
+        case "album": return albumLayout(this.shape);
+        case "sync": return this.screens.sync.pane.panel;
+        default: return this.screens[id].pane;
+      }
     };
     this.ring.onTake = (slot) => {
       this.#takeSlot(slot);
@@ -1392,6 +1407,7 @@ export class Game implements Shell {
     this.#removing = false;
     this.#buildAim = this.#turnRefused = null;
     this.#aim.active = false;
+    this.#buildUndoHeld = false;
     this.director.leaveBuild();
     this.buildPalette.hide();
   }
@@ -1466,6 +1482,9 @@ export class Game implements Shell {
       this.#buildHover = true;
       this.buildPalette.step(button === "left" ? -1 : 1);
       this.#learn("build-choose");
+    } else if (button === "playPause" && repeat && this.#buildUndoHeld) {
+      this.#buildUndoHeld = false;
+      this.#home();
     } else if (!repeat) {
       this.#buildHover = true;
       switch (button) {
@@ -1477,7 +1496,9 @@ export class Game implements Shell {
           break;
         case "select": this.#useBuild(); break;
         case "playPause":
-          if (!this.builder.cancelMove()) this.#buildHistory(true);
+          // Let a hold centre the camera without also undoing the last edit.
+          if (this.remote.held.has(button)) this.#buildUndoHeld = true;
+          else if (!this.builder.cancelMove()) this.#buildHistory(true);
           break;
         case "back":
           this.#learn("build-exit");
@@ -1666,6 +1687,10 @@ export class Game implements Shell {
           framing.cover(this.buildPalette.away.pane);
           break;
         case "photo": break;
+        case "home":
+          framing.cover(this.screens.home.pane);
+          framing.cover(this.screens.home.growerPane);
+          break;
         case "fly-book":
           framing.cover(this.#flyBook?.pane);
           framing.cover(this.#flyBook?.modalPane);
@@ -1688,12 +1713,15 @@ export class Game implements Shell {
         framing.cover(lens.layoutNow);
         if (current === "play" && !this.#building) {
           const hud = this.#hudLayout;
-          if (lens.layoutNow.side) {
-            framing.cover(hud.handZone);
-          } else {
-            // Keep the fly between the teaching strip and the tool, even on a short phone.
-            framing.coverRect(0, 0, width, lens.layoutNow.y + lens.layoutNow.h);
+          const end = lens.layoutNow.y + lens.layoutNow.h;
+          if (!lens.layoutNow.side && hud.handZone.y - end >= 64) {
+            framing.coverRect(0, 0, width, end);
             framing.coverRect(0, hud.handZone.y, width, height - hud.handZone.y);
+          } else {
+            // On a short screen the gap can be narrower than the fly, but the lens still has space alongside it.
+            framing.cover(this.lessons.stripPane);
+            framing.cover(hud.badge);
+            framing.cover(hud.handZone);
           }
         }
       }
@@ -1793,6 +1821,7 @@ export class Game implements Shell {
       case "bin": this.#buildPress("down", false); break;
       case "undo": this.#buildHistory(true); break;
       case "redo": this.#buildHistory(false); break;
+      case "recentre": this.#home(); break;
     }
   }
 
@@ -3284,6 +3313,10 @@ export class Game implements Shell {
         // After a mouse or a finger the legacy screens show no focus: the first arrow shows where it is, on what was last pressed.
         this.#ringShown = true;
       } else this.screens[screen].press(press.button, press.repeat);
+    }
+    if (this.#buildUndoHeld && !remote.held.has("playPause")) {
+      this.#buildUndoHeld = false;
+      if (!this.builder.cancelMove()) this.#buildHistory(true);
     }
     const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : this.nav.current === "album" ? this.screens.album : null;
     if (paging && remote.touch.touching) {

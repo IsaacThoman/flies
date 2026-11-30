@@ -244,18 +244,31 @@ export class CameraDirector {
       const pixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * -eye.z);
       const size = FLY_LENGTH * pixels;
       const span = Math.min(free.w, free.h);
-      const preferred = Math.max(32, Math.min(95, span * 0.37));
-      // Preserve a close view where it still fits, and leave room for wings and movement.
-      zoom = Math.min(span * 0.62, Math.max(size, preferred)) / size;
+      const stationary = this.wallpaper && uiPreferences.reduceMotion;
+      const preferred = Math.max(32, Math.min(stationary ? 40 : 95, span * 0.37));
       const building = this.#rig.building;
-      zoom = Math.min(building ? 1.8 : 16, zoom);
-      const flyX = eye.x * pixels * zoom;
-      const flyY = eye.y * pixels * zoom;
-      // In Build keep nearby cells steady as the fly strolls through them.
-      const slackX = building ? free.w * 0.2 : 0;
-      const slackY = building ? free.h * 0.2 : 0;
-      x = (2 * (free.x - flyX + THREE.MathUtils.clamp(flyX, -slackX, slackX)) + free.w) / width - 1;
-      y = 1 - (2 * (free.y + flyY - THREE.MathUtils.clamp(flyY, -slackY, slackY)) + free.h) / height;
+      // In Build, the same optical boost at each distance keeps manual zoom effective.
+      // Cap the fly's size for tight spaces, with room for wings.
+      const fit = span * 0.62 / size;
+      zoom = building ? Math.min(1.8, fit) : Math.min(16, fit, Math.max(1, preferred / size));
+      const cx = (2 * free.x + free.w) / width - 1;
+      const cy = 1 - (2 * free.y + free.h) / height;
+      const flyX = eye.x * pixels;
+      const flyY = eye.y * pixels;
+      if (stationary && this.#frameWeight === 1) {
+        const actualX = flyX * this.#frameZoom + this.#frameX * width / 2;
+        const actualY = flyY * this.#frameZoom + this.#frameY * height / 2;
+        const radius = size * this.#frameZoom * 0.6;
+        // Keep the stationary menu shot still while its subject can roam in the open space.
+        if (Math.abs(actualX - cx * width / 2) + radius < free.w / 2 &&
+            Math.abs(actualY - cy * height / 2) + radius < free.h / 2 &&
+            this.#frameZoom >= zoom * 0.8) return;
+      }
+      // Keep nearby cells steady as the fly strolls through the work area.
+      const slackX = building ? Math.min(free.w * 0.2, (free.w - size * zoom) / 2) : 0;
+      const slackY = building ? Math.min(free.h * 0.2, (free.h - size * zoom) / 2) : 0;
+      x = cx - 2 * (flyX * zoom - THREE.MathUtils.clamp(flyX * zoom, -slackX, slackX)) / width;
+      y = cy - 2 * (flyY * zoom - THREE.MathUtils.clamp(flyY * zoom, -slackY, slackY)) / height;
     }
     this.#frameX += (x - this.#frameX) * step;
     this.#frameY += (y - this.#frameY) * step;

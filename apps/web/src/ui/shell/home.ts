@@ -76,6 +76,7 @@ export class HomeScreen extends KitScreen {
   readonly #shelf = { x: 0, y: 0, w: 0, h: 0 };
 
   override get pane() { return this.#shelf; }
+  get growerPane() { return this.#grower.visible ? this.#grower : null; }
 
   layout(frame: Frame) {
     const { width: W, height: H } = frame.design;

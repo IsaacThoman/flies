@@ -78,7 +78,7 @@ type BookActions = {
   add(): void;
 };
 
-function paneBounds(frame: Frame) {
+export function flyBookBounds(frame: Frame) {
   const safe = safeRect(frame);
   const margin = frame.coarse ? 9 : Math.min(44, safe.w * 0.055);
   const short = safe.h < 370;
@@ -815,7 +815,7 @@ export class FlyBook {
   }
 
   #layout(frame: Frame) {
-    const { safe, margin, x, y, w, h, narrow, short } = paneBounds(frame);
+    const { safe, margin, x, y, w, h, narrow, short } = flyBookBounds(frame);
     this.#w = w;
     this.#h = h;
     this.#narrow = narrow;

@@ -132,7 +132,7 @@ view, which can still be turned; leaving restores where it was.
   slope, the edge, full).
 - Click sets it down. **Up** turns it an eighth. Click on a piece you've
   built picks it up, so it can be put down elsewhere. **Down** toggles
-  removing. **Play/Pause** undoes. Back leaves.
+  removing. **Play/Pause** undoes. Hold it to centre on the fly. Back leaves.
 - Pointing: drag a piece from the palette into the world, drag a built
   piece to move it, a turn handle on the ghost, a bin to drop pieces in, an
   undo button.

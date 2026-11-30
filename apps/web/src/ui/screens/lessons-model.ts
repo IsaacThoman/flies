@@ -11,17 +11,18 @@ export function lessonsState(unlocked: boolean, ready: LessonReadiness) {
 export function lessonsLayout(frame: Frame, locked: boolean) {
   const safe = safeRect(frame);
   const portrait = safe.w < safe.h * 0.9;
-  const short = !portrait && safe.h < 360 && safe.w >= 420;
+  const short = !portrait && safe.h < 360;
   const narrow = portrait && safe.w < 285;
   const side = !portrait;
   const margin = narrow ? 4 : portrait || short ? 8 : Math.min(36, safe.h * 0.075);
   const w = portrait ? Math.max(1, Math.min(368, safe.w - 2 * margin)) : sheetWidth(safe.w, margin, short ? 680 : 568);
-  const gap = portrait ? 5 : 7;
-  const header = short ? 45 : portrait ? 49 : 65;
+  const columns = short && w >= 458 ? 2 : 1;
+  const compact = short && columns === 1;
+  const gap = compact ? 3 : portrait ? 5 : 7;
+  const header = compact ? 42 : short ? 45 : portrait ? 49 : 65;
   const banner = locked ? 43 : 0;
-  const legend = 24;
-  const footer = 35;
-  const columns = short ? 2 : 1;
+  const legend = compact ? 18 : 24;
+  const footer = compact ? 18 : 35;
   const rows = Math.ceil(LESSON_SMELLS.length / columns);
   const fixed = header + banner + legend + footer + (rows - 1) * gap;
   const room = portrait ? sheetHeight(safe.h, margin, Infinity) : safe.h - 2 * margin;

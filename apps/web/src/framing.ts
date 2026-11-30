@@ -7,6 +7,7 @@ const GUTTER = 10;
 export class Framing {
   readonly window = { x: 0, y: 0, w: 0, h: 0 };
   readonly #panels: { x: number; y: number; w: number; h: number }[] = [];
+  readonly #sweep: number[] = [];
   #count = 0;
   #lastCount = 0;
   #left = 0;
@@ -40,7 +41,12 @@ export class Framing {
     const i = this.#count++;
     const previous = this.#panels[i];
     if (previous?.x === x && previous.y === y && previous.w === w && previous.h === h) return;
-    this.#panels[i] = { x, y, w, h };
+    if (previous) {
+      previous.x = x;
+      previous.y = y;
+      previous.w = w;
+      previous.h = h;
+    } else this.#panels[i] = { x, y, w, h };
     this.#changed = true;
   }
 
@@ -54,18 +60,28 @@ export class Framing {
     const { window } = this;
     window.w = window.h = 0;
     if (!this.#count) return;
-    const panels = this.#panels.slice(0, this.#count).sort((a, b) => a.y - b.y);
-    const leftEdges = [this.#left, ...panels.map((p) => p.x + p.w)];
-    const rightEdges = [this.#right, ...panels.map((p) => p.x)];
+    const panels = this.#panels;
+    const sweep = this.#sweep;
+    const count = this.#count;
+    for (let i = 0; i < count; i++) {
+      let j = i;
+      while (j > 0 && panels[sweep[j - 1]].y > panels[i].y) {
+        sweep[j] = sweep[j - 1];
+        j--;
+      }
+      sweep[j] = i;
+    }
     let best = 0;
     // Every maximal free rectangle ends at the screen edge or at a panel.
     // For each possible horizontal span, sweep the panels to find its gaps.
-    for (const left of leftEdges) for (const right of rightEdges) {
+    for (let a = -1; a < count; a++) for (let b = -1; b < count; b++) {
+      const left = a < 0 ? this.#left : panels[a].x + panels[a].w;
+      const right = b < 0 ? this.#right : panels[b].x;
       const w = right - left;
       if (w <= 0) continue;
       let y = this.#top;
-      for (let i = 0; i <= panels.length; i++) {
-        const p = panels[i];
+      for (let i = 0; i <= count; i++) {
+        const p = i < count ? panels[sweep[i]] : undefined;
         if (p && (p.x >= right || p.x + p.w <= left)) continue;
         const h = (p?.y ?? this.#bottom) - y;
         // A belt along an edge can have plenty of area and still be too thin for the fly.

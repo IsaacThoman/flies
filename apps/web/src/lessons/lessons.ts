@@ -52,6 +52,8 @@ export class Lessons {
     this.#bars = bars;
   }
 
+  get stripPane() { return this.#strip.root.visible ? this.#strip.root : null; }
+
   get lens() {
     return this.#lens;
   }
