@@ -87,6 +87,8 @@ export class NotebookRewards {
   #stack?: NewsStack;
   #moment?: Sparkle;
   #active: RewardItem | null = null;
+  /** The place the player has just taken the fly to: the only place whose page is a print, its postcard. Being where it already was at launch is no moment. */
+  #travelledTo = "";
   #now = 0;
   #announcement = "";
   #announcementId = 0;
@@ -139,7 +141,10 @@ export class NotebookRewards {
     }
     this.#notebook = notebook;
     this.#unsubscribe = notebook.onReward((reward) => {
-      this.#queue.add(reward, !!ENTRY_BY_ID[reward.sighting]?.quiet, this.#now);
+      const { sighting } = reward;
+      const quiet = !!ENTRY_BY_ID[sighting]?.quiet || (sighting.startsWith("place:") && sighting !== this.#travelledTo);
+      this.#queue.add(reward, quiet, this.#now);
+      if (sighting === this.#travelledTo) this.#queue.lead(sighting);
       this.#news.add(reward.sighting);
       this.#saveNews();
       this.#stack?.count(this.#news.size);
@@ -149,6 +154,12 @@ export class NotebookRewards {
         this.#savePlaceReveals();
       }
     });
+  }
+
+  /** The player has taken the fly to `place`: its postcard comes first, and what was seen where it was is news. */
+  travelled(place: PlaceId) {
+    this.#travelledTo = `place:${place}`;
+    this.#queue.lead(this.#travelledTo);
   }
 
   /** A sighting's snapshot is ready (null: there will be none). */
@@ -337,12 +348,20 @@ export class NotebookRewards {
     this.#envelope?.stop();
   }
 
-  /** The stack sits at the top corner: beside the Home button for a pointer, where it would be for the remote. */
+  /** The stack sits at the top corner: beside the Home button for a pointer, where it would be for the remote; under a corner picture there. */
   #placeStack(stage: RewardStage) {
     const stack = this.#stack ??= new NewsStack(this.#kit);
     const home = stage.hud.home;
     const x = stage.pointing ? home.x - NEWS_W - 12 : home.x + home.w - NEWS_W;
-    stack.place(x, home.y + (home.h - NEWS_H) / 2);
+    let y = home.y + (home.h - NEWS_H) / 2;
+    for (let i = 0; i < stage.pictures.length; i++) {
+      const picture = stage.pictures[i];
+      const { alpha, corner, slot } = picture.placement;
+      if (alpha <= 0) continue;
+      const r = picture.at(corner, slot);
+      if (x < r.x + r.width && x + NEWS_W > r.x && y < r.y + r.height && y + NEWS_H > r.y) y = r.y + r.height + 12;
+    }
+    stack.place(x, y);
   }
 
   #place(item: RewardItem, stage: RewardStage) {

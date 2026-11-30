@@ -30,7 +30,6 @@ export class RewardPrint {
   readonly root = new Group();
   readonly #kit: Kit;
   readonly #paper: Card;
-  readonly #photo: Card;
   readonly #icon: Sprite;
   readonly #edges: Scrim[] = [];
   readonly #landing: Sparkle;
@@ -76,25 +75,20 @@ export class RewardPrint {
       g.beginPath();
       g.roundRect(INSET, INSET, PHOTO_W, PHOTO_H, 4);
       g.fill();
+      const image = this.#image;
+      if (image) {
+        // Cover the well, keeping the middle of the frame, where the camera keeps the fly.
+        const scale = Math.max(PHOTO_W / image.naturalWidth, PHOTO_H / image.naturalHeight);
+        const iw = image.naturalWidth * scale;
+        const ih = image.naturalHeight * scale;
+        g.save();
+        g.clip();
+        g.drawImage(image, INSET + (PHOTO_W - iw) / 2, INSET + (PHOTO_H - ih) / 2, iw, ih);
+        g.restore();
+      }
       paragraph(g, this.#caption, w / 2, (INSET + PHOTO_H + h) / 2, w - 2 * INSET, { size: CAPTION, lines: 2, leading: 1.12 });
     }, this.root);
     this.#paper.hittable = false;
-    this.#photo = layer.card("notebook-reward:photo", PHOTO_W, PHOTO_H, (g, w, h) => {
-      const image = this.#image;
-      if (!image) return;
-      // Cover the well, keeping the middle of the frame, where the camera keeps the fly.
-      const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
-      const iw = image.naturalWidth * scale;
-      const ih = image.naturalHeight * scale;
-      g.save();
-      g.beginPath();
-      g.roundRect(0, 0, w, h, 4);
-      g.clip();
-      g.drawImage(image, (w - iw) / 2, (h - ih) / 2, iw, ih);
-      g.restore();
-    }, this.root);
-    this.#photo.hittable = false;
-    this.#photo.place(INSET, INSET, PHOTO_W, PHOTO_H);
     this.#icon = layer.sprite(kit.icon("sparkle"), this.root).place((PRINT_W - ICON) / 2, INSET + (PHOTO_H - ICON) / 2, ICON, ICON);
     this.#landing = new Sparkle(kit, this.root, 10);
     this.root.originX = 0.5;
@@ -109,10 +103,8 @@ export class RewardPrint {
    */
   play(caption: string, icon: IconId | null, image: HTMLImageElement | null, stamp: IconId | null, more: number, from: Point, x: number, y: number) {
     this.#caption = caption;
-    this.#paper.invalidate();
     this.#image = image;
-    this.#photo.visible = !!image;
-    if (image) this.#photo.invalidate();
+    this.#paper.invalidate();
     this.#icon.visible = !image && !!icon;
     if (icon) this.#icon.image = this.#kit.icon(icon);
     for (let i = 0; i < this.#edges.length; i++) {

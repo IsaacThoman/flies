@@ -2565,9 +2565,9 @@ export class Game implements Shell {
       this.director.setView("table");
     }
     this.#settle();
-    this.#notebookArrival(id);
     // The place's postcard comes first; what was seen where the fly was is news in the notebook.
-    this.#notebookRewards.lead(`place:${id}`);
+    this.#notebookRewards.travelled(id);
+    this.#notebookArrival(id);
     this.online?.arrived();
   }
 
@@ -2864,13 +2864,13 @@ export class Game implements Shell {
         if (!this.wallpaper) this.director.setView(this.#establishView);
         this.#establishView = null;
       }
-      if (this.#notebookRewards.pending) {
+      {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         // Arriving somewhere, the place is seen first, lit; a lesson keeps the screen to itself.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
         const over = full || this.#building || this.ring.isOpen || this.buildPalette.away.isOpen || this.nameCard.isOpen || this.lessons.running;
         const show = playing && !held && !this.#loading && !over && !this.#moving && this.time >= this.#establishedAt;
-        if (show) this.#projectRewardFly(director.camera, true);
+        if (show && this.#notebookRewards.pending) this.#projectRewardFly(director.camera, true);
         const stage = this.#rewardStage;
         stage.show = show;
         stage.now = this.time;
