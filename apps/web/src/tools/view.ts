@@ -451,6 +451,7 @@ export class HandsView {
   #icon: THREE.Sprite;
   #icons: Map<ToolId, THREE.Texture>;
   #foods = new Map<FoodMesh, THREE.InstancedMesh>();
+  #warm = true;
   #ball: THREE.Mesh;
   #ballShadow: THREE.Mesh;
   #feather: THREE.Mesh;
@@ -681,6 +682,20 @@ export class HandsView {
       feather.rotateX(-0.5);
       feather.rotateZ(0.35 + wiggle * 0.35);
       (feather.material as THREE.MeshStandardMaterial).opacity = this.opacity;
+    }
+
+    // The first frame, under the launch's veil (and the TV's splash), draws one of everything the hand can show, so
+    // each has its shader built before it is needed: on the Apple TV, building one as the first sugar lands drops frames.
+    if (this.#warm) {
+      this.#warm = false;
+      for (const mesh of this.#foods.values()) {
+        if (mesh.count > 0) continue;
+        mesh.setMatrixAt(0, this.#m.makeTranslation(p.x, p.y, p.z));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.count = 1;
+        mesh.visible = true;
+      }
+      this.#ball.visible = this.#ballShadow.visible = feather.visible = ripple.visible = true;
     }
 
     // Puffs stream from the camera side through the pointer while blowing.
