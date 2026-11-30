@@ -15,6 +15,17 @@ export function safeRect(frame: Frame): Rect {
   return { x: s.left, y: s.top, w: Math.max(1, width - s.left - s.right), h: Math.max(1, height - s.top - s.bottom) };
 }
 
+/** A landscape sheet leaves a continuous window big enough for the fly. */
+export function sheetWidth(available: number, margin: number, preferred: number) {
+  const flyRoom = Math.max(margin, Math.min(240, available * 0.26));
+  return Math.max(1, Math.min(preferred, available - margin - flyRoom));
+}
+
+/** A bottom sheet keeps some of the world in view on an upright screen. */
+export function sheetHeight(available: number, margin: number, preferred: number) {
+  return Math.max(1, Math.min(preferred, available - margin - Math.min(124, available * 0.24)));
+}
+
 /** How far past a target's edge a finger still counts as on it. */
 export const touchSlop = (frame: Frame) => (frame.coarse ? 8 : 0);
 

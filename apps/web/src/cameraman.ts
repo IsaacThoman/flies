@@ -135,7 +135,7 @@ export class Cameraman {
   shotChanges = 0;
   readonly #camera: THREE.PerspectiveCamera;
   /** Where the title's layout leaves room for the fly: its place across and down the picture (as a Shot's `across` and `low`). */
-  readonly #room: { across: number; low: number; offsetSettle?: number };
+  readonly #room: { across: number; low: number };
   #world: World;
   #scene!: SceneCamera;
   /** The camera's place: the point it circles (smoothed), its angle round it, distance, height, and where it aims. */
@@ -190,7 +190,7 @@ export class Cameraman {
   #descent = 0;
   #wasWide = false;
 
-  constructor(world: World, camera: THREE.PerspectiveCamera, scene: SceneCamera, room: { across: number; low: number; offsetSettle?: number }) {
+  constructor(world: World, camera: THREE.PerspectiveCamera, scene: SceneCamera, room: { across: number; low: number }) {
     this.#world = world;
     this.#camera = camera;
     this.#room = room;
@@ -224,7 +224,7 @@ export class Cameraman {
   /** The screensaver starts, or starts again, on the next of its shots: the whole place's straight away, the others from where the camera is. */
   start() {
     this.#rechoose = true;
-    if (this.style === "whole") this.#started = false;
+    if (!this.title && this.style === "whole") this.#started = false;
     this.#shotTime = 0;
     this.#shot = (this.#shot + 1) % WALLPAPER.length;
     this.#scoutIn = 0;
@@ -384,10 +384,8 @@ export class Cameraman {
       this.#height = damp(this.#height, height, s, 8, settle * 0.8, dt);
     }
     this.#fov = damp(this.#fov, fov, s, 9, fovSettle, dt);
-    // Menu framing catches up to the glass independently of the shot's distance and orbit.
-    const offsetSettle = (this.title ? this.#room.offsetSettle : undefined) ?? settle * 0.8;
-    this.#low = damp(this.#low, shot.low, s, 10, offsetSettle, dt);
-    this.#across = damp(this.#across, shot.across ?? 0, s, 11, offsetSettle, dt);
+    this.#low = damp(this.#low, shot.low, s, 10, settle * 0.8, dt);
+    this.#across = damp(this.#across, shot.across ?? 0, s, 11, settle * 0.8, dt);
     const view = fieldOfView(this.#fov, cam.aspect, mix(NARROW_KEEP, 1, table));
 
     const eye = this.#eye;

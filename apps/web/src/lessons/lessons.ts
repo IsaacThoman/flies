@@ -39,6 +39,8 @@ export class Lessons {
   readonly #lens: BrainLens;
   readonly #bars: LensBars;
   #resultShown = false;
+  #layout: { frame: Frame; hud: HudLayout; pixels: Pixels; beside: boolean } | null = null;
+  #settlingLens = false;
   /** The fly and the place the lesson began with: it is for them alone. */
   #fly: LessonFly | null = null;
   #place = "";
@@ -67,6 +69,8 @@ export class Lessons {
     this.#bars = bars;
   }
 
+  get stripPane() { return this.#strip.root.visible ? this.#strip.root : null; }
+
   get lens() {
     return this.#lens;
   }
@@ -81,8 +85,19 @@ export class Lessons {
     const half = this.#strip.widest / 2 || 160;
     const beside = hud.badge.x + hud.badge.w + 8 < hud.cx - half && hud.home.x - 8 > hud.cx + half;
     this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear, hud.width);
-    // Under the strip and its hint, where the strip is under the badge.
-    this.#lens.layout(frame, { ...hud, topClear: beside ? hud.topClear : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm }, pixels);
+    this.#layout = { frame, hud, pixels, beside };
+    this.#layoutLens();
+  }
+
+  #layoutLens() {
+    if (!this.#layout) return;
+    const { frame, hud, pixels, beside } = this.#layout;
+    // The result has its own card. The lens can use the space the strip leaves.
+    const topClear = beside ? hud.topClear : this.#settlingLens ? frame.safe.top
+      : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm;
+    // On a narrow phone, the result and the lens share an upright stack.
+    const compact = this.#settlingLens && frame.aspect < 0.85 && frame.design.width < 380;
+    this.#lens.layout(frame, { ...hud, topClear }, pixels, compact ? 0.65 : undefined);
     this.#bars.place(this.#lens.layoutNow.bars);
   }
 
@@ -157,7 +172,12 @@ export class Lessons {
     this.#mark.show(running && fly.body.onFeet && markInView ? run.mark : null, LESSON_COLOR[run?.kind ?? "sweet"]);
     this.#mark.update(dt);
     // The lens stays while it settles, beside the card: what the smell going away sets firing shows too.
-    this.#lens.show((running && playing) || run?.phase === "settling" || run?.phase === "reading");
+    const settling = run?.phase === "settling" || run?.phase === "reading";
+    if (settling !== this.#settlingLens && (settling || running)) {
+      this.#settlingLens = settling;
+      this.#layoutLens();
+    }
+    this.#lens.show((running && playing) || settling);
     const rates = this.#game.rates();
     this.#lens.update(dt, rates);
     if (this.#lens.alpha > 0) {

@@ -1,4 +1,5 @@
 import { CODE_ALPHABET, CODE_LENGTH, EVERYONE, MAX_FLIES, PASSWORD_MAX, ROOM_NAME_MAX, everyoneSeries, isTableCode, roomName } from "@fly/net";
+import { sheetWidth } from "../layout.ts";
 import type { RoomWire } from "@fly/net";
 import { Button, Dialog, ListRow, MOTION, Panel, SIZE, Scrim, Stepper, Toggle, TYPE, slideIn, write } from "@fly/ui";
 import type { Card, IconId, Kit, Widget } from "@fly/ui";
@@ -93,6 +94,8 @@ export class VisitScreen extends KitScreen {
     this.layout(shell.shape);
   }
 
+  get modalPane() { return this.#dialog.pane; }
+
   get heading() {
     switch (this.view) {
       case "rooms": return "Visit";
@@ -102,11 +105,6 @@ export class VisitScreen extends KitScreen {
       case "door": return this.shell.knock?.name || "Locked table";
       case "room": return this.#table?.name || "Joining…";
     }
-  }
-
-  get sideSheet() {
-    const { design, safe } = this.#frame;
-    return this.#side(this.#frame) || design.width - safe.left - safe.right >= 960;
   }
 
   get note() { return this.#note; }
@@ -749,7 +747,8 @@ export class VisitScreen extends KitScreen {
     const pad = portrait ? 10 : 18;
     const margin = portrait ? 8 : 14;
     const side = this.#side(frame);
-    const w = Math.min(side ? 500 : this.view === "rooms" || this.view === "room" ? 696 : this.view === "code" ? 566 : 476, Math.max(1, availableW - 2 * margin));
+    const preferred = side ? 500 : this.view === "rooms" || this.view === "room" ? 696 : this.view === "code" ? 566 : 476;
+    const w = portrait ? Math.min(preferred, Math.max(1, availableW - 2 * margin)) : sheetWidth(availableW, margin, preferred);
     const inner = w - 2 * pad;
     const wide = inner >= 500;
     const inline = this.#inlineDirectory(frame);
@@ -757,7 +756,7 @@ export class VisitScreen extends KitScreen {
     const perPage = this.#pageSize(frame);
     const keyCols = inner >= 420 ? 8 : inner >= 276 ? 7 : inner >= 235 ? 6 : 5;
     const keyRows = Math.ceil(DIGITS.length / keyCols);
-    const roomWide = inner >= 412 && !portrait;
+    const roomWide = !portrait && inner >= (short ? 300 : 412);
     const hasPager = this.#controls.has("next");
     const rosterHeight = this.#rows.length * 44 + (hasPager ? 38 : 0);
     const directoryHeight = Math.max(140, 84 + this.#rows.length * 54 + (hasPager ? 37 : 0));
@@ -765,8 +764,8 @@ export class VisitScreen extends KitScreen {
       this.view === "directory" ? directoryHeight :
       this.view === "room" ? (this.#table?.joined ? roomWide ? 360 : 385 + rosterHeight : 200) :
         this.view === "code" ? 182 + keyRows * 49 : this.view === "new" ? this.#locked ? 387 : 330 : 208;
-    const h = Math.min(ideal, availableH - 2 * margin);
-    const x = safe.left + (this.sideSheet ? availableW - w - margin : Math.round((availableW - w) / 2));
+    const h = Math.min(ideal, availableH - (portrait ? Math.max(2 * margin, Math.min(56, availableH * 0.1)) : 2 * margin));
+    const x = safe.left + (portrait ? Math.round((availableW - w) / 2) : availableW - w - margin);
     const y = safe.top + (portrait ? availableH - h - margin : Math.round((availableH - h) / 2));
     this.#shade.place(0, 0, design.width, design.height);
     this.#panel.place(x, y, w, h);
@@ -803,7 +802,7 @@ export class VisitScreen extends KitScreen {
       this.#rows.forEach((id, index) => put(id, pad, top + index * 54, inner, 48));
       this.#placePager(pad, foot + 4, inner);
     } else if (this.view === "rooms") {
-      const split = short && inner > 410;
+      const split = short && inner >= 300;
       const left = wide || split ? Math.round(inner * 0.59) : inner;
       const columnGap = wide ? 28 : 16;
       const right = wide || split ? inner - left - columnGap : inner;

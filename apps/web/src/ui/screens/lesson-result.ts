@@ -16,7 +16,7 @@ import { LESSON_SMELLS } from "../../lessons/catalog.ts";
 import type { LessonRun } from "../../lessons/run.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 import { KitScreen } from "../shell/screen.ts";
-import { safeRect } from "../layout.ts";
+import { safeRect, sheetWidth } from "../layout.ts";
 import { SmellRow, roundedSmellPercent, smellRowGauges } from "../smell-row.ts";
 import { STRINGS } from "../strings.ts";
 import type { Shell } from "./types.ts";
@@ -68,7 +68,7 @@ export function lessonResultLayout(frame: Frame) {
   const a = safeRect(frame);
   const upright = a.w < a.h * 0.9;
   const margin = frame.coarse ? 10 : Math.min(40, a.w * 0.04);
-  const w = Math.max(1, Math.min(upright ? a.w - 2 * margin : 440, a.w - 2 * margin));
+  const w = upright ? Math.max(1, a.w - 2 * margin) : sheetWidth(a.w, margin, 440);
   const x = upright ? a.x + (a.w - w) / 2 : a.x + a.w - w - margin;
   return { a, upright, margin, w, x, side: !upright };
 }

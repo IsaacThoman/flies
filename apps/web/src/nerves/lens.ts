@@ -87,7 +87,7 @@ export type LensLayout = {
  * in hand and of the right side, where a new sighting's print lands; on a
  * phone held upright, high in the middle, under the strip.
  */
-export function lensLayout(frame: Frame, hud: HudLayout): LensLayout {
+export function lensLayout(frame: Frame, hud: HudLayout, maxScale = Infinity): LensLayout {
   const a = safeRect(frame);
   const side = a.w > a.h * 1.05;
   const top = hud.topClear + 4;
@@ -95,7 +95,7 @@ export function lensLayout(frame: Frame, hud: HudLayout): LensLayout {
   // Its words are drawn into it at 14 design units: at less than full size only where there is no room for that.
   const shape = side ? tall() : wide(Math.min(360, a.w - 24));
   const room = side ? Math.min(a.w * 0.33, 300) : a.w - 24;
-  const scale = Math.max(0.5, Math.min(side ? 1.25 : 1, room / shape.w, (side ? foot - top : (foot - top) * 0.5) / shape.h));
+  const scale = Math.max(0.5, Math.min(side ? 1.25 : 1, maxScale, room / shape.w, (side ? foot - top : (foot - top) * 0.5) / shape.h));
   const w = shape.w * scale, h = shape.h * scale;
   const x = side ? a.x + Math.max(12, a.w * 0.03) : a.x + (a.w - w) / 2;
   const y = side ? top + (foot - top - h) / 2 : top;
@@ -155,8 +155,8 @@ export class BrainLens {
   }
 
   /** `pixels`: the size the interface is composited at, which the overlay draws into. */
-  layout(frame: Frame, hud: HudLayout, pixels: Pixels = frame) {
-    const layout = (this.#layout = lensLayout(frame, hud));
+  layout(frame: Frame, hud: HudLayout, pixels: Pixels = frame, maxScale?: number) {
+    const layout = (this.#layout = lensLayout(frame, hud, maxScale));
     const ppu = pixelsPerUnit(frame, pixels), k = layout.scale, shape = layout.shape;
     const width = Math.round(shape.w * k * ppu.x), height = Math.round(shape.h * k * ppu.y);
     if (this.#canvas.width !== width || this.#canvas.height !== height) {

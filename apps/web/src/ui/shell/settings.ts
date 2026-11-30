@@ -7,6 +7,7 @@ import { WALLPAPER_DELAYS } from "../../settings.ts";
 import type { Settings } from "../../settings.ts";
 import type { Point, SettingsPage, Shell } from "../screens/types.ts";
 import { STRINGS } from "../strings.ts";
+import { sheetHeight, sheetWidth } from "../layout.ts";
 import { KitScreen } from "./screen.ts";
 
 const { settings: groups, settingLabels: labels, settingValues: values, framing } = STRINGS;
@@ -144,11 +145,11 @@ export class SettingsScreen extends KitScreen {
     const { design, safe } = frame;
     const width = design.width - safe.left - safe.right;
     const height = design.height - safe.top - safe.bottom;
-    const portrait = width < height;
+    const portrait = width < height * 0.9;
     const margin = portrait ? SPACE.sm : SPACE.lg;
-    const w = Math.min(556, Math.max(1, width - 2 * margin));
-    const h = Math.min(620, Math.max(1, height - 2 * margin));
-    const x = safe.left + (width >= 960 ? width - w - margin : (width - w) / 2);
+    const w = portrait ? Math.min(556, Math.max(1, width - 2 * margin)) : sheetWidth(width, margin, 556);
+    const h = portrait ? sheetHeight(height, margin, 620) : Math.max(1, Math.min(620, height - 2 * margin));
+    const x = safe.left + (portrait ? (width - w) / 2 : width - w - margin);
     const y = safe.top + (portrait ? height - h - margin : (height - h) / 2);
     this.#panel.place(x, y, w, h);
     this.#back.place(w - SPACE.xl - SIZE.target, SPACE.lg + SPACE.xs, SIZE.target, SIZE.target);
