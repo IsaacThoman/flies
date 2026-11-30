@@ -137,7 +137,7 @@ export class NotebookScreen implements Screen {
     title.place(48, 0, 142, 36);
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
     this.#back.onActivate = () => this.#host.back();
-    this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, columns: 4 }, this.#sheet);
+    this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, unseenLabel: WORDS.unseen, columns: 4 }, this.#sheet);
     this.#book.onChapter = (tab) => this.#chapter(tab);
     this.#book.onEntry = (index) => this.#showEntry(this.#entries[index]);
     this.#today = kit.layer.add(new Group(), this.#book.paper);

@@ -31,6 +31,7 @@ export class EntryCell extends Widget {
   readonly #picture: Sprite;
   readonly #stars: readonly Sprite[];
   readonly #caption: Card;
+  readonly #unseenWord: Sprite | null;
   readonly #paperShadow: Scrim | null;
   readonly #paperMount: Scrim | null;
   readonly #mounted: boolean;
@@ -38,7 +39,7 @@ export class EntryCell extends Widget {
   #entry: BookEntry;
   #starCount = 0;
 
-  constructor(surface: Surface, id: string, entry: BookEntry, parent: Quad | null = null, index = 0, color = GLASS.chosen, mountOnPaper = false) {
+  constructor(surface: Surface, id: string, entry: BookEntry, parent: Quad | null = null, index = 0, color = GLASS.chosen, mountOnPaper = false, unseenWord?: AtlasImage) {
     super(surface, id, parent);
     this.#entry = entry;
     this.#mounted = mountOnPaper;
@@ -58,6 +59,7 @@ export class EntryCell extends Widget {
       write(g, label, w / 2, metadata ? 9 : h / 2, { size: TYPE.min, align: "center", width: w });
       if (metadata) write(g, metadata, w / 2, 26, { size: TYPE.min, align: "center", width: w, ink: "soft", weight: 400 });
     });
+    this.#unseenWord = unseenWord ? this.layer.sprite(unseenWord, this.root) : null;
     this.#caption.hittable = false;
     this.#caption.opacity = 0;
     this.#caption.motion().opacity.tune(MOTION.fade);
@@ -81,7 +83,8 @@ export class EntryCell extends Widget {
     this.#picture.opacity = unseen ? (this.#mounted ? 0.64 : 0.36) : 1;
     this.#starCount = photo ? Math.max(1, Math.min(3, Math.trunc(entry.stars ?? 1))) : 0;
     for (let i = 0; i < this.#stars.length; i++) this.#stars[i].visible = i < this.#starCount;
-    this.#caption.visible = !photo || !!entry.metadata;
+    if (this.#unseenWord) this.#unseenWord.visible = unseen;
+    this.#caption.visible = (!photo || !!entry.metadata) && !(this.#unseenWord && unseen);
     this.restyle();
     if (this.root.w > 0) this.layout(this.root.w, this.root.h);
   }
@@ -107,8 +110,15 @@ export class EntryCell extends Widget {
     const badgeX = x + tileW - inset - badge;
     this.#badge.place(badgeX, inset, badge, badge).radius = badge / 2;
     this.#mark.place(badgeX, inset, badge, badge);
-    this.resize(this.#caption, Math.max(1, w), labelHeight);
-    this.#caption.place(0, tileH, w, labelHeight);
+    if (this.#caption.visible) {
+      const width = Math.max(1, this.#mounted ? Math.min(w, 124) : w);
+      this.resize(this.#caption, width, labelHeight);
+      this.#caption.place((w - width) / 2, tileH, width, labelHeight);
+    }
+    if (this.#unseenWord) {
+      const { w: width, h: height } = this.#unseenWord.image;
+      this.#unseenWord.place((w - width) / 2, tileH + (labelHeight - height) / 2 - 6, width, height);
+    }
     const star = Math.min(TYPE.body, labelHeight, w / 4);
     for (let i = 0; i < this.#starCount; i++) {
       const y = this.#entry.metadata ? tileH - star : tileH + (labelHeight - star) / 2;
@@ -128,6 +138,7 @@ export type BookSpreadOptions = {
   /** Show the chapter name and count on the paper, leaving the full rail for tabs. */
   paperHeading?: boolean;
   firstHeading?: string;
+  unseenLabel?: string;
   columns?: number;
   count: string;
   entries: readonly BookEntry[];
@@ -179,6 +190,7 @@ export class BookSpread extends Widget {
   readonly #entriesLayer = new Group();
   readonly #count: LabelPill;
   readonly #heading: Card | null;
+  readonly #unseen: Card | null;
   readonly #wideColumns: number;
   readonly #chapters: readonly TabItem[];
   /** Contents of a spread whose pages are supplied by the screen. */
@@ -214,6 +226,10 @@ export class BookSpread extends Widget {
       write(g, this.#count.text, w - SPACE.lg, h / 2, { size: TYPE.label, align: "right", ink: "soft", width: 94 });
     }) : null;
     if (this.#heading) this.#heading.hittable = false;
+    this.#unseen = options.unseenLabel ? this.card("unseen-word", 48, 20, (g, w, h) => {
+      write(g, options.unseenLabel!, w / 2, h / 2, { size: TYPE.min, align: "center", width: w });
+    }) : null;
+    if (this.#unseen) this.#unseen.visible = false;
     this.#count = new LabelPill(this.kit, surface.owner, `${id}:count`, this.root, options.count);
     this.#count.maxWidth = 104;
     this.#count.show(!this.#heading);
@@ -255,7 +271,7 @@ export class BookSpread extends Widget {
 
   protected layout(w: number, h: number) {
     const wide = w >= (this.#heading ? 490 : 540);
-    const columnsOnPaper = wide && (!this.#heading || w >= 585) ? this.#wideColumns : 2;
+    const columnsOnPaper = wide && (!this.#heading || w >= 585 || h < 320) ? this.#wideColumns : 2;
     const rows = this.#heading && h < 320 ? 1 : wide ? 2 : 3;
     const foot = !!this.#heading && !wide && h >= 360;
     let focused = -1;
@@ -314,7 +330,8 @@ export class BookSpread extends Widget {
       dotsBelow: this.#tabsAtFoot ? SPACE.xs : this.#heading ? SPACE.sm : 2 * SPACE.md,
       pagingAtFoot: this.#tabsAtFoot,
       cell: (index, parent) => {
-        const cell = new EntryCell(this.surface, `${this.id}:entry:${index}`, this.#entries[index], parent, index, this.tabs.selectedColor, !!this.#heading);
+        const cell = new EntryCell(this.surface, `${this.id}:entry:${index}`, this.#entries[index], parent, index,
+        this.tabs.selectedColor, !!this.#heading, this.#unseen?.image);
         cell.onActivate = () => this.onEntry?.(index);
         return cell;
       },

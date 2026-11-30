@@ -64,7 +64,7 @@ export const chapters = {
   "chapter-together": twoFlies,
   "chapter-places": (g: Ctx) => {
     poly(g, SUGAR, [10, 29, 35, 21, 63, 31, 89, 22, 89, 72, 63, 81, 35, 72, 10, 81]);
-    poly(g, LEAF, [11, 57, 27, 50, 46, 64, 35, 72, 11, 80], 2);
+    poly(g, LEAF, [11, 57, 27, 50, 46, 64, 35, 72, 11, 80]);
     line(g, SKY.edge, 2.5, [35, 22, 35, 72]);
     line(g, SKY.edge, 2.5, [63, 32, 63, 80]);
     line(g, AQUA.edge, 4, [18, 65, 36, 59, 53, 69, 75, 55]);

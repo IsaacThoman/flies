@@ -41,7 +41,8 @@ class Tab extends Widget {
     this.#icon = this.layer.sprite(this.kit.icon(item.icon), this.root);
     this.#underline = this.layer.add(new Scrim(...accent), this.root);
     this.#underline.visible = false;
-    this.#glass.shadow = 0.55;
+    this.#glass.shadow = labelAbove ? 0.32 : 0.55;
+    this.#glass.opacity = labelAbove ? 0.24 : 1;
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
