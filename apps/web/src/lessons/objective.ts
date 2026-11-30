@@ -34,15 +34,18 @@ export const LESSON = {
   danOn: 3,
   /** The rate shown as full in the display, Hz: what sugar drives the PAM cells to, and near what a full loom fires PPL1 at. */
   danFull: 20,
+  // Each goal is a step, not the whole climb: a fresh fly's first lesson moved
+  // the taught reading by about a quarter to a half (docs/playing.md, What a
+  // lesson does), and a few lessons more come near where it settles.
   sweet: {
     /** Seconds of sugar-linked dopamine while the smell's cells are eligible. */
-    goal: 6,
+    goal: 5,
     /** The longest a lesson runs, s. */
     most: 75,
   },
   fright: {
     /** Swoops whose PPL1 burst came while the smell's cells were eligible. */
-    goal: 2,
+    goal: 5,
     most: 75,
     /** PPL1 answers a swoop's loom during and just after it: this long after the ball is gone still counts as its answer, s. */
     after: 1.5,

@@ -91,6 +91,8 @@ export class LessonRun {
   readonly #odorant: number;
   readonly #peak: number;
   #drop: Food | null = null;
+  /** The food on the table when it began: a sweet lesson's own sugar is what came after. */
+  readonly #foodBefore: ReadonlySet<Food>;
   #away = 0;
   #settled = 0;
 
@@ -105,6 +107,7 @@ export class LessonRun {
     const profile = SMELL_PROFILES[smell];
     this.#peak = Math.max(...profile);
     this.#odorant = profile.indexOf(this.#peak);
+    this.#foodBefore = new Set(host.fly().pantry.foods);
     this.#place();
     void host.readMemory().then((reading) => {
       this.before = reading;
@@ -158,9 +161,19 @@ export class LessonRun {
     return this[which]?.find((r) => r.smell === this.smell.smell) ?? null;
   }
 
+  /**
+   * The lesson's table is cleared as it ends: its drop, and for a sweet lesson
+   * the sugar dropped during it. Sugar left under the mouth while the smell's
+   * cells are still eligible would go on teaching through the settling, many
+   * times what the lesson itself did, so that one lesson would be the whole
+   * climb rather than a step of it.
+   */
   #finish() {
     this.phase = "settling";
     this.dispose();
+    if (this.kind !== "sweet") return;
+    const pantry = this.#host.fly().pantry;
+    for (const food of [...pantry.foods]) if (food.kind === "sugar" && !this.#foodBefore.has(food)) pantry.remove(food);
   }
 
   #read() {
