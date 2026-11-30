@@ -6,6 +6,7 @@
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const STRINGS = {
+  memoryWiring: "Smell-linked wiring changes.",
   home: {
     fly: "Your fly",
     notebook: "Notebook",
@@ -79,7 +80,6 @@ export const STRINGS = {
     mealMarker: "† Smelled during a meal",
     scentEncountered: "Encountered",
     scentsAtMeal: (scents: string) => `Smelled during a meal: ${scents}`,
-    memoryWiring: "Bars show changes in smell-linked wiring.",
     memoryEmpty: "No smells met yet",
     sweet: "Sugar",
     fright: "Fright",
@@ -124,7 +124,6 @@ export const STRINGS = {
   breeze: { gentle: "Gentle", strong: "Strong" },
   lessons: {
     ball: "Ball",
-    wiring: "Smell-linked wiring",
     showValues: "Show values",
     hideValues: "Hide values",
     opensAt: (sightings: number) => `Opens at ${sightings} sightings`,

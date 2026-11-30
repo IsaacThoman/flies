@@ -105,7 +105,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.equal(button.root.visible, true);
   assert.equal(button.enabled, false);
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:0.40%/31%,`));
-  assert.match(access.read().body ?? "", /Smell-linked wiring/);
+  assert.match(access.read().body ?? "", /Smell-linked wiring changes\./);
   assert.equal(access.read().items.find(({ id }) => id === `scent-${first.smell}:sugar`)?.valueText, "0.40%");
   assert.equal(access.read().items.find(({ id }) => id === `scent-${first.smell}:fright`)?.valueText, "31%");
   access.send({ id: "lesson-values", action: "activate" });
@@ -173,4 +173,5 @@ test("all linked readings fit above the lesson result buttons on a landscape pho
     assert.ok(row.visible && row.y + row.h + 20 <= done.y, `${smell} fits above the note and buttons`);
   }
   assert.match(screen.accessBody ?? "", /Time’s up/);
+  assert.match(screen.accessBody ?? "", /Smell-linked wiring changes\./);
 });

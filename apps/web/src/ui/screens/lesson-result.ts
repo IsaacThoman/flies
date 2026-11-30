@@ -128,7 +128,7 @@ export class LessonResultScreen extends KitScreen {
       this.#rows.set(smell.smell, row);
     }
     this.#also = layer.card("lesson:also", 1, 1, (g, w, h) => write(g, WORDS.linked, 0, h / 2, { size: TYPE.min, ink: "soft", width: w }), pane);
-    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.flyBook.memoryExplanation, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
+    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.memoryWiring, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
     this.#also.hittable = this.#note.hittable = false;
     this.#status = layer.card("lesson:status", 1, 1, (g, w, h) =>
       write(g, this.#statusText, w / 2, h / 2, { size: TYPE.label, align: "center", ink: "soft", width: w }), pane);
@@ -254,7 +254,7 @@ export class LessonResultScreen extends KitScreen {
       return `${name}. ${STRINGS.flyBook.sweet} ${roundedSmellPercent(before?.sweet ?? null)} to ${roundedSmellPercent(after?.sweet ?? null)}. ${STRINGS.lessons.ball} ${roundedSmellPercent(before?.fright ?? null)} to ${roundedSmellPercent(after?.fright ?? null)}.`;
     };
     const status = timedOut ? WORDS.timeUp : changeWords(taughtChange(run));
-    return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.flyBook.memoryExplanation].filter(Boolean).join(" ");
+    return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.memoryWiring].filter(Boolean).join(" ");
   }
 
   /** What tests read. */

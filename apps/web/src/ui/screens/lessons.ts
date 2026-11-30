@@ -79,7 +79,7 @@ export class LessonsScreen extends KitScreen {
       this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
       this.#text(`fright-heading-${i}`, WORDS.ball, TYPE.min, true),
     ]);
-    this.#note = this.#text("note", WORDS.wiring, TYPE.min, true);
+    this.#note = this.#text("note", STRINGS.memoryWiring, TYPE.min, true);
     this.#rows = LESSON_SMELLS.map((scent) => ({
       row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent, WORDS.ball),
       buttons: LESSON_KINDS.map((kind) => {
@@ -195,7 +195,7 @@ export class LessonsScreen extends KitScreen {
   /** What assistive technology reads: why the lessons can't start and what the gauges measure. */
   get accessBody() {
     const status = this.#state.locked ? `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.` : this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
-    return [status, MEMORY.memoryExplanation].filter(Boolean).join(" ");
+    return [status, STRINGS.memoryWiring].filter(Boolean).join(" ");
   }
 
   #refresh() {
