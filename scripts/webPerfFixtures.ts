@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import type { Browser } from "playwright";
 import { serveSite } from "./serve.ts";
-import { chromiumPath, gpuFlags, waitFor } from "./play.ts";
+import { chromiumPath, contextFor, gpuFlags, waitFor } from "./play.ts";
 import { withHeavySlot } from "./heavySlot.ts";
 import { PLACES } from "../apps/web/src/places/catalog.ts";
 import type { Game } from "../apps/web/src/game.ts";
@@ -18,7 +18,7 @@ await withHeavySlot(async () => {
  let browser: Browser | undefined;
  try {
   browser = await chromium.launch({ executablePath:chromiumPath(),args:gpuFlags() });
-  const context = await browser.newContext({viewport:{width:1280,height:720}});
+  const context = await browser.newContext(contextFor({ url: site.url }));
   const page = await context.newPage();
   await page.addInitScript(() => {
    let seed=42;

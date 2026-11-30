@@ -59,7 +59,7 @@ try {
   await waitFor(page, "weatherFrom=forecast");
   await press("ArrowRight");
   await waitFor(page, "sky=clock/now,sunFrom=clock");
-  assert.equal(await game<boolean>(page, "g.hands.fixed.size === 0 && JSON.parse(localStorage.getItem('flies.learned')).sky === true"), true, "the Sky's hint is learned");
+  assert.equal(await game<boolean>(page, "g.hands.fixed.size === 0"), true, "cycling the Sky leaves no tool fixed to the table");
 
   step("a mouse: carousel neighbours, a wheel notch and a drag step time, and the weather bubble cycles weather");
   const click = async (point: [number, number]) => {

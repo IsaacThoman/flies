@@ -9,7 +9,7 @@ import axe from "axe-core";
 import { build } from "vite";
 import { startServer } from "../../server/src/server.ts";
 import { serveSite } from "../../../scripts/serve.ts";
-import { chromiumPath, gpuFlags, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { chromiumPath, contextFor, gpuFlags, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { PROTOCOL, tableCode } from "@fly/net";
 
 const arg = (name: string) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
@@ -33,7 +33,7 @@ const extraPeers: WebSocket[] = [];
 const transcript: string[] = [];
 const errors: string[] = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage(contextFor({ url: site.url }));
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem("flies.settings", JSON.stringify({ wallpaperAfter: 0 })));
   await page.goto(`${site.url}?rooms=${encodeURIComponent(`ws://127.0.0.1:${rooms.port}/rooms`)}`);

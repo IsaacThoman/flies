@@ -17,7 +17,7 @@ import type { Game } from "../apps/web/src/game.ts";
 import { PLACES } from "../apps/web/src/places/catalog.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
 import { framing, homeTile, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
-import { chromiumPath, gpuFlags, readState, waitFor, waitForGameTime } from "./play.ts";
+import { chromiumPath, contextFor, gpuFlags, readState, waitFor, waitForGameTime } from "./play.ts";
 import { serveSite } from "./serve.ts";
 import { WorkerHeap } from "./webSoak.ts";
 import { withHeavySlot } from "./heavySlot.ts";
@@ -199,7 +199,7 @@ async function main() {
         browser = await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
         report.browser = browser.version();
         report.gpuFlags = gpuFlags();
-        const context = await browser.newContext({ viewport: profile === "phone" ? { width: 390, height: 844 } : { width: 1280, height: 720 }, isMobile: profile === "phone", hasTouch: profile === "phone", deviceScaleFactor: 1 });
+        const context = await browser.newContext({ ...contextFor({ url: site.url, ...(profile === "phone" ? { width: 390, height: 844 } : {}) }), isMobile: profile === "phone", hasTouch: profile === "phone", deviceScaleFactor: 1 });
         const page = await context.newPage();
         await instrument(page);
         const cdp = await context.newCDPSession(page);
@@ -240,7 +240,7 @@ async function main() {
       browser = await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
         report.browser = browser.version();
         report.gpuFlags = gpuFlags();
-      const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      const context = await browser.newContext(contextFor({ url: site.url }));
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", e => errors.push(e.message));
