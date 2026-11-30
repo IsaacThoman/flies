@@ -288,6 +288,12 @@ reaches the brain except through what it sees, feels and tastes.
 
 ## Food
 
+Dropped Sugar and Bitter sugar are shallow spreads of loose crystals. They
+cover the pantry's 0.9 mm taste radius and thin as the fly feeds, so it can
+reach the sugar from the surface without standing on a cube. The eyes see
+the smaller silhouette too. The same support, taste, amount and mouth reach
+still decide contact.
+
 Each place has food of its own, eaten down and slowly coming back, and Feed
 drops more (`packages/world/src/pantry.ts`). Every food tastes of sugar,
 plain water or bitterness, each 0 to 1, which reach the brain as `sweet`,

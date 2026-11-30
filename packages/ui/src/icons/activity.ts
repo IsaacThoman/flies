@@ -51,17 +51,6 @@ export function steps(g: Ctx) {
   footprint(g, 73, 72);
 }
 
-export function curvedSteps(g: Ctx) {
-  footprint(g, 19, 69, 0.4);
-  footprint(g, 47, 62, 0.58);
-  footprint(g, 40, 37, 0.76);
-  footprint(g, 57, 79, 0.61);
-  footprint(g, 59, 44, 0.97);
-  footprint(g, 82, 50, 1.16);
-  gloss(g, 38, 35, 2.5, 1.6, -0.65);
-  gloss(g, 80, 48, 2.5, 1.6, -0.35);
-}
-
 function walking(g: Ctx) {
   g.translate(50, 50);
   g.rotate(0.54);
