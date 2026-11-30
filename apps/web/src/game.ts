@@ -49,7 +49,7 @@ import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./i
 import { Life, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
-import type { PhotoOcclusion } from "./journal/framing.ts";
+import type { FramingScore, PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
@@ -305,8 +305,8 @@ export class Game implements Shell {
   #photoMode: PhotoMode | null = null;
   get photoMode() { return this.#photoMode; }
   #photoHintAt = -Infinity;
-  #photoPreview: FramingPreview | null = null;
-  #foodOcclusion?: PhotoOcclusion;
+  readonly #photoPreview = new FramingPreview();
+  readonly #foodOcclusion: PhotoOcclusion;
   #pageSwipe = 0;
   #pageSwipeY = 0;
   #pageSwiped = false;
@@ -530,7 +530,12 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
-  readonly #framed = (target: Life | null) => this.#framedWell(target);
+  readonly #framed = (target: Life | null, ranked: boolean): FramingScore | boolean => {
+    if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
+    if (!ranked || target) return this.#framedWell(target);
+    const { life } = this;
+    return this.#photoPreview.score(this.director.camera, this.fly.model, life.world, !life.body.onFeet, 0, this.#foodOcclusion, this.#photoSpeed(), life.body.turnRate, true) ?? false;
+  };
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
   #hit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, solid: -1, t: 0 };
@@ -661,6 +666,7 @@ export class Game implements Shell {
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     this.bubbles = new Bubbles(this.stage.scene, world);
     this.handsView = new HandsView(this.stage.scene);
+    this.#foodOcclusion = this.handsView.photoOcclusion();
     this.kit = new KitView(this.stage.scene);
     this.finger = new Finger(world);
     // A piece of the kit is never built into the fingertip, nor onto it.
@@ -2480,6 +2486,7 @@ export class Game implements Shell {
   contextLost() {
     this.glLost = true;
     this.photos.contextLost();
+    for (const photos of this.#finishingPhotos) photos.contextLost();
   }
 
   /** three.js rebuilds its own state; what was drawn into textures (the reflections) has to be drawn again. */
@@ -2591,7 +2598,6 @@ export class Game implements Shell {
         refused: () => this.#refuse(),
         changed: () => this.menuChanged(),
       });
-      this.#foodOcclusion ??= this.handsView.photoOcclusion();
       this.#photoMode.watch(this.photos, this.notebook);
       this.#photoMode.layout(this.shape);
       this.#photoMode.enter(this.devices.pointing);
@@ -3865,12 +3871,16 @@ export class Game implements Shell {
     }
   }
 
-  #scorePhoto(camera: THREE.Camera) {
-    const { life, stage } = this;
+  #photoSpeed() {
+    const { life } = this;
     const v = life.body.velocity;
     const carrySpeed = this.finger.carries(life.body) ? this.finger.speed : 0;
-    const speed = Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
-    return scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil, this.#foodOcclusion);
+    return Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
+  }
+
+  #scorePhoto(camera: THREE.Camera) {
+    const { life, stage } = this;
+    return scoreFraming(camera, this.fly.model.photoPose(), life.world, this.#photoSpeed(), life.body.turnRate, stage.veil, this.#foodOcclusion);
   }
 
   #assessPhoto(camera: THREE.Camera) {
@@ -3888,9 +3898,8 @@ export class Game implements Shell {
     return { score, matches };
   }
 
-  /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */
+  /** A companion or late sighting can still use a wide view where its fly is recognizable. */
   #framedWell(target: Life | null): boolean {
-    if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
     const camera = this.director.camera;
     if (target && !this.#witnesses.has(target)) return false;
     const at = target?.body.position;
@@ -4525,9 +4534,8 @@ export class Game implements Shell {
     camera.updateMatrixWorld();
     if (this.time >= this.#photoHintAt) {
       this.#photoHintAt = this.time + FRAMING_INTERVAL;
-      const preview = this.#photoPreview ??= new FramingPreview();
       const { life } = this;
-      photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
+      photo.hint(framingHint(this.#photoPreview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)!));
     }
     this.#projectRewardFly(camera, photo.hasPrint);
     const { x, y, radius } = this.#rewardFly;

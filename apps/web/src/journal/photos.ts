@@ -8,10 +8,12 @@
 // without one. The player's photo is the next frame, framed as they framed it.
 
 import type { Notebook } from "../notebook/notebook.ts";
-import type { PhotoAssessment } from "./framing.ts";
-import type { Picture } from "./capture.ts";
+import type { FramingScore, PhotoAssessment } from "./framing.ts";
+import { framingQuality } from "./framing.ts";
+import type { HeldFrame, Picture } from "./capture.ts";
 import { Photographer, pictureSize } from "./capture.ts";
 import type { Life } from "../life.ts";
+import { momentFrame, rankMomentFrame } from "./moment-frame.ts";
 import type { Moment } from "./moments.ts";
 import { Journal, SMALL } from "./store.ts";
 import type { Adding, Entry, JournalStorage, Keeping } from "./store.ts";
@@ -21,10 +23,23 @@ export const MOMENT_WAIT = 10;
 /** Arriving somewhere, the picture waits this long (s) for the place to be seen, and the camera to settle. */
 export const ARRIVAL_DELAY = 3;
 export const ARRIVAL_WAIT = 60;
-type Pending = { moment: Moment; at: number; place: string; due: number; until: number; target: Life | null; onPicture?: (id: string, picture: Picture) => void; onMissed?: () => void };
+type Pending = {
+  moment: Moment;
+  at: number;
+  place: string;
+  due: number;
+  until: number;
+  target: Life | null;
+  onPicture?: (id: string, picture: Picture) => void;
+  onMissed?: () => void;
+  held: HeldFrame | null;
+  holds: number;
+  best: number;
+  ready: boolean;
+};
 
-/** What `wants` says of this frame: take the player's photo, a first's, or nothing. */
-export type Shot = "own" | "moment" | null;
+type Shot = "own" | "moment" | "hold" | null;
+type Frame = FramingScore | boolean;
 
 type Options = { notebook?: Notebook; onOpen?: (journal: Journal) => void };
 
@@ -39,7 +54,8 @@ export class Photos {
   readonly #pending: Pending[] = [];
   #own = 0;
   #shooting: Shot = null;
-  #shootingMoment = -1;
+  #shootingMoment: Pending | null = null;
+  #candidate = 0;
   /** The player's photos taken, and firsts kept, since launch. */
   taken = 0;
   kept = 0;
@@ -83,6 +99,7 @@ export class Photos {
       moment, at, place, target, onPicture, onMissed,
       due: time + (arrival ? ARRIVAL_DELAY : 0),
       until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
+      held: null, holds: 0, best: -Infinity, ready: false,
     });
   }
 
@@ -101,29 +118,35 @@ export class Photos {
     this.#own = 0;
   }
 
-  /**
-   * Before this frame's world is drawn: whether to take a picture of it, the
-   * player's whenever one is waiting, a first's only if the frame shows the
-   * fly well (`good`, asked only then). Its firsts out of time are kept
-   * without a picture. Once a frame: it allocates nothing.
-   */
-  wants(time: number, place: string, good: (target: Life | null) => boolean): Shot {
+  /** Before drawing the world, see whether it needs to be drawn without the pointer. */
+  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean) => Frame): Shot {
     this.#shooting = null;
     const pending = this.#pending;
     if (!pending.length && !this.#own) return null;
     this.#expire(time);
-    if (!this.#photographer || this.#photographer.busy) return null;
-    if (this.#own > 0) this.#shooting = "own";
-    else {
-      for (let i = 0; i < pending.length; i++) {
-        const p = pending[i];
-        if (p.due > time || p.place !== place || !good(p.target)) continue;
-        this.#shootingMoment = i;
-        this.#shooting = "moment";
-        break;
+    const photographer = this.#photographer;
+    if (!photographer) return null;
+    const busy = photographer.busy;
+    if (!busy && this.#own > 0) return this.#shooting = "own";
+    let followed: Frame | null = null;
+    for (let i = 0; i < pending.length; i++) {
+      const p = pending[i];
+      const phase = momentFrame(time, p.due, p.until, p.holds);
+      if (p.ready || phase === "develop") {
+        if (busy) continue;
+        this.#develop(p);
+        return null;
       }
+      if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
+      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
+      if (!score) continue;
+      const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
+      if (!rank) continue;
+      this.#shootingMoment = p;
+      if (score !== true) this.#candidate = framingQuality(score);
+      return this.#shooting = rank === "develop" ? "moment" : "hold";
     }
-    return this.#shooting;
+    return null;
   }
 
   /** After the world is drawn, before anything over it: takes the picture `wants` asked for, of the frame (`width` by `height` pixels, shown at `aspect`). */
@@ -141,9 +164,16 @@ export class Photos {
       });
       return;
     }
-    const [p] = this.#pending.splice(this.#shootingMoment, 1);
+    const p = this.#shootingMoment!;
+    this.#shootingMoment = null;
     const { w, h } = pictureSize(aspect, this.keeping.auto);
-    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, p.onPicture, p.onMissed));
+    p.held = photographer.hold(renderer, width, height, w, h, p.held);
+    p.holds++;
+    p.best = this.#candidate;
+    if (shot === "moment") {
+      p.ready = true;
+      if (!photographer.busy) this.#develop(p);
+    }
   }
 
   /** Once a frame: a little more of a picture encoded. */
@@ -154,11 +184,20 @@ export class Photos {
   /** Keep unpictured sightings and let an encoding finish before putting this album away. */
   finish(): boolean {
     this.#expire(Infinity);
-    this.#photographer?.update();
-    return this.#photographer?.busy ?? false;
+    const photographer = this.#photographer;
+    if (!photographer) return false;
+    photographer.update();
+    if (photographer.busy) return true;
+    if (this.#pending.length) {
+      this.#develop(this.#pending[0]);
+      return true;
+    }
+    photographer.dispose();
+    this.#photographer = null;
+    return false;
   }
 
-  /** Pictures taken from frames so far: the only frames the journal draws anything in. */
+  /** Frame copies, including candidates that a better frame replaced. */
   get shots() {
     return this.#photographer?.shots ?? 0;
   }
@@ -176,22 +215,42 @@ export class Photos {
 
   contextLost() {
     this.#photographer?.contextLost();
+    for (const p of this.#pending) {
+      p.held = null;
+      p.holds = 0;
+      p.best = -Infinity;
+      p.ready = false;
+    }
+  }
+
+  #develop(p: Pending) {
+    this.#pending.splice(this.#pending.indexOf(p), 1);
+    const held = p.held!;
+    p.held = null;
+    this.#photographer!.develop(held, (picture) => this.#keepMoment(p, picture));
+  }
+
+  #keepMoment(p: Pending, picture: Picture | null) {
+    void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, p.onPicture, p.onMissed);
   }
 
   #expire(time: number) {
     const pending = this.#pending;
     for (let i = pending.length - 1; i >= 0; i--) {
       const p = pending[i];
-      if (time <= p.until) continue;
+      if (p.held || time <= p.until) continue;
       pending.splice(i, 1);
-      void this.#keep({ ...p.moment, at: p.at, place: p.place }, null, undefined, p.onMissed);
+      this.#keepMoment(p, null);
     }
   }
 
-  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
-    const journal = this.journal;
-    if (!journal) return onMissed?.();
-    const kept = await journal.add({ ...what, picture });
+  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: Pending["onPicture"], onMissed?: Pending["onMissed"]) {
+    let kept: Entry | null | undefined;
+    try {
+      kept = await this.journal?.add({ ...what, picture });
+    } catch (error) {
+      console.warn("A journal entry couldn't be saved", error);
+    }
     if (kept?.size && picture) onPicture?.(kept.id, picture);
     else onMissed?.();
     if (!kept) return;
