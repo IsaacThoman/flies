@@ -5063,6 +5063,8 @@ export class Game implements Shell {
     d.lessonMark = this.#lessonMark();
     const reward = this.#notebookRewards.showing;
     if (d.notebookReward !== reward) d.notebookReward = reward;
+    const dayStamp = this.#notebookRewards.dayStamp;
+    if (d.notebookDayStamp !== dayStamp) d.notebookDayStamp = dayStamp;
     // The journal: whether it is open and taking a picture, and its entries, oldest first, each a first's key (or "photo"), "+" with a picture.
     d.photos = this.photos.state;
     d.photosMs = this.photos.costMs.toFixed(1);

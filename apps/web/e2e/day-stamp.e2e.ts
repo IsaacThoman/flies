@@ -1,0 +1,116 @@
+// Today's two saved sightings, then a real feather touch through Home's Try.
+// Optional screenshots include the reward's press and the two calendar views.
+//
+// node apps/web/e2e/day-stamp.e2e.ts [--shots dir] [--device "iPhone 15"] [--landscape] [--size 1920x1080]
+
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { gameUp, openGame, readState, startServer, stopServer, swipe, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import type { Game } from "../src/game.ts";
+import { clickKit } from "./shell.ts";
+
+const { values } = parseArgs({ options: {
+  url: { type: "string" }, shots: { type: "string" }, size: { type: "string", default: "1280x720" },
+  device: { type: "string" }, landscape: { type: "boolean" },
+} });
+
+let server: ChildProcess | undefined;
+let opened: Awaited<ReturnType<typeof openGame>> | undefined;
+try {
+  const url = new URL(values.url ?? (await startServer((child) => { server = child; })).url);
+  url.searchParams.set("alone", "");
+  const [width, height] = values.size.split("x").map(Number);
+  opened = await openGame({ url: url.href, width, height, device: values.device, landscape: values.landscape, steady: true });
+  const { page, errors } = opened;
+  if (values.shots) await mkdir(values.shots, { recursive: true });
+  const shot = async (name: string) => {
+    if (values.shots) await page.screenshot({ path: join(values.shots, `${name}.png`) });
+  };
+
+  await waitFor(page, "screen=play,brain=running", 120_000);
+  const { date, saved } = await page.evaluate(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const { date } = game.tally.day;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 1);
+    const fly = game.remembered.get(0)?.id ?? "fly";
+    const entries = ["meal:sugar", "kit:dish", "feather:face"];
+    const done = [start.getTime() + 1, fly, "picnic"] as const;
+    const saved = {
+      ...game.notebook.state,
+      grants: { "place:picnic": [done[0] - 14 * 86_400_000, fly, "picnic"], "meal:sugar": done, "kit:dish": done },
+      stamps: ["first"],
+      today: { date, at: start.getTime(), endsAt: end.getTime(), entries },
+      dailyProgress: { [`${date}/${[...entries].sort().join("/")}`]: 6 },
+    };
+    return { date, saved };
+  });
+  await page.addInitScript((doc) => localStorage.setItem("flies.notebook", JSON.stringify(doc)), saved);
+  await page.reload();
+  await gameUp(page);
+  await waitFor(page, "screen=play,brain=running", 120_000);
+  assert.equal((await readState(page)).notebookToday, "meal:sugar,kit:dish,feather:face");
+  if (width === 1920 && height === 1080) await swipe(page, [0, 0], [0.03, 0]);
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  await waitForGameTime(page, 0.45);
+  await shot("home-two-done");
+  await clickKit(page, "try-2");
+  await waitFor(page, "screen=play,tool=feather,pointer=following");
+  await waitForGameTime(page, 0.6);
+  await page.keyboard.down("Enter");
+  try {
+    await waitFor(page, "touch>0.9");
+  } finally {
+    await page.keyboard.up("Enter");
+  }
+
+  await waitFor(page, "notebookReward=sighting");
+  await shot("press-01-approach");
+  if (values.shots) {
+    await waitForGameTime(page, 0.58);
+    await shot("press-02-on-paper");
+    await waitForGameTime(page, 0.25);
+    await shot("press-03-third-tick");
+  }
+  await waitFor(page, `notebookDayStamp=day:${date}`);
+  await shot("press-04-stamp");
+  if (values.shots) {
+    await waitForGameTime(page, 0.18);
+    await shot("press-05-impact");
+    await waitForGameTime(page, 0.6);
+    await shot("press-06-settled");
+    await waitFor(page, "notebookReward=");
+  }
+
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  await waitForGameTime(page, 0.65);
+  await shot("home-tomorrow");
+  await clickKit(page, "notebook");
+  await waitFor(page, "screen=notebook,notebookChapter=today");
+  await waitForGameTime(page, 0.5);
+  await shot("notebook-today");
+  await clickKit(page, "notebook:week");
+  await waitFor(page, "notebookDetail=week");
+  await waitForGameTime(page, 0.45);
+  await shot("notebook-week");
+  const current = (await readState(page)).notebookWeek;
+  await page.keyboard.press("ArrowRight");
+  assert.equal((await readState(page)).notebookWeek, current);
+  await page.keyboard.press("ArrowLeft");
+  await waitFor(page, `notebookWeek~^(?!${current}$).+`);
+  await clickKit(page, "week:next");
+  await waitFor(page, `notebookWeek=${current}`);
+
+  assert.deepEqual(errors, []);
+  console.log("day stamp e2e passed");
+} finally {
+  await opened?.browser.close();
+  if (server) await stopServer(server);
+}

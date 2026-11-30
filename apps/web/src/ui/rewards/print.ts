@@ -4,17 +4,28 @@
 // into the notebook's stack of new pages. Every move is quads on the GPU; the
 // paper and the snapshot are drawn into the atlas once per print.
 
-import { COLOR, Glass, Group, MOTION, Scrim, Sparkle, Spring, StampEmblem, Surface, drawIcon, easeOut, easeOutBack, paragraph, uiPreferences } from "@fly/ui";
+import { COLOR, Glass, Group, MOTION, Scrim, Sparkle, Spring, StampEmblem, Surface, drawIcon, easeOut, easeOutBack, paragraph, uiPreferences, write } from "@fly/ui";
 import type { Card, IconId, Kit, Sprite } from "@fly/ui";
+import { STRINGS } from "../strings.ts";
 
 export const PRINT_W = 156;
 export const PRINT_H = 162;
+export const RARE_SCALE = 1.2;
 const INSET = 8;
 const PHOTO_W = PRINT_W - 2 * INSET;
 const PHOTO_H = 92;
 const ICON = 60;
 const CAPTION = 19;
 const STAMP = 62;
+const DAY_STAMP = 72;
+const DAY_CHECK_AT = 0.24;
+const DAY_PRESS_AT = 0.56;
+const DAY_ICON = 21;
+const DAY_ROW = 110;
+const DAY_STEP = 31;
+const EXTRA_STAY = 1;
+const DAY_X = PRINT_W - DAY_STAMP - 2;
+const DAY_Y = 33;
 /** The print shows the middle of the snapshot, magnified: the camera keeps the fly there, and at print size the whole frame makes it a speck. */
 const CROP = 1.9;
 /** A place's postmark: a ring round the place's icon, and its cancel lines across the photo's corner. */
@@ -32,6 +43,8 @@ const TILT = -0.06;
 
 export type Point = { x: number; y: number };
 
+export type PrintVariant = { day?: readonly IconId[]; rare?: boolean };
+
 export class RewardPrint {
   readonly root = new Group();
   readonly #kit: Kit;
@@ -41,6 +54,13 @@ export class RewardPrint {
   readonly #landing: Sparkle;
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
   readonly #postmark: Card;
+  #dayRow: Group | null = null;
+  readonly #dailyIcons: Sprite[] = [];
+  readonly #dailyChecks: Sprite[] = [];
+  #rareLanding: Sparkle | null = null;
+  readonly #ribbon: Card;
+  #day = false;
+  #rare = false;
   readonly #press = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #place: IconId | null = null;
   #surface: Surface | null = null;
@@ -62,11 +82,11 @@ export class RewardPrint {
   /** On the frame it lands in the lane. */
   onLand: (() => void) | null = null;
 
-  constructor(kit: Kit) {
+  constructor(kit: Kit, parent: Group | null = null, id = "notebook-reward") {
     this.#kit = kit;
     const layer = kit.layer;
     this.root.visible = false;
-    layer.add(this.root);
+    layer.add(this.root, parent);
     // Pages under the top one when it stands for several moments at once.
     for (let i = 0; i < 2; i++) {
       const edge = layer.add(new Scrim(0.98, 0.99, 1, 1), this.root);
@@ -77,7 +97,7 @@ export class RewardPrint {
     const shadow = layer.add(new Glass(), this.root).place(0, 0, PRINT_W, PRINT_H);
     shadow.radius = INSET;
     shadow.shadow = 0.8;
-    this.#paper = layer.card("notebook-reward:paper", PRINT_W, PRINT_H, (g, w, h) => {
+    this.#paper = layer.card(`${id}:paper`, PRINT_W, PRINT_H, (g, w, h) => {
       g.fillStyle = COLOR.paper;
       g.beginPath();
       g.roundRect(0, 0, w, h, INSET);
@@ -102,11 +122,33 @@ export class RewardPrint {
         g.drawImage(image, INSET + (PHOTO_W - iw) / 2, INSET + (PHOTO_H - ih) / 2, iw, ih);
         g.restore();
       }
-      paragraph(g, this.#caption, w / 2, (INSET + PHOTO_H + h) / 2, w - 2 * INSET, { size: CAPTION, lines: 2, leading: 1.12, align: "center" });
+      const captionY = this.#day ? 144 : (INSET + PHOTO_H + h) / 2;
+      paragraph(g, this.#caption, w / 2, captionY, w - 2 * INSET, { size: this.#day ? 16 : CAPTION, lines: 2, leading: 1.06, align: "center" });
+      if (this.#rare) this.#paintRare(g, w, h);
     }, this.root);
     this.#paper.hittable = false;
     this.#icon = layer.sprite(kit.icon("sparkle"), this.root).place((PRINT_W - ICON) / 2, INSET + (PHOTO_H - ICON) / 2, ICON, ICON);
-    this.#postmark = layer.card("notebook-reward:postmark", POSTMARK_W, POSTMARK_H, (g, w, h) => {
+    this.#ribbon = layer.card(`${id}:rare`, 68, 22, (g, w, h) => {
+      const gold = g.createLinearGradient(0, 0, 0, h);
+      gold.addColorStop(0, "#fff6d0");
+      gold.addColorStop(1, "#eac67a");
+      g.fillStyle = gold;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(w, 0);
+      g.lineTo(w, h);
+      g.lineTo(0, h);
+      g.lineTo(6, h / 2);
+      g.closePath();
+      g.fill();
+      g.save();
+      g.translate(10, 3);
+      drawIcon(g, "star", 16);
+      g.restore();
+      write(g, STRINGS.notebook.rare, 29, h / 2, { size: 14, width: w - 33 });
+    }, this.root).place(PRINT_W - 68 - 7, 9, 60, 22);
+    this.#ribbon.hittable = false;
+    this.#postmark = layer.card(`${id}:postmark`, POSTMARK_W, POSTMARK_H, (g, w, h) => {
       const place = this.#place;
       if (!place) return;
       const r = h / 2 - 4;
@@ -153,8 +195,13 @@ export class RewardPrint {
    * top left). `stamp` is pressed onto its corner, or with no `icon`, large
    * into the well: a stamp earned with no print of its own.
    */
-  play(caption: string, icon: IconId | null, image: HTMLImageElement | null, stamp: IconId | null, postmark: IconId | null, more: number, from: Point, x: number, y: number) {
+  play(caption: string, icon: IconId | null, image: HTMLImageElement | null, stamp: IconId | null, postmark: IconId | null, more: number, from: Point, x: number, y: number, variant?: PrintVariant) {
     this.#caption = caption;
+    this.#rare = !!variant?.rare;
+    this.#ribbon.visible = this.#rare;
+    this.#day = !!variant?.day;
+    if (variant?.day) this.#prepareDay(variant.day);
+    if (this.#dayRow) this.#dayRow.visible = false;
     this.#image = image;
     this.#paper.invalidate();
     this.#place = postmark;
@@ -175,9 +222,9 @@ export class RewardPrint {
     if (stamp) {
       this.#surface = new Surface(this.#kit, "notebook-reward-stamp", "none", this.root);
       const big = !icon;
-      const side = big ? PHOTO_H - 8 : STAMP;
+      const side = this.#day ? DAY_STAMP : big ? PHOTO_H - 8 : STAMP;
       this.#stamp = new StampEmblem(this.#surface, "stamp", { icon: stamp, earned: true, focusable: false })
-        .place(big ? (PRINT_W - side) / 2 : PRINT_W - side + 14, big ? INSET + 4 : PHOTO_H - side / 2, side, side);
+        .place(this.#day ? DAY_X : big ? (PRINT_W - side) / 2 : PRINT_W - side + 14, this.#day ? DAY_Y : big ? INSET + 4 : PHOTO_H - side / 2, side, side);
       // Pressed by hand: never quite straight, and never the same twice.
       let tilt = 0;
       for (let i = 0; i < caption.length; i++) tilt = (tilt * 31 + caption.charCodeAt(i)) % 997;
@@ -185,7 +232,7 @@ export class RewardPrint {
       this.#stamp.root.visible = false;
     }
     this.#stamped = false;
-    this.#stampAt = GROW + STAMP_AFTER;
+    this.#stampAt = GROW + (this.#day ? DAY_PRESS_AT : STAMP_AFTER);
     this.#press.snap(1);
     this.place(x, y);
     this.#fromX = from.x - (x + PRINT_W / 2);
@@ -193,10 +240,44 @@ export class RewardPrint {
     this.#elapsed = 0;
     this.#squash.snap(1);
     this.#landing.clear();
+    this.#rareLanding?.clear();
     this.#kit.layer.raise(this.root);
     this.root.visible = true;
     this.playing = true;
     this.#pose(0);
+  }
+
+  #prepareDay(icons: readonly IconId[]) {
+    const { layer } = this.#kit;
+    if (!this.#dayRow) {
+      this.#dayRow = layer.add(new Group(), this.root);
+      for (let i = 0; i < 3; i++) {
+        const x = (PRINT_W - DAY_ICON) / 2 + (i - 1) * DAY_STEP;
+        this.#dailyIcons.push(layer.sprite(this.#kit.icon("sparkle"), this.#dayRow).place(x, DAY_ROW - 9, DAY_ICON, DAY_ICON));
+        this.#dailyChecks.push(layer.sprite(this.#kit.icon("check"), this.#dayRow).place(x + DAY_ICON - 6, DAY_ROW + 3, 14, 14));
+      }
+    }
+    for (let i = 0; i < icons.length; i++) this.#dailyIcons[i].image = this.#kit.icon(icons[i]);
+    const last = this.#dailyChecks[2];
+    last.visible = false;
+    last.scale = 1;
+  }
+
+  #paintRare(g: CanvasRenderingContext2D, w: number, h: number) {
+    const foil = g.createLinearGradient(0, 0, w, h);
+    foil.addColorStop(0, "#9b7437");
+    foil.addColorStop(0.25, "#f4d68c");
+    foil.addColorStop(0.46, "#74d3cb");
+    foil.addColorStop(0.66, "#bdfff4");
+    foil.addColorStop(0.84, "#d6a859");
+    foil.addColorStop(1, "#589c9d");
+    g.strokeStyle = foil;
+    g.lineWidth = 2;
+    for (const inset of [1.5, 5]) {
+      g.beginPath();
+      g.roundRect(inset, inset, w - 2 * inset, h - 2 * inset, INSET - inset / 2);
+      g.stroke();
+    }
   }
 
   /** Its place in the lane, which can move as the lane is kept clear of the fly. */
@@ -215,14 +296,19 @@ export class RewardPrint {
     this.root.visible = false;
     this.playing = false;
     this.#landing.clear();
+    this.#rareLanding?.clear();
   }
 
   get elapsed() {
     return this.#elapsed;
   }
 
+  get stamped() {
+    return this.playing && this.#stamped;
+  }
+
   get stayEnd() {
-    return this.#stampAt + (this.#stamp || this.#place ? 0.5 : 0) + STAY;
+    return this.#stampAt + (this.#stamp || this.#place ? 0.5 : 0) + STAY + (this.#day || this.#rare ? EXTRA_STAY : 0);
   }
 
   update(dt: number) {
@@ -232,14 +318,24 @@ export class RewardPrint {
     const t = this.#elapsed;
     if (was < GROW && t >= GROW) {
       this.#squash.snap(0.88).to(1);
-      if (!uiPreferences.reduceMotion) this.#landing.burst(PRINT_W / 2, PRINT_H / 2, PRINT_W / 3);
+      if (this.#day && this.#dayRow) this.#dayRow.visible = true;
+      if (!uiPreferences.reduceMotion) {
+        if (this.#rare) this.#rareLanding ??= new Sparkle(this.#kit, this.root, 18);
+        const sparkle = this.#rare ? this.#rareLanding! : this.#landing;
+        sparkle.burst(PRINT_W / 2, PRINT_H / 2, PRINT_W / 3);
+      }
       this.onLand?.();
+    }
+    if (this.#day && was < GROW + DAY_CHECK_AT && t >= GROW + DAY_CHECK_AT) {
+      const check = this.#dailyChecks[2];
+      check.visible = true;
+      if (!uiPreferences.reduceMotion) check.motion().scale.tune(MOTION.land.response, MOTION.land.damping).snap(0.5).to(1);
     }
     if (!this.#stamped && t >= this.#stampAt) {
       this.#stamped = true;
       if (this.#stamp) {
         this.#stamp.root.visible = true;
-        this.#stamp.land(1.6);
+        this.#stamp.land(this.#day ? 0.85 : 1.6, this.#day ? 0.71 : undefined);
       }
       // The postmark is inked on in one press: down large, a squash, and there.
       if (this.#place) {

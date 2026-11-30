@@ -441,7 +441,12 @@ export function sightedToday(doc: NotebookDocument, id: string) {
 }
 
 /** One sighting and what it earned with it, so they can be shown as one moment: its print, the stamp pressed on it, the envelope after. */
-export type NotebookReward = { readonly sighting: string; readonly stamps: readonly string[]; readonly unlocks: readonly string[] };
+export type NotebookReward = {
+  readonly sighting: string;
+  readonly stamps: readonly string[];
+  readonly unlocks: readonly string[];
+  readonly day?: { readonly stamp: string; readonly entries: readonly string[] };
+};
 
 export class Notebook {
   readonly #store: Storage | null;
@@ -543,9 +548,12 @@ export class Notebook {
     this.#promiseTomorrow(stamps, place);
     this.#derive();
     if (this.#rewards.size) {
+      const earned = this.#doc.stamps.filter((stamp) => !stamps.includes(stamp));
+      const day = earned.find((stamp) => stamp.startsWith("day:"));
       const reward: NotebookReward = {
         sighting: id,
-        stamps: this.#doc.stamps.filter((stamp) => !stamps.includes(stamp)),
+        stamps: earned,
+        ...(day && this.#doc.today ? { day: { stamp: day, entries: this.#doc.today.entries } } : {}),
         unlocks: this.#doc.unlocks.filter((unlock) => !unlocks.includes(unlock)),
       };
       for (const listener of this.#rewards) listener(reward);

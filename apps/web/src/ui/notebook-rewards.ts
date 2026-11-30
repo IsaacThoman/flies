@@ -20,7 +20,7 @@ import type { CornerPicture } from "./corners.ts";
 import type { HudLayout } from "./layout.ts";
 import { ENVELOPE_H, ENVELOPE_W, MOST, RewardEnvelope } from "./rewards/envelope.ts";
 import { NEWS_H, NEWS_W, NewsStack } from "./rewards/news.ts";
-import { PRINT_H, PRINT_W, RewardPrint } from "./rewards/print.ts";
+import { PRINT_H, PRINT_W, RARE_SCALE, RewardPrint } from "./rewards/print.ts";
 import { RewardQueue } from "./rewards/queue.ts";
 import type { RewardItem } from "./rewards/queue.ts";
 import { RewardLane } from "./shell/reward-lane.ts";
@@ -123,6 +123,10 @@ export class NotebookRewards {
   get showing() {
     const active = this.#active;
     return active ? active.kind === "print" ? "sighting" : active.kind : "";
+  }
+
+  get dayStamp() {
+    return this.#active?.kind === "print" && this.#print?.stamped ? this.#active.day?.stamp ?? "" : "";
   }
 
   watch(notebook: Notebook) {
@@ -230,9 +234,12 @@ export class NotebookRewards {
         return;
       }
       this.#start(next, stage);
-    } else {
-      // Where it no longer fits (the fly walked into its lane), it keeps its place and plays on.
-      this.#place(this.#active, stage);
+    } else if (!this.#place(this.#active, stage)) {
+      const active = this.#active;
+      if (active.kind === "print" && (active.day || active.rare)) {
+        this.#interrupt();
+        return;
+      }
     }
     this.#follow(dt, stage);
   }
@@ -335,12 +342,16 @@ export class NotebookRewards {
       return;
     }
     const entry = ENTRY_BY_ID[item.sighting]!;
-    const stamp = item.stamp ? this.#stamp(item.stamp) : null;
+    const stampId = item.day?.stamp ?? item.stamp;
+    const stamp = stampId ? this.#stamp(stampId) : null;
+    const day = item.day && [...item.day.entries.filter((id) => id !== item.sighting), item.sighting]
+      .map((id) => entryIcon(ENTRY_BY_ID[id]!));
     // Arriving somewhere, its print is the place's postcard, postmarked.
     const place = item.sighting.startsWith("place:") ? `place-${item.sighting.slice(6)}` as IconId : null;
-    this.#announcement = stamp ? `Notebook sighting: ${entry.name}. Stamp earned: ${stamp.name}` : `Notebook sighting: ${entry.name}`;
+    const sighting = item.rare ? WORDS.rareSighting(entry.name) : `Notebook sighting: ${entry.name}`;
+    this.#announcement = stamp ? `${sighting}. Stamp earned: ${stamp.name}` : sighting;
     moment.burst(fly.x, fly.y, Math.max(8, fly.radius * 0.5));
-    print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? null, place, item.more, this.#from, x, y);
+    print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? null, place, item.more, this.#from, x, y, { day, rare: item.rare });
     this.#images.delete(item.sighting);
   }
 
@@ -398,7 +409,8 @@ export class NotebookRewards {
       lane.block(r.x, r.y, r.width, r.height);
     }
     const right = fly.x < hud.cx;
-    let scale = this.#active ? this.#scale : 1;
+    let scale = this.#active ? this.#scale : item.kind === "print" && item.rare ? RARE_SCALE : 1;
+    if (scale === RARE_SCALE && !lane.place(w * scale, h * scale, right, false)) scale = 1;
     if (scale === 1 && !lane.place(w, h, right, false)) scale = SHORT_SCALE;
     if (scale === SHORT_SCALE && !lane.place(w * scale, h * scale, right, false)) {
       if (!frame.coarse) return false;
