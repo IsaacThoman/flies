@@ -23,13 +23,16 @@ another (the Apple TV's keyboard, a browser's keys, a phone's keyboard).
 Back keeps the name shown. Named before the brain is awake (in a browser on
 a slow connection), the world waits, calm, with the download pill; any press
 goes into Play to look round. Once the brain runs, Play begins, and a moment
-later the Ring opens by itself on sugar, with the button that takes it shown
-beside it (the remote's click, Enter, A, a finger or a mouse). That one
-press drops the sugar at the fly's mouth. Whenever its brain makes it eat,
-its first notebook entry is that meal, shown before any other sighting
-since the launch, and then the way Home glows once: the Home button for a
-pointer, or Back's glyph where it would be. The next time Home opens, the
-Notebook's tile glows once. Taking anything else from the Ring, or closing
+later the Ring opens by itself on sugar, beside the fly (below it on a tall
+screen), with the button that takes it shown over the sugar (the remote's
+clickpad lit, Enter, A, a tap, or a mouse's button lit). That one press drops
+the sugar at the fly's mouth, and the camera eases round to the fly's face.
+Whenever its brain makes it eat, its first notebook entry is that meal,
+shown before any other sighting since the launch; then the way Home is shown
+once: the Home button glows for a pointer, or a small card at the top pairs
+Back's button with Home's icon. The next time Home opens, the Notebook's
+tile glows once. Other prints, and the Ring's own button, wait 15 seconds
+after that. The corner pictures stay away until the arrival is over. Taking anything else from the Ring, or closing
 it, is fine: the hand holds sugar, and its button shows at the hand until
 the fly has food, and again if ten seconds pass without a meal.
 
