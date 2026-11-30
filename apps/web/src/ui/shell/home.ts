@@ -394,7 +394,7 @@ export class HomeScreen extends KitScreen {
       if (dayChanged) this.#dailyHeading.invalidate();
       if (dayChanged || countChanged) this.#previews.get("notebook")?.invalidate();
       if (countChanged || lockChanged || ownerChanged) this.#previews.get("lessons")?.invalidate();
-      this.tile("lessons").semantic = locked ? { name: WORDS.lessonsLocked, value: WORDS.lessonsProgress(notebook.count, LESSONS_SIGHTINGS) } : undefined;
+      this.tile("lessons").semantic = locked ? { name: STRINGS.home.lessons, description: WORDS.lessonsLocked, value: WORDS.lessonsProgress(notebook.count, LESSONS_SIGHTINGS) } : undefined;
       if (opened) this.tile("lessons").glow();
       this.shell.menuChanged?.();
     }

@@ -26,7 +26,7 @@ export const STRINGS = {
     fresh: "New",
     play: "Play",
     backToFly: "Back to your fly",
-    lessonsLocked: "Lessons, locked",
+    lessonsLocked: "Locked",
     lessonsProgress: (seen: number, required: number) => `${seen} of ${required} sightings`,
     count: (seen: number) => `${seen} sightings`,
   },

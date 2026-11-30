@@ -153,6 +153,10 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     const tick = (count?: number) => step((dt) => home.update(dt), count);
     tick();
     assert.deepEqual(home.surface.describe().map(({ id }) => id), [...Object.keys(targets), "play"]);
+    const locked = home.tile("lessons").describe();
+    assert.equal(locked?.name, "Lessons");
+    assert.equal(locked?.description, "Locked");
+    assert.equal(locked?.value, "0 of 29 sightings");
     home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);
     if (id === "settings") {
