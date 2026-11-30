@@ -52,17 +52,15 @@ test("the table soak sits the TV at the fakes' table in the room given, and spli
   assert.throws(() => tableSoakConfig(1, "abcdefghjk", "wss://x/rooms"));
 });
 
-test("--flies sets Settings' Flies before either soak, waits until that many live, and comes back to Play", () => {
+test("--flies sets the roster and waits for it before either soak enters Play", () => {
   for (const config of [soakConfig(10, 3), tableSoakConfig(10, "abcdefghjk", "ws://192.168.1.20:8787/rooms", 3)]) {
-    const waits = config.drive.filter((s) => s[0] === "wait").map((s) => s[1] as Record<string, string>);
-    const at = waits.findIndex((s) => s.focus === "flies");
-    assert.ok(at > 0, "it reaches the Flies row");
-    assert.ok(waits.slice(at).some((s) => s.flies === "3"), "it waits for three flies");
-    const back = waits.findIndex((s, i) => i > at && s.focus === "play");
-    assert.ok(back > at, "back on Play before the soak goes on");
+    const setup = config.drive.findIndex((s) => s[0] === "keepFlies");
+    assert.ok(setup > 0, "the game is running before setup");
+    assert.deepEqual(config.drive[setup], ["keepFlies", 3]);
+    assert.deepEqual(config.drive[setup + 1], ["wait", { flies: "3" }, 180_000]);
+    assert.ok(config.drive.slice(setup + 2).some((s) => s[0] === "wait" && s[1].screen === "play"));
   }
-  // Without --flies the soak leaves the count as it is.
-  assert.ok(soakConfig(10).drive.every((s) => s[0] !== "wait" || (s[1] as Record<string, string>).focus !== "flies"));
+  assert.ok(soakConfig(10).drive.every((s) => s[0] !== "keepFlies"));
   assert.throws(() => soakConfig(10, NATIVE_MOST + 1));
   assert.throws(() => soakConfig(10, 0));
 });
