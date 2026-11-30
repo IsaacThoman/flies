@@ -5,6 +5,7 @@ import type { Frame } from "../../display.ts";
 import type { Entry } from "../../journal/store.ts";
 import { CATALOG } from "../../notebook/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
+import { observationSlots } from "../../notebook/notebook.ts";
 import type { Notebook, PictureRef } from "../../notebook/notebook.ts";
 import { placeInfo } from "../../places/catalog.ts";
 import { STRINGS } from "../strings.ts";
@@ -538,6 +539,7 @@ export class NotebookScreen implements Screen {
     if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
     this.#detail.show(grant ? {
       title: entry.name, icon: entryIcon(entry), stars: grant[4]?.[1],
+      slots: observationSlots(this.#host.notebook.state, entry.id),
       facts: [notebookDate(grant[0]), placeInfo(grant[2]).name, this.#host.notebookFlyName(grant[1])],
     } : {
       title: WORDS.unseen, icon: entryIcon(entry), silhouette: true, note: entry.hint,
