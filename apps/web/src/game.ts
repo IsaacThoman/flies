@@ -3877,7 +3877,7 @@ export class Game implements Shell {
       // Holding food and between uses, it is in hand at once; otherwise it is what the Food slot gives next, and what the player is doing is left alone.
       if (this.#slot === FOOD_SLOT && this.time - this.#usedAt > HAND_OVER_IDLE && this.nav.current === "play" && !this.#building && !this.ring.isOpen) {
         this.#holdKind(this.#kinds.findIndex((k) => k.tool === kind.tool && k.variant === kind.variant));
-      } else this.#slotHeld[FOOD_SLOT] = { tool: kind.tool, variant: kind.variant };
+      } else if (this.#slot !== FOOD_SLOT) this.#slotHeld[FOOD_SLOT] = { tool: kind.tool, variant: kind.variant };
     }
   }
 
