@@ -24,6 +24,7 @@ import { framing, homeTile, pickCameraKind, pickKind, pickSlot, pickWeather } fr
 import { travelToPlace } from "./places.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
+import { SLOTS } from "../src/ui/shell/slots.ts";
 import { settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
 import { watchSwoop } from "./swoop.ts";
 
@@ -269,10 +270,12 @@ try {
   await waitFor(page, "ringOpen=false");
   await press("ArrowUp");
   await waitFor(page, "ringOpen=true,focus=ball");
+  // Directional focus uses the drawn positions. Wait for the bubbles to spread into the Ring.
+  await Promise.all(SLOTS.map(({ id }) => targetOf(page, `kit:slot-${id}`)));
   await press("ArrowUp");
-  await waitFor(page, "ringOpen=true,focus~^(?!ball$).");
+  await waitFor(page, "ringOpen=true,focus=food");
   await press("Enter");
-  await waitFor(page, "ringOpen=false,slot~^(?!ball$).");
+  await waitFor(page, "screen=play,ringOpen=false,slot=food");
   await pickSlot(page, "ball");
   await press("Escape");
   await waitFor(page, "screen=home,stack=home");
