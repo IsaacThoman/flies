@@ -305,8 +305,8 @@ try {
 
   // The real game in a room of eight: a room server here (keeping its rooms, so they outlast its
   // restart), seven fake flies in an unlisted room one of them started at midday in clear weather,
-  // and the game, which joins from Online by typing the room's code into the Code field on tvOS's
-  // keyboard (as a player might, in capitals).
+  // and the game, which opens Visit from Home and joins by typing the room's code into the
+  // Code field on tvOS's keyboard (as a player might, in capitals).
   rooms = await startRooms({ port: 0, dataDir, log: () => {} });
   const port = rooms.port;
   const roomsUrl = `ws://127.0.0.1:${port}/rooms`;
@@ -316,30 +316,30 @@ try {
   for (let k = 0; k < TABLE - 1; k++) fakeFlies.push(await fakeFly(roomsUrl, code, k, fakes, k === 0 ? start : undefined));
   const press = (key: string) => ['press', key, 100];
   const gameDrive = [
-    ['wait', { ready: 'true', brain: 'running', screen: 'title' }, 180_000],
-    // A step at a time, each seen to land: the simulator's software renderer can be slow enough
-    // that the title is already the wallpaper, and that presses close together share a frame.
-    // Left wakes it and does nothing more on the title, whose Up and Down wrap round.
-    press('ArrowLeft'),
-    ['wait', { wallpaper: 'false', focus: 'play' }, 60_000],
-    // Exercise the title's Play action itself; Play/Pause later bypasses menu navigation.
-    press('Enter'),
-    ['wait', { screen: 'play', wallpaper: 'false' }, 60_000],
+    ['wait', { ready: 'true', brain: 'running', screen: 'play', wallpaper: 'false' }, 180_000],
     press('Escape'),
-    ['wait', { screen: 'title', focus: 'play', wallpaper: 'false' }, 60_000],
-    ...['watch', 'settings'].flatMap((focus) => [press('ArrowDown'), ['wait', { focus }, 60_000]]),
-    // Two flies, the second a brain of its own from the host's spawn(), on a thread of its own.
+    ['wait', { screen: 'home', wallpaper: 'false' }, 60_000],
+    press('ArrowUp'),
+    ['wait', { focus: 'fly' }, 60_000],
+    // Add a companion through the book; the native host spawns its brain on a separate thread.
     press('Enter'),
-    ['wait', { screen: 'settings', tab: 'wallpaper', focus: 'page' }, 60_000],
-    ...['wallpaperAfter', 'wallpaperCamera', 'place', 'flies'].flatMap((focus) => [press('ArrowDown'), ['wait', { focus }, 60_000]]),
-    press('ArrowRight'),
-    ['wait', { flies: '2' }, 180_000],
+    ['wait', { screen: 'fly-book', flyBookPage: 'profile' }, 60_000],
+    press('ArrowRight'), // Reveal focus on the current tab.
+    ...['needs', 'today', 'memories', 'companions'].flatMap((flyBookPage) => [press('ArrowRight'), ['wait', { flyBookPage }, 60_000]]),
+    press('ArrowUp'),
+    ['wait', { focus: 'fly-book-add' }, 60_000],
+    press('Enter'),
+    ['wait', { flyBookDialog: 'confirm' }, 60_000],
+    press('Enter'),
+    ['wait', { flies: '2', flyBookDialog: '' }, 180_000],
     ['sleep', 6000],
     ['log', 'two flies'],
+    // Keep the separate room measurement at eight flies including this device's fly.
+    ['keepFlies', 1],
+    ['wait', { flies: '1' }, 60_000],
     press('Escape'),
-    ['wait', { screen: 'title', focus: 'settings' }, 60_000],
-    press('ArrowDown'),
-    ['wait', { focus: 'online' }, 60_000],
+    ['wait', { screen: 'home', focus: 'fly' }, 60_000],
+    ...[['ArrowDown', 'lessons'], ['ArrowRight', 'visit']].flatMap(([key, focus]) => [press(key), ['wait', { focus }, 60_000]]),
     press('Enter'),
     ['wait', { screen: 'online', focus: 'new' }, 60_000],
     press('ArrowDown'),
@@ -370,14 +370,14 @@ try {
   xcrun('simctl', 'io', udid, 'screenshot', room);
   console.log(`Joined the room by its code; its QR code and code: ${room}`);
 
-  // Alone it lived two flies, the other's brain native and running; the room had one seat left, so it brought one.
+  // Alone it lived two flies, the other's brain native and running.
   const two = allStats.find((w) => w.state.flies === '2' && /:running:/.test(w.state.company ?? ''));
   assert.ok(two, `a second fly with a running brain of its own: ${JSON.stringify(allStats.map((w) => w.state.company))}`);
   console.log(`Two flies alone, the second's brain native: ${two.state.company}`);
 
   // Ten seconds in play with the seven others walking round the game's fly: the frame's cost.
   await waitUntil(() => output.some((l) => l.includes('drive: playing in the room')) && there(state()) === TABLE - 1);
-  assert.equal(state().flies, '1', 'one seat left at the table: it brings one of its two flies');
+  assert.equal(state().flies, '1', 'the room measurement starts with one local fly');
   assert.equal((state().mine ?? '').split(';').filter(Boolean).length, 1);
   const player = state().player;
   const from = allStats.length;

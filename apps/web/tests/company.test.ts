@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrainDriver } from "@fly/contracts";
 import { Pantry, createPicnic } from "@fly/world";
-import { COMPANION_RETRIES, Company, companionSpot } from "../src/company.ts";
+import { COMPANION_RETRIES, Company, companionSpot, followedFly } from "../src/company.ts";
 
 test("company grows at companion spots with independent brains sharing a pantry, and retires the last brains first", (t) => {
   const world = createPicnic();
@@ -109,4 +109,23 @@ test("a companion whose new brain runs keeps it", () => {
   for (let t = 0; t < 600; t += 10) assert.equal(company.tend(COMPANION_RETRIES[0] + t), false);
   assert.equal(company.list.length, 1);
   assert.equal(company.list[0].life.brain, brains[1]);
+});
+
+test("changing the followed slot keeps each living fly and retires only the slot put to rest", () => {
+  const world = createPicnic();
+  const pantry = new Pantry(world);
+  const brain = () => ({
+    status: "running" as const, error: null, neurons: 0, connections: 0, eyes: null,
+    regionRates: new Float32Array(), state: null, stateAt: 0, tick() {}, dispose() {},
+  });
+  const company = new Company(world, brain);
+  company.select(0b1110, pantry);
+  const [first, second, third] = company.list;
+  assert.equal(followedFly(company.list, 2, first), second);
+  assert.deepEqual(company.list, [first, second, third], "following does not reorder the room's seats");
+  company.select(0b1010, pantry);
+  assert.equal(followedFly(company.list, 2, second), first);
+  assert.deepEqual(company.list, [first, third], "putting a fly to rest leaves other lives intact");
+  assert.equal(followedFly(company.list, 3, first), third);
+  company.dispose();
 });

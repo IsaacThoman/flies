@@ -16,8 +16,8 @@ world. The fly keeps living behind them.
 
 | Tile | Opens |
 | --- | --- |
-| Your fly | Coming soon |
-| Notebook | [Journal](#journal) |
+| Your fly | [Fly book](#your-flies) |
+| Notebook | [Notebook](#notebook) |
 | Album | [Journal](#journal) |
 | Places | Coming soon. To pick a home place, use Settings → Screensaver → Where it lives. |
 | Lessons | Coming soon |
@@ -33,22 +33,20 @@ Play from any of these screens. Input wakes Watch into Play.
 
 ## Your flies
 
-**Settings → Screensaver → Flies** chooses one to four (up to three on Apple TV), shown as enamel
-dots in the table colours, kept between launches. Each is a whole fly, with
-its own brain, body, senses and eyes, and the same fly from launch to launch,
-as hungry and as sleepy as it left and, alone, where it stood
-([From launch to launch](simulation.md#from-launch-to-launch)); a fly taken
-off by a lower count comes back when the count is raised again; they see and meet one another, eat
-from the same pantry, feel the place's wind and goings-on where they are,
-and the tools and bubbles reach any of them. Movement and activity commands come from their brains; body reflexes and
-procedural posing still apply (`apps/web/src/company.ts`). The camera follows
-the first fly unless you choose another. The pointer drifts back to it, and the eyes' picture,
-nervous system, stats, X-ray and day's tally are its. Tap a companion's dot in the badge
-and the camera follows that fly, and the badge shows its activity and needs;
-tap your fly's own dot to come back. At home with several,
-the first wears yellow enamel and the others the next colours.
-At a table the device gets as many flies as there is room for. An older
-Apple TV host that can run only one brain shows no Flies row.
+Choose **Your fly** on Home or tap the followed fly's badge in Play to open
+its book for its portrait, name and profile. Tap a companion's dot in the
+badge to follow that fly.
+**Needs** shows hunger, thirst, crop fullness and sleep pressure from its
+body, along with how long it has been awake or asleep. **Today** counts what
+it has done since midnight. **Memories** shows wiring changes for smells
+that reached its antennae. A line joins smells whose readings share wiring.
+
+In **Companions**, add, name, follow or let a fly rest. Up to four flies live
+here together, or three on Apple TV. Each keeps its own record, even while
+resting off the table. The camera, pointer, eyes, nervous system, stats and
+journal follow the fly you choose. All living flies see and meet each other,
+share a pantry and feel the world and the tools where they are. At an online
+table the room seats as many as it has room for.
 
 ## Play
 
@@ -374,11 +372,14 @@ or a bar it shows changes, at most four times a second.
 
 ## Notebook
 
-The notebook records the first time one of your flies does or encounters
-something, from taking a bite to landing on a high perch. Each entry records
+Choose **Notebook** on Home to open the book. It records the first time one
+of your flies does or encounters something, from taking a bite to landing
+on a high perch. Each entry records
 when it happened, which fly witnessed it and where. Each sighting comes from
 what actually happened in the fly's life or surroundings. A well-framed
-journal picture can become part of the entry.
+journal picture can become part of the entry. Browse chapters to find
+unseen, seen and photographed entries, and open a sighting to see its
+details or view its picture in the Album.
 Meal entries require a sweet bite attributable to one fly. Shared tables
 with confirmed food receipts account for bites across the whole device.
 
@@ -388,7 +389,7 @@ start watching. Rare sightings are optional for unlocks.
 
 ## Journal
 
-Open **Notebook** or **Album** on Home to see the **Journal**
+Open **Album** on Home or inside the Notebook to see the **Journal**
 (`apps/web/src/ui/screens/journal.ts`). It shows the fly's pictures,
 newest first, each with its date and, for a first, an icon and a word or two
 where an icon can't say it (the food, the place, what it walked onto). The
@@ -442,14 +443,15 @@ pointer, tap a tab or row control. Drag or scroll to see more rows.
 
 | Group | Rows |
 | --- | --- |
-| Screensaver | Starts after, Camera, Places tour, Real weather, Activity, Where it lives, Flies |
+| Screensaver | Starts after, Camera, Places tour, Real weather, Activity, Where it lives |
 | Display | Fly's eyes, Nervous system, Stats, Stats content, Corner size, Corner opacity, X-ray, Pixels, Vision detail, Frame stats |
 | Controls | Hints, Rumble |
-| About | About Flies |
+| About | About Flies, iCloud and transfer |
 
 Real weather appears where the host supplies outside weather. Places tour
-and Where it lives appear when there is more than one place. Flies appears
-on hosts that can run more than one brain. About Flies opens the app's credits and acknowledgements.
+and Where it lives appear when there is more than one place. About Flies
+opens the app's credits and acknowledgements. iCloud and transfer opens
+the sync and transfer controls where available.
 
 <!-- docs-check: base apps/web/src -->
 

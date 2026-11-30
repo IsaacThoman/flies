@@ -75,15 +75,14 @@ oscillators, the clock's push toward sleep, sleep pressure and how deeply it sle
 
 Each fly this device lives is one fly from launch to launch
 (`apps/web/src/fly-record.ts`). Its record, kept on the device under
-`flies.fly.0` to `flies.fly.3` by its place in line (0 the followed fly), says
-who it is (a random id, and when it first arrived) and what its body was when
+`flies.fly.0` to `flies.fly.3` by its stable roster slot, says
+who it is (a random id, its name, and when it first arrived) and what its body was when
 it was last seen: its hunger, how full its crop, its thirst, its sleep pressure and the
 pace that pressure was built at, and where it stood (the place, and the spot
 there). It is saved every 30 s while the game runs, as the page is hidden or
-left, and as a fly goes. Fewer flies in Settings, or a companion whose brain
-wouldn't run, leaves its record as it was: with more flies again, it comes
-back, not a new fly. A companion keeps the place in line it came in at however
-the others come and go.
+left, and as a fly goes. The record also keeps which smells reached the
+fly's antennae. Letting a fly rest leaves its record in its slot, ready
+for it to come back.
 
 Coming back, the body lives out the time away by its own sums, with no brain
 run: what it did while nobody watched is a stand-in. Its crop empties and its
@@ -482,11 +481,12 @@ six against one in two at 60 Hz.
 The ball is dark in green and blue because a dark shape growing is what the
 eyes' looming pathway answers best, as a fly's does: a light disc looming on a
 dim ground takes the fly off too, but only through LC4, a limitation of the
-model (`packages/brain/README.md`, Seeing). It dives in low from the fly's front-right (higher
-over anything standing in its way, and round what it can't come in over, such
-as a window), where the connectome's looming pathway is strongest and where the
-fly is seen against the bright table, stops just short, hangs a moment and
-veers away on a side that is clear. It casts a shadow. With
+model (`packages/brain/README.md`, Seeing). It dives in low from ahead and
+toward the eye with the stronger looming response. That is the traced fly's
+right eye or the mirrored fly's left eye. The fly sees the ball against the
+bright table. The ball comes in higher over obstacles or goes round them,
+stops just short, hangs a moment and veers away on a side that is clear. It
+casts a shadow. With
 all that, measured in the game in a browser with the eyes on, two runs of 8
 throws at each time of day: the fly takes off from 11 of 16 at midday, 12 at
 golden hour, 11 at dusk and 9 at night; before the light adaptation, one run,

@@ -23,9 +23,9 @@ stops it on background transitions or critical heat, decides when the screen may
 nothing of the game. Normal host policy follows the canvas state; optional reports also inspect
 the game's internals and can apply settings.
 
-Settings → Screensaver → Flies chooses one to four,
+Fly book → Companions keeps one to four,
 kept between launches. Each has its own body, senses, eyes and brain worker;
-the camera and readouts follow the first. Workers load the brain's files from the bundle
+the camera and readouts follow the one the player chooses. Workers load the brain's files from the bundle
 one after another (`InTurn`, `apps/web/src/brain/create.ts`). The previously reported
 memory per WebAssembly worker is about 95 MB; its capture date, machine and source revision
 are unknown here. Eye refreshes are scheduled one fly per frame, subject to cadence and pending

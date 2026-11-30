@@ -119,12 +119,12 @@ export const DIALS = {
 } as const satisfies Record<string, { tool: ToolId; dial: Dial }>;
 export type DialId = keyof typeof DIALS;
 
-/** Where the ball comes from, radians round from straight ahead toward the fly's right. */
+/** Where the ball comes from, radians round from straight ahead toward the fly's stronger eye. */
 export const SWOOP_BEARING = 0.9;
 /**
  * When the ball can't come in over what stands in its way, or get away past
- * it (a window, a wall), it comes from further round the fly's right instead,
- * as far as behind it, then from round its left: these turns (radians) from
+ * it (a window, a wall), it comes from further round that side instead,
+ * as far as behind it, then from the other side: these turns (radians) from
  * SWOOP_BEARING, in order, until both are clear.
  */
 export const SWOOP_TURNS = [0, 0.4, 0.8, 1.2, 1.6, 2, 2.4, 2.8, -0.4, -0.8, -1.2, -1.6, -2, -2.4];
@@ -174,6 +174,8 @@ export type HandsInput = {
   holding: boolean;
   /** Where the camera is, for the direction a puff blows. */
   eye: Vec3;
+  /** A mirrored fly sees a stronger loom on its left. */
+  mirrored?: boolean;
 };
 
 const v3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
@@ -410,7 +412,7 @@ export class Hands {
           if (pantry.clearDropped()) this.falling.length = 0;
         } else this.#drop(id as FoodKind);
       }
-      else if (tool === "swoop") this.#swoop(fly.yaw);
+      else if (tool === "swoop") this.#swoop(fly.yaw, !!input.mirrored);
     }
 
     // Falling food lands and becomes food.
@@ -508,31 +510,33 @@ export class Hands {
     this.events.dropped = kind;
   }
 
-  #swoop(yaw: number) {
+  #swoop(yaw: number, mirrored: boolean) {
     const ball = this.ball;
     if (ball.active) {
       this.events.blocked = true;
       return;
     }
-    // In low from ahead of the fly and to its right, diving at the spot until just short
+    // In low from ahead of the fly and to its stronger eye, diving at the spot until just short
     // of it, then away up past it. Low, it is seen against the bright table and horizon
-    // (a fly's eyes answer darkening); the fly's looming pathway is strongest on its right
-    // (packages/brain/README.md, The eyes); and a fly sees little behind it.
+    // (a fly's eyes answer darkening); the traced fly's looming pathway is strongest on its
+    // right (packages/brain/README.md, Seeing), and mirroring exchanges the eyes.
+    const side = mirrored ? -1 : 1;
+    const bearing = yaw - side * SWOOP_BEARING;
     const clear = SWOOP_TURNS.some((turn) => {
-      const a = yaw - SWOOP_BEARING - turn;
-      return this.#dive(a) && this.#away(a);
+      const a = bearing - side * turn;
+      return this.#dive(a) && this.#away(a, side);
     });
     // Nowhere clear all the way (the fly among fruit by a window): the first way whose far reaches are clear, grazing only what is right by the fly; failing that, the usual way.
     if (!clear) {
       const open = SWOOP_TURNS.some((turn) => {
-        const a = yaw - SWOOP_BEARING - turn;
+        const a = bearing - side * turn;
         this.#dive(a);
-        this.#away(a);
+        this.#away(a, side);
         return this.#farClear(ball.from, ball.via) && this.#farClear(ball.to, ball.via);
       });
       if (!open) {
-        this.#dive(yaw - SWOOP_BEARING);
-        this.#away(yaw - SWOOP_BEARING);
+        this.#dive(bearing);
+        this.#away(bearing, side);
       }
     }
     ball.t = 0;
@@ -565,12 +569,12 @@ export class Hands {
   }
 
   /** Sets the ball's getaway from the end of a dive that came in along this heading: away up and over to the side it came from; or the other side, or back the way it came, if that is clear. Whether one was. */
-  #away(a: number): boolean {
+  #away(a: number, preferredSide: number): boolean {
     const ball = this.ball;
     const p = this.pointer;
     const ux = Math.sin(a);
     const uz = Math.cos(a);
-    for (const side of [1, -1, 0]) {
+    for (const side of [preferredSide, -preferredSide, 0]) {
       ball.to.x = p.x + ux * 200 + uz * 160 * side;
       ball.to.y = p.y + 400;
       ball.to.z = p.z + uz * 200 - ux * 160 * side;

@@ -6,20 +6,20 @@
 // away. All cards and springs: nothing here is drawn again unless the kind in
 // hand changes its name.
 
-import { Carousel, Glass, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, Target, Toast, Widget } from "@fly/ui";
-import type { CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
+import { Carousel, Glass, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
+import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
 import type { HudLayout } from "../layout.ts";
 
-/** What the badge shows: the followed fly and the others this device lives. */
+/** What the badge shows: the followed fly (its enamel, its name, what it does, its notable needs) and the others this device lives. */
 export type BadgeState = {
   colour: string;
+  name: string;
   activity: Activity;
   needs: readonly IconId[];
-  /** The companions' enamel colours, and which of all the flies (0 the first) the camera follows. */
+  /** The other flies' enamel colours, in line. */
   companions: readonly string[];
-  watched: number;
 };
 
 const ACTIVITY_ICONS: Readonly<Record<Activity, IconId>> = {
@@ -37,7 +37,6 @@ const ACTIVITY_ICONS: Readonly<Record<Activity, IconId>> = {
   waiting: "act-waiting",
 };
 
-const BADGE_H = 48;
 const DOT = 22;
 const ICON = 32;
 const NEED = 26;
@@ -45,6 +44,8 @@ const MATE = 14;
 /** Most needs shown at once: hunger, thirst, sleep. */
 const NEEDS = 3;
 const MATES = 3;
+/** The widest a name gets on the badge (design units); a longer one ends in an ellipsis. */
+const NAME_MOST = 150;
 /** Seconds the kind's name shows under what's in hand after it changes. */
 const NAME_FOR = 1.4;
 
@@ -53,22 +54,28 @@ const rgb = (hex: string): [number, number, number] => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
-/** The fly badge: an enamel dot, an activity icon, the notable needs and the companions' dots, on one pill of glass that grows to hold them. */
+/**
+ * The fly badge: an enamel dot, its name, an activity icon, the notable needs
+ * and the other flies' dots, on one pill of glass that grows to hold them. A
+ * press on it opens the fly's book; on another fly's dot, follows that fly.
+ */
 class Badge extends Widget {
   readonly glass = new Glass();
   readonly #dot = new Scrim(1, 1, 1, 1);
-  readonly #ring = new Scrim(1, 1, 1, 0.9);
+  readonly #name: Card;
+  readonly #own = new Target();
   readonly #activity: Sprite;
   readonly #needs: Sprite[] = [];
   readonly #mates: Scrim[] = [];
   readonly #mateHits: Target[] = [];
   #width = 0;
+  #nameWidth = 0;
+  #text = "";
   #colour = "";
   #activityShown: Activity | "" = "";
   #needCount = 0;
   #mateCount = 0;
-  #watched = 0;
-  /** Asked to follow one of the flies (0 the first). */
+  /** Pressed: 0 on the followed fly's part of it, 1 to 3 on another fly's dot. */
   onFollow: ((index: number) => void) | null = null;
 
   constructor(surface: Surface, parent: Quad | null) {
@@ -76,8 +83,12 @@ class Badge extends Widget {
     const layer = this.layer;
     this.glass.shadow = 0.7;
     layer.add(this.glass, this.root);
-    layer.add(this.#ring, this.root);
     layer.add(this.#dot, this.root);
+    this.#name = this.card("name", 1, 1, (g, w, h) => write(g, this.#text, 0, h / 2 + 1, { size: TYPE.label, width: w }));
+    this.#name.hittable = false;
+    // Its own part, the dot to the needs, opens its book; added before the other flies' dots, so theirs are over it.
+    this.#own.owner = surface.owner;
+    layer.add(this.#own, this.root).is(KIT_HIT, 0, 0, this.id);
     this.#activity = layer.sprite(this.kit.icon("act-resting"), this.root);
     for (let i = 0; i < NEEDS; i++) {
       const s = layer.sprite(this.kit.icon("need-hungry"), this.root);
@@ -95,11 +106,6 @@ class Badge extends Widget {
       hit.visible = false;
       this.#mateHits.push(hit);
     }
-    // The followed fly's own dot takes a press too, to come back to it.
-    const own = new Target();
-    own.owner = surface.owner;
-    layer.add(own, this.root).is(KIT_HIT, 0, 0, this.id);
-    own.place(SPACE.sm, (BADGE_H - DOT) / 2 - 4, DOT + 8, DOT + 8);
     this.glass.motion();
   }
 
@@ -108,6 +114,12 @@ class Badge extends Widget {
     if (state.colour !== this.#colour) {
       this.#colour = state.colour;
       this.#dot.tint(...rgb(state.colour));
+    }
+    if (state.name !== this.#text) {
+      this.#text = state.name;
+      this.#nameWidth = state.name ? Math.min(NAME_MOST, Math.ceil(measure(this.kit.g, state.name, TYPE.label))) : 0;
+      this.#name.invalidate();
+      relayout = true;
     }
     if (state.activity !== this.#activityShown) {
       this.#activityShown = state.activity;
@@ -138,9 +150,8 @@ class Badge extends Widget {
       this.#mateHits[i].visible = on;
       if (on) this.#mates[i].tint(...rgb(state.companions[i]));
     }
-    if (mates !== this.#mateCount || state.watched !== this.#watched) {
+    if (mates !== this.#mateCount) {
       this.#mateCount = mates;
-      this.#watched = state.watched;
       relayout = true;
     }
     if (relayout) this.layout(this.root.w, this.root.h);
@@ -159,11 +170,15 @@ class Badge extends Widget {
   protected layout(_w: number, h: number) {
     let x = SPACE.md;
     const cy = h / 2;
-    this.#ring.place(x - 3, cy - DOT / 2 - 3, DOT + 6, DOT + 6);
-    this.#ring.radius = DOT / 2 + 3;
     this.#dot.place(x, cy - DOT / 2, DOT, DOT);
     this.#dot.radius = DOT / 2;
     x += DOT + SPACE.sm;
+    if (this.#nameWidth > 0) {
+      this.resize(this.#name, this.#nameWidth, h);
+      this.#name.place(x, 0, this.#nameWidth, h);
+      x += this.#nameWidth + SPACE.sm;
+    }
+    this.#name.visible = this.#nameWidth > 0;
     this.#activity.place(x, cy - ICON / 2, ICON, ICON);
     x += ICON;
     for (let i = 0; i < this.#needCount; i++) {
@@ -171,13 +186,11 @@ class Badge extends Widget {
       this.#needs[i].place(x, cy - NEED / 2, NEED, NEED);
       x += NEED;
     }
+    this.#own.place(0, 0, x + SPACE.sm, h);
     if (this.#mateCount > 0) x += SPACE.md;
     for (let i = 0; i < this.#mateCount; i++) {
-      const watched = this.#watched === i + 1;
-      const d = watched ? MATE + 4 : MATE;
-      this.#mates[i].place(x, cy - d / 2, d, d);
-      this.#mates[i].radius = d / 2;
-      this.#mates[i].opacity = watched ? 1 : 0.8;
+      this.#mates[i].place(x, cy - MATE / 2, MATE, MATE);
+      this.#mates[i].radius = MATE / 2;
       this.#mateHits[i].place(x - 6, 0, MATE + 12, h);
       x += MATE + SPACE.sm;
     }
@@ -185,8 +198,6 @@ class Badge extends Widget {
     this.#width = x;
     this.glass.place(0, 0, x, h);
     this.glass.radius = h / 2;
-    // The followed fly's dot wears a white ring while another is followed, to say "this one is yours".
-    this.#ring.opacity = this.#watched === 0 ? 0 : 0.9;
   }
 }
 

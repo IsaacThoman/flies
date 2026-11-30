@@ -59,21 +59,14 @@ export async function choosePlace(page: Page, place: Game["settings"]["place"]) 
   await waitFor(page, `screen=play,place=${place},moving=`, 240_000);
 }
 
-/** Choose a count through the settings' remote controls, keeping the persisted request even at a full table. */
+/** Set up the desired room size, including when the table has too few seats. Book actions are exercised in fly-book.e2e.ts. */
 export async function chooseFlies(page: Page, count: number) {
-  await homeTile(page, "settings", "settings");
-  await settingsRow(page, "screensaver", "flies");
-  let chosen = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.settings.flies);
-  while (chosen !== count) {
-    const next = chosen + Math.sign(count - chosen);
-    await page.keyboard.press(next > chosen ? "ArrowRight" : "ArrowLeft");
-    await page.waitForFunction((n) => JSON.parse(localStorage.getItem("flies.settings") ?? "{}").flies === n, next);
-    chosen = next;
-  }
-  await page.keyboard.press("Escape");
-  await waitFor(page, "screen=home");
-  await page.keyboard.press("Escape");
-  await waitFor(page, "screen=play");
+  await page.evaluate((flies) => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    game.settings.flies = flies;
+    game.settings.restingFlies = 0;
+    game.applySettings();
+  }, count);
 }
 
 export const companyOf = (s: Record<string, string>) => (s.company ?? "").split(";").filter(Boolean).map((entry) => {

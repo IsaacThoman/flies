@@ -6,7 +6,7 @@
 // default) and walk round the TV's fly for as long as the soak lasts, while the TV plays, throws
 // the ball among them and watches them as the wallpaper (docs/apple-tv.md, "Eight flies on a TV").
 //
-// --flies N (1 to NATIVE_MOST, the most an Apple TV lives) first sets Settings' Flies, how many
+// --flies N (1 to NATIVE_MOST, the most an Apple TV lives) sets how many
 // flies the TV lives, each with a brain thread of its own; at a table it then brings N and the
 // fakes take the other seats. The count stays set after the soak.
 import { spawnSync } from "node:child_process";
@@ -18,7 +18,7 @@ import { APP_ROOMS } from "../apps/web/src/online/invite.ts";
 import { NATIVE_MOST } from "../apps/web/src/brain/create.ts";
 import type { FakeFly } from "./tables.ts";
 
-type Step = ["wait", Record<string, string>, number?] | ["press", string] | ["sleep", number] | ["log", string];
+type Step = ["wait", Record<string, string>, number?] | ["press", string] | ["sleep", number] | ["log", string] | ["keepFlies", number];
 type OverlayResolution = "legacy" | "720p";
 
 function pageSoakConfig(minutes: number, query: string) {
@@ -81,21 +81,11 @@ function remoteDrive() {
     wait({ screen: "home" });
     play();
   };
-  const lastScreensaverRow = () => {
-    // Real Weather is only present on some hosts. Down stops at Flies either way.
-    press("ArrowDown", 7);
-    wait({ focus: "flies" });
-  };
   const chooseFlies = (flies: number) => {
     if (!Number.isInteger(flies) || flies < 1 || flies > NATIVE_MOST) throw Error(`--flies must be 1 to ${NATIVE_MOST}`);
-    openSettings("screensaver");
-    lastScreensaverRow();
-    press("ArrowLeft", NATIVE_MOST - 1);
-    press("ArrowRight", flies - 1);
-    // Each new fly's brain loads before it is there.
-    wait({ flies: String(flies) }, 180000);
+    drive.push(["keepFlies", flies]);
+    wait({ flies: String(flies) }, 180_000);
     drive.push(["log", `${flies} flies`]);
-    closeSettings();
   };
   const openRing = (from: string) => {
     // Photo uses Up for zoom, and spatial focus reads the bubbles' animated positions.
@@ -129,7 +119,7 @@ function remoteDrive() {
     wait({ screen: "play", wallpaper: "true" });
   };
   return {
-    drive, wait, press, phase, home, play, chooseFlies, openSettings, closeSettings, lastScreensaverRow,
+    drive, wait, press, phase, home, play, chooseFlies, openSettings, closeSettings,
     openRing, pointRing, takeSlot, ballFromFood, feed, watch,
   };
 }
@@ -215,8 +205,8 @@ export function soakConfig(minutes = 30, flies?: number) {
         wait({ focus: "wallpaperPlaces" });
         press("ArrowLeft");
       }
-      d.lastScreensaverRow();
-      press("ArrowUp");
+      // Where it lives is the final row, including on hosts with Real weather.
+      press("ArrowDown", 6);
       wait({ focus: "place" });
       if (index === 0) press("ArrowLeft", PLACES.length - 1);
       else press("ArrowRight");

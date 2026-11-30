@@ -18,7 +18,7 @@ import type { SmellMemoryReading } from "../../smell-memory.ts";
 /** The settings' groups. */
 export type SettingsPage = "screensaver" | "display" | "controls" | "about";
 /** Play, Home (the tiles over the world), what Home opens, and a placeholder for what doesn't exist yet. */
-export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "journal" | "sync" | "soon";
+export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "journal" | "notebook" | "fly-book" | "sync" | "soon";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {
@@ -68,6 +68,7 @@ export interface Shell {
   readonly glyphs: GlyphSet | null;
   /** Opens a screen over the current one. */
   open(screen: ScreenId): void;
+  openFlyBook?(slot?: number): void;
   /** Back one screen (leaving the app at the root). */
   back(): void;
   /** Starts playing, or carries on. */
@@ -80,6 +81,8 @@ export interface Shell {
   readonly journal: Journal | null;
   readonly canSavePictures: boolean;
   savePicture(entry: Entry): Promise<HandedOn>;
+  canAttachPicture?(entry: Entry): boolean;
+  attachPicture?(entry: Entry): Promise<boolean>;
   /** Playing with others online: whether this device can at all, and the room it is at (null alone). */
   readonly canPlayOnline: boolean;
   readonly table: TableNow | null;

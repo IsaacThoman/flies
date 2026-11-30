@@ -32,7 +32,7 @@ type Row = {
   set: (index?: number) => void;
   reload?: () => void;
 };
-type BooleanSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+type BooleanSetting = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
 
 export class SettingsScreen extends KitScreen {
   readonly id = "settings" as const;
@@ -85,7 +85,6 @@ export class SettingsScreen extends KitScreen {
           { value: "lively", label: values.lively }, { value: "natural", label: values.natural },
         ]),
         ...(PLACES.length > 1 ? [this.#choice("place", PLACES.map((place) => ({ value: place.id, label: place.name })))] : []),
-        ...(shell.maxFlies > 1 ? [this.#choice("flies", Array.from({ length: shell.maxFlies }, (_, i) => ({ value: i + 1, label: String(i + 1) })))] : []),
       ],
       display: [
         this.#choice("eyesInset", SHOWN),

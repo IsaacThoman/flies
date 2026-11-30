@@ -129,6 +129,7 @@ export class Atlas {
   draws = 0;
   #make: MakeCanvas;
   #warned = false;
+  #needsPack = false;
   readonly #place = { x: 0, y: 0 };
 
   constructor(make: MakeCanvas, pageWidth = 2048, pageHeight = 1024) {
@@ -184,6 +185,10 @@ export class Atlas {
 
   /** Draws every image marked dirty. Returns how many were. */
   draw(): number {
+    if (this.#needsPack) {
+      this.#needsPack = false;
+      if (this.images.some((image) => image.page < 0)) this.#repack();
+    }
     let n = 0;
     for (const image of this.images) {
       if (!image.dirty || image.page < 0) continue;
@@ -210,6 +215,23 @@ export class Atlas {
     return n;
   }
 
+  #repack() {
+    // A row left by a large sheet can trap shorter cards through several
+    // layouts. Pack taller cards first when a new allocation no longer fits.
+    for (const page of this.pages) {
+      page.packer.clear();
+      page.full = true;
+    }
+    const ordered = [...this.images].sort((a, b) => b.h - a.h || b.w - a.w);
+    for (const image of ordered) this.#allocate(image);
+    this.#needsPack = false;
+    const missing = ordered.find((image) => image.page < 0);
+    if (missing && !this.#warned) {
+      console.warn(`The card atlas is full: "${missing.name}" isn't shown`);
+      this.#warned = true;
+    }
+  }
+
   #allocate(image: AtlasImage) {
     image.dirty = true;
     const pw = Math.ceil(image.w * this.scale) + GUTTER * 2;
@@ -224,8 +246,7 @@ export class Atlas {
     }
     if (page < 0) {
       image.page = -1;
-      if (!this.#warned) console.warn(`The card atlas is full: "${image.name}" (${pw}×${ph} px) isn't shown`);
-      this.#warned = true;
+      this.#needsPack = true;
       return;
     }
     image.page = page;

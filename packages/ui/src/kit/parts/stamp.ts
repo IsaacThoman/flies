@@ -18,7 +18,7 @@ export class StampEmblem extends Widget {
   readonly #card: Card;
   readonly #motif: Sprite;
   readonly #target: Target | null;
-  readonly #sparkle: Sparkle;
+  #sparkle: Sparkle | null = null;
   readonly #fall = new Tween(1);
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #earned: boolean;
@@ -40,7 +40,6 @@ export class StampEmblem extends Widget {
       this.#target.owner = surface.owner;
       this.#target.is(KIT_HIT, 0, 0, id);
     }
-    this.#sparkle = new Sparkle(this.kit, this.root);
   }
 
   override get focusable() {
@@ -58,6 +57,7 @@ export class StampEmblem extends Widget {
   }
 
   land() {
+    this.#sparkle ??= new Sparkle(this.kit, this.root);
     this.#sparkle.clear();
     this.#fall.snap(0).to(1, FALL_TIME, linear);
     this.#squash.snap(1);
@@ -73,7 +73,7 @@ export class StampEmblem extends Widget {
       }
       this.#approach(1);
       this.#squash.snap(0.86).to(1);
-      this.#sparkle.burst(this.root.w / 2, this.root.h / 2, this.#face.w * 0.42);
+      this.#sparkle?.burst(this.root.w / 2, this.root.h / 2, this.#face.w * 0.42);
       dt -= remaining;
     }
     if (!this.#squash.settled) {

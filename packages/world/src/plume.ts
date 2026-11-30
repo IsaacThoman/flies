@@ -27,6 +27,9 @@ export const PLUME = {
 /** Anything that gives off odour: where it is, how big (mm), how much of it is left (1 whole). */
 export type OdorSource = { readonly x: number; readonly y: number; readonly z: number; readonly r: number; readonly amount: number; readonly odor?: Odor };
 
+/** A single source's contribution, before summing it with the others at this antenna. */
+export type OdorEncounter = (odor: Odor, concentration: number) => void;
+
 /** A food gives off less only over its last quarter, as its taste fades (pantry.ts tasteIntensity). */
 const left = (amount: number) => Math.min(1, Math.max(0, amount) * 4);
 
@@ -35,7 +38,7 @@ const left = (amount: number) => Math.min(1, Math.max(0, amount) * 4);
  * of `sources` in air moving at `wind` (mm/s; only across the ground carries
  * it), into `out`. What comes to less than PLUME.floor is none.
  */
-export function smellAt(sources: readonly OdorSource[], wind: Readonly<Vec3>, x: number, y: number, z: number, out: Float64Array): Float64Array {
+export function smellAt(sources: readonly OdorSource[], wind: Readonly<Vec3>, x: number, y: number, z: number, out: Float64Array, encounter?: OdorEncounter): Float64Array {
   const n = ODORANTS.length;
   out.fill(0);
   const speed = Math.hypot(wind.x, wind.z);
@@ -54,6 +57,7 @@ export function smellAt(sources: readonly OdorSource[], wind: Readonly<Vec3>, x:
     const dz = z - s.z;
     const r = Math.sqrt(dx * dx + dy * dy + dz * dz);
     const c = (r <= s.r ? 1 : Math.min(1, (s.r / r) * Math.exp(-fall * (r - (dx * wx + dz * wz))))) * left(s.amount);
+    if (encounter && c >= PLUME.floor) encounter(odor, c);
     for (let k = 0; k < n; k++) out[k] += c * odor[k];
   }
   for (let k = 0; k < n; k++) out[k] = out[k] < PLUME.floor ? 0 : Math.min(1, out[k]);

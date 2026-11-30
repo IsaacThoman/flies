@@ -9,6 +9,7 @@
 //                 ["touch", 0.5, -0.25, true], ["sleep", 500], ["log", "a mark"]]
 //     A wait step takes an optional timeout in ms (default 60000). The drive logs `drive: done`
 //     when it finishes, or `drive: timed out ...` and stops.
+import type { Game } from '../../web/src/game.ts';
 import { Q, native } from './native.ts';
 import { screenCanvas } from './dom.ts';
 import { commands, counters } from './webgl.ts';
@@ -19,6 +20,7 @@ type Step =
   | ['press', string, number?]
   | ['swipe', string]
   | ['touch', number, number, boolean]
+  | ['keepFlies', number]
   | ['sleep', number]
   | ['log', string];
 type Config = { stats?: number; profile?: boolean; drive?: Step[] };
@@ -81,6 +83,17 @@ async function drive(steps: Step[]) {
       case 'touch': native.input('touch', step[1], step[2], step[3]); break;
       case 'sleep': await sleep(step[1]); break;
       case 'log': console.log(`drive: ${step[1]}`); break;
+      case 'keepFlies': {
+        const game = (globalThis as { __fly?: Game }).__fly;
+        if (!game || !Number.isInteger(step[1]) || step[1] < 1 || step[1] > game.maxFlies) {
+          console.warn('drive: invalid roster for this host');
+          return;
+        }
+        game.settings.flies = step[1];
+        game.settings.restingFlies = 0;
+        game.applySettings();
+        break;
+      }
       case 'wait': {
         const [, want, timeout = 60000] = step;
         const start = performance.now();

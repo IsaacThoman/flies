@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { MushroomBody } from "../../../packages/brain/src/learning.ts";
 import { DEFAULT_CONNECTOME_PATH, readConnectomeFile } from "../../../packages/brain/src/node.ts";
-import { smellMemoryMap } from "../src/smell-memory-map.ts";
+import { smellLinks, smellMemoryMap } from "../src/smell-memory-map.ts";
 import { readMemory } from "../src/smell-memory.ts";
 import type { SmellMemoryMap } from "../src/smell-memory.ts";
 
@@ -54,6 +54,32 @@ test("a naive export gives zero for mapped groups and no value for an empty grou
   assert.deepEqual(readMemory(payload(0, []), map), [
     { smell: "banana", kcs: 3, sweet: 0, fright: 0, edges: { sweet: 2, fright: 2 } },
     { smell: "soda", kcs: 1, sweet: 0, fright: null, edges: { sweet: 1, fright: 0 } },
+  ]);
+});
+
+test("memory cards link only encountered smells that share most of a measured group's edges", () => {
+  const linked: SmellMemoryMap = {
+    ...map,
+    smells: [
+      ...map.smells,
+      { smell: "fruit", kcs: 4, sweet: Uint16Array.of(3, 5), fright: Uint16Array.of(2) },
+      { smell: "ketchup", kcs: 2, sweet: Uint16Array.of(2), fright: Uint16Array.of(4, 5) },
+    ],
+  };
+  assert.deepEqual(smellLinks(["banana", "soda"], linked), []);
+  assert.deepEqual(smellLinks(["banana", "soda", "fruit", "ketchup"], linked), [
+    { from: "banana", to: "fruit" },
+    { from: "banana", to: "ketchup" },
+    { from: "soda", to: "fruit" },
+  ]);
+});
+
+test("on the real map, soda stands alone and the fruity, vinegary and fermenting smells move together", () => {
+  assert.deepEqual(smellLinks(["fruit", "banana", "ketchup", "soda", "fly food"]), [
+    { from: "fruit", to: "fly food" },
+    { from: "banana", to: "ketchup" },
+    { from: "banana", to: "fly food" },
+    { from: "ketchup", to: "fly food" },
   ]);
 });
 

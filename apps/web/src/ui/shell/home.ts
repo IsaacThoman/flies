@@ -207,7 +207,11 @@ export class HomeScreen extends KitScreen {
   /** The screen a tile opens: its own, the nearest that exists, or a placeholder. */
   #target(id: HomeTileId): ScreenId {
     switch (id) {
+      case "fly":
+        if (this.shell.openFlyBook) return "fly-book";
+        break;
       case "notebook":
+        return "notebook";
       case "album":
         return "journal";
       case "settings":

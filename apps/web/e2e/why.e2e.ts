@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mouseDrag, openGame, readState, startServer, swipe, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { mouseDrag, openGame, readState, startServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { pickKind, pickSlot } from "./shell.ts";
 
@@ -122,10 +122,17 @@ try {
   before = await at();
   await mouseDrag(page, [0.2, 0.5], [0.8, 0.5]);
   assert.ok((await at()) > before + 0.2, "a drag to the right goes on");
+  // Put the playhead clear of either end so a short capture still has room to scrub.
+  await page.evaluate(() => {
+    const { why } = (globalThis as unknown as { __fly: Game }).__fly;
+    why.scrub(-1);
+    why.scrub(0.5);
+  });
+  await waitForGameTime(page, 0.05);
   before = await at();
   await swipe(page, [0.6, 0], [-0.6, 0]);
-  // This swipe moves it only a few tenths of a second (measured: 0.27 s), however far it travels, so the line is lower.
-  assert.ok((await at()) < before - 0.05, "a swipe to the left goes back");
+  // A busy frame can publish the playhead after the remote events have arrived.
+  await waitWithin(page, `whyAt<${before - 0.05}`, 1);
   const lived = await fly();
   await waitForGameTime(page, 0.5);
   assert.ok((await fly()) > lived + 0.4, "the fly lives on while it is watched");

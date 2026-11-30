@@ -7,7 +7,7 @@ import type { BrainDriver } from "@fly/contracts";
 import { Behavior, Contacts, Crowd, FlyBody, Hunger, SenseTracker, TOUCH_PARTS, Thirst } from "@fly/body";
 import type { Forces, Intent, Looming, Rhythm } from "@fly/body";
 import { Pantry } from "@fly/world";
-import type { Food, Place, Vec3, World } from "@fly/world";
+import type { Food, OdorEncounter, Place, Vec3, World } from "@fly/world";
 import { handed, unmirrored } from "./brain/mirror.ts";
 
 /** What the fly is doing, in a word, for the screen and for tests. */
@@ -59,6 +59,8 @@ export class Life {
    * for scripts that compare the two (scripts/foods.ts --no-smell).
    */
   smells = true;
+  /** A readout of what reached either antenna, kept apart from the brain's input. */
+  onOdor?: OdorEncounter;
   /** The eyes' picture for this frame, when the brain has eyes and they're open. Set by the eyes before `step`. */
   light: { left: Float32Array; right: Float32Array } | null = null;
   /** The wing it sings with: 1 its left, -1 its right, toward the nearest other fly where there is one. */
@@ -203,7 +205,7 @@ export class Life {
       eyesOpen,
       proboscis: this.#proboscis,
       bodies: this.crowd,
-    });
+    }, this.smells ? this.onOdor : undefined);
     const sent = this.#sent;
     sent.loomLeft = felt.loomLeft;
     sent.loomRight = felt.loomRight;
@@ -314,4 +316,16 @@ export class Life {
     if (Math.abs(body.turnRate) > 0.3) return "turning";
     return "resting";
   }
+}
+
+/** Body levels already use the gauges' 0–1 scale, including the unweighted sleep pressure. */
+export function flyNeeds(life: Life) {
+  return {
+    hunger: life.hunger.level,
+    thirst: life.thirst.level,
+    fullness: life.hunger.fullness,
+    pressure: life.rhythm?.pressure ?? null,
+    asleep: life.rhythm?.asleep ?? null,
+    sleepStateSeconds: life.rhythm?.stateSeconds ?? 0,
+  };
 }

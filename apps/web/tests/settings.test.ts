@@ -35,7 +35,7 @@ const NOW = Date.UTC(2026, 10, 16, 20);
 
 test("settings come back as they were saved", () => {
   const store = memory();
-  const settings: Settings = { flies: 3, pixels: "chunkier", wallpaperAfter: 300, wallpaperCamera: "whole", pace: "natural", eyes: "high", eyesInset: "always", nerves: "off", xray: "always", statsPanel: "wallpaper", statsKind: "day", overlaySize: "large", overlayOpacity: "faint", hints: false, rumble: false, stats: true, realWeather: false, place: "lab", wallpaperPlaces: "turns", visit: 3 };
+  const settings: Settings = { flies: 3, restingFlies: 1, followedFly: 2, pixels: "chunkier", wallpaperAfter: 300, wallpaperCamera: "whole", pace: "natural", eyes: "high", eyesInset: "always", nerves: "off", xray: "always", statsPanel: "wallpaper", statsKind: "day", overlaySize: "large", overlayOpacity: "faint", hints: false, rumble: false, stats: true, realWeather: false, place: "lab", wallpaperPlaces: "turns", visit: 3 };
   saveSettings(settings, store);
   assert.deepEqual(loadSettings(store), settings);
 });
@@ -128,6 +128,8 @@ test("a broken save, or none, is the defaults; nothing throws", () => {
 test("each setting keeps only a value the game can use", () => {
   const bad: Record<keyof Settings, unknown[]> = {
     flies: [0, 5, 1.5, "2", null],
+    restingFlies: [-1, 16, 0.5, "2", null],
+    followedFly: [-1, 4, 0.5, "2", null],
     rumble: [0, 1, "off", null],
     pixels: ["huge", "toString", "__proto__", 2],
     wallpaperAfter: [-30, "60"],
@@ -314,7 +316,7 @@ test("Settings divides the saved choices across Screensaver, Display and Control
       assert.notEqual(screen.accessItems()[0].value, index);
     }
     assert.deepEqual(ids.sort(), Object.keys(DEFAULT_SETTINGS)
-      .filter((key) => key !== "visit" && (weatherOutside || key !== "realWeather")).sort());
+      .filter((key) => !["visit", "flies", "restingFlies", "followedFly"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
     press(screen, "back");
     assert.deepEqual(shell.asked, ["open about", "back"]);
   }
@@ -374,23 +376,13 @@ test("Settings reloads outside changes, and remote steps apply Activity, pixels 
   assert.deepEqual(shell.asked, ["apply", "apply", "apply", "apply"]);
 });
 
-test("Flies is offered only where several brains can run, up to the device limit", () => {
+test("the roster is managed outside Settings even on hosts with several brains", () => {
   for (const maxFlies of [1, 2, 3, 4]) {
     const shell = fakeShell();
     shell.maxFlies = maxFlies;
     const screen = settingsScreen(shell);
     const row = screen.accessItems().find(({ id }) => id === "flies");
-    if (maxFlies === 1) {
-      assert.equal(row, undefined);
-      continue;
-    }
-    assert.deepEqual(row?.options, Array.from({ length: maxFlies }, (_, i) => String(i + 1)));
-    screen.focusItem("flies");
-    for (let n = 2; n <= maxFlies; n++) {
-      press(screen, "right");
-      assert.equal(shell.settings.flies, n);
-    }
-    assert.deepEqual(shell.asked, Array(maxFlies - 1).fill("apply"));
+    assert.equal(row, undefined);
   }
 });
 

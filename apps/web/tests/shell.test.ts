@@ -96,7 +96,7 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
     { id: "sugar", icon: "food-sugar", label: "Sugar" },
     { id: "honey", icon: "food-honey", label: "Honey" },
   ] as const;
-  const state: BadgeState = { colour: "#ffbb00", activity: "walking", needs: [], companions: [], watched: 0 };
+  const state: BadgeState = { colour: "#ffbb00", activity: "walking", needs: [], companions: [], name: "Clover" };
   const tick = (count?: number) => step((dt) => hud.update(dt, state), count);
   const name = layer.quads.find((q) => q instanceof Card && q.image.name === "play:in-hand:name");
   assert.ok(name instanceof Card);
@@ -123,7 +123,6 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
   const firstWidth = hud.badge.width;
   state.needs = ["need-hungry"];
   state.companions = ["#333333", "#335577"];
-  state.watched = 1;
   hud.pointing(false);
   tick(120);
   assert.ok(name.culled || name.wOpacity < 0.05);
@@ -136,18 +135,17 @@ test("Play HUD holds a kind, shows its name on change, and routes badge presses"
   for (const q of hits) tap("play", q.wx + q.w / 2, q.wy + q.h / 2, (p) => hud.surface.point(p));
   assert.deepEqual(follow.sort(), [0, 1, 2]);
   state.needs = state.companions = [];
-  state.watched = 0;
   tick();
   assert.equal(hud.badge.width, firstWidth);
   assert.ok(layer.quads.every((q) => !(q instanceof Sprite) || q.image !== kit.icon("need-hungry") || q.culled));
 });
 
 test("Home tiles grow before opening their screen, shrink on return, and Watch acts immediately", () => {
-  const targets = { fly: "soon", notebook: "journal", album: "journal", places: "soon", lessons: "soon", visit: "online", watch: "watch", settings: "settings" } as const;
+  const targets = { fly: "fly-book", notebook: "notebook", album: "journal", places: "soon", lessons: "soon", visit: "online", watch: "watch", settings: "settings" } as const;
   for (const [id, target] of [...Object.entries(targets), ["visit", "soon"]] as [HomeTileId, string][]) {
     const { kit, layer, step, tap } = kitRig();
     const calls: string[] = [];
-    const shell = { canPlayOnline: id !== "visit" || target === "online", open: (id: string) => calls.push(id), watch: () => calls.push("watch"), back: () => calls.push("back") } as unknown as Shell;
+    const shell = { openFlyBook() {}, canPlayOnline: id !== "visit" || target === "online", open: (id: string) => calls.push(id), watch: () => calls.push("watch"), back: () => calls.push("back") } as unknown as Shell;
     const home = new HomeScreen(shell, kit, new SoonScreen(shell, kit));
     home.layout(TV_FRAME);
     const glass = layer.quads.find((q) => q instanceof Glass && q.parent === home.surface.root);

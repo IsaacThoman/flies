@@ -154,9 +154,13 @@ shell as a player would: the Ring for tools, Left and Right for kinds, Home's
 tiles for Settings and Watch. The solo sequence exercises feeding, ball throws,
 Vision detail at Low and High (Settings → Display), and each place (Settings →
 Screensaver → Where it lives) in every weather and light for five seconds. It
-expects the Sky's time of day to start on Now, and leaves it there. It then splits `--minutes` between midday and night
-screensavers. A historical 30-minute soak took about 55 minutes. The
-`--flies N` sequence sets the fly count before the soak.
+expects the Sky's time of day to start on Now, and leaves it there. It then
+splits `--minutes` between midday and night screensavers. It restores Low
+vision detail and leaves the last place set as home. A historical 30-minute
+soak took about 55 minutes. The
+`--flies N` option sets the roster and waits for that many flies before
+the soak. At a table the fakes take the other seats. The count stays set
+afterward.
 
 For final measurements, leave `profile`, `gpuTiming` and `glDebug` off and
 keep the console detached. Pull the log while it runs or after
@@ -284,7 +288,10 @@ a touch moved). Whether a finger is down comes from UIKit's touches; the dpad re
 app reads no buttons from GameController, so no press is reported twice. A click is a finger on
 the surface too, so `remotetouch` events come with it.
 
-Back from Play opens Home. Back on Home leaves the app, as tvOS requires. The game sets
+Back from Play opens Home. Choose Your fly for its book, Notebook for
+sightings, or Album for pictures. When pointing in Play, tapping the followed
+fly's badge also opens its book and tapping a companion's dot follows that
+fly. Back on Home leaves the app, as tvOS requires. The game sets
 `window.__flyAtRoot` (`AT_ROOT_PROPERTY`) to say whether it is at its root; the runtime forwards changes in its boolean value to native code, and the main thread
 reads it the moment a Back press begins.
 When it is true the game never sees that press: tvOS takes it and goes to the home screen.
@@ -325,12 +332,13 @@ implemented in `src/BrainBridge.mm` over `packages/brain-native/include/fly_brai
 A historical simulator observation of the real brain (`packages/brain-native` as of 15 November 2026) loads in about 150 ms
 and keeps up with real time at 60 submits a second, on an M5 Pro. This is not a direct Apple TV brain-throughput measurement; hardware game observations are below.
 
-Settings → Screensaver → Flies chooses one to three here (`NATIVE_MOST`,
-`apps/web/src/brain/create.ts`; four in a browser) and saved with the
-other settings. A count saved as more than that lives, and shows, as three. An older host
-without `spawn()` runs one fly and shows no Flies row. Each extra
+Home → Your fly → Companions keeps one to three here (`NATIVE_MOST` in
+`apps/web/src/brain/create.ts`; four in a browser). The roster is saved
+with the other settings. A count saved as more than three shows and runs
+three on the TV. An older host
+without `spawn()` runs one fly. Each extra
 fly has its own body, senses and eyes (`apps/web/src/company.ts`); the camera, pointer and
-readouts follow the first. The eyes take turns, at most one fly's refresh a frame, whichever
+readouts follow the one the player chooses. The eyes take turns, at most one fly's refresh a frame, whichever
 is most overdue; four at 60 fps each get about 15 Hz rather than 20. While a ball comes the
 followed fly takes priority at up to 60 Hz and the others usually wait, so a frame never refreshes two. A companion fly
 whose brain thread fails is given a new one twice (after 5 s, then 30 s) and is then taken off.

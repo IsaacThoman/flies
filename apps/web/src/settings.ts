@@ -73,8 +73,12 @@ export type Settings = {
   place: PlaceId;
   /** In the screensaver, whether it stays home or is carried to each place in turn (back home when play begins). */
   wallpaperPlaces: "home" | "turns";
-  /** How many flies this device lives, each with a brain of its own: the first is the one the player follows. */
+  /** How many flies this device lives, each with a brain of its own: the fly’s book changes the roster. */
   flies: number;
+  /** Stable slots that the player has put to rest. */
+  restingFlies?: number;
+  /** The fly’s slot in this device’s roster. */
+  followedFly?: number;
   /** The series of rooms open to everyone the player has taken the fly to visit (docs/online.md), until it goes home; -1 at home. */
   visit: number;
 };
@@ -99,6 +103,8 @@ export const DEFAULT_SETTINGS: Settings = {
   place: "picnic",
   wallpaperPlaces: "home",
   flies: 1,
+  restingFlies: 0,
+  followedFly: 0,
   visit: -1,
 };
 
@@ -121,6 +127,8 @@ const VALID: { readonly [K in keyof Settings]?: (value: Settings[K]) => boolean 
   place: isPlaceId,
   wallpaperPlaces: (v) => v === "home" || v === "turns",
   flies: (v) => Number.isInteger(v) && v >= 1 && v <= MAX_OWN,
+  restingFlies: (v) => v !== undefined && Number.isInteger(v) && v >= 0 && v < (1 << MAX_OWN),
+  followedFly: (v) => v !== undefined && Number.isInteger(v) && v >= 0 && v < MAX_OWN,
   visit: (v) => Number.isInteger(v) && v >= -1 && v < EVERYONE_SERIES,
 };
 
@@ -306,10 +314,10 @@ const DAY_KEY = "flies.day";
 export const freshDay = (date: string): Day => ({ date, walked: 0, meals: 0, takeOffs: 0, flown: 0, groomed: 0 });
 
 /** Today's tally as saved, or a fresh one if the save is of another day; a count that isn't one starts again from nothing. */
-export function loadDay(date: string, store: Storage | null = storage()): Day {
+export function loadDay(date: string, store: Storage | null = storage(), slot = 0, id?: string): Day {
   const day = freshDay(date);
-  const saved = read(store, DAY_KEY);
-  if (!saved || saved.date !== date) return day;
+  const saved = read(store, slot ? DAY_KEY + "." + slot : DAY_KEY);
+  if (!saved || saved.date !== date || (id && saved.id && saved.id !== id)) return day;
   for (const key of DAY_COUNTS) {
     const value = saved[key];
     if (typeof value === "number" && Number.isFinite(value) && value >= 0) day[key] = value;
@@ -317,8 +325,8 @@ export function loadDay(date: string, store: Storage | null = storage()): Day {
   return day;
 }
 
-export function saveDay(day: Day, store: Storage | null = storage()) {
-  write(store, DAY_KEY, day);
+export function saveDay(day: Day, store: Storage | null = storage(), slot = 0, id?: string) {
+  write(store, slot ? DAY_KEY + "." + slot : DAY_KEY, id ? { ...day, id } : day);
 }
 
 const BUILDS_KEY = "flies.builds";

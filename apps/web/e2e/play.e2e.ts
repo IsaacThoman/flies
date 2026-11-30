@@ -19,12 +19,13 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { canvasPoint, gameUp, openGame, readState, startServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
+import { canvasPoint, gameUp, openGame, readState, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
 import { framing, homeTile, pickKind, pickSlot, pickWeather } from "./shell.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
 import { choosePlace, settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
+import { watchSwoop } from "./swoop.ts";
 
 /** The frame's budget on the Apple TV. */
 const MAX_CALLS = 150;
@@ -267,17 +268,14 @@ try {
   step("startle: the ball dives at it until it takes off (its brain decides; it doesn't every time)");
   await pickSlot(page, "ball");
   let tookOff = false;
-  // Its looming detectors answer how quickly the ball's darkness grows in its eyes (eyes.ts). A software
-  // GPU drawing the whole picture finely hands the eyes their pictures late and few, and it took off
-  // from one throw in three; in bigger pixels, as a player may choose, from most.
+  // The larger pixels leave the software GPU less of the player's picture to draw during each throw.
   await pixels("chunkier");
+  await waitFor(page, "eyes=brain");
   for (let throws = 1; throws <= 16 && !tookOff; throws++) {
-    const before = Number((await readState(page)).takeoffs);
-    await press("Enter");
-    await waitForGameTime(page, 2.4);
-    const after = await readState(page);
-    tookOff = Number(after.takeoffs) > before;
-    console.log(`  throw ${throws}: escape peak ${after.escapePeak}, ${tookOff ? "took off" : "stayed"}`);
+    await waitWithin(page, "mode~standing|walking", 60);
+    const result = await watchSwoop(page);
+    tookOff = result.tookOff;
+    console.log(`  throw ${throws}: ${result.pictures} pictures during the dive, looming detectors ${result.left.toFixed(1)}/${result.right.toFixed(1)} Hz (left/right), DNp01 ${result.giantFiber.toFixed(1)} Hz, escape ${result.escape.toFixed(3)}, ${tookOff ? "took off" : "stayed"}`);
   }
   assert.ok(tookOff, "the fly never took off");
   await pixels("classic");
@@ -464,7 +462,7 @@ try {
   await press("Enter");
   await waitFor(page, "sky~/clear$,weatherFrom=chosen,weather=clear");
 
-  step("Back to the menu, where (on the Apple TV) Back leaves the app");
+  step("Back to Home, where (on the Apple TV) Back leaves the app");
   await press("Escape");
   await waitFor(page, "screen=home,atRoot=true,eyesInset=hidden,nerves=hidden");
 
@@ -478,7 +476,7 @@ try {
   const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true>);
   assert.deepEqual(Object.keys(learned).sort(), ["arrival", "feed", "ring", "sky", "swoop", "tools", "view"], "the hints for what was used aren't taught again");
 
-  step("three flies chosen in Settings live, see and meet each other, survive a reload, then return to one");
+  step("three flies on the roster live, see and meet each other, survive a reload, then return to one");
   await chooseFlies(page, 3);
   const companions = companyOf(await companyAwake(page, 3));
   assert.equal(new Set(companions.map((c) => `${c.x},${c.z}`)).size, 2, "companions stand apart");
@@ -568,6 +566,6 @@ try {
 } finally {
   clearInterval(watch);
   await browser.close();
-  server?.kill();
+  if (server) await stopServer(server);
 }
 process.exit(failed ? 1 : 0);

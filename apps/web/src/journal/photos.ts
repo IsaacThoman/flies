@@ -150,6 +150,13 @@ export class Photos {
     this.#photographer?.update();
   }
 
+  /** Keep unpictured sightings and let an encoding finish before putting this album away. */
+  finish(): boolean {
+    this.#expire(Infinity);
+    this.#photographer?.update();
+    return this.#photographer?.busy ?? false;
+  }
+
   /** Pictures taken from frames so far: the only frames the journal draws anything in. */
   get shots() {
     return this.#photographer?.shots ?? 0;

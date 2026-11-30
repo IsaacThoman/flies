@@ -13,7 +13,7 @@ test("the Ring hint shows the input device's button in its HUD rect and fades wh
   hud.layout(layout, 854, 480, TV_FRAME.safe);
   const hint = layer.quads.find((q) => q instanceof Sprite && q.image === kit.icon("remote-up"));
   assert.ok(hint instanceof Sprite);
-  const advance = () => step((dt) => hud.update(dt, { colour: "#ffbb00", activity: "walking", needs: [], companions: [], watched: 0 }));
+  const advance = () => step((dt) => hud.update(dt, { colour: "#ffbb00", activity: "walking", needs: [], companions: [], name: "" }));
   advance();
   assert.ok(hint.wOpacity < 0.05);
   for (const icon of ["remote-up", "pad-y", "key-tab"] as const) {

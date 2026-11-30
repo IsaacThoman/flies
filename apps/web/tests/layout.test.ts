@@ -9,6 +9,8 @@ import { LOADING_HITS, drawLoading } from "../src/ui/loading.ts";
 import type { Rect } from "../src/ui/layout.ts";
 import NOTICES from "../src/ui/notices.json" with { type: "json" };
 import { AboutScreen } from "../src/ui/shell/about.ts";
+import { HomeScreen } from "../src/ui/shell/home.ts";
+import { SoonScreen } from "../src/ui/shell/soon.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import { kitRig } from "./shell-rig.ts";
 import { OnlineScreen } from "../src/ui/screens/online.ts";
@@ -238,5 +240,26 @@ test("About keeps its reading and notice controls safe and every notice reachabl
     screen.press("back", false);
     screen.publish(d);
     assert.equal(d.acknowledgement, "", name);
+  }
+});
+
+test("Home makes the fly's book, Notebook and Album reachable by remote", () => {
+  const destinations = ["fly-book", "notebook", "journal"];
+  for (const [steps, target] of destinations.entries()) {
+    const game = shell(TV_FRAME, "remote");
+    const opened: string[] = [];
+    game.open = (id) => { opened.push(id); };
+    game.openFlyBook = () => {};
+    const { kit, step } = kitRig();
+    const home = new HomeScreen(game, kit, new SoonScreen(game, kit));
+    home.layout(TV_FRAME);
+    home.show();
+    home.enter();
+    home.surface.showFocus(true);
+    step((dt) => home.update(dt));
+    for (let i = 0; i < steps; i++) home.press("right", false);
+    home.press("select", false);
+    step((dt) => home.update(dt));
+    assert.deepEqual(opened, [target]);
   }
 });
