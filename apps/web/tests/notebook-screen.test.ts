@@ -271,6 +271,24 @@ test("a portrait phone can show a readable print beside its controls and all thr
   assert.ok(print.y + PRINT_H / 2 + half < hud.hand.y, "the print keeps above both neighbours");
 });
 
+test("a stamp earned by a quiet sighting lands on its own slip, and the fly glints", () => {
+  const notebook = new Notebook(null, "seed");
+  const layer = new UiLayer(notebookCanvas);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  rewards.watch(notebook);
+  const fly = { x: 680, y: 100, radius: 40 };
+  const hud = hudLayout(TV_FRAME);
+  notebook.grant("walk", 1, "fly", "picnic");
+  const seen = new Set<string>();
+  for (let now = 0; now < 40; now += 0.1) {
+    rewards.update(0.1, stage(fly, hud, { now }));
+    layer.update(0.1);
+    seen.add(rewards.showing);
+  }
+  assert.ok(seen.has("stamp"));
+  assert.equal(rewards.pending, false);
+});
+
 test("a print's paper given up to other cards between prints is placed and drawn again for the next", () => {
   const layer = new UiLayer(notebookCanvas, 512, 512);
   const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));

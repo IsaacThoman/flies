@@ -60,6 +60,8 @@ export class OrbitRig {
   readonly #goal = { yaw: 0, pitch: PRESETS.follow.pitch, distance: PRESETS.follow.distance };
   readonly #buildAt = new THREE.Vector3();
   #beforeBuild: { yaw: number; pitch: number; distance: number; view: View; behind: boolean } | null = null;
+  /** The player's own orbit while a place just arrived at is shown whole. */
+  #beforeWhole: { yaw: number; pitch: number; distance: number; view: View; behind: boolean } | null = null;
   /** Where it is, on its way there, and how quickly each is going (the time constant of its ease, s). */
   #yaw = 0;
   #pitch = PRESETS.follow.pitch;
@@ -192,6 +194,26 @@ export class OrbitRig {
     this.#goal.yaw = this.#yaw + wrap(before.yaw - this.#yaw);
     this.#goal.pitch = before.pitch;
     this.#goal.distance = before.distance;
+    this.#turnEase = this.#distanceEase = VIEW_EASE;
+  }
+
+  /** Shows the whole place (arriving somewhere), keeping the player's own orbit (its distance, height and side) to come back to. */
+  showWhole() {
+    if (this.#beforeWhole || this.view === "table") return;
+    this.#beforeWhole = { ...this.#goal, view: this.view, behind: this.#behind };
+    this.setView("table");
+  }
+
+  /** Back to the orbit the player had before the whole place was shown. */
+  endWhole() {
+    const before = this.#beforeWhole;
+    if (!before) return;
+    this.#beforeWhole = null;
+    this.view = before.view;
+    this.#behind = before.behind;
+    this.#goal.yaw = this.#yaw + wrap(before.yaw - this.#yaw);
+    this.#goal.pitch = before.pitch;
+    this.#goal.distance = Math.min(before.distance, this.#farthest);
     this.#turnEase = this.#distanceEase = VIEW_EASE;
   }
 

@@ -199,9 +199,7 @@ export class NotebookRewards {
 
   /** A moment of acknowledgement at a point on screen (design units): food set down for the fly. */
   sparkleAt(x: number, y: number) {
-    this.#moment ??= new Sparkle(this.#kit, null, 10);
-    this.#kit.layer.raise(this.#moment.root);
-    this.#moment.burst(x, y, 6);
+    this.#glint(x, y, 6);
   }
 
   update(dt: number, stage: RewardStage) {
@@ -318,12 +316,10 @@ export class NotebookRewards {
     const print = this.#print ??= new RewardPrint(this.#kit);
     print.size = this.#scale;
     print.onArrive = () => this.#stack!.bump(this.#news.size);
-    const moment = this.#moment ??= new Sparkle(this.#kit, null, 10);
-    this.#kit.layer.raise(moment.root);
     // The landing glint also runs for a stamp without a preceding sighting.
     print.onLand = () => {
       const now = this.#fly;
-      if (Number.isFinite(now.x)) moment.burst(now.x, now.y, Math.max(6, now.radius * 0.35));
+      if (Number.isFinite(now.x)) this.#glint(now.x, now.y, Math.max(6, now.radius * 0.35));
     };
     const fly = stage.fly;
     this.#from.x = fly.x;
@@ -339,9 +335,16 @@ export class NotebookRewards {
     // Arriving somewhere, its print is the place's postcard, postmarked.
     const place = item.sighting.startsWith("place:") ? `place-${item.sighting.slice(6)}` as IconId : null;
     this.#announcement = stamp ? `Notebook sighting: ${entry.name}. Stamp earned: ${stamp.name}` : `Notebook sighting: ${entry.name}`;
-    moment.burst(fly.x, fly.y, Math.max(8, fly.radius * 0.5));
+    this.#glint(fly.x, fly.y, Math.max(8, fly.radius * 0.5));
     print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? null, place, item.more, this.#from, x, y);
     this.#images.delete(item.sighting);
+  }
+
+  /** A burst of sparkle on the world (design units): at the fly, or where food was set down. */
+  #glint(x: number, y: number, radius: number) {
+    const moment = this.#moment ??= new Sparkle(this.#kit, null, 10);
+    this.#kit.layer.raise(moment.root);
+    moment.burst(x, y, radius);
   }
 
   #stamp(id: string): { name: string; icon: IconId } {
