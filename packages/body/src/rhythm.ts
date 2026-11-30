@@ -111,7 +111,8 @@ export function pressureAfter(pressure: number, seconds: number, asleep: boolean
  * where it started (the pressure keeps 2% of it after two days awake), so a
  * longer absence is lived as its last two days, from nothing.
  */
-export function pressureLeftAlone(pressure: number, from: number, seconds: number, sun: Sun, pace: DayPace = "natural") {
+export function pressureLeftAlone(pressure: number, from: number, seconds: number, sun: Sun, pace: DayPace = "natural", recap?: { slept: number }) {
+  if (recap) recap.slept = 0;
   if (!(seconds > 0)) return clamp01(pressure);
   const step = 1 / 12;
   let hours = seconds / 3600;
@@ -123,7 +124,9 @@ export function pressureLeftAlone(pressure: number, from: number, seconds: numbe
   const clock = { morning: 0, evening: 0, sleep: 0 };
   for (let t = 0; t < hours; t += step) {
     const dt = Math.min(step, hours - t);
-    pressure = pressureAfter(pressure, dt * 3600, clockAt(from + t, sun, clock, pace).sleep > 0.5);
+    const sleeping = clockAt(from + t, sun, clock, pace).sleep > 0.5;
+    if (sleeping && recap) recap.slept += dt * 3600;
+    pressure = pressureAfter(pressure, dt * 3600, sleeping);
   }
   return clamp01(pressure);
 }

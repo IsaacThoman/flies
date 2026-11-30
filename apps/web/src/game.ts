@@ -25,7 +25,7 @@ import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
 import { Company, companyFly, companionSpot, poseCompanyFly, followedFly } from "./company.ts";
 import type { Companion } from "./company.ts";
-import { Remembered, flyPayload, flySlotKey, liveAway, suggestedName } from "./fly-record.ts";
+import { Remembered, flyPayload, flySlotKey, liveAway, newRecap, suggestedName } from "./fly-record.ts";
 import { FlyHandoff } from "./fly-handoff.ts";
 import { icloudOptedIn, saveStore, savedReplica } from "./save-store.ts";
 import { SaveProgress } from "./save-progress.ts";
@@ -54,7 +54,7 @@ import { Photos } from "./journal/photos.ts";
 import { pictureSize } from "./journal/capture.ts";
 import { Cameraman } from "./cameraman.ts";
 import type { Entry, Journal } from "./journal/store.ts";
-import { entryForMemory } from "./notebook/catalog.ts";
+import { ENTRY_BY_ID, entryForMemory } from "./notebook/catalog.ts";
 import type { NotebookEntry } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
@@ -150,12 +150,10 @@ import { SettingsScreen } from "./ui/shell/settings.ts";
 import { FRAMINGS, SLOTS, kindsOf, slotOf, weatherIcon } from "./ui/shell/slots.ts";
 import type { Kind } from "./ui/shell/slots.ts";
 import { SoonScreen } from "./ui/shell/soon.ts";
-import { syncScreen } from "./ui/screens/sync.ts";
-import type { MenuScreen } from "./ui/screens/menu-screen.ts";
-import type { MenuItem } from "@fly/ui";
-import type { Knock, NewRoom, Point, Screen, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
+import { SyncScreen } from "./ui/screens/sync.ts";
+import type { SyncAction, SyncView } from "./ui/screens/sync.ts";
+import type { Knock, NewRoom, Point, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
 import { drawStats } from "./ui/stats.ts";
-import { MENU_HITS } from "./ui/menu-view.ts";
 import { VisitScreen } from "./ui/screens/visit.ts";
 import { BrowserTextEntry, NativeTextEntry, nativeKeyboard } from "./ui/text-entry.ts";
 
@@ -264,7 +262,6 @@ export type Inputs = { devices: Devices; pointers?: Pointers; keyboard?: Keyboar
 /** What a pointer pressed on in a menu, until it lets go, or that a press may do nothing more (it woke the wallpaper, the screen changed under it). In play, controls.ts keeps it. */
 type Grip = { kind: "screen"; hit: Hit | null; x: number; y: number } | { kind: "spent" };
 
-const isArrow = (button: RemoteButton) => button === "up" || button === "down" || button === "left" || button === "right";
 
 /** How a tool is used on the table, by a pointer. */
 function toolUse(id: string): ToolUse {
@@ -381,6 +378,7 @@ export class Game implements Shell {
   readonly #restartBrain: Brains["restart"];
   #legacyImported = false;
   #legacyAllowed = true;
+  #syncRequired = false;
   #transferPanel = false;
   #transferPending: Transfer | null = null;
   #transferStatus = "";
@@ -399,7 +397,7 @@ export class Game implements Shell {
   readonly outside = new Outside(nativeWeather());
   /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
   readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; lessons: LessonsScreen; lesson: LessonResultScreen; sync: MenuScreen; soon: SoonScreen };
+  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; album: AlbumScreen; lessons: LessonsScreen; lesson: LessonResultScreen; sync: SyncScreen; soon: SoonScreen };
   /** The lesson under way, and what shows it in Play (docs/design.md, "Lessons"). */
   readonly lessons: Lessons;
   /** Play's few things on screen, and the Ring. */
@@ -423,8 +421,7 @@ export class Game implements Shell {
   /** Which fly each of the badge's companion dots is, by slot. */
   readonly #mateSlots: number[] = [];
   readonly #ringIcons: IconId[] = SLOTS.map((s) => s.icon);
-  /** How long the fly was left before this launch (ms), until the welcome back has said so. */
-  #awayMs = 0;
+  #awayRecap = newRecap();
   /** What the HUD last showed of the hand: the tool and kind, the weather (-1: show again). */
   #shown = -1;
   /** The fly's journal of firsts and the player's photos, and the pictures taken for it. */
@@ -588,7 +585,6 @@ export class Game implements Shell {
   /** Keys or a pad's stick are turning the camera. */
   #turning = false;
   /** The legacy screens' focus ring was showing last frame: the first arrow after a pointer only brings it back. */
-  #ringShown = true;
   #cursor = "";
   #seenInput = 0;
   #glyphsDrawn: GlyphSet | null | undefined = undefined;
@@ -640,8 +636,7 @@ export class Game implements Shell {
     // Its clock keeps the real time of day, whatever light is chosen; its body is as it was last time, the time since lived out (fly-record.ts).
     this.life.rhythm = this.#rhythm();
     const arrived = this.#handoff?.time() ?? Date.now();
-    this.remembered.arrive(0, this.life, arrived, this.outside.sunTimes ?? SUMMER, this.#here, true);
-    this.#awayMs = arrived - this.remembered.get(0)!.at;
+    this.remembered.arrive(0, this.life, arrived, this.outside.sunTimes ?? SUMMER, this.#here, true, this.#awayRecap);
     this.fly = new FlyView(this.stage.scene, world);
     this.maxFlies = brains.another ? Math.min(MAX_OWN, brains.most) : 1;
     // A count chosen where more could live (or by an older build) shows as what lives here.
@@ -776,7 +771,7 @@ export class Game implements Shell {
         get lesson() { return lessons().run; },
         again: () => this.lessons.again(),
       }),
-      sync: syncScreen(this),
+      sync: new SyncScreen(this, this.uiKit),
       soon,
     };
     this.ring = new Ring(this.uiKit);
@@ -1015,12 +1010,12 @@ export class Game implements Shell {
       if (hit?.kind === KIT_HIT && hit.id) this.screens.online.typeNow(hit.id);
       return;
     }
-    if (hit?.kind !== MENU_HITS.row || current === "play" || current === "photo") return;
+    if (hit?.kind !== KIT_HIT || current !== "sync") return;
     const id = hit.id ?? "";
     if (current === "sync" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
       this.syncAction(id);
       this.#transferTap = id;
-    } else if (current !== "notebook" && current !== "places") (this.screens[current] as Screen).typeNow?.(hit.index, id);
+    }
   }
 
   /** The link to the table this device is at. */
@@ -1721,7 +1716,7 @@ export class Game implements Shell {
     this.lessons.layout(frame, this.#hudLayout, pixels);
     this.ring.layout(frame.design.width, frame.design.height);
     this.nameCard.layout(frame.design.width, frame.design.height, frame.safe);
-    this.#waking.layout(this.#hudLayout.cx, this.#hudLayout.hand.y + this.#hudLayout.hand.h);
+    this.#waking.layout(this.#hudLayout);
     this.buildPalette.layout(frame, this.devices.pointing);
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
@@ -1998,6 +1993,10 @@ export class Game implements Shell {
       if (this.wallpaper) this.#stopWallpaper();
       // The fly is elsewhere (or iCloud not yet chosen): only iCloud and a transfer are on offer.
       if (this.nav.current !== "sync" && !this.#transferPanel) this.#toSync();
+      this.#syncRequired = true;
+    } else if (this.#syncRequired && !this.#transferPanel) {
+      this.#syncRequired = false;
+      if (this.nav.current === "sync") this.play();
     }
     if (sync && !blocked && this.#roster.some((c) => sync.epoch(c.slot) === null)) {
       if (this.online?.mine.length) this.#seated(this.online.mine);
@@ -2052,7 +2051,8 @@ export class Game implements Shell {
     this.life.rhythm = this.#rhythm();
     const candidate = this.#handoff?.record(0)?.where?.place;
     if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
-    this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+    this.#awayRecap = newRecap();
+    this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online, this.#awayRecap);
     const id = this.remembered.get(0)!.id;
     if (id !== previous) this.#startTally(this.#primary);
     if (resetProgress || id !== previous || !this.#witnesses.size) {
@@ -2066,60 +2066,77 @@ export class Game implements Shell {
 
   #syncChanged() {
     if (this.nav.current !== "sync") return;
-    this.screens.sync.enter();
-    this.screens.sync.layout(this.shape);
+    this.screens.sync.refresh();
     this.overlay.dirty = true;
     this.menuChanged();
   }
 
-  syncPanel(): MenuItem[] | null {
-    const row = (id: string, label: string, hint?: string): MenuItem => ({ kind: "action", id, label, hint });
-    if (this.#transferPanel) {
-      if (this.#transferPending) {
-        return [
-          row("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace first fly", "Notebook entries are kept"),
-          row("transfer-add", "Add to empty slot", "Keep the followed fly"),
-          row("transfer-close", "Back"),
-        ].filter((item) => !this.#cloudWanted || item.id !== "transfer-add");
-      }
-      return [
-        ...(this.#transferStatus ? [{ ...row("transfer-status", this.#transferStatus), disabled: true }] : []),
-        ...(this.#transferCode
-          ? [row("transfer-copy", "Copy code"), row("transfer-file", "Export file")]
-          : !this.#cloudBlocked ? [row("transfer-make", "Export followed fly")] : []),
-        row("transfer-paste", "Paste code"),
-        row("transfer-read", "Import file"),
-        row("transfer-close", "Back"),
-      ];
-    }
-    if (this.#cloudBlocked) {
-      const state = this.cloudStatus;
-      const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : "Bring it back";
-      const hint = state === "choice" ? "Local flies stay on this device"
-        : state === "away" ? "On " + (this.#handoff?.where || "another device")
-        : state === "unsupported" ? "Update Flies to open this save"
-        : state === "offline" ? "Waiting for iCloud" : undefined;
-      return [
-        { ...row("icloud-open", label, hint), disabled: state === "unsupported" },
-        row("icloud-local", "Play locally"),
-        ...(this.canTransfer ? [row("transfer-open", "Transfer fly")] : []),
-      ];
-    }
-    return null;
+  get syncLabel() {
+    return saveStore.native ? "iCloud & Transfer" : this.canTransfer ? "Fly Transfer" : undefined;
   }
 
-  syncActions(): MenuItem[] {
+  syncView(): SyncView {
+    const action = (id: string, label: string, icon: IconId): SyncAction => ({ id, label, icon });
+    const blocked = this.#cloudBlocked;
+    const transfer = action("transfer-open", "Transfer fly", "share");
+    const local = action("icloud-local", "Play locally", "place-house");
+    if (this.#transferPanel) {
+      if (this.#transferPending) return {
+        title: `Bring in ${this.#transferPending.fly.name}?`,
+        detail: this.#cloudWanted ? "Notebook entries travel with the fly." : "Replacing the first fly keeps its notebook entries.",
+        icon: "home-fly",
+        canGoBack: true,
+        actions: [
+          action("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace first fly", "check"),
+          ...(!this.#cloudWanted ? [action("transfer-add", "Add to empty slot", "plus")] : []),
+        ],
+      };
+      const ready = Boolean(this.#transferCode);
+      return {
+        title: ready ? "Transfer code ready" : "Fly Transfer",
+        detail: this.#transferStatus || (ready ? "Open the code or file on the other screen." : "Move a fly and its notebook between screens."),
+        icon: "share",
+        canGoBack: true,
+        actions: [
+          ...(ready ? [action("transfer-copy", "Copy code", "share"), action("transfer-file", "Export file", "save")]
+            : !blocked ? [action("transfer-make", this.#transferBusy ? "Preparing code…" : "Export followed fly", "share")] : []),
+          action("transfer-paste", "Paste code", "pencil"),
+          action("transfer-read", "Import file", "save"),
+        ],
+      };
+    }
+    if (blocked) {
+      const state = this.cloudStatus;
+      const away = state === "away";
+      const where = this.#handoff?.where;
+      const name = away ? this.#handoff?.record(0)?.name || "Your fly" : "";
+      const title = away ? `${name} is on ${where ? `the ${where}` : "another device"}`
+        : state === "unsupported" ? "Update Flies" : state === "offline" ? "Waiting for iCloud" : "Open your iCloud flies";
+      const detail = away ? "Your fly lives on one screen at a time."
+        : state === "unsupported" ? "This save needs a newer version." : state === "choice" ? "Local flies stay on this device." : "";
+      const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : away ? "Bring back" : "Try iCloud again";
+      return { title, detail, icon: away ? "home-fly" : "save", canGoBack: false, actions: [
+        ...(state !== "unsupported" ? [action("icloud-open", label, away ? "back" : "save")] : []),
+        local, ...(this.canTransfer ? [transfer] : []),
+      ] };
+    }
     const other = this.#handoff?.companionAway;
     const warning = this.#cloudIssue === "quota" ? "iCloud storage full"
       : this.#cloudIssue === "storage" ? "Save storage full"
       : this.#cloudIssue === "service" ? "iCloud unavailable" : "";
-    return [
-      ...(other ? [{ kind: "action" as const, id: "icloud-companion", label: "Bring fly back", hint: "On " + other }] : []),
-      ...(this.#cloudWanted && warning ? [{ kind: "action" as const, id: "icloud-retry", label: "Retry sync", hint: warning }] : []),
-      ...(saveStore.native ? [{ kind: "action" as const, id: this.#cloudWanted ? "icloud-local" : "icloud-open",
-        label: this.#cloudWanted ? "Play locally" : "Use iCloud" }] : []),
-      ...(this.canTransfer ? [{ kind: "action" as const, id: "transfer-open", label: "Transfer fly" }] : []),
-    ];
+    return {
+      title: saveStore.native ? "iCloud & Transfer" : "Fly Transfer",
+      detail: this.#cloudWanted ? warning || (other ? `A companion is on the ${other}.` : "Your flies are saved in iCloud.")
+        : "Your flies are saved on this device.",
+      icon: saveStore.native ? "save" : "share",
+      canGoBack: true,
+      actions: [
+        ...(other ? [action("icloud-companion", "Bring fly back", "home-fly")] : []),
+        ...(this.#cloudWanted && warning ? [action("icloud-retry", "Retry sync", "save")] : []),
+        ...(saveStore.native ? [this.#cloudWanted ? local : action("icloud-open", "Use iCloud", "save")] : []),
+        ...(this.canTransfer ? [transfer] : []),
+      ],
+    };
   }
 
   syncAction(id: string) {
@@ -2209,7 +2226,10 @@ export class Game implements Shell {
     this.#reopenProgress();
     this.#restoreFlyProfile(true);
     this.fly.root.visible = true;
-    this.#syncChanged();
+    if (this.#syncRequired) {
+      this.#syncRequired = false;
+      this.play();
+    } else this.#syncChanged();
   }
 
   #reopenProgress() {
@@ -2441,6 +2461,7 @@ export class Game implements Shell {
   back() {
     if (this.nameCard.isOpen) { this.nameCard.press("back"); return; }
     if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
+    if (this.nav.current === "sync" && this.#cloudBlocked) return;
     // A lesson's card stays until the brain has answered: what it waits for is the lesson's point.
     if (this.nav.current === "lesson" && this.lessons.run?.after === undefined) return;
     if (this.ring.isOpen) this.ring.close();
@@ -2455,7 +2476,6 @@ export class Game implements Shell {
     if (this.#cloudBlocked || this.#transferPanel) return;
     // Any launch but the first has arrived: the arrival says so itself when it is over.
     if (!this.#arrival) this.#learn("arrival");
-    this.#welcome();
     this.screens.home.forget();
     this.nav.reset("home");
     this.nav.push("play");
@@ -2555,10 +2575,6 @@ export class Game implements Shell {
 
   /** The page is back after `awayMs`: everything carries on from where it was, under the sky of the hour it is now. */
   wake(awayMs: number) {
-    if (awayMs >= WELCOME_AFTER_MS && this.nav.current === "play") {
-      this.#awayMs = awayMs;
-      this.#welcome();
-    }
     this.#lastNow = -1;
     // Its body lives the time out as it would have (fly-record.ts), from the hour its clock stopped at; the clock is put right on the next frame.
     const sun = this.outside.sunTimes ?? SUMMER;
@@ -2566,7 +2582,8 @@ export class Game implements Shell {
       this.#handoff?.wake();
       void saveStore.refresh();
     } else {
-      for (const { life } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun);
+      const recap = awayMs >= WELCOME_AFTER_MS ? (this.#awayRecap = newRecap()) : undefined;
+      for (const { life, slot } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun, slot === 0 ? recap : undefined);
     }
     this.#clockAt = 0;
     this.online?.wake();
@@ -2797,6 +2814,10 @@ export class Game implements Shell {
 
     this.#input(dt);
     if (living) this.#launch(dt);
+    else {
+      this.#waking.show(false, -1);
+      this.#waking.update(dt);
+    }
     this.#transferTap = "";
     this.#move(dt);
     this.#table(dt);
@@ -2962,7 +2983,8 @@ export class Game implements Shell {
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
-        const show = playing && !held && !this.#loading && !full && !this.#building && !this.ring.isOpen;
+        // The return recap gets a quiet moment before the notebook's prints resume.
+        const show = playing && !held && !this.hud.returning.root.visible && !this.#loading && !full && !this.#building && !this.ring.isOpen;
         if (show) this.#projectRewardFly(director.camera, true);
         this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly, this.#hudLayout, this.#pictures, this.hud);
         if (this.#notebookRewards.showing) this.#watchAfterReward = this.time + 6;
@@ -3440,11 +3462,7 @@ export class Game implements Shell {
       else if (screen === "notebook") this.#notebookScreen?.press(press.button, press.repeat);
       else if (screen === "places") this.#placesScreen?.press(press.button, press.repeat);
       else if (screen === "album") this.screens.album.press(press.button, press.repeat);
-      else if (this.screens[screen] instanceof KitScreen) this.screens[screen].press(press.button, press.repeat);
-      else if (isArrow(press.button) && !this.#ringShown) {
-        // After a mouse or a finger the legacy screens show no focus: the first arrow shows where it is, on what was last pressed.
-        this.#ringShown = true;
-      } else this.screens[screen].press(press.button, press.repeat);
+      else this.screens[screen].press(press.button, press.repeat);
     }
     this.#stepCompanionShortcut(dt);
     const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : this.nav.current === "album" ? this.screens.album : null;
@@ -3487,7 +3505,6 @@ export class Game implements Shell {
       this.#followAim();
       this.#setCursor();
     }
-    this.#ringShown = !devices.pointing;
   }
 
   /** The camera, by keys held (Q and E round, W and S up, + and − in and out) and a pad's right stick and triggers. */
@@ -3936,16 +3953,6 @@ export class Game implements Shell {
     out[0] = (ndc.x * 0.5 + 0.5) * width;
     out[1] = (0.5 - ndc.y * 0.5) * height;
   }
-
-  /** After time away, a small card says so with icons (how long, hungry, sleepy) and slides away by itself. Once. */
-  #welcome() {
-    const away = this.#awayMs;
-    this.#awayMs = 0;
-    if (away < WELCOME_AFTER_MS) return;
-    this.#syncBadge();
-    this.hud.toast.show({ icon: "clock-away", text: STRINGS.away(away), icons: this.#badge.needs });
-  }
-
 
   /** Uses the tool in hand where the pointer is, as Select does. */
   #useTool() {
@@ -4653,6 +4660,15 @@ export class Game implements Shell {
     hud.opacity = this.uiAlpha;
     hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
     if (playing) this.#syncHud();
+    const roomForReturn = playing && !this.wallpaper && !this.ring.isOpen && !this.nameCard.isOpen;
+    if (roomForReturn && this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS && this.#witnesses.has(this.life)) {
+      const today = this.notebook.state.today;
+      const entries = today?.date === this.tally.day.date ? today.entries.flatMap((id) => ENTRY_BY_ID[id] ?? []) : [];
+      hud.returning.show(this.#awayRecap, entries);
+      this.#awayRecap = newRecap();
+      this.menuChanged();
+    }
+    if (hud.returning.update(dt, playing && !this.wallpaper)) this.menuChanged();
     if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     hud.behindRing(this.ring.isOpen);
     hud.update(dt, this.#badge);
@@ -4762,7 +4778,7 @@ export class Game implements Shell {
     const glyphs = this.glyphs;
     hud.hint(this.#learned.ring || this.#arrival || this.time < this.#quietUntil || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");
     const online = this.online;
-    hud.showVisit(online?.joined ? online.place ?? this.#here : null, online ? online.mine.length + online.others.list.length : 0);
+    hud.showVisit(online?.joined ? online.room?.name ?? "Table" : null, online ? online.mine.length + online.others.list.length : 0);
     this.#syncBadge();
   }
 
@@ -4819,6 +4835,8 @@ export class Game implements Shell {
     d.flyName = this.remembered.get(0)?.name ?? "";
     d.hint = this.#hint.shown ?? "";
     d.waking = String(this.#wakingFor > WAKING_AFTER);
+    const percent = this.#waking.downloadPercent;
+    d.brainDownload = percent >= 0 ? String(percent) : "";
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
     const screen = shown === "play" || shown === "photo" || shown === "notebook" || shown === "fly-book" || shown === "places" ? null : this.screens[shown];
@@ -4836,7 +4854,7 @@ export class Game implements Shell {
       d.ring = String(screen.semanticFocus);
     } else {
       d.focus = "";
-      d.ring = String(this.#ringShown);
+      d.ring = String(!this.devices.pointing);
     }
     d.tab = shown === "settings" ? this.screens.settings.tab : "";
     // The Ring, open or not; the slot in hand; and which of this device's flies the camera follows.

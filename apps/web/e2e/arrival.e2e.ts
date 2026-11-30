@@ -114,7 +114,7 @@ async function run() {
           try {
             const sockets = roomSockets(page);
             await launch(page, at.href);
-            await waitFor(page, "screen=play,brain=loading,autoJoin=waiting,visit=0,waking=true");
+            await waitFor(page, "screen=play,brain=loading,autoJoin=waiting,visit=0,waking=true,brainDownload~^\\d+$");
             assert.deepEqual(sockets, [], "a kept visit cannot connect while the brain is loading");
             release();
             await waitFor(page, "screen=play,brain=running,online=joined,everyone=yes");

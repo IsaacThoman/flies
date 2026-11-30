@@ -359,7 +359,6 @@ export const STRINGS = {
     const days = Math.round(hours / 24);
     return `${days} ${days === 1 ? "day" : "days"}`;
   },
-  sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
   /** A lesson in Play and what it shows at its end. */
   lesson: {
     /** What assistive technology says of a lesson in Play. */
