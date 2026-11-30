@@ -35,8 +35,8 @@ const SKIP_TO = 0.5;
 export const OFFER_AFTER = 1.6;
 /** Food in hand and nothing eaten this long after the last drop: the button shows at the hand again. */
 export const REMIND_AFTER = 10;
-/** Food down and nothing eaten this long after the last drop: the arrival steps aside, and the first meal's print comes whenever the fly does eat. A fly may only taste, or wander off. */
-export const MEAL_PATIENCE = 40;
+/** Food first down this long ago and nothing eaten: the arrival steps aside, and the first meal's print comes whenever the fly does eat. A fly may only taste, or wander off. */
+export const MEAL_PATIENCE = 45;
 
 export class Arrival {
   step: ArrivalStep = "dawn";
@@ -69,7 +69,7 @@ export class Arrival {
 
   /** The fly has had its food a good while and not eaten: the player is not kept in the arrival for it. */
   get spent() {
-    return this.step === "meal" && this.sinceDrop !== Infinity && this.sinceDrop > MEAL_PATIENCE;
+    return this.step === "meal" && this.inStep > MEAL_PATIENCE;
   }
 
   /** The button that drops what's in hand is shown at the hand: as the Ring closes, and again if a while passes with nothing eaten. */

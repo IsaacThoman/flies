@@ -1,3 +1,4 @@
+import type { Picture } from "../journal/capture.ts";
 import type { Photos } from "../journal/photos.ts";
 import { Moments } from "../journal/moments.ts";
 import type { Moment } from "../journal/moments.ts";
@@ -20,17 +21,20 @@ export class Witness {
   readonly #life: Life;
   readonly #fly: string;
   readonly #followed: boolean;
+  readonly #pictured: ((entryId: string, picture: Picture | null) => void) | undefined;
   #at = 0;
   #time = 0;
   #place: PlaceId = "picnic";
   readonly #emit = (entry: NotebookEntry) => this.note(entry, this.#at, this.#time, this.#place);
 
-  constructor(notebook: Notebook, photos: Photos, life: Life, fly: string, followed: boolean, had: Iterable<string> = []) {
+  /** `pictured` hears of each new sighting's snapshot, once it is kept (null: it was kept without one). */
+  constructor(notebook: Notebook, photos: Photos, life: Life, fly: string, followed: boolean, had: Iterable<string> = [], pictured?: (entryId: string, picture: Picture | null) => void) {
     this.#notebook = notebook;
     this.#photos = photos;
     this.#life = life;
     this.#fly = fly;
     this.#followed = followed;
+    this.#pictured = pictured;
     this.#moments = new Moments(had);
   }
 
@@ -80,15 +84,20 @@ export class Witness {
     const notebook = this.#notebook;
     const granted = entry && notebook.grant(entry.id, at, fly, place);
     const photos = this.#photos;
-    const onPicture = entry && granted ? (id: string) => notebook.linkPicture(entry.id, fly, at, [photos.album, id]) : undefined;
+    const pictured = this.#pictured;
+    const onPicture = entry && granted ? (id: string, picture: Picture) => {
+      notebook.linkPicture(entry.id, fly, at, [photos.album, id]);
+      pictured?.(entry.id, picture);
+    } : undefined;
+    const onMissed = entry && granted && pictured ? () => pictured(entry.id, null) : undefined;
     if (moment && this.#followed) {
       // Older journals still keep their own first per food, including grouped meals.
-      photos.record(moment, at, time, place, null, onPicture);
+      photos.record(moment, at, time, place, null, onPicture, onMissed);
     } else if (entry && granted) {
       photos.record(
         { kind: moment?.kind === "place" ? "place" : "notebook", key: `notebook:${entry.id}`, label: entry.name },
         at, time, place, this.#followed ? null : this.#life,
-        onPicture,
+        onPicture, onMissed,
       );
     }
   }

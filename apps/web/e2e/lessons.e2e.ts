@@ -42,8 +42,8 @@ try {
   const { page } = run;
   await waitFor(page, "screen=play,brain=running", 180_000);
   await homeTile(page, "lessons", "lessons");
-  await waitFor(page, "lessonsLocked=29");
-  console.log("✓ Lessons wait for the scent drops, at 29 sightings");
+  await waitFor(page, "lessonsLocked=8");
+  console.log("✓ Lessons wait for the scent drops, at 8 sightings or the kitchen");
 
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock("scent-drops"));
   await waitFor(page, "lessonsLocked=");

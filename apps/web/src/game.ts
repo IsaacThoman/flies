@@ -34,6 +34,7 @@ import type { Transfer } from "./transfer.ts";
 import { smellLinks } from "./smell-memory-map.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
+import type { View } from "./camera.ts";
 import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
@@ -116,6 +117,7 @@ import { FlyBook, flyBookRoom } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import type { RewardStage } from "./ui/notebook-rewards.ts";
+import type { Picture } from "./journal/capture.ts";
 import { notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
@@ -191,8 +193,9 @@ const CORNERS_AFTER_ARRIVAL = 6;
 const OFFER_HINT_AFTER = 0.55;
 /** Seconds after the arrival ends before any other print, or the Ring's own button, is shown: the first meal's entry has the moment to itself. */
 const QUIET_AFTER_ARRIVAL = 8;
-/** Seconds after the veil lifts on a place just arrived at before any print: the place is seen first, lit. */
+/** Seconds after the veil lifts on a place just arrived at before any print: the place is seen first, lit, the whole of it, then the camera eases in to the fly. */
 const ESTABLISH = 2.2;
+const ESTABLISH_WIDE = 1.1;
 /** The Ring's food slot, which the arrival opens it on. */
 const FOOD_SLOT = slotOf("feed");
 const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
@@ -295,6 +298,8 @@ export class Game implements Shell {
   readonly #notebookRewards = new NotebookRewards(this.uiKit, saveStore.legacy);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   readonly #rewardStage: RewardStage;
+  /** A sighting's snapshot, for its print. */
+  readonly #pictured = (entryId: string, picture: Picture | null) => this.#notebookRewards.picture(entryId, picture);
   #notebookScreen: NotebookScreen | null = null;
   #placesScreen: PlacesScreen | null = null;
   #photoMode: PhotoMode | null = null;
@@ -548,6 +553,8 @@ export class Game implements Shell {
   #soloDestination: PlaceId | null = null;
   /** Game time after which a place just arrived at has been seen, lit, and prints may come. */
   #establishedAt = 0;
+  /** The player's view, while a place just arrived at is shown whole. */
+  #establishView: View | null = null;
   /** Being carried to another place: where, and seconds since the veil began to fall. */
   #moving: { to: PlaceId; t: number; arrived: boolean } | null = null;
   /** Going round the places in the screensaver, if the player chose to. */
@@ -2539,8 +2546,15 @@ export class Game implements Shell {
     this.hands.clear();
     this.finger.clear();
     this.director.useScene(scene.camera);
+    // Behind the veil: the new place opens on the whole of it.
+    if (!this.wallpaper && !this.online && this.director.view !== "table") {
+      this.#establishView = this.director.view;
+      this.director.setView("table");
+    }
     this.#settle();
     this.#notebookArrival(id);
+    // The place's postcard comes first; what was seen where the fly was is news in the notebook.
+    this.#notebookRewards.lead(`place:${id}`);
     this.online?.arrived();
   }
 
@@ -2832,6 +2846,10 @@ export class Game implements Shell {
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
+      if (this.#establishView && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
+        if (!this.wallpaper) this.director.setView(this.#establishView);
+        this.#establishView = null;
+      }
       if (this.#notebookRewards.pending) {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         // Arriving somewhere, the place is seen first, lit; a lesson keeps the screen to itself.
@@ -2920,7 +2938,7 @@ export class Game implements Shell {
     const notebook = this.notebook;
     const now = Date.now();
     if (!this.#progress.synced) migrateNotebook(notebook, journal.entries, fly, saveStore.legacy, now);
-    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key));
+    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key), this.#pictured);
     this.#witnesses.set(this.life, witness);
     for (const visit of this.#visits) witness.arrived(visit.place, visit.at, visit.time);
     this.#visits.length = 0;
@@ -2928,7 +2946,7 @@ export class Game implements Shell {
   }
 
   #watchCompanion(life: Life, slot: number, at: number) {
-    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false);
+    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false, [], this.#pictured);
     this.#witnesses.set(life, witness);
     witness.arrived(this.#here, at, this.time);
   }

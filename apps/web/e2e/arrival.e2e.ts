@@ -18,7 +18,7 @@ const shots = values.shots;
 
 const launch = (page: Page, at = url) => page.goto(at, { waitUntil: "domcontentloaded" }).then(() => gameUp(page));
 const enter = (page: Page) => page.keyboard.press("Enter");
-type MealChange = { fed: true; latest: string } | { fed: false; hint: boolean };
+type MealChange = { fed: true; latest: string } | { fed: false; spent: true } | { fed: false; spent?: false; hint: boolean };
 const learned = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, boolean>);
 
 async function shot(page: Page, name: string) {
@@ -181,11 +181,14 @@ async function run() {
         await press(() => targetOf(page, "kit:slot-food"));
         await waitFor(page, `ringOpen=false,food>${offered.food}`, 5_000);
         let prompted: boolean = false;
+        let spent = false;
         let reminders = 0;
         for (;;) {
           const change: JSHandle<MealChange | false> = await page.waitForFunction(([glyph, prompted]): MealChange | false => {
             const state = document.getElementById("game")?.dataset;
             if (state?.arrival === "fed") return { fed: true, latest: state.notebookLatest ?? "" };
+            // A fly that only tastes or wanders: the arrival steps aside, and the meal comes when it comes.
+            if (state?.arrival === "") return { fed: false, spent: true };
             const hint = state?.arrival === "meal" && state.hint === glyph;
             return hint !== prompted ? { fed: false, hint } : false;
           }, [glyphs[device], prompted] as const, { timeout: Math.max(1, 60_000 - (performance.now() - began)) });
@@ -196,6 +199,11 @@ async function run() {
             assert.match(next.latest, /^meal:/);
             break;
           }
+          if (next.spent) {
+            spent = true;
+            await waitFor(page, "notebookLatest~^meal:", Math.max(1, 60_000 - (performance.now() - began)));
+            break;
+          }
           prompted = next.hint;
           // The brain can walk away from the food. Follow each new hand prompt once.
           if (prompted) {
@@ -204,9 +212,9 @@ async function run() {
           }
         }
         const firstMealMs = Math.round(performance.now() - began);
-        console.log(JSON.stringify({ device, firstMealMs, reminders }));
+        console.log(JSON.stringify({ device, firstMealMs, reminders, spent }));
         assert.ok(firstMealMs < 60_000, `${device} reached its first meal in ${firstMealMs} ms`);
-        if (shots) {
+        if (shots && !spent) {
           await waitFor(page, "arrival=fed,notebookReward=sighting");
           await waitForGameTime(page, 0.6);
           await shot(page, `${device}/fed`);

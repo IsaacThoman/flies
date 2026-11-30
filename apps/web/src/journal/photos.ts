@@ -21,7 +21,7 @@ export const MOMENT_WAIT = 10;
 /** Arriving somewhere, the picture waits this long (s) for the place to be seen, and the camera to settle. */
 export const ARRIVAL_DELAY = 3;
 export const ARRIVAL_WAIT = 60;
-type Pending = { moment: Moment; at: number; place: string; due: number; until: number; target: Life | null; onPicture?: (id: string) => void };
+type Pending = { moment: Moment; at: number; place: string; due: number; until: number; target: Life | null; onPicture?: (id: string, picture: Picture) => void; onMissed?: () => void };
 
 /** What `wants` says of this frame: take the player's photo, a first's, or nothing. */
 export type Shot = "own" | "moment" | null;
@@ -77,10 +77,10 @@ export class Photos {
   }
 
   /** A sighting is already kept by its observer. Only the picture waits for a frame. */
-  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string) => void) {
+  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
     const arrival = moment.kind === "place";
     this.#pending.push({
-      moment, at, place, target, onPicture,
+      moment, at, place, target, onPicture, onMissed,
       due: time + (arrival ? ARRIVAL_DELAY : 0),
       until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
     });
@@ -143,7 +143,7 @@ export class Photos {
     }
     const [p] = this.#pending.splice(this.#shootingMoment, 1);
     const { w, h } = pictureSize(aspect, this.keeping.auto);
-    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, p.onPicture));
+    photographer.take(renderer, width, height, w, h, (picture) => void this.#keep({ ...p.moment, at: p.at, place: p.place }, picture, p.onPicture, p.onMissed));
   }
 
   /** Once a frame: a little more of a picture encoded. */
@@ -184,16 +184,17 @@ export class Photos {
       const p = pending[i];
       if (time <= p.until) continue;
       pending.splice(i, 1);
-      void this.#keep({ ...p.moment, at: p.at, place: p.place }, null);
+      void this.#keep({ ...p.moment, at: p.at, place: p.place }, null, undefined, p.onMissed);
     }
   }
 
-  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: (id: string) => void) {
+  async #keep(what: Omit<Adding, "picture">, picture: Picture | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
     const journal = this.journal;
-    if (!journal) return;
+    if (!journal) return onMissed?.();
     const kept = await journal.add({ ...what, picture });
+    if (kept?.size && picture) onPicture?.(kept.id, picture);
+    else onMissed?.();
     if (!kept) return;
-    if (kept.size) onPicture?.(kept.id);
     if (kept.kind === "photo") {
       this.taken++;
       for (const listener of this.#listeners) listener(kept);

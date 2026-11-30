@@ -53,13 +53,17 @@ export class RewardQueue {
     return this.#items.some((item) => item.kind === "print" && item.sighting === sighting);
   }
 
-  /** The first meal of the arrival is its only print: what else the fly did meanwhile is news in the book, and what it earned is pressed onto that print. */
+  /**
+   * This sighting's print is the only one, and first: the arrival's first
+   * meal, or a place just arrived at. What else was seen meanwhile is news in
+   * the book (and belongs to another moment, or another place); what was
+   * earned is pressed onto this print.
+   */
   lead(sighting: string) {
     const i = this.#items.findIndex((item) => item.kind === "print" && item.sighting === sighting);
-    if (i < 0) return;
-    const [first] = this.#items.splice(i, 1);
+    const first = i >= 0 ? this.#items.splice(i, 1)[0] : null;
     for (let j = this.#items.length - 1; j >= 0; j--) if (this.#items[j].kind === "print") this.#items.splice(j, 1);
-    this.#items.unshift(first);
+    if (first) this.#items.unshift(first);
   }
 
   /** The notebook has been opened: what it shows as new there is not played again. */
