@@ -32,10 +32,10 @@ export function titleScreen(shell: Shell) {
     { kind: "action", id: "settings", label: "Settings" },
     // With others, where there is a way to reach them.
     ...(shell.canPlayOnline ? [{ kind: "action" as const, id: "online", label: "Online" }] : []),
+    { kind: "action", id: "places", label: STRINGS.home.places },
     { kind: "action", id: "notebook", label: STRINGS.home.notebook },
     ...(shell.openFlyBook ? [{ kind: "action" as const, id: "fly-book", label: STRINGS.flyBook.title }] : []),
     { kind: "action", id: "about", label: "About" },
-    { kind: "action", id: "places", label: STRINGS.home.places },
   ];
   const rows = () => shell.titleExtra?.() ?? [...items, ...(shell.titleActions?.() ?? [])];
   const menu = new Menu(rows(), { wrap: true });

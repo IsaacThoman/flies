@@ -85,20 +85,16 @@ try {
 
   // Supply prior sightings and the threshold witness at the notebook boundary.
   // Observer tests cover how the actual world earns those witnesses.
-  const before = await page.evaluate((ids) => {
+  const counts = await page.evaluate((ids) => {
     const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
     const at = Date.now();
-    const grants = Object.fromEntries(ids.map((id) => [id, [at, "placesfly", "picnic"]] as const));
+    const grants = Object.fromEntries(ids.slice(0, 6).map((id) => [id, [at, "placesfly", "picnic"]] as const));
     notebook.apply({ ...notebook.state, migrated: true, grants, unlocks: [], stamps: [] });
-    return { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") };
-  }, ordinary.slice(0, 6));
-  assert.deepEqual(before, { count: 6, unlocked: false });
-  const after = await page.evaluate((id) => {
-    const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
-    notebook.grant(id, Date.now() + 1, "placesfly", "picnic");
-    return { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") };
-  }, ordinary[6]);
-  assert.deepEqual(after, { count: 7, unlocked: true });
+    const before = { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") };
+    notebook.grant(ids[6], at + 1, "placesfly", "picnic");
+    return [before, { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") }];
+  }, ordinary.slice(0, 7));
+  assert.deepEqual(counts, [{ count: 6, unlocked: false }, { count: 7, unlocked: true }]);
   await waitFor(page, "placesLocked~^windowsill:14");
   if (values.shots) {
     await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.ui.quads.some(
@@ -114,7 +110,10 @@ try {
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=play,place=kitchen,home=picnic,moving=", 120_000);
   await waitFor(page, "notebookReward=unlock");
-  if (values.shots) await page.screenshot({ path: path.join(values.shots, "play-unlock.png") });
+  if (values.shots) {
+    await waitForGameTime(page, 0.5);
+    await page.screenshot({ path: path.join(values.shots, "play-unlock.png") });
+  }
 
   await toPlaces(page);
   await waitFor(page, "placesFocus=places:kitchen,home=picnic");
