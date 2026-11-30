@@ -37,6 +37,19 @@ export const PIXEL_BUDGET = TV_WIDTH * TV_HEIGHT;
 /** The TV's overlays are laid out in these units: 16:9, as wide as the screen looks. */
 export const TV_DESIGN_WIDTH = 854;
 export const TV_DESIGN_HEIGHT = 480;
+
+/** A tvOS host can composite the menu texture into a larger presentation buffer. */
+export type TVOverlay = {
+  width: number;
+  height: number;
+  probe?: "idle" | "animated";
+  enable: () => void;
+  begin: () => void;
+};
+
+export function tvOverlay(): TVOverlay | undefined {
+  return (globalThis as { __flyTVOverlay?: TVOverlay }).__flyTVOverlay;
+}
 /** Elsewhere a design unit is the screen's shorter side over this many, and never smaller than a CSS pixel (a mouse's) or 1.25 (a finger's). */
 export const DESIGN_SHORT = 480;
 export const UNIT_FINE = 1;

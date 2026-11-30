@@ -56,10 +56,11 @@ can hand the buffer over and wait for the render thread to catch up (cached answ
 back](#reading-pixels-back). 2D canvas drawing goes into the same stream, so a `CanvasTexture`
 sees earlier drawing commands before its upload.
 
-WebGL's default framebuffer is an FBO the size of the canvas (640×480), shown in a
-`CAEAGLLayer` stretched over the screen. The game renders at 640×480 and lays itself out for
-16:9; the stretch makes the pixels wide. Scaling is nearest-neighbour unless the launch config
-says otherwise.
+WebGL's default framebuffer is an FBO the size of the canvas (640×480). The experimental
+menu pass blits it with nearest-neighbour sampling into a 16:9 `CAEAGLLayer` drawable, then
+blends the menu/HUD texture over it at the drawable's own resolution. With the legacy
+resolution the game draws directly into the 640×480 drawable. The layer fills the screen,
+with nearest-neighbour scaling unless the launch config says otherwise.
 
 The splash (the launch image) stays up until the screen canvas has `data-ready="true"` (or 30
 seconds), then fades. The screen saver is off while the app is open.
@@ -125,8 +126,10 @@ JSON, from `--config` on the command line, else `www/config.json` (what the home
 | --- | --- |
 | `script` | The script to run, under `www/`: `game.js` |
 | `url` | The page's URL (`location`); its origin maps to the app's files. Default `http://fly.local/` |
-| `fit` | `fill` (default) stretches the 640×480 canvas over the screen; `contain` letterboxes it |
+| `fit` | `fill` (default) stretches the drawable over the screen; `contain` letterboxes it |
 | `pixelated` | Nearest-neighbour scaling, default `true`; `false` for linear |
+| `overlayResolution` | TV menu/HUD and drawable size, `720p` (default), `1080p`, or `legacy` (640×480) |
+| `overlayProbe` | For the title soak. `idle` holds the drawn title texture while the world runs. `animated` runs the title's focus shimmer with the usual redraw cap. Both keep the title awake and hold the game's render target at 60 FPS. |
 | `mode` | `2` (default): GL runs on the render thread a frame behind. `1`: on the JavaScript thread at the end of each frame. `0`: as each call is made, for comparison |
 | `fps` | Caps the frame rate (default 60) |
 | `stats` | Logs frame timings every N seconds as `stats {json}`: fps, JavaScript and GL ms per frame, draws, memory, and `cpu`, the percentage of a core each of the host's threads used since the last line: the JavaScript and render threads, each fly's brain (`flies.brain.N`), the rest as `other`, and `total` |
@@ -176,6 +179,17 @@ measures render-thread frame completions. Neither is a hardware scanout measurem
 their tails as well as average FPS, and compare early and late windows for slowdown and memory
 growth. The host retains 4096 frame records (about 68 seconds at 60 FPS); choose a stats interval
 shorter than the history at the measured frame rate.
+
+The overlay comparison uses the same detached runner with a fixed title screen, a live brain,
+and no room. The TV's real thermal state is logged so runs can be compared at similar temperatures.
+It logs 5-second stats and marks the sample after a 10-second warm-up at the title.
+Use each of `legacy`, `720p` and `1080p` with each of `idle` and `animated`. Check that
+`overlayRedraws` stays flat for idle and advances for animated, and use windows wholly inside
+the sample markers.
+
+```sh
+npm run tvos:soak -- --device <udid> --minutes 1 --overlay 720p --redraw animated
+```
 
 ## The Web APIs that exist
 

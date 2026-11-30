@@ -4,6 +4,7 @@
 // lists what is here and what isn't.
 import { AT_ROOT_PROPERTY, REMOTE_TOUCH_EVENT } from '@fly/contracts';
 import type { RemoteTouch } from '@fly/contracts';
+import type { TVOverlay } from '../../web/src/display.ts';
 import { native } from './native.ts';
 import { OP } from './ops.ts';
 import * as gl from './webgl.ts';
@@ -20,6 +21,16 @@ if (config.url) web.setPageUrl(config.url);
 
 const define = (name: string, value: unknown) => { if (!(name in g) || g[name] === undefined) g[name] = value; };
 const replace = (name: string, value: unknown) => { g[name] = value; };
+
+const legacy = config.overlayResolution === 'legacy';
+const width = legacy ? 640 : config.overlayResolution === '1080p' ? 1920 : 1280;
+const height = legacy ? 480 : config.overlayResolution === '1080p' ? 1080 : 720;
+const probe = config.overlayProbe === 'idle' || config.overlayProbe === 'animated' ? config.overlayProbe : undefined;
+replace('__flyTVOverlay', {
+  width, height, probe,
+  enable: () => { if (!legacy) gl.setOverlaySize(width, height); },
+  begin: () => { if (!legacy) { gl.begin(OP.BEGIN_OVERLAY, 1); gl.end(); } },
+} satisfies TVOverlay);
 
 // window
 replace('window', globalThis);

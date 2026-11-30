@@ -262,8 +262,9 @@ export class WebGL2RenderingContext {
     if (w === this._w && h === this._h) return;
     this._w = w; this._h = h;
     const a = this._attrs;
-    const p = begin(OP.RESIZE_DEFAULT_FB, 7);
+    const p = begin(OP.RESIZE_DEFAULT_FB, 9);
     I[p + 1] = w; I[p + 2] = h; I[p + 3] = +a.antialias; I[p + 4] = +a.depth; I[p + 5] = +a.stencil; I[p + 6] = +a.alpha;
+    I[p + 7] = overlayWidth; I[p + 8] = overlayHeight;
     end();
   }
 
@@ -746,6 +747,12 @@ export class WebGL2RenderingContext {
       default: return sync._id <= fencesDone[0] ? C.SIGNALED : C.UNSIGNALED;
     }
   }
+}
+
+let overlayWidth = 0, overlayHeight = 0;
+export function setOverlaySize(width: number, height: number) {
+  overlayWidth = width;
+  overlayHeight = height;
 }
 
 function wrapParam(pname: number, v: number | number[] | string | boolean | null): unknown {
