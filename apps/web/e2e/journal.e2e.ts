@@ -203,7 +203,13 @@ try {
   await waitFor(page, "screen=photo");
   await page.keyboard.press("ArrowUp");
   await waitForGameTime(page, 1);
-  await page.keyboard.press("Enter");
+  // Queue Select once the photographer is idle, before an automatic print can take it.
+  await page.waitForFunction(() => {
+    const { photos } = (globalThis as unknown as { __fly: Game }).__fly;
+    if (!photos.canSnap) return false;
+    for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter" }));
+    return true;
+  });
   assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=play");

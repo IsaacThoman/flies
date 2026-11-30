@@ -86,6 +86,7 @@ async function run() {
       await shot(page, "bootstrap-failure");
       await enter(page);
       await gameUp(page);
+      if ((await readState(page)).screen === "loading") await enter(page);
       await waitFor(page, "screen=play,brain=running");
       await shot(page, "bootstrap-recovered");
       // Discoveries in Play can postpone Watch while their prints are showing.
