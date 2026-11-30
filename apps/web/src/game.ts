@@ -15,7 +15,7 @@ import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
-import { Button, KIT_HIT, Kit, MOTION, Navigator, SIZE, SPACE, Surface, UiLayer, popIn, sameTarget, uiPreferences } from "@fly/ui";
+import { Button, KIT_HIT, Kit, MOTION, Navigator, SIZE, Surface, UiLayer, popIn, sameTarget, uiPreferences } from "@fly/ui";
 import type { CarouselItem, GlyphSet, Hit, HitMap, IconId, KitButton, KitPoint } from "@fly/ui";
 import { BALL_RADIUS, PIECE_KINDS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
