@@ -98,6 +98,8 @@ export class PhotoMode {
   #revealed = false;
   #spotlight = "";
   #thumbnailScale = 0.42;
+  #subjectX = 0;
+  #resultOnLeft = false;
 
   constructor(kit: Kit, actions: Actions) {
     this.#actions = actions;
@@ -210,11 +212,14 @@ export class PhotoMode {
       this.#reviewing = true;
       this.#revealed = false;
       this.#spotlight = "";
+      this.#resultOnLeft = Number.isFinite(this.#subjectX) && this.#subjectX > 0.2;
       this.#result.visible = true;
       this.#print.revealStars(false);
       this.#print.show(entry, (photo) => journal.picture(photo));
       this.#refreshOffer();
       this.#judging.opacity = this.#judging.motion().opacity.snap(0).value;
+      const offer = this.#offerButton.root;
+      offer.opacity = offer.motion().opacity.snap(0).value;
       const motion = slideIn(this.#result, 0, -18, 0.4).motion();
       this.#result.scale = motion.scale.snap(1).value;
       motion.rotation.tune(0.36, 0.78).snap(uiPreferences.reduceMotion ? 0 : 0.045).to(0);
@@ -275,7 +280,8 @@ export class PhotoMode {
     const imageH = Math.max(1, Math.min((printW - 12) / ratio, portrait ? 178 : 114, controlsY - top - 36 - judgeH - 57));
     const printH = imageH + 33;
     const resultH = judgeH + 5 + printH;
-    this.#result.place(trayRight - printW, controlsY - resultH - 30, printW, resultH);
+    this.#result.originX = this.#resultOnLeft ? 0 : 1;
+    this.#result.place(this.#resultOnLeft ? left + 8 : trayRight - printW, controlsY - resultH - 30, printW, resultH);
     this.#judging.place(0, 0, printW, judgeH);
     this.#criteria.parent!.place(0, 0, printW, judgeH);
     this.surface.kit.layer.resizeCard(this.#criteria, printW - 10, judgeH);
@@ -335,6 +341,7 @@ export class PhotoMode {
     this.#buttonReady();
     this.#zoom += (zoom - this.#zoom) * Math.min(1, dt * 12);
     this.#setZoom();
+    this.#subjectX = x;
     this.#updateReview(dt);
     const ring = this.#reticle;
     ring.visible = this.#hint !== "hidden" && Math.abs(x) < 1 && Math.abs(y) < 1;
@@ -378,6 +385,7 @@ export class PhotoMode {
         }
         if (score?.stars === 3) this.#reward.burst(this.#result.x + this.#result.w - 30, this.#result.y + this.#result.h - 14, 22);
       }
+      if (this.#reviewTime >= SIGHTING_AT) this.#offerButton.root.motion().opacity.to(1);
       if (this.#reviewTime >= REVIEW_HOLD) {
         this.#reviewing = false;
         this.#judging.motion().opacity.tune(0.18).to(0);
@@ -422,6 +430,7 @@ export class PhotoMode {
 
   #select(focus: PhotoFocus, visible = true) {
     const widget = focus === "print" ? this.#print : focus === "offer" ? this.#offerButton : this.#shutter;
+    if (focus === "offer") widget.root.motion().opacity.to(1);
     const changed = this.surface.focus.current !== widget;
     this.surface.focusOn(widget);
     this.surface.showFocus(visible);

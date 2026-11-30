@@ -264,14 +264,7 @@ export function merge(a: NotebookDocument, b: NotebookDocument): NotebookDocumen
     if (chosen) setSelection(doc, id, chosen);
     if (first?.[4] || second?.[4] || a.photoCandidates?.[id] || b.photoCandidates?.[id]) {
       const available = [...a.photoCandidates?.[id] ?? [], ...b.photoCandidates?.[id] ?? []];
-      const places = first && second ? (placeBits.get(first[2]) ?? 0) | (placeBits.get(second[2]) ?? 0) : 0;
-    const observed = (a.observations?.[id] ?? 0) | (b.observations?.[id] ?? 0) | (places & ~(placeBits.get(doc.grants[id][2]) ?? 0));
-    if (observed) addObservation(doc, id, observed);
-    const left = a.photoSelections?.[id];
-    const right = b.photoSelections?.[id];
-    const chosen = left && right ? (right[1] > left[1] || (right[1] === left[1] && right[0] < left[0]) ? right : left) : left ?? right;
-    if (chosen) setSelection(doc, id, chosen);
-    if (first?.[4]) available.push(first[4]);
+      if (first?.[4]) available.push(first[4]);
       if (second?.[4]) available.push(second[4]);
       keepPhotos(doc, id, available, removed);
     }
