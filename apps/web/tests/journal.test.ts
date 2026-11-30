@@ -5,6 +5,7 @@ import type { BrainState } from "@fly/brain";
 import type { BrainDriver } from "@fly/contracts";
 import { World } from "@fly/world";
 import { pictureSize } from "../src/journal/capture.ts";
+import type { Picture } from "../src/journal/capture.ts";
 import { FLIGHT_SECONDS, GROOM_SECONDS, Moments } from "../src/journal/moments.ts";
 import type { Lived, Moment } from "../src/journal/moments.ts";
 import { Photos } from "../src/journal/photos.ts";
@@ -392,8 +393,8 @@ test("a better automatic frame replaces the held target and is read only when th
   const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
   await new Promise<void>((resolve) => setImmediate(resolve));
   const { gpu, renderer } = countingRenderer();
-  const saved = Promise.withResolvers<{ id: string; url: string; w: number; h: number }>();
-  photos.record(arrival, 1, 0, "picnic", null, (id, picture) => saved.resolve({ id, ...picture }), () => assert.fail("the held frame should be kept"));
+  let picture: (Picture & { id: string }) | undefined;
+  photos.record(arrival, 1, 0, "picnic", null, (id, saved) => { picture = { id, ...saved }; }, () => assert.fail("the held frame should be kept"));
   const score = (size: number) => () => ({ ...assessment(2).score, size });
   assert.equal(photos.wants(3, "picnic", score(0.4)), "hold");
   photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
@@ -408,7 +409,8 @@ test("a better automatic frame replaces the held target and is read only when th
     await Promise.resolve();
     photos.update();
   }
-  const picture = await saved.promise;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.ok(picture);
   const entry = photos.journal!.entries[0];
   assert.equal(picture.id, entry.id);
   assert.equal(picture.url, await photos.journal!.picture(entry));
@@ -419,12 +421,13 @@ test("a lost readback leaves the sighting and reports a missed picture", async (
   const photos = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
   await new Promise<void>((resolve) => setImmediate(resolve));
   const { renderer } = countingRenderer();
-  const missed = Promise.withResolvers<void>();
-  photos.record(arrival, 1, 0, "picnic", null, () => assert.fail("the readback was lost"), missed.resolve);
+  let missed = 0;
+  photos.record(arrival, 1, 0, "picnic", null, () => assert.fail("the readback was lost"), () => missed++);
   assert.equal(photos.wants(3, "picnic", () => assessment(3).score), "moment");
   photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
   photos.contextLost();
-  await missed.promise;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(missed, 1);
   assert.deepEqual(photos.journal!.entries.map((entry) => [entry.key, entry.size]), [["place:picnic", 0]]);
 });
 
