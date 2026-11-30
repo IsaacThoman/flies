@@ -1955,7 +1955,7 @@ export class Game implements Shell {
   }
 
   syncView(): SyncView {
-    const action = (id: string, label: string, icon: IconId, disabled = false): SyncAction => ({ id, label, icon, disabled });
+    const action = (id: string, label: string, icon: IconId): SyncAction => ({ id, label, icon });
     const blocked = this.#cloudBlocked;
     const transfer = action("transfer-open", "Transfer fly", "share");
     const local = action("icloud-local", "Play locally", "place-house");
@@ -1978,7 +1978,7 @@ export class Game implements Shell {
         canGoBack: true,
         actions: [
           ...(ready ? [action("transfer-copy", "Copy code", "share"), action("transfer-file", "Export file", "save")]
-            : !blocked ? [action("transfer-make", "Export followed fly", "share", this.#transferBusy)] : []),
+            : !blocked ? [action("transfer-make", this.#transferBusy ? "Preparing code…" : "Export followed fly", "share")] : []),
           action("transfer-paste", "Paste code", "pencil"),
           action("transfer-read", "Import file", "save"),
         ],

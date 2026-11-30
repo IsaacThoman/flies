@@ -5,6 +5,8 @@ import type { Hit, Widget } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import type { Point, ScreenId, Shell } from "../src/ui/screens/types.ts";
+import { SyncScreen } from "../src/ui/screens/sync.ts";
+import type { SyncView } from "../src/ui/screens/sync.ts";
 import { AboutScreen, noticeWrap } from "../src/ui/shell/about.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import { SoonScreen } from "../src/ui/shell/soon.ts";
@@ -223,4 +225,37 @@ test("Soon returns by remote and pointer", () => {
   screen.press("select", false);
   tap(screen, screen.surface.widgets.get("back")!);
   assert.deepEqual(calls, ["back", "back", "back"]);
+});
+
+test("an iCloud handoff puts Bring back first and keeps actions inside a short screen", () => {
+  const frame = frameFor(780, 360, undefined, true);
+  const { kit, shell, open, step, tap } = setup(frame);
+  const actions: string[] = [];
+  const sync = new SyncScreen(Object.assign(shell, {
+    syncView: (): SyncView => ({
+      title: "Pip is on the iPhone",
+      detail: "Bring your fly back to this screen.",
+      icon: "settings-display",
+      canGoBack: false,
+      actions: [
+        { id: "icloud-open", label: "Bring back", icon: "home-fly" },
+        { id: "icloud-local", label: "Play locally", icon: "place-house" },
+        { id: "transfer-open", label: "Transfer fly", icon: "share" },
+      ],
+    }),
+    syncAction: (id: string) => { actions.push(id); return true; },
+  }), kit);
+  open(sync);
+  assert.equal(sync.accessName, "Pip is on the iPhone");
+  assert.equal(sync.focusedId, "icloud-open");
+  assert.ok(!sync.surface.describe().some((item) => item.id === "back"));
+  for (const item of sync.surface.describe()) {
+    const button = sync.surface.widgets.get(item.id)!;
+    const { x, y, w, h } = button.bounds({ x: 0, y: 0, w: 0, h: 0 });
+    assert.ok(x >= frame.safe.left && y >= frame.safe.top && x + w <= frame.design.width - frame.safe.right && y + h <= frame.design.height - frame.safe.bottom);
+  }
+  sync.press("select", false);
+  step(sync, 60);
+  tap(sync, sync.surface.widgets.get("transfer-open")!);
+  assert.deepEqual(actions, ["icloud-open", "transfer-open"]);
 });

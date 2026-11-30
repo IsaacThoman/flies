@@ -4,7 +4,7 @@ import type { Frame } from "../../display.ts";
 import { KitScreen } from "../shell/screen.ts";
 import type { Shell } from "./types.ts";
 
-export type SyncAction = { id: string; label: string; icon: IconId; disabled?: boolean };
+export type SyncAction = { id: string; label: string; icon: IconId };
 export type SyncView = {
   title: string;
   detail: string;
@@ -62,15 +62,14 @@ export class SyncScreen extends KitScreen {
     for (const button of this.#buttons) this.surface.drop(button);
     this.#buttons = view.actions.map((action, index) => {
       const button = new Button(this.surface, action.id, {
-        label: action.label, icon: action.icon, primary: index === 0 && !action.disabled, labelSize: TYPE.label,
+        label: action.label, icon: action.icon, primary: index === 0, labelSize: TYPE.label,
       }, this.#panel.root);
-      button.enabled = !action.disabled;
       button.onActivate = () => this.shell.syncAction?.(action.id);
       return button;
     });
     this.layout(this.shell.shape);
     const previous = keepFocus ? this.surface.widgets.get(focused) : null;
-    this.surface.focusOn(previous?.focusable ? previous : this.#buttons.find((button) => button.enabled) ?? this.#back);
+    this.surface.focusOn(previous?.focusable ? previous : this.#buttons[0] ?? this.#back);
   }
 
   layout({ design, safe }: Frame) {
