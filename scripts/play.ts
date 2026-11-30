@@ -49,15 +49,19 @@ const root = path.join(import.meta.dirname, "..");
 /** Playwright's Chromium, or the newest one in its cache (another checkout may have installed a different version). */
 export function chromiumPath(): string | undefined {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
-  if (existsSync(chromium.executablePath())) return undefined;
+  const full = chromium.executablePath();
+  const revision = full.split(path.sep).find((part) => /^chromium-\d+$/.test(part))?.slice("chromium-".length);
   const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
   const builds = existsSync(cache) ? readdirSync(cache) : [];
   const shells = builds.filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
+  const shellPath = (build: string) => path.join(cache, build, `chrome-headless-shell-${process.platform === "darwin" ? `mac-${process.arch}` : "linux64"}`, "chrome-headless-shell");
+  // A full browser install alone does not provide the executable Playwright uses for headless runs.
+  if (revision && existsSync(shellPath(`chromium_headless_shell-${revision}`))) return undefined;
   for (const d of shells) {
-    const binary = path.join(cache, d, `chrome-headless-shell-${process.platform === "darwin" ? `mac-${process.arch}` : "linux64"}`, "chrome-headless-shell");
+    const binary = shellPath(d);
     if (existsSync(binary)) return binary;
   }
-  return undefined;
+  return existsSync(full) ? full : undefined;
 }
 
 /**
@@ -456,7 +460,7 @@ export async function openGame(options: OpenOptions, own: (stop: () => Promise<v
   const { url, headed = false } = options;
   // Playwright kills a pending launch's process group on process exit too. The CLI's
   // signal deadline below reaches that hook even before launchServer returns ownership.
-  const launched = await chromium.launchServer({ headless: !headed, executablePath: chromiumPath(), args: gpuFlags(), handleSIGINT: false, handleSIGTERM: false });
+  const launched = await chromium.launchServer({ headless: !headed, executablePath: headed ? process.env.CHROMIUM_PATH || fullChromiumPath() : chromiumPath(), args: gpuFlags(), handleSIGINT: false, handleSIGTERM: false });
   let stopping: Promise<void> | undefined;
   const stop = () => stopping ??= launched.kill();
   own(stop);

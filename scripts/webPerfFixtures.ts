@@ -41,14 +41,14 @@ await withHeavySlot(async () => {
    const {frame}=globalThis.__fixture;
    for(let i=0;i<180;i++) frame(1/60,(i+1)*1000/60);
   });
-  await page.locator("#game").screenshot({path:`${out}/title.png`});
+  await page.locator("#game").screenshot({path:`${out}/play.png`});
   for(const place of PLACES){
    await page.evaluate(id=>{
     const {game:g,frame}=globalThis.__fixture;
     let seed=42;Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
-    g.play();g.settings.place=id;g.settings.wallpaperAfter=0;g.settings.realWeather=false;g.applySettings(false);g.moveTo(id);
+    g.settings.place=id;g.settings.wallpaperAfter=0;g.settings.realWeather=false;g.applySettings(false);g.moveTo(id);
     g.hands.setKind("light","noon");g.hands.setKind("weather","clear");g.hands.setKind("view","table");
-    g.hands.chooseTool(0);g.hands.variants[0]=0;
+    g.director.setView("table");
     for(let i=0;i<300;i++)frame(1/60,(g.time+1/60)*1000);
    },place.id);
    await waitFor(page,`place=${place.id},moving=`);

@@ -26,6 +26,8 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { chromiumPath, gpuFlags, readState, waitFor } from "./play.ts";
+import { disableScreensaver } from "../apps/web/e2e/settings.ts";
+import { homeTile, pickSlot } from "../apps/web/e2e/shell.ts";
 import { serveSite } from "./serve.ts";
 
 const { values } = parseArgs({
@@ -113,11 +115,11 @@ try {
     if (s.phase === "download" && s.received) progress.push([(Date.now() - started) / 1000, Number(s.received)]);
     if (s.brain === "failed") throw new Error(`the brain failed: ${s.failure} ${s.error ?? ""}`);
     if (s.brain === "running" && !report.awake) report.awake = (Date.now() - started) / 1000;
-    if (s.screen === "title") break;
+    if (s.screen === "play" && s.brain === "running") break;
     if (Date.now() - started > 300_000) throw new Error("not awake after 5 minutes");
     await page.waitForTimeout(100);
   }
-  report.title = (Date.now() - started) / 1000;
+  report.play = (Date.now() - started) / 1000;
   report.engine = (await readState(page)).brainEngine;
   report.buildMs = await page.evaluate(() => (globalThis as unknown as { __fly: { brain: { buildMs?: number | null } } }).__fly.brain.buildMs ?? null);
   report.download = { samples: progress.length, steady: progress.every(([, n], i) => i === 0 || n >= progress[i - 1][1]) };
@@ -141,16 +143,16 @@ try {
     }
     (globalThis as unknown as { __ticks: typeof ticks }).__ticks = ticks;
   }, values.level);
-  if (values.scenario === "watch") {
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, "focus=watch");
+  await disableScreensaver(page);
+  if ((await readState(page)).wallpaper === "true") {
     await page.keyboard.press("Enter");
+    await waitFor(page, "wallpaper=false");
+  }
+  if (values.scenario === "watch") {
+    await homeTile(page, "watch", "play");
     await waitFor(page, "wallpaper=true");
   } else {
-    await page.keyboard.press("Enter");
-    await waitFor(page, "screen=play");
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, "tool=swoop");
+    await pickSlot(page, "ball");
   }
   const from = await page.evaluate(() => performance.now());
   const samples: Record<string, string>[] = [];

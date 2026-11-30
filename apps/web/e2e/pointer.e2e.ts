@@ -83,8 +83,8 @@ async function withAir(page: Page, gesture: (sky: [number, number]) => Promise<v
       if (c.position.y <= g.life.body.position.y + ${FLY_MIDDLE} + ${FLY_REACH}) return false;
       return [[0.5, 0.4], [0.75, 0.44]].every(([x, y]) => {
         const d = c.position.clone().set(x * 2 - 1, 1 - y * 2, 0.5).unproject(c).sub(c.position).normalize();
-        const hud = g.overlay.hits.at(x * width, y * height, 0);
-        return d.y > 0 && !g.life.world.raycast(c.position, d, hit) && (!hud || hud.kind === 'panel');
+        return d.y > 0 && !g.life.world.raycast(c.position, d, hit)
+          && !g.ui.hitAt(x * width, y * height, 0, "play");
       });
     })()`);
     assert.ok(air, "the camera fixture points at air clear of the HUD");
@@ -124,7 +124,7 @@ async function tableAway(page: Page): Promise<[number, number] | null> {
       let best = null, furthest = 1.5 * ${FEATHER_REACH};
       for (let y = 0.1; y < 0.9; y += 0.04) for (let x = 0.08; x < 0.95; x += 0.06) {
         const d = new c.position.constructor(x * 2 - 1, 1 - y * 2, 0.5).unproject(c).sub(c.position).normalize();
-        if (!g.life.world.raycast(c.position, d, hit) || g.overlay.hits.at(x * width, y * height, 12)) continue;
+        if (!g.life.world.raycast(c.position, d, hit) || g.ui.hitAt(x * width, y * height, 12, "play")) continue;
         const away = Math.hypot(hit.point.x - fly.x, hit.point.z - fly.z);
         if (away > furthest) [best, furthest] = [[x, y], away];
       }

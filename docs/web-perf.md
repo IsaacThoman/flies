@@ -35,8 +35,10 @@ reports them. The server also counts completed response body bytes, including
 service-worker installation traffic in its own target; those counts exclude
 HTTP headers and bytes of incomplete responses.
 
-First frame is completion of the first game frame; title is the first frame
-whose published canvas state is title (up to 200 ms after the title is drawn). These include game setup,
+The `firstFrame` metric marks completion of the first game frame. The `play`
+metric marks the first frame whose published canvas state shows Play and a running
+brain (up to 200 ms after Play is drawn). The `playBytes` and
+`playServerBodyBytes` fields count transfers through that frame. These timings include game setup,
 download, worker startup and the deliberate Awake transition. Timing starts
 at navigation, using the page's performance clock. modules.json reports
 rendered module bytes before final chunk minification; they are not additive
@@ -68,7 +70,8 @@ Review rubric (0–10 each):
   paths and unchanged supported environments.
 
 `node scripts/webPerfFixtures.ts /absolute/built/site /tmp/fly-fixtures`
-uses the same Playwright driver helpers to capture static render fixtures.
+uses the same Playwright driver helpers to capture the Play startup frame
+and a static render fixture for each place.
 The civil clock and page randomness are fixed, automatic frames and life
 updates are held, and fixed frame steps draw the real scenes. These compare
 rendering only; the real brain and behavioral tests remain separate evidence.

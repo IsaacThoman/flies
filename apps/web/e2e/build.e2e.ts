@@ -29,7 +29,7 @@ async function choose(page: Page, kind: string) {
   await pickKind(page, kind);
 }
 
-/** Sets the fly down at a point, on whatever is highest there, as the Place tool sets it down; the brain carries on from there. */
+/** Sets the fly down on the highest surface at a point so the brain can carry on from there. */
 const setDown = (page: Page, x: number, z: number, yaw = 0) =>
   page.evaluate(([x, z, yaw]) => (globalThis as unknown as { __fly: Game }).__fly.life.setDown(x, z, yaw), [x, z, yaw] as const);
 

@@ -38,6 +38,7 @@ import type { RoomServer } from "../../server/src/server.ts";
 import { chromiumPath, gameUp, gpuFlags, holdSteady, readState, startServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { fakeFly } from "../../../scripts/tables.ts";
 import type { FakeFly } from "../../../scripts/tables.ts";
+import type { Game } from "../src/game.ts";
 import { frameFor } from "../src/display.ts";
 import { LEVELS } from "../src/quality.ts";
 import { SHAPES } from "../tests/shapes.ts";
@@ -245,7 +246,24 @@ try {
   await waitFor(a.page, "screen=play");
   await pickSlot(a.page, "food");
   await waitFor(a.page, "variant=sugar");
-  await a.page.keyboard.press("Enter");
+  // The brain can walk off the table. Start this drop on the table, where the room accepts it.
+  const releaseDrop = await a.page.evaluateHandle(() => {
+    const { hands, life } = (globalThis as unknown as { __fly: Game }).__fly;
+    const start = life.world.place.start;
+    const step = life.body.step;
+    life.body.place(start.x, start.z, start.yaw, start.y);
+    life.body.step = () => {};
+    hands.release();
+    return () => { life.body.step = step; };
+  });
+  try {
+    await waitForGameTime(a.page, 1.5);
+    await a.page.keyboard.press("Enter");
+    await waitForGameTime(a.page, 0.2);
+  } finally {
+    await releaseDrop.evaluate((release) => release());
+    await releaseDrop.dispose();
+  }
   // The first food player 1 drops (DROP_ID × the player, plus its count).
   const sugar = 1_000_001;
   const has = (s: Record<string, string>) => foodsOf(s).has(sugar);
@@ -262,9 +280,11 @@ try {
   }
   const pages = [a.page, b.page];
   const states = await Promise.all(pages.map(readState));
-  const eater = states.findIndex((s) => Number(s.predicted) > 0);
-  if (eater >= 0) {
-    const fed = await waitFor(pages[eater], "granted>0", 5000);
+  if (states.some((s) => Number(s.predicted) > 0)) {
+    // Both flies can claim the same food, but a prediction need not win the room's grant.
+    const { eater, fed } = await Promise.any(pages.map(async (page, eater) => ({
+      eater, fed: await waitFor(page, "granted>0", 5000),
+    })));
     console.log(`  tab ${eater}'s fly ate: ${fed.predicted} by its own count, ${fed.granted} by the room's`);
   } else {
     const fed = states[0];

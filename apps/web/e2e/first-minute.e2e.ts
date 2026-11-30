@@ -171,6 +171,11 @@ try {
           });
         }
         await shot(`${id}-gesture`);
+        if (id === "build") {
+          // The first Select has to land after the builder's camera and its preview are ready.
+          await waitForGameTime(page, 0.8);
+          await waitFor(page, "buildAim~^tile-blue ok");
+        }
         if (id === "sky") {
           if (device === "remote") await page.keyboard.press("Enter");
           else await press("kit:weather");
@@ -183,8 +188,6 @@ try {
         } else {
           let point = await screenOf(page, "hand");
           if (id === "build") {
-            await waitForGameTime(page, 0.8);
-            await waitFor(page, "buildAim~^tile-blue ok");
             // Tap the valid preview on the table once the builder's camera has arrived.
             point = await page.evaluate(() => {
               const g = (globalThis as unknown as { __fly: Game }).__fly;

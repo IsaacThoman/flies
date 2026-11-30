@@ -19,9 +19,9 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { gameUp, openGame, readState, startServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
+import { canvasPoint, gameUp, openGame, readState, startServer, swipe, targetOf, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
-import { framing, homeTile, pickKind, pickSlot } from "./shell.ts";
+import { framing, homeTile, pickKind, pickSlot, pickWeather } from "./shell.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
 import { choosePlace, settingsRow, chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
@@ -208,6 +208,29 @@ try {
   await press("ArrowDown", 3);
   await press("Escape");
   await waitFor(page, "screen=settings");
+
+  step("Settings opens iCloud and transfer, where the followed fly can be exported");
+  await settingsRow(page, "about", "sync");
+  await press("Enter");
+  await waitFor(page, "screen=sync,stack=home>settings>sync");
+  const clickSync = async (id: string) => {
+    const index = await page.evaluate((id) => {
+      const game = (globalThis as unknown as { __fly: Game }).__fly;
+      return game.screens.sync.menu.items.findIndex((item) => item.id === id);
+    }, id);
+    assert.ok(index >= 0, `Sync offers ${id}`);
+    const p = await canvasPoint(page, await targetOf(page, "row", index));
+    await page.mouse.click(p.x, p.y);
+    await waitForGameTime(page, 0.15);
+  };
+  await clickSync("transfer-open");
+  await clickSync("transfer-make");
+  await page.waitForFunction(() =>
+    (globalThis as unknown as { __fly: Game }).__fly.screens.sync.menu.items.some(({ id }) => id === "transfer-file"));
+  await press("Escape");
+  await waitFor(page, "screen=sync");
+  await press("Escape");
+  await waitFor(page, "screen=settings");
   await press("Escape");
   await waitFor(page, "screen=home");
   await press(" ");
@@ -216,7 +239,7 @@ try {
   step("clear weather and daylight: no rain must touch the fly, and the dark ball needs a bright background for it to see");
   // The Sky: Select steps its weather, Left and Right its time of day.
   await pickSlot(page, "sky");
-  await press("Enter");
+  await pickWeather(page, "clear");
   await waitFor(page, "sky=clock/clear,weather=clear");
   await pickKind(page, "noon");
   await waitFor(page, "sky=noon/clear,time=noon");

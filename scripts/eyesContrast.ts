@@ -20,6 +20,7 @@ import type { ChildProcess } from "node:child_process";
 import { parseArgs } from "node:util";
 import type * as Three from "three";
 import type { Game } from "../apps/web/src/game.ts";
+import { pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { KIT_COLOURS } from "../apps/web/src/scene/kit.ts";
 import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "./play.ts";
 
@@ -43,28 +44,15 @@ if (!url) {
   url = started.url;
   server = started.server;
 }
-const { browser, page } = await openGame({ url: `${url}${url.includes("?") ? "&" : "?"}alone`, steady: true });
-const press = async (key: string, times = 1) => {
-  for (let i = 0; i < times; i++) {
-    await page.keyboard.press(key);
-    await waitForGameTime(page, 0.15);
-  }
-};
+let opened: Awaited<ReturnType<typeof openGame>> | undefined;
 try {
-  await waitFor(page, "brain=running", 180_000);
-  await waitFor(page, "screen=title");
-  await press("Enter");
-  await waitFor(page, "screen=play");
-  // The Sky: Select steps its weather, Up and Down its time of day.
-  for (let i = 0; i < 12 && (await readState(page)).tool !== "sky"; i++) {
-    const at = (await readState(page)).tool;
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, `tool~^(?!${at}$)`);
-  }
-  await press("Enter");
-  await waitFor(page, "weather=clear");
-  await press("ArrowDown", 2);
-  await waitFor(page, "time=noon");
+  opened = await openGame({ url: `${url}${url.includes("?") ? "&" : "?"}alone`, steady: true });
+  const { page } = opened;
+  await waitFor(page, "brain=running,screen=play", 180_000);
+  await pickSlot(page, "sky");
+  await pickKind(page, "noon");
+  await pickWeather(page, "clear");
+  await waitFor(page, "time=noon,weather=clear");
   await page.evaluate(async () => {
     const g = globalThis as unknown as Hooked;
     // The game's own three.js, so that its renderer draws what is made here.
@@ -143,6 +131,6 @@ try {
     console.log(`${`${name} ${colour} (${shape}${roughness === 1 ? ", matte" : ""})`.padEnd(36)} ${String(n).padStart(4)} facets: ${(lit / n).toFixed(2)} against ${(behind / n).toFixed(2)}, contrast ${(1 - lit / behind).toFixed(2)}`);
   }
 } finally {
-  await browser.close();
+  await opened?.browser.close();
   if (server) await stopServer(server);
 }

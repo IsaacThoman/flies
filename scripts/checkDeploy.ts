@@ -86,7 +86,7 @@ try {
     await page.waitForTimeout(100);
   }
   assert.ok(progress.size >= 5, `progress advanced ${progress.size} times`);
-  const first = await waitFor(page, "brain=running,screen=title", 120_000);
+  const first = await waitFor(page, "brain=running,screen=play", 120_000);
   assert.equal(first.from, "network");
   assert.equal(first.neurons, "166700");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -94,7 +94,7 @@ try {
   await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await context.setOffline(true);
   await page.reload();
-  const second = await waitFor(page, "brain=running,screen=title", 60_000);
+  const second = await waitFor(page, "brain=running,screen=play", 60_000);
   assert.equal(second.from, "cache");
   assert.equal(second.neurons, "166700");
   assert.deepEqual(errors, [], "page errors");

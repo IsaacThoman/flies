@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { canvasPoint, readState, targetOf, waitFor } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
+import { TOOLS } from "../src/tools/hands.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { FRAMINGS, SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
@@ -46,6 +47,20 @@ export async function pickKind(page: Page, kind: string) {
     await waitFor(page, `variant=${kinds[(from + i * dir + kinds.length) % kinds.length]}`);
   }
   return waitFor(page, `variant=${kind}`);
+}
+
+export async function pickWeather(page: Page, wanted: string) {
+  const weather = TOOLS.find(({ id }) => id === "sky")!.second!.map(({ id }) => id);
+  if (!weather.includes(wanted)) throw new Error(`No Sky weather ${wanted}`);
+  let state = await waitFor(page, "tool=sky");
+  for (let i = 0; i < weather.length; i++) {
+    const [time, current] = state.sky.split("/");
+    if (current === wanted) return state;
+    const next = weather[(weather.indexOf(current) + 1) % weather.length];
+    await page.keyboard.press("Enter");
+    state = await waitFor(page, `sky=${time}/${next}`);
+  }
+  throw new Error(`Sky did not reach ${wanted}: ${state.sky}`);
 }
 
 export async function tapSlot(page: Page, slot: SlotId, tap: Tap) {
