@@ -234,9 +234,10 @@ export class NotebookRewards {
         return;
       }
       this.#start(next, stage);
-    } else if (!this.#place(this.#active, stage)) {
+    } else {
       const active = this.#active;
-      if (active.kind === "print" && (active.day || active.rare)) {
+      const fits = this.#place(active, stage);
+      if (active.kind === "print" && (active.day || active.rare) && (!flyShown || !fits)) {
         this.#interrupt();
         return;
       }

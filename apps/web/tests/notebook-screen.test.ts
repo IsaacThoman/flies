@@ -78,15 +78,18 @@ test("today checks actual sightings, including after the daily stamp is earned",
   assert.equal(notebookStamps(notebook.state).find((stamp) => stamp.id === "day")?.earned, true);
 });
 
-test("the week card opens, pages and fits the safe area on each screen", () => {
+test("the strip and stamp list fit on the paper and the week card fits the safe area", () => {
   const frames = [
     TV_FRAME,
+    frameFor(393, 659, undefined, true),
+    frameFor(659, 393, undefined, true),
     frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true),
     frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true),
     frameFor(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, true),
     frameFor(1440, 900),
   ];
   const notebook = new Notebook(null, "seed");
+  notebook.watchDay("2026-11-30", { place: "picnic", period: "day" }, new Date(2026, 10, 30, 9).getTime());
   notebook.grant("meal:sugar", Date.now() - 14 * 86_400_000, "fly", "picnic");
   for (const frame of frames) {
     const layer = new UiLayer(notebookCanvas);
@@ -97,14 +100,25 @@ test("the week card opens, pages and fits the safe area on each screen", () => {
       notebookFlyName: () => "Fly 1", notebookPicture: async () => null, openAlbum() {}, back() {},
     });
     const state: DOMStringMap = {};
+    const settle = () => {
+      for (let i = 0; i < 60; i++) {
+        screen.update(1 / 60);
+        layer.update(1 / 60);
+      }
+      screen.publish(state);
+    };
     screen.enter();
-    screen.update(1 / 60);
-    assert.equal(screen.accessSurface.access({ id: "notebook:week", action: "activate" }), true);
-    for (let i = 0; i < 60; i++) {
-      screen.update(1 / 60);
-      layer.update(1 / 60);
+    settle();
+    const visibleCard = (name: string) => layer.quads.find((q) =>
+      !q.culled && q.wOpacity > 0.05 && "image" in q && (q.image as { name?: string }).name === name);
+    const paper = visibleCard("notebook:book:left");
+    assert.ok(paper);
+    for (const name of ["notebook:notebook:week:days", "notebook:stamp:first:name"]) {
+      const card = visibleCard(name);
+      assert.ok(card && card.wy >= paper.wy && card.wy + card.h <= paper.wy + paper.h, `${name} fits on the paper at ${frame.width}×${frame.height}`);
     }
-    screen.publish(state);
+    assert.equal(screen.accessSurface.access({ id: "notebook:week", action: "activate" }), true);
+    settle();
     assert.equal(state.notebookDetail, "week");
     const current = state.notebookWeek;
     assert.match(current ?? "", /^\d{4}-\d{2}-\d{2}$/);
@@ -394,6 +408,37 @@ test("the day press holds longer and reduced motion still shows the stamp at a s
   } finally {
     uiPreferences.reduceMotion = previous;
   }
+});
+
+test("the incoming day emblem stays below the fly badge", () => {
+  const notebook = new Notebook(null, "seed");
+  const date = "2026-11-30";
+  const at = new Date(2026, 10, 30, 9).getTime();
+  notebook.watchDay(date, { place: "picnic", period: "day" }, at);
+  const [first, second, last] = notebook.state.today!.entries;
+  notebook.grant(first, at + 1, "fly", "picnic");
+  notebook.grant(second, at + 2, "fly", "picnic");
+  const layer = new UiLayer(notebookCanvas);
+  const { width, height } = TV_FRAME.design;
+  layer.resize(width, height, TV_FRAME.width, TV_FRAME.height);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  rewards.watch(notebook);
+  notebook.grant(last, at + 3, "fly", "picnic");
+  rewards.picture(last, null);
+  const hud = hudLayout(TV_FRAME);
+  const fly = { x: 680, y: 100, radius: 40 };
+  let pressed = false;
+  for (let now = 0; now <= 2; now += 1 / 60) {
+    rewards.update(1 / 60, stage(fly, hud, { now }));
+    layer.update(1 / 60);
+    if (rewards.dayStamp !== `day:${date}`) continue;
+    const rim = layer.quads.find((q) => "image" in q && (q.image as { name?: string }).name === "notebook-reward-stamp:stamp:rim");
+    assert.ok(rim && !rim.culled);
+    const top = rim.wy + Math.min(0, rim.wb * rim.w) + Math.min(0, rim.wd * rim.h);
+    assert.ok(top >= hud.topClear, `the stamp's top ${top} crossed the lane boundary ${hud.topClear}`);
+    pressed = true;
+  }
+  assert.ok(pressed, "the completing print received the day stamp");
 });
 
 test("a rare print uses the larger size when the reward lane can fit it", () => {

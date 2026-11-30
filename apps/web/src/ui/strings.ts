@@ -21,6 +21,7 @@ export const STRINGS = {
     today: "Today’s sightings",
     todayShort: "Today",
     tomorrow: "Tomorrow",
+    tomorrowSummary: (n: number) => `Tomorrow has ${n} unseen ${n === 1 ? "sighting" : "sightings"}`,
     empty: "No new sightings today",
     try: "Try",
     tryEntry: (name: string) => `Try ${name}`,

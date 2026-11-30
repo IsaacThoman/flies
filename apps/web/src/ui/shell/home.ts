@@ -183,7 +183,6 @@ export class HomeScreen extends KitScreen {
       icon: "stamp-today", earned: true, focusable: false,
     }, this.#chrome);
     this.#dayStamp.root.visible = false;
-    this.#dayStamp.semantic = { name: STRINGS.notebook.dailyStamp };
     for (let i = 0; i < 3; i++) {
       const card = this.#card(`today-${i}`, this.#chrome, (g, w, h) => {
         if (this.#upcoming) {
@@ -394,6 +393,10 @@ export class HomeScreen extends KitScreen {
       this.#day = day;
       this.#upcoming = upcoming;
       this.#dayStamp.root.visible = !!day;
+      if (modeChanged) this.#dayStamp.semantic = {
+        name: STRINGS.notebook.dailyStamp,
+        description: upcoming && WORDS.tomorrowSummary(upcoming.entries.length),
+      };
       let dayChanged = modeChanged;
       for (const [i, { card, button, silhouette }] of this.#daily.entries()) {
         const row = this.#rows[i];

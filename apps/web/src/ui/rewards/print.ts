@@ -13,6 +13,7 @@ export const PRINT_H = 162;
 export const RARE_SCALE = 1.2;
 const INSET = 8;
 const PHOTO_W = PRINT_W - 2 * INSET;
+const DAY_PHOTO_W = 102;
 const PHOTO_H = 92;
 const ICON = 60;
 const CAPTION = 19;
@@ -109,17 +110,18 @@ export class RewardPrint {
       g.roundRect(1, 1, w - 2, h - 2, INSET - 1);
       g.stroke();
       g.fillStyle = COLOR.paperShade;
+      const photoW = this.#day ? DAY_PHOTO_W : PHOTO_W;
       g.beginPath();
-      g.roundRect(INSET, INSET, PHOTO_W, PHOTO_H, 4);
+      g.roundRect(INSET, INSET, photoW, PHOTO_H, 4);
       g.fill();
       const image = this.#image;
       if (image) {
-        const scale = CROP * Math.max(PHOTO_W / image.naturalWidth, PHOTO_H / image.naturalHeight);
+        const scale = CROP * Math.max(photoW / image.naturalWidth, PHOTO_H / image.naturalHeight);
         const iw = image.naturalWidth * scale;
         const ih = image.naturalHeight * scale;
         g.save();
         g.clip();
-        g.drawImage(image, INSET + (PHOTO_W - iw) / 2, INSET + (PHOTO_H - ih) / 2, iw, ih);
+        g.drawImage(image, INSET + (photoW - iw) / 2, INSET + (PHOTO_H - ih) / 2, iw, ih);
         g.restore();
       }
       const captionY = this.#day ? 144 : (INSET + PHOTO_H + h) / 2;
@@ -209,6 +211,7 @@ export class RewardPrint {
     this.#postmark.visible = false;
     if (postmark) this.#postmark.invalidate();
     this.#icon.visible = !image && !!icon;
+    this.#icon.x = INSET + ((this.#day ? DAY_PHOTO_W : PHOTO_W) - ICON) / 2;
     if (icon) this.#icon.image = this.#kit.icon(icon);
     for (let i = 0; i < this.#edges.length; i++) {
       const edge = this.#edges[i];
@@ -333,8 +336,8 @@ export class RewardPrint {
       this.#stamped = true;
       if (this.#stamp) {
         this.#stamp.root.visible = true;
-        // Keep the wax's ring of sparkle inside the same lane as the paper.
-        if (this.#day) this.#stamp.land(0.85, 0.71, 0.32);
+        // Keep the approach and sparkle inside the paper's lane.
+        if (this.#day) this.#stamp.land(0.46, 0.71, 0.32);
         else this.#stamp.land(1.6);
       }
       // The postmark is inked on in one press: down large, a squash, and there.

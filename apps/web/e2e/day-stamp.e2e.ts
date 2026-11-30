@@ -68,19 +68,26 @@ try {
   await clickKit(page, "try-2");
   await waitFor(page, "screen=play,tool=feather,pointer=following");
   await waitForGameTime(page, 0.6);
-  await page.keyboard.down("Enter");
+  const feather = async (down: boolean) => {
+    if (!tv) return down ? page.keyboard.down("Enter") : page.keyboard.up("Enter");
+    await page.evaluate((down) => {
+      const game = (globalThis as unknown as { __fly: Game }).__fly;
+      game.remote.button("select", down, false, "remote");
+    }, down);
+  };
+  await feather(true);
   try {
     await waitFor(page, "touch>0.9");
   } finally {
-    await page.keyboard.up("Enter");
+    await feather(false);
   }
 
   await waitFor(page, "notebookReward=sighting");
   await shot("press-01-approach");
   if (values.shots) {
-    await waitForGameTime(page, 0.58);
+    await waitForGameTime(page, 0.18);
     await shot("press-02-on-paper");
-    await waitForGameTime(page, 0.25);
+    await waitForGameTime(page, 0.18);
     await shot("press-03-third-tick");
   }
   await waitFor(page, `notebookDayStamp=day:${date}`);

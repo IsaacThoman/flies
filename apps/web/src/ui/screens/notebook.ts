@@ -368,7 +368,8 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false,
+      pagingAtFoot: true, pagingTarget: rows === 1 ? 24 : undefined,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);
@@ -380,20 +381,21 @@ export class NotebookScreen implements Screen {
   #layoutToday() {
     const layer = this.surface.kit.layer;
     const { w, h } = this.#book.paper;
-    const wide = this.#layout.wide || w >= h * 1.45 && w >= 360;
+    const wide = this.#layout.wide || this.#layout.side && w >= 300 && w >= h * 1.45;
     const half = wide ? w / 2 : w;
     const short = wide && h < 135;
-    const rowH = short ? Math.max(26, Math.floor(h / 3) - 2)
+    const compact = !wide && h < 220;
+    const rowH = compact ? 25 : short ? Math.max(26, Math.floor(h / 3) - 2)
       : wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? 36 : 44;
-    const step = rowH + (short ? 2 : h < 260 ? 4 : 6);
-    const titleH = h < 260 ? 22 : 29;
-    const stampY = wide ? 0 : 3 * step + 6;
+    const step = rowH + (short || compact ? 2 : h < 260 ? 4 : 6);
+    const titleH = compact ? 18 : h < 260 ? 22 : 29;
+    const stampY = wide ? 0 : 3 * step + (compact ? 0 : 6);
     const stampX = wide ? half + 10 : 0;
     const stripY = stampY + (wide ? 0 : titleH);
-    const stripH = short ? 40 : h < 250 ? 46 : 57;
-    const stampTop = stripY + stripH + 6;
-    const available = h - stampTop - (wide ? 26 : 38);
-    const rows = available >= 206 ? 4 : available >= 151 ? 3 : available >= 79 ? 2 : 1;
+    const stripH = compact ? 38 : short ? 40 : h < 250 ? 46 : 57;
+    const stampTop = stripY + stripH + (compact ? 4 : 6);
+    const available = h - stampTop - (wide || compact ? 26 : 38);
+    const rows = available >= 182 ? 4 : available >= 132 ? 3 : available >= 79 ? 2 : 1;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
       const index = current ? this.#stamps.cells.indexOf(current) : -1;
@@ -411,7 +413,8 @@ export class NotebookScreen implements Screen {
     for (let i = 0; i < this.#daily.length; i++) {
       this.#daily[i].place(16, i * step, half - 32, rowH);
     }
-    const stampH = short ? Math.max(28, h - stampTop - 14) : Math.min(rows * step + 15, Math.max(52, available));
+    const minStampH = short || compact ? 24 : 52;
+    const stampH = Math.min(rows * step + 15, Math.max(minStampH, available));
     this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
   }
 
