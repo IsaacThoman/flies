@@ -29,4 +29,3 @@ export function smellMemoryMap(): SmellMemoryMap {
     })),
   };
 }
-

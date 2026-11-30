@@ -12,7 +12,7 @@
 // select: which KCs each of the world's odours fires, the brain alone, and
 //   the pair the protocol's rule chooses (kcs.json in <dir>, which the other
 //   parts read).
-// map: repeats the standard 12-seed probe and commits no output except the
+// map: repeats the standard 12-seed probe and writes only the
 //   game's derived index map (apps/web/src/smell-memory-data.ts).
 // train: two odour sources in the ethogram's arena, one paired with the
 //   swoop's loom or with sugar for 300 s, then 180 s with neither.
@@ -54,7 +54,9 @@ const PANEL = Array.from({ length: 12 }, (_, i) => i + 1);
 const TRAIN = { trainSeconds: 300, testSeconds: 180, x: 10, r: 3, near: 5, start: { x: 0, z: -12, yaw: 0 }, swoopEvery: 10, hour: 6, grey: 0.5 } as const;
 const LONG = { hour: 8, food: { x: 36, z: -8 }, start: 6, window: 600, near: 2 } as const;
 /** The compartments the loom's DANs (PPL1) and sugar's (PAM-γ4, PAM-β'2a) teach. */
-const TAUGHT = ['g1', 'g2', 'ap1', 'a3', 'g4', 'bp2a'] as const;
+const FRIGHT = ['g1', 'g2', 'ap1', 'a3'] as const;
+const SWEET = ['g4', 'bp2a'] as const;
+const TAUGHT = [...FRIGHT, ...SWEET];
 /** Below this a connection has lost all but a twentieth of its strength. */
 const GONE = 0.05;
 
@@ -126,8 +128,8 @@ function writeMap() {
   const learning = new FlyBrain(connectome, { seed: 1 }).learning!;
   const { a, b } = sets.chosen;
   const groups = {
-    sweet: new Set(['g4', 'bp2a']),
-    fright: new Set(['g1', 'g2', 'ap1', 'a3']),
+    sweet: new Set<string>(SWEET),
+    fright: new Set<string>(FRIGHT),
   };
   const smells = Object.keys(ODOURS).map((smell) => {
     const other = smell === a ? b : smell === b ? a : null;

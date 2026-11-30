@@ -175,9 +175,9 @@ export function liveAway(life: Life, seconds: number, from: number, sun: Sun) {
  * Gives a newly made life the body it had, with the time since lived out,
  * at `now` (ms since 1970) under `sun`. Where it stood, if it is in that place
  * again, alone (a table sets its flies down itself) and the spot is still on
- * the table. Returns the memory passed to its brain. Its sleep pressure is kept only at the pace it was built at: a
+ * the table. Its sleep pressure is kept only at the pace it was built at: a
  * fly given another pace starts as sleepy as that pace leaves it, as when the
- * pace changes while it lives (Rhythm.setTime).
+ * pace changes while it lives (Rhythm.setTime). Returns the bytes passed to its brain.
  */
 export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
   const body = fly.body;
