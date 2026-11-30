@@ -29,7 +29,19 @@ export type FoodPatch = {
   odor?: Odor;
 };
 
-export type FoodKind = "sugar" | "honey" | "berry" | "water" | "coffee" | "laced";
+const scent = (name: string, odor: Odor, memory: string) => ({ name, odor, memory, sweet: 0, water: 0, bitter: 0, r: 1.5 });
+
+/** Lesson scents and the names of their existing smell-memory probes. */
+export const SCENT_DROPS = {
+  "scent-banana": scent("Banana scent", TASTES.banana.odor, "banana"),
+  "scent-fruit": scent("Ripe fruit scent", TASTES.strawberry.odor, "fruit"),
+  "scent-vinegar": scent("Vinegar scent", TASTES.ketchup.odor, "ketchup"),
+  "scent-fly-food": scent("Fly food scent", TASTES.flyFood.odor, "fly food"),
+  "scent-soda": scent("Soda scent", TASTES.cola.odor, "soda"),
+} as const;
+
+export type ScentDropKind = keyof typeof SCENT_DROPS;
+export const isScentDrop = (kind: string): kind is ScentDropKind => Object.hasOwn(SCENT_DROPS, kind);
 
 /**
  * What the player can drop, and how each tastes to a fly (0 to 1), from what
@@ -37,14 +49,20 @@ export type FoodKind = "sugar" | "honey" | "berry" | "water" | "coffee" | "laced
  * caffeine, which is `bitter`'s 1; Bitter sugar a lump soaked in it, the
  * coffee's water as sweet as sugar makes it and its caffeine thinned by that.
  */
-export const FOODS: Readonly<Record<FoodKind, { name: string; sweet: number; water: number; bitter: number; odor: Odor; r: number }>> = {
+export const FOODS = {
   sugar: { name: "Sugar", ...TASTES.sugar, r: 0.9 },
   honey: { name: "Honey", ...TASTES.honey, r: 1.6 },
   berry: { name: "Raspberry", ...TASTES.raspberry, r: 1.6 },
   water: { name: "Water", ...TASTES.water, r: 1.5 },
   coffee: { name: "Coffee", ...TASTES.espresso, r: 1.5 },
   laced: { name: "Bitter sugar", ...TASTES.sugaredEspresso, r: 0.9 },
-};
+  jam: { name: "Jam", ...TASTES.jam, r: 1.6 },
+  banana: { name: "Banana", ...TASTES.banana, r: 1.6 },
+  ...SCENT_DROPS,
+} as const;
+
+export type FoodKind = keyof typeof FOODS;
+export const isFoodKind = (kind: unknown): kind is FoodKind => typeof kind === "string" && Object.hasOwn(FOODS, kind);
 
 export type Food = {
   id: number;
@@ -80,7 +98,7 @@ export function otherTastes(patches: readonly FoodPatch[], id: number, kind: str
     const patch = patches[id - 1];
     return patch?.name === name ? { water: patch.water ?? 0, bitter: patch.bitter ?? 0, odor: patch.odor ?? NO_ODOR } : { water: 0, bitter: 0, odor: NO_ODOR };
   }
-  const spec = kind === "found" ? (Object.hasOwn(FOUND_TASTES, name) ? FOUND_TASTES[name] : null) : Object.hasOwn(FOODS, kind) ? FOODS[kind as FoodKind] : null;
+  const spec = kind === "found" ? (Object.hasOwn(FOUND_TASTES, name) ? FOUND_TASTES[name] : null) : isFoodKind(kind) ? FOODS[kind] : null;
   return { water: spec?.water ?? 0, bitter: spec?.bitter ?? 0, odor: spec?.odor ?? NO_ODOR };
 }
 
@@ -155,7 +173,7 @@ export class Pantry {
     // Indexed: asked several times a frame, and an iterator is an allocation without a JIT.
     for (let i = 0; i < this.foods.length; i++) {
       const food = this.foods[i];
-      if (food.amount <= 0) continue;
+      if (food.amount <= 0 || isScentDrop(food.kind)) continue;
       const d = food.r + reach;
       const dx = x - food.x;
       const dz = z - food.z;
@@ -175,6 +193,7 @@ export class Pantry {
 
   /** Eats from a food for `dt` seconds at this appetite (the brain's `feed`, 0 to 1). Returns how much was eaten. */
   eat(food: Food, appetite: number, dt: number): number {
+    if (isScentDrop(food.kind)) return 0;
     const bite = Math.min(food.amount, EAT_RATE * Math.max(0, Math.min(1, appetite)) * Math.max(0, dt));
     food.amount -= bite;
     if (food.amount <= 1e-6 && food.kind !== "patch") this.remove(food);

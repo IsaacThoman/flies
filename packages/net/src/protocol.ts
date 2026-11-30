@@ -30,8 +30,10 @@ import type { BubbleSnapshot } from "./bubbles.ts";
  * 5: seasonal weather and precipitation phases must agree across devices.
  * 6: a table seats 128 flies, not 8: fly ids and the lists of them run to
  * MAX_FLIES, past what an older device accepts.
+ * 7: drops include jam, banana and odour-only beads. An older device
+ * cannot draw or taste these kinds from a snapshot.
  */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 
 /** Where the room server answers WebSockets, on the site's own host. */
 export const ROOMS_PATH = "/rooms";

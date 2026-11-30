@@ -5,13 +5,21 @@
 
 import * as THREE from "three";
 import { roundedRect } from "@fly/ui";
-import { BALL_RADIUS, FOODS, isDropped } from "@fly/world";
-import type { FoodKind, Pantry, Vec3 } from "@fly/world";
+import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
+import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
 import type { Hands, ToolId } from "./hands.ts";
 
-const KINDS: readonly FoodKind[] = ["sugar", "honey", "berry", "water", "coffee", "laced"];
+type FoodMesh = Exclude<FoodKind, ScentDropKind> | "scent";
+const KINDS: readonly FoodMesh[] = [...(Object.keys(FOODS) as FoodKind[]).filter((kind) => !isScentDrop(kind)), "scent"];
+const SCENT_TINTS: Record<ScentDropKind, THREE.Color> = {
+  "scent-banana": new THREE.Color("#ffc64a"),
+  "scent-fruit": new THREE.Color("#f25caf"),
+  "scent-vinegar": new THREE.Color("#60d9ff"),
+  "scent-fly-food": new THREE.Color("#83de67"),
+  "scent-soda": new THREE.Color("#b693ff"),
+};
 const MAX_FOOD = 8;
 const BALL_COLORS = ["#b0183a", "#4a2060", "#e0284a", "#4a2060", "#b0183a", "#2c4a3a"];
 const PUFFS = 24;
@@ -385,7 +393,11 @@ function sharedTextures() {
   return (textures ??= { ring: ringTexture(), icons: new Map(TOOLS.map((t) => [t.id, iconTexture(t.id)])), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
 }
 
-function foodGeometry(kind: FoodKind) {
+function foodGeometry(kind: FoodMesh) {
+  if (kind === "scent") {
+    const r = FOODS["scent-banana"].r * 0.76;
+    return paint(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.88, 1).translate(0, r * 0.84, 0), (p) => p.y > r * 1.35 ? "#ffffff" : "#a9b7ce");
+  }
   const r = FOODS[kind].r;
   switch (kind) {
     case "sugar":
@@ -411,6 +423,16 @@ function foodGeometry(kind: FoodKind) {
       const s = r * 1.3;
       return paint(new THREE.BoxGeometry(s, s, s, 1, 3, 1).translate(0, s / 2, 0), (p) => (p.y < s * 0.1 ? "#6e3a16" : p.y < s * 0.4 ? "#d2ab7e" : p.y > r ? "#ffffff" : "#f2f6fa"));
     }
+    case "jam":
+      return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.46, 0.8), (p) => {
+        if (Math.sin(p.x * 12) * Math.sin(p.z * 9) > 0.55) return "#dc5379";
+        return p.y > r * 0.18 ? "#982447" : "#65112d";
+      });
+    case "banana":
+      return paint(new THREE.SphereGeometry(r * 0.9, 16, 10).scale(1, 0.34, 0.79).rotateZ(-0.16).translate(0, r * 0.35, 0), (p) => {
+        if (p.y < r * 0.28) return "#d49b44";
+        return Math.hypot(p.x, p.z) < r * 0.31 ? "#d7b97d" : "#fff1b7";
+      });
   }
 }
 
@@ -428,7 +450,7 @@ export class HandsView {
   #hold = 0;
   #icon: THREE.Sprite;
   #icons: Map<ToolId, THREE.Texture>;
-  #foods = new Map<FoodKind, THREE.InstancedMesh>();
+  #foods = new Map<FoodMesh, THREE.InstancedMesh>();
   #ball: THREE.Mesh;
   #ballShadow: THREE.Mesh;
   #feather: THREE.Mesh;
@@ -444,7 +466,7 @@ export class HandsView {
   #right = new THREE.Vector3();
   #iconSide = 1;
   #rnd = random(9);
-  #counts: Record<FoodKind, number> = { sugar: 0, honey: 0, berry: 0, water: 0, coffee: 0, laced: 0 };
+  #counts = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<FoodMesh, number>;
   /** 0 hides the pointer and tool (the wallpaper), 1 shows them. */
   opacity = 1;
   /** The tool's picture floats by the ring (not for another player's hand at a table, whose ring in their colour is enough). */
@@ -474,11 +496,17 @@ export class HandsView {
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
     for (const kind of KINDS) {
-      const mesh = new THREE.InstancedMesh(foodGeometry(kind), kind === "water" ? clear : glossy, MAX_FOOD);
+      // All scent colours share space for a full table and another batch in the air.
+      const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;
+      const mesh = new THREE.InstancedMesh(foodGeometry(kind), kind === "water" ? clear : glossy, capacity);
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.visible = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      if (kind === "scent") {
+        mesh.setColorAt(0, SCENT_TINTS["scent-banana"]);
+        mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      }
       this.#foods.set(kind, mesh);
       this.group.add(mesh);
     }
@@ -535,11 +563,15 @@ export class HandsView {
   }
 
   #place(kind: FoodKind, x: number, y: number, z: number, scale: number, spin: number) {
-    const i = this.#counts[kind];
-    if (i >= MAX_FOOD) return;
-    this.#counts[kind] = i + 1;
+    const scent = isScentDrop(kind);
+    const batch = scent ? "scent" : kind;
+    const i = this.#counts[batch];
+    const mesh = this.#foods.get(batch)!;
+    if (i >= mesh.instanceMatrix.count) return;
+    this.#counts[batch] = i + 1;
     this.#q.setFromAxisAngle(UP, spin);
-    this.#foods.get(kind)!.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s.setScalar(scale)));
+    mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s.setScalar(scale)));
+    if (scent) mesh.setColorAt(i, SCENT_TINTS[kind]);
   }
 
   update(hands: Hands, pantry: Pantry, camera: THREE.Camera, time: number, dt: number, floorAt: (x: number, z: number, below: number) => number, fly: Vec3) {
@@ -611,11 +643,15 @@ export class HandsView {
     for (const kind of KINDS) counts[kind] = 0;
     for (const f of hands.falling) this.#place(f.kind, f.x, f.y, f.z, 1, f.y * 0.3);
     for (const food of pantry.foods) if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, 0.35 + 0.65 * Math.cbrt(food.amount), food.id * 1.7);
-    for (const [kind, mesh] of this.#foods) {
+    for (const kind of KINDS) {
+      const mesh = this.#foods.get(kind)!;
       const n = counts[kind];
       mesh.count = n;
       mesh.visible = n > 0;
-      if (n > 0) mesh.instanceMatrix.needsUpdate = true;
+      if (n > 0) {
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
     }
 
     const ball = hands.ball;

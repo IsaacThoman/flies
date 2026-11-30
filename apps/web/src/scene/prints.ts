@@ -67,6 +67,13 @@ export const DROPPED: Readonly<Record<FoodKind, Ink | null>> = {
   // Coffee is thin, and dries as water does; the lump it spoiled is sticky with it, as the espresso's dregs are.
   coffee: { tint: INKS.espresso.tint, wet: true },
   laced: INKS.espresso,
+  jam: INKS.jam,
+  banana: INKS.banana,
+  "scent-banana": null,
+  "scent-fruit": null,
+  "scent-vinegar": null,
+  "scent-fly-food": null,
+  "scent-soda": null,
 };
 
 export const inkOf = (food: Food): Ink | null => (isDropped(food) ? DROPPED[food.kind] : INKS[food.name]) ?? null;

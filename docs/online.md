@@ -231,7 +231,7 @@ protocol; it doesn't.
 
 One WebSocket for the room, plus a discovery socket while Online browses
 (including from Everyone), at `wss://<site>/rooms`. The first room message is the
-device's `hello`, carrying the protocol version (now 5); the room refuses any
+device's `hello`, carrying the protocol version (now 7); the room refuses any
 other. Installed apps need an app update. A browser refused for its version
 tries the site's current game: immediately, the first time for each protocol it speaks
 (when it receives a version refusal), and if the
@@ -245,6 +245,14 @@ instead, and is told `rooms` at once and again whenever the list changes
 (checked every 2 s); nothing else it says is listened to. The fast traffic is binary and little-endian, with a type byte
 first; everything rare is JSON (`packages/net/src/protocol.ts`,
 `ClientMessage` and `ServerMessage`).
+
+Protocol 7 extends the dropped kinds with `jam`, `banana`, `scent-banana`,
+`scent-fruit`, `scent-vinegar`, `scent-fly-food` and `scent-soda`. They travel as the
+existing `kind` string in drop messages and food snapshots. The room checks
+the kind, ownership, position and rate as for other offerings and refuses
+bites of scent drops. Each device reconstructs water, bitterness and odour
+from the kind. Protocol 6 clients receive the existing version refusal at
+the handshake. Previously saved tables keep their food tuple format.
 
 | Type | Direction | Layout | Bytes |
 | --- | --- | --- | --- |
@@ -732,7 +740,7 @@ so idle rooms and restarts do not extend a lifetime. Welcome and save both
 clear expired food before taking a snapshot. Older devices and saves omit
 the duration or deadlines and receive the longest picnic lifetime; older
 rooms could ignore the additive duration field when it was introduced within
-protocol 3. The current wire protocol is 5.
+protocol 3. The current wire protocol is 7.
 
 ### Bite acknowledgements
 
