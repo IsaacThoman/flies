@@ -91,8 +91,8 @@ test("the TV keeps its HUD and title layout, with Settings below a separate head
   // The Apple TV has no way to a table yet.
   const s = shell(TV_FRAME, "remote", false);
   const settings = settingsScreen(s);
-  // Spaced for its longest tab (On screen: the tabs and seven rows), and as tall as the tab open: the Screensaver's tabs and six rows here.
-  assert.deepEqual(settings.pane.panel, { x: 157, y: 12, w: 540, h: 352 });
+  // Spaced for its longest tab (On screen: the tabs and seven rows), and as tall as the tab open: the Screensaver's tabs and five rows here.
+  assert.deepEqual(settings.pane.panel, { x: 157, y: 12, w: 540, h: 308 });
   assert.deepEqual(settings.pane.list, { x: 185, y: 52, width: 484, row: 40, gap: 4, compact: false, columns: 1 });
   assert.equal(settings.menu.rows, settings.menu.items.length);
 
@@ -495,26 +495,6 @@ test("selector arrows stay put across kinds, including Place's Go appearing", ()
   }
 });
 
-test("the Flies row writes its count on wide and compact screens, with chevrons to choose", () => {
-  for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) {
-    for (let count = 1; count <= 4; count++) {
-      const host = shell(frame);
-      host.settings.flies = count;
-      const screen = settingsScreen(host);
-      screen.enter();
-      const row = screen.menu.items.findIndex((i) => i.id === "flies");
-      screen.menu.focusOn("flies");
-      const g = blankCanvas();
-      const hits = new HitMap();
-      hits.begin(screen.id);
-      screen.draw(g, 0, hits);
-      assert.ok(writtenOn(g).some((w) => w.text === String(count)), `${name}: ${count} written`);
-      const steps = Array.from({ length: hits.count }, (_, i) => hits.get(i)!).filter((h) => h.kind === "step" && h.index === row);
-      assert.equal(steps.length, 2, `${name}: both chevrons target this row`);
-    }
-  }
-});
-
 test("Acknowledgements pages fit every screen and every document is reachable with a remote", () => {
   for (const [name, frame] of frames()) {
     let exits = 0;
@@ -619,7 +599,7 @@ test("the TV remote reaches Play, Settings and Online from the title", () => {
   const settings = settingsScreen(s);
   settings.enter();
   assert.equal(settings.menu.focused?.id, "page");
-  for (const id of ["wallpaperAfter", "wallpaperCamera", "place", "wallpaperPlaces", "flies"]) {
+  for (const id of ["wallpaperAfter", "wallpaperCamera", "place", "wallpaperPlaces", "pace"]) {
     settings.press("down", false);
     assert.equal(settings.menu.focused?.id, id);
   }

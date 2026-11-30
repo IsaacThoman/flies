@@ -154,7 +154,7 @@ sets the pin once and the Place tool moves it afterward. It shows each place in 
 screensaver at midday and at night, `--minutes` in total split among them. The screensaver delay is a saved setting (30 seconds by default). A historical
 30-minute soak took about 55 minutes. It assumes the
 default tool variants and Low eyes, and restores Low before the screensaver phases. It leaves the
-app running, pinned to the last place. `--flies N` first sets Settings' Flies to N and waits
+app running, pinned to the last place. `--flies N` starts with N flies and waits
 until that many live (at a table it brings N, and the fakes take the other seats); the count
 stays set afterwards. Do not attach a console or enable `profile`,
 `gpuTiming` or `glDebug` for the final measurement. Pull its log while it runs or after `drive: soak complete`:
@@ -328,12 +328,12 @@ implemented in `src/BrainBridge.mm` over `packages/brain-native/include/fly_brai
 A historical simulator observation of the real brain (`packages/brain-native` as of 15 November 2026) loads in about 150 ms
 and keeps up with real time at 60 submits a second, on an M5 Pro. This is not a direct Apple TV brain-throughput measurement; hardware game observations are below.
 
-Settings → Screensaver → Flies chooses one to three here (`NATIVE_MOST`,
+Fly book → Companions keeps one to three here (`NATIVE_MOST`,
 `apps/web/src/brain/create.ts`; four in a browser) and saved with the
 other settings. A count saved as more than that lives, and shows, as three. An older host
-without `spawn()` runs one fly and shows no Flies row. Each extra
+without `spawn()` runs one fly. Each extra
 fly has its own body, senses and eyes (`apps/web/src/company.ts`); the camera, pointer and
-readouts follow the first. The eyes take turns, at most one fly's refresh a frame, whichever
+readouts follow the one the player chooses. The eyes take turns, at most one fly's refresh a frame, whichever
 is most overdue; four at 60 fps each get about 15 Hz rather than 20. While a ball comes the
 followed fly takes priority at up to 60 Hz and the others usually wait, so a frame never refreshes two. A companion fly
 whose brain thread fails is given a new one twice (after 5 s, then 30 s) and is then taken off.

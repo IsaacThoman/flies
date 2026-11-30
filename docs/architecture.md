@@ -27,13 +27,13 @@ The game has no sound, by design.
 
 ## How it fits together
 
-Settings → Screensaver → Flies chooses one to four flies on hosts that support
+The fly's book keeps a roster of one to four flies on hosts that support
 multiple brains (three on an Apple TV, as measured there). Each has its own brain, body and senses, sharing a pantry.
-The first fly is the one followed by the camera and shown in the eye picture,
-nervous-system display and stats. `Company` keeps the companions;
+The player can follow any of them. That fly is shown in the eye picture,
+nervous-system display and stats, and its journal records the player's photos. `Company` keeps the companions;
 `OtherFlies` draws them alongside remote flies. A companion whose brain fails
 is retried after delays of 5 and 30 game seconds, then removed if it still fails,
-until the player changes the count (`apps/web/src/company.ts`). Each fly is the
+until the player tries to add it again (`apps/web/src/company.ts`). Each fly is the
 same fly from launch to launch: a record on the device keeps who it is and its
 body's state, and the body lives out the time away by its own sums
 (`apps/web/src/fly-record.ts`, [From launch to launch](simulation.md#from-launch-to-launch)).
@@ -64,8 +64,7 @@ app bundles the inputs. The browser build is plain files for a static host
 ([web.md](web.md)). The Apple TV build treats JavaScript JIT as unavailable
 and runs `packages/brain-native` on a thread per brain. The first is exposed
 as `globalThis.__native.brain` (`NativeBrainBridge`); `spawn()` makes another
-and `stop()` requests its cleanup. Older hosts without `spawn()` run one fly and hide
-the Flies row. Each brain uses the same `BrainDriver` interface.
+and `stop()` requests its cleanup. Older hosts without `spawn()` run one fly. Each brain uses the same `BrainDriver` interface.
 
 Built with WeatherKit, the Apple TV app also supplies outside conditions and
 solar hours through `globalThis.__native.weather` (`NativeWeatherBridge`).

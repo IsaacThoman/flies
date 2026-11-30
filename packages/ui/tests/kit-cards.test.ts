@@ -149,6 +149,30 @@ test("dialog shields the scene, closes by Back, tap or Select, and calls back af
   assert.equal(dialog.press("back"), "none");
 });
 
+test("a confirm dialog can be cancelled by pointer without taking its action", () => {
+  const { kit, layer } = fixture(PHONE);
+  const dialog = new Dialog(kit, "screen");
+  dialog.layout(PHONE.width, PHONE.height, PHONE.safe);
+  let confirmed = false;
+  dialog.action.onActivate = () => { confirmed = true; };
+  dialog.open({ text: "Follow Pip?", icon: "frame-follow", cancel: true });
+  layer.update(DT);
+  advance(layer, dialog, MOTION.rise * 2);
+  const cancel = dialog.action.surface.widgets.get("dialog-cancel");
+  assert.ok(cancel?.focusable);
+  const box = cancel.bounds({ x: 0, y: 0, w: 0, h: 0 });
+  const x = box.x + box.w / 2;
+  const y = box.y + box.h / 2;
+  assert.equal(layer.hitAt(x, y, 0, "screen")?.hit.id, cancel.id);
+  assert.equal(dialog.point(pointer(layer, "down", x, y)), true);
+  assert.equal(dialog.point(pointer(layer, "up", x, y)), true);
+  advance(layer, dialog, MOTION.rise + DT);
+  assert.equal(dialog.isOpen, false);
+  assert.equal(confirmed, false);
+  dialog.open({ text: "Follow Pip?" });
+  assert.equal(cancel.focusable, false);
+});
+
 test("a reopened dialog keeps its new content and cancels the pending close", () => {
   const { layer, kit } = fixture();
   const dialog = new Dialog(kit, "screen");

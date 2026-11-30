@@ -39,7 +39,7 @@ import type { PlaceId } from "./places/catalog.ts";
 import { clockHours } from "./scene/light.ts";
 import { read, storage, writeText } from "./settings.ts";
 import type { Storage } from "./settings.ts";
-import { smellMemoryMap } from "./smell-memory-map.ts";
+import { SMELL_NAMES, metSmell, smellMemoryMap } from "./smell-memory-map.ts";
 import { readMemory } from "./smell-memory.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 
@@ -49,6 +49,16 @@ export const FLY_VERSION = 1;
 /** The most one fly's record may take, characters of JSON: a record any larger isn't saved, and the one before it stays. */
 export const FLY_LIMIT = 96 * 1024;
 export const flySlotKey = (slot: number) => "flies.fly." + slot;
+export const FLY_NAME_MAX = 24;
+
+const SUGGESTED_NAMES = ["Pip", "Clover", "Dot", "Miso", "Poppy", "Wren", "Juniper", "Cocoa"];
+const suggestedName = (id: string) => SUGGESTED_NAMES[(parseInt(id.slice(-8), 16) || 0) % SUGGESTED_NAMES.length];
+
+function flyName(value: unknown) {
+  if (typeof value !== "string") return "";
+  const plain = value.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").trim();
+  return [...plain].slice(0, FLY_NAME_MAX).join("").trim();
+}
 
 /**
  * What makes its body this fly's: hunger (0 fed to 1 starved), how full its crop, thirst (0 just drunk to 1 thirsty;
@@ -69,6 +79,9 @@ export const LEARNED_VERSION = 1;
 
 export type FlyRecord = {
   readonly id: string;
+  name: string;
+  /** The probe smells that have reached at least one antenna at detectable strength. */
+  metSmells: readonly string[];
   /** When it first arrived, and when it was last saved (ms since 1970). */
   readonly born: number;
   at: number;
@@ -81,7 +94,7 @@ export type FlyRecord = {
   readonly others: Readonly<Record<string, unknown>>;
 };
 
-const KNOWN = ["v", "id", "born", "at", "body", "where", "learned"];
+const KNOWN = ["v", "id", "born", "at", "body", "where", "learned", "name", "metSmells"];
 
 const unit = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -113,11 +126,17 @@ export function mirroredFly(id: string): boolean {
   return (parseInt(id[id.length - 1], 16) & 1) === 1;
 }
 
+function newFly(id: string, now: number): FlyRecord {
+  return { id, name: suggestedName(id), metSmells: [], born: now, at: now, body: null, where: null, learned: null, others: {} };
+}
+
 /** The fly in this place in line, as saved; or, if there is none or it can't be read, a new one, saved at once so that it is the same fly from now on. */
 export function loadFly(slot: number, now: number, make: () => string, store: Storage | null = storage()): FlyRecord {
-  const existing = readFly(slot, now, store);
-  if (existing) return existing;
-  const fly: FlyRecord = { id: make(), born: now, at: now, body: null, where: null, learned: null, others: {} };
+  const saved = read(store, flySlotKey(slot));
+  const existing = parseFly(saved, now);
+  // A name added to a legacy record should already be there if the app closes during arrival.
+  if (existing && (saved?.v !== FLY_VERSION || saved.name === existing.name)) return existing;
+  const fly = existing ?? newFly(make(), now);
   saveFly(slot, fly, store);
   return fly;
 }
@@ -138,8 +157,11 @@ export function parseFly(saved: Record<string, unknown> | null, now: number): Fl
   const learned = ours ? readLearned(saved.learned) : null;
   // A memory this build can't read is carried as it was, until the brain gives it another.
   if (saved.learned !== undefined && !learned) others.learned = saved.learned;
+  const met = Array.isArray(saved.metSmells) ? saved.metSmells : [];
   return {
     id,
+    name: flyName(saved.name) || suggestedName(id),
+    metSmells: SMELL_NAMES.filter((smell) => met.includes(smell)),
     born: finite(saved.born) ? saved.born : now,
     // When it was last saved isn't known: no time has passed.
     at: finite(saved.at) ? saved.at : now,
@@ -159,7 +181,7 @@ export function saveFly(slot: number, fly: FlyRecord, store: Storage | null = st
 }
 
 export function flyPayload(fly: FlyRecord) {
-  return { ...fly.others, v: FLY_VERSION, id: fly.id, born: fly.born, at: fly.at, body: fly.body, where: fly.where, ...(fly.learned ? { learned: fly.learned } : {}) };
+  return { ...fly.others, v: FLY_VERSION, id: fly.id, name: fly.name, metSmells: fly.metSmells, born: fly.born, at: fly.at, body: fly.body, where: fly.where, ...(fly.learned ? { learned: fly.learned } : {}) };
 }
 
 /** Takes down what its life is now, in `place`, at `now` (ms since 1970). */
@@ -214,6 +236,7 @@ export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here:
 
 /** Seconds between saves while the game runs: an app closed without warning loses no more than this. */
 export const KEEP_EVERY = 30;
+const NO_SMELLS: readonly string[] = [];
 
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
@@ -239,17 +262,38 @@ export class Remembered {
   /** The fly in `slot` arrives in `life`, mirrored or not as it is, given the body it had (`restore`). */
   arrive(slot: number, life: Life, now: number, sun: Sun, here: PlaceId, alone: boolean) {
     const fly = this.sync
-      ? this.sync.record(slot) ?? { id: this.#make(), born: now, at: now, body: null, where: null, learned: null, others: {} }
+      ? this.sync.record(slot) ?? newFly(this.#make(), now)
       : loadFly(slot, now, this.#make, this.#store);
     life.mirror(mirroredFly(fly.id));
     const memory = restore(fly, life, now, sun, here, alone);
     if (memory) this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
     this.#flies.set(slot, fly);
+    // Let the antenna samples record new smells until there are no cards left to discover.
+    life.onOdor = fly.metSmells.length === SMELL_NAMES.length ? undefined : (odor, concentration) => {
+      const smell = metSmell(odor, concentration);
+      if (!smell || fly.metSmells.includes(smell)) return;
+      fly.metSmells = SMELL_NAMES.filter((key) => key === smell || fly.metSmells.includes(key));
+      if (fly.metSmells.length === SMELL_NAMES.length) life.onOdor = undefined;
+    };
   }
 
   /** The fly in `slot`, while it lives. */
   get(slot: number) {
     return this.#flies.get(slot);
+  }
+
+  rename(slot: number, value: string, life: Life, here: PlaceId, now: number) {
+    const fly = this.#flies.get(slot);
+    const name = flyName(value);
+    if (!fly || !name || this.sync?.epoch(slot) === null) return false;
+    if (name === fly.name) return true;
+    fly.name = name;
+    this.save(slot, life, here, now);
+    return true;
+  }
+
+  metSmells(slot: number): readonly string[] {
+    return this.#flies.get(slot)?.metSmells ?? NO_SMELLS;
   }
 
   /** The last memory is scored on arrival and when a save's export answers. */
@@ -294,6 +338,7 @@ export class Remembered {
   leave(slot: number, life: Life, here: PlaceId, now: number) {
     this.save(slot, life, here, now);
     this.#flies.delete(slot);
+    life.onOdor = undefined;
   }
 
   /** Once a frame: whether it is time to save them all. */

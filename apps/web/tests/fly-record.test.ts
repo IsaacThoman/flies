@@ -6,13 +6,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrainDriver } from "@fly/contracts";
-import { HUNGER, Rhythm, SUMMER, THIRST_START, pressureLeftAlone, usualPressure } from "@fly/body";
+import { HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, pressureLeftAlone, usualPressure } from "@fly/body";
 import { Pantry, createPicnic } from "@fly/world";
 import { MirroredBrain, unmirrored } from "../src/brain/mirror.ts";
 import { COMPANION_RETRIES, Company } from "../src/company.ts";
-import { FLY_LIMIT, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, note, restore, saveFly, toBase64 } from "../src/fly-record.ts";
+import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, note, restore, saveFly, toBase64 } from "../src/fly-record.ts";
 import { newDeviceKey } from "../src/online/invite.ts";
-import { Life } from "../src/life.ts";
+import { Life, flyNeeds } from "../src/life.ts";
 import { clockHours } from "../src/scene/light.ts";
 
 function memory(saved: Record<string, string> = {}) {
@@ -67,6 +67,80 @@ test("a fly comes back as it was saved: its id, its body and where it stood", ()
   assert.deepEqual([after.hunger.level, after.hunger.fullness, after.thirst.level, after.rhythm!.pressure], [0.31, 0.42, 0.64, 0.53]);
   assert.deepEqual([after.body.position.x, after.body.position.z, after.body.yaw], [30, -20, 1.2]);
   assert.equal(after.body.position.y, before.body.position.y);
+});
+
+test("a legacy fly gets a stored name and a new name survives the next arrival", () => {
+  const id = make();
+  const key = "flies.fly.0";
+  const store = memory({ [key]: JSON.stringify({ v: FLY_VERSION, id, born: NOON - HOUR, at: NOON - HOUR }) });
+  const first = life();
+  const remembered = new Remembered(make, store);
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const suggested = remembered.get(0)?.name;
+  assert.ok(suggested);
+  assert.equal(JSON.parse(store.saved[key]).name, suggested);
+  assert.equal(remembered.rename(0, "   ", first, "picnic", NOON), false);
+  const name = "é🪰".repeat(FLY_NAME_MAX / 2);
+  assert.equal(remembered.rename(0, `  ${name}extra  `, first, "picnic", NOON), true);
+  assert.equal(loadFly(0, NOON, make, store).name, name);
+  assert.equal(loadFly(0, NOON, make, store).id, id);
+});
+
+test("the needs readout uses body levels and times each modelled sleep state", () => {
+  const fly = life();
+  const rhythm = fly.rhythm!;
+  fly.hunger.level = 0.9;
+  fly.hunger.fullness = 0.1;
+  fly.thirst.level = 0.3;
+  rhythm.pressure = 0.8;
+  rhythm.step(1, false);
+  assert.deepEqual(flyNeeds(fly), {
+    hunger: 0.9,
+    thirst: 0.3,
+    fullness: 0.1,
+    pressure: rhythm.pressure,
+    asleep: false,
+    sleepStateSeconds: 1,
+  });
+  assert.notEqual(flyNeeds(fly).pressure, rhythm.felt);
+  rhythm.step(RHYTHM.still - 1, false);
+  assert.equal(flyNeeds(fly).asleep, true);
+  assert.equal(flyNeeds(fly).sleepStateSeconds, 0);
+  rhythm.step(2, false);
+  assert.equal(flyNeeds(fly).sleepStateSeconds, 2);
+  rhythm.step(1, true);
+  assert.equal(flyNeeds(fly).asleep, false);
+  assert.equal(flyNeeds(fly).sleepStateSeconds, 0);
+});
+
+test("only the fly whose antennae meet a detectable plume remembers its source smell", () => {
+  const store = memory();
+  const remembered = new Remembered(make, store);
+  const fly = life();
+  const other = life();
+  remembered.arrive(0, fly, NOON, SUMMER, "picnic", true);
+  remembered.arrive(1, other, NOON, SUMMER, "picnic", true);
+  fly.pantry.reset([]);
+  other.share(fly.pantry);
+  fly.setDown(0, 0, 0);
+  other.setDown(-40, 0, 0);
+  const fruit = fly.pantry.drop("scent-fruit", 40, 0)!;
+  fly.step(1 / 60, NOON);
+  assert.deepEqual(remembered.metSmells(0), [], "fruit's trace odorants are below the sensory floor here");
+  fruit.amount = 0;
+  fly.pantry.drop("scent-banana", 0, 0);
+  fly.smells = false;
+  fly.step(1 / 60, NOON);
+  assert.deepEqual(remembered.metSmells(0), []);
+  fly.smells = true;
+  fly.step(1 / 60, NOON);
+  assert.deepEqual(remembered.metSmells(0), ["banana"], "banana's trace fruit odorants do not credit a fruit source");
+  // The other fly is upwind of the drop.
+  other.stimuli.wind = { x: 200, y: 0, z: 0 };
+  other.step(1 / 60, NOON);
+  assert.deepEqual(remembered.metSmells(1), []);
+  remembered.save(0, fly, "picnic", NOON);
+  assert.deepEqual(loadFly(0, NOON, make, store).metSmells, ["banana"]);
 });
 
 test("time away is lived out: hungrier and thirstier (to a point), the crop emptier, the sleep pressure as a fly left to itself would have it", () => {
@@ -317,7 +391,7 @@ test("half the flies are the traced fly's mirror image, each by its id from laun
   // Within 3 standard deviations of half (0.35% at this many).
   assert.ok(Math.abs(mirrored / n - 0.5) < 0.0106, `${mirrored} of ${n}`);
 
-  // A fly saved before there were mirrored flies, its id's last digit odd: everything it had, and nothing added.
+  // A fly saved before there were mirrored flies still gets its lean from its ID.
   const store = memory();
   const old = { v: 1, id: "0123456789abcdef0123456789abcdef", born: NOON - HOUR, at: NOON - HOUR, body: { hunger: 0.2, fullness: 0.3, thirst: 0.4, sleep: null }, where: null, learned: { v: LEARNED_VERSION, data: toBase64(Uint8Array.of(7, 8)) } };
   store.saved["flies.fly.0"] = JSON.stringify(old);
@@ -333,7 +407,7 @@ test("half the flies are the traced fly's mirror image, each by its id from laun
   remembered.save(0, fly, "picnic", NOON);
   await new Promise((resolve) => setTimeout(resolve, 0));
   const saved = JSON.parse(store.saved["flies.fly.0"]);
-  assert.deepEqual(Object.keys(saved).sort(), Object.keys(old).sort());
+  assert.deepEqual(Object.keys(saved).sort(), [...Object.keys(old), "metSmells", "name"].sort());
   assert.equal(saved.id, old.id);
   assert.deepEqual(saved.learned, old.learned);
   const again = new Life(createPicnic(), brain());

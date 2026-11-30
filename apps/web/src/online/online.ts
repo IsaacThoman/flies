@@ -57,14 +57,14 @@ const RECOUNT_TRIES = 5;
 export type TableHost = {
   readonly scene: THREE.Scene;
   readonly stage: Stage;
-  /** The fly the player follows: this device's first at the table. */
+  /** This device's first seated fly, which carries the hand. */
   readonly life: Life;
   /** The others this device lives, after it in line. */
-  readonly company: Company;
+  readonly company: Pick<Company, "list">;
   /** Every other fly, as drawn: the table's other players' are kept here. */
   readonly others: OtherFlies;
   readonly hands: Hands;
-  readonly fly: FlyView;
+  readonly fly: Pick<FlyView, "pose">;
   readonly eyes: Eyes;
   readonly bubbles: Bubbles;
   /** How many flies the player keeps (Settings), as many as this device may: how many it asks the table to seat. */

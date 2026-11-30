@@ -76,6 +76,8 @@ test("two devices hand off a checkpoint conditionally and use server time despit
   assert.equal(phone.epoch(0), null);
   cloud.move(1610);
   const state = tv.record(0)!;
+  state.name = "Saffron";
+  state.metSmells = ["banana"];
   state.body = { hunger: 0.4, fullness: 0.3, thirst: 0.5, sleep: null };
   tv.onCheckpoint = () => tv.checkpoint(0, state);
   tv.changed();
@@ -87,6 +89,8 @@ test("two devices hand off a checkpoint conditionally and use server time despit
   assert.equal(phone.time(), start + 1610);
   assert.equal(phone.record(0)?.at, phone.time());
   assert.equal(phone.record(0)?.body?.hunger, 0.4);
+  assert.equal(phone.record(0)?.name, "Saffron");
+  assert.deepEqual(phone.record(0)?.metSmells, ["banana"]);
   state.body.hunger = 0.1;
   tv.checkpoint(0, state);
   tv.changed();
@@ -152,6 +156,24 @@ test("backgrounding releases every slot and foregrounding claims them again", as
   assert.ok(tv.epoch(2)! > epoch);
 });
 
+test("resting a middle slot gives up its lease while the third fly keeps its identity", async () => {
+  const cloud = new TwoDevices();
+  const tv = cloud.device("Apple TV");
+  tv.setCount(3);
+  await tv.update();
+  const [resting, third] = [tv.record(1)!.id, tv.record(2)!.id];
+  tv.setSlots(0b101);
+  await tv.update();
+  assert.equal(tv.livingCount, 2);
+  assert.equal(tv.epoch(1), null);
+  assert.equal(tv.record(2)?.id, third);
+  assert.ok(tv.epoch(2) !== null);
+  tv.setCount(3);
+  await tv.update();
+  assert.equal(tv.livingCount, 3);
+  assert.equal(tv.record(1)?.id, resting);
+});
+
 test("a restarted device recovers a checkpoint only if the observed lease still matches", async () => {
   const cloud = new TwoDevices();
   const first = cloud.device("iPad");
@@ -171,8 +193,8 @@ test("a restarted device recovers a checkpoint only if the observed lease still 
 });
 
 test("transfer preserves compatible memory and notebook progress, and rejects damaged, future and oversized codes", async () => {
-  const fly = flyPayload({ id: id(5), at: start, born: start - 500, body: null, where: null,
-    learned: { v: 1, data: "AAECAw==" }, others: { name: "June" } });
+  const fly = flyPayload({ id: id(5), name: "June", metSmells: ["fruit"], at: start, born: start - 500, body: null, where: null,
+    learned: { v: 1, data: "AAECAw==" }, others: {} });
   const notebook = new Notebook(null, fly.id);
   notebook.unlock("kitchen");
   const code = await encodeTransfer({ fly, notebook: notebook.state });
