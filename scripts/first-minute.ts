@@ -5,7 +5,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { Fingers, chromiumPath, contextFor, gpuFlags, targetOf, waitFor } from "./play.ts";
+import { Fingers, chromiumPath, contextFor, gameUp, gpuFlags, targetOf, waitFor } from "./play.ts";
 
 // Playwright normally waits for fonts before a screenshot, hiding blank startup.
 process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = "1";
@@ -62,6 +62,7 @@ try {
             return photos;
           })(),
           (async () => {
+            await gameUp(page, 60_000);
             await waitFor(page, "screen=arrival,nameCard=open");
             const fingers = device === "phone" ? await Fingers.on(page) : null;
             if (fingers) await fingers.tap(await targetOf(page, "kit:name-keep"));
