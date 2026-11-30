@@ -122,27 +122,41 @@ export class Crowd implements Bodies {
     for (let i = 0; i < this.count; i++) {
       const n = this.neighbours[i];
       if (Math.abs(p.y - n.y) > BODY_RADIUS * 2) continue;
+      const dx = p.x - n.x;
+      const dz = p.z - n.z;
+      const reach = 2 * (BODY_HALF + BODY_RADIUS);
+      if (Math.abs(dx) >= reach || Math.abs(dz) >= reach) continue;
       const ns = Math.sin(n.yaw) * BODY_HALF;
       const nc = Math.cos(n.yaw) * BODY_HALF;
       const d = segmentToSegment(p.x - s, p.z - c, p.x + s, p.z + c, n.x - ns, n.z - nc, n.x + ns, n.z + nc, scratch);
-      const depth = BODY_RADIUS * 2 - d;
+      let depth = BODY_RADIUS * 2 - d;
       if (depth <= 0) continue;
-      // The way out: from the nearest point on the other to the nearest on this one (straight away from it if they cross).
-      let nx = scratch.ax - scratch.bx;
-      let nz = scratch.az - scratch.bz;
-      let l = Math.hypot(nx, nz);
-      if (l < 1e-6) {
-        nx = p.x - n.x;
-        nz = p.z - n.z;
-        l = Math.hypot(nx, nz);
-        if (l < 1e-6) {
-          nx = Math.sin(body.yaw + Math.PI / 2);
-          nz = Math.cos(body.yaw + Math.PI / 2);
-          l = 1;
+      let nx: number;
+      let nz: number;
+      if (d > 1e-6) {
+        nx = (scratch.ax - scratch.bx) / d;
+        nz = (scratch.az - scratch.bz) / d;
+      } else {
+        // When the spines cross, the nearest points coincide. Separate the
+        // projections along the nearer edge of the two segments' summed shape.
+        const ax = c / BODY_HALF;
+        const az = -s / BODY_HALF;
+        const bx = nc / BODY_HALF;
+        const bz = -ns / BODY_HALF;
+        const a = dx * ax + dz * az;
+        const b = dx * bx + dz * bz;
+        const da = Math.abs(ns * ax + nc * az) - Math.abs(a);
+        const db = Math.abs(s * bx + c * bz) - Math.abs(b);
+        if (da <= db) {
+          nx = a < 0 ? -ax : ax;
+          nz = a < 0 ? -az : az;
+          depth += da;
+        } else {
+          nx = b < 0 ? -bx : bx;
+          nz = b < 0 ? -bz : bz;
+          depth += db;
         }
       }
-      nx /= l;
-      nz /= l;
       this.overlap = Math.max(this.overlap, depth);
       if (depth >= this.overlap) {
         this.contact.x = scratch.ax - nx * BODY_RADIUS;
@@ -201,9 +215,10 @@ export function pointToSegment(px: number, pz: number, x0: number, z0: number, x
 
 /** Distance between two segments in the ground plane, a and b; their nearest points are left in `out`. */
 export function segmentToSegment(ax0: number, az0: number, ax1: number, az1: number, bx0: number, bz0: number, bx1: number, bz1: number, out: Closest) {
-  if (crosses(ax0, az0, ax1, az1, bx0, bz0, bx1, bz1)) {
-    out.ax = out.bx = (ax0 + ax1) / 2;
-    out.az = out.bz = (az0 + az1) / 2;
+  const cross = crossing(ax0, az0, ax1, az1, bx0, bz0, bx1, bz1);
+  if (cross >= 0) {
+    out.ax = out.bx = ax0 + (ax1 - ax0) * cross;
+    out.az = out.bz = az0 + (az1 - az0) * cross;
     return 0;
   }
   // Otherwise the nearest pair has an end of one of them: try each end against the other segment.
@@ -233,10 +248,10 @@ function keep(best: typeof nearest, r: Closest, swapped: boolean) {
 
 const side = (x0: number, z0: number, x1: number, z1: number, px: number, pz: number) => (x1 - x0) * (pz - z0) - (z1 - z0) * (px - x0);
 
-function crosses(ax0: number, az0: number, ax1: number, az1: number, bx0: number, bz0: number, bx1: number, bz1: number) {
+function crossing(ax0: number, az0: number, ax1: number, az1: number, bx0: number, bz0: number, bx1: number, bz1: number) {
   const d1 = side(bx0, bz0, bx1, bz1, ax0, az0);
   const d2 = side(bx0, bz0, bx1, bz1, ax1, az1);
   const d3 = side(ax0, az0, ax1, az1, bx0, bz0);
   const d4 = side(ax0, az0, ax1, az1, bx1, bz1);
-  return d1 * d2 < 0 && d3 * d4 < 0;
+  return d1 * d2 < 0 && d3 * d4 < 0 ? d1 / (d1 - d2) : -1;
 }

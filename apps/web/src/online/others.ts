@@ -224,15 +224,25 @@ export class OtherFlies {
     this.get(state.id)?.track.push(state, now);
   }
 
-  /**
-   * Draws each where it is: another player's where it was a moment ago at
-   * room time `now`, this device's others where they are. `pixels` is the
-   * picture's focal length in pixels (how many pixels something as long as
-   * it is far away covers), for telling near from far; `followed` is the
-   * fly the camera follows, whose stand-in only the others' eyes see. Call
-   * before the flies live their frame.
-   */
+  /** Samples visiting flies once for this frame's contacts and rendering. */
+  sample(now: number) {
+    for (const o of this.list) {
+      const s = o.state;
+      o.present = o.track.sample(now - o.track.delay, s) !== "empty";
+      if (!o.present) continue;
+      o.position.x = s.x;
+      o.position.y = s.y;
+      o.position.z = s.z;
+    }
+  }
+
   update(now: number, dt: number, camera: THREE.Vector3, pixels: number, followed: FlyBody) {
+    this.sample(now);
+    this.draw(now, dt, camera, pixels, followed);
+  }
+
+  /** Draws the sampled visiting flies and this device's flies at their current poses. */
+  draw(now: number, dt: number, camera: THREE.Vector3, pixels: number, followed: FlyBody) {
     this.#hiddenAt = -1;
     this.#eyeCount = this.#farCount = this.#shadowCount = 0;
     const company = this.company;
@@ -259,16 +269,9 @@ export class OtherFlies {
       this.#standIn(body.position, body.yaw, body.up, true, !near, true);
     }
     const list = this.list;
-    for (let i = 0; i < list.length; i++) {
-      const o = list[i];
-      const s = o.state;
+    for (const o of list) {
       o.near = false;
-      o.present = o.track.sample(now - o.track.delay, s) !== "empty";
-      if (!o.present) continue;
-      o.position.x = s.x;
-      o.position.y = s.y;
-      o.position.z = s.z;
-      o.size = this.#size(o.position, camera, pixels);
+      if (o.present) o.size = this.#size(o.position, camera, pixels);
     }
     // The eyes see the nearest to the followed fly: those no further than the EYES_MOST-th nearest.
     const at = followed.position;

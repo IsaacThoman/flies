@@ -93,6 +93,8 @@ test("the fly's day comes back on the same day, and starts again from nothing on
   saveDay(day, store);
   assert.deepEqual(loadDay("2026-11-16", store), day);
   assert.deepEqual(loadDay("2026-11-17", store), { date: "2026-11-17", walked: 0, meals: 0, takeOffs: 0, flown: 0, groomed: 0 });
+  const previous = memory({ "flies.day": JSON.stringify({ ...day, meals: 110 }) });
+  assert.deepEqual(loadDay(day.date, previous), { ...day, meals: 0 });
   const broken = memory({ "flies.day": JSON.stringify({ date: "2026-11-16", walked: -4, meals: "3", takeOffs: null, flown: 5, groomed: Infinity }) });
   assert.deepEqual(loadDay("2026-11-16", broken), { date: "2026-11-16", walked: 0, meals: 0, takeOffs: 0, flown: 5, groomed: 0 });
   for (const raw of ["", "{", "[]", "null"]) assert.deepEqual(loadDay("2026-11-16", memory({ "flies.day": raw })).meals, 0, raw);

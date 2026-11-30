@@ -23,6 +23,9 @@ export type Stimuli = {
   wind?: Vec3;
 };
 
+/** Brief stops at the same serving are part of one meal, even if the fly changes what it tastes. */
+const MEAL_PAUSE = 10;
+
 export class Life {
   readonly world: World;
   /** The food it can find: its own place's, or a table's shared with others (`share`). */
@@ -93,7 +96,7 @@ export class Life {
    */
   tendsPantry = true;
   #forces: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
-  #wasEating = false;
+  readonly #lastBite = new WeakMap<Food, number>();
   #supportPlace: Place;
   #sugar = 0;
   #proboscis = 0;
@@ -155,7 +158,6 @@ export class Life {
   share(pantry: Pantry) {
     this.pantry = pantry;
     this.eating = false;
-    this.#wasEating = false;
   }
 
   /**
@@ -173,7 +175,6 @@ export class Life {
   setDown(x: number, z: number, yaw: number, y?: number) {
     this.body.place(x, z, yaw, y);
     this.eating = false;
-    this.#wasEating = false;
     this.placement++;
   }
 
@@ -283,18 +284,22 @@ export class Life {
       const bite = this.pantry.eat(food, intent.feed, dt);
       this.feed(bite, bite * food.sweet);
       // What it drank is what its bite took, here and now: a table's account of it (feed) carries sugar alone.
-      water = (before - food.amount) * food.water;
+      const taken = before - food.amount;
+      water = taken * food.water;
+      if (taken > 0) {
+        const last = this.#lastBite.get(food);
+        if (last === undefined || this.time - last >= MEAL_PAUSE) this.meals++;
+        this.#lastBite.set(food, this.time);
+        this.eating = true;
+      }
       if (bite > 0 && food.sweet > 0) {
         this.sweetBite = food;
         this.onSweetBite?.();
       }
-      this.eating = true;
     }
     this.hunger.step(dt, this.#sugar);
     this.#sugar = 0;
     this.thirst.step(dt, water);
-    if (this.eating && !this.#wasEating) this.meals++;
-    this.#wasEating = this.eating;
     this.#proboscis += ((intent.feeding ? 1 : 0) - this.#proboscis) * Math.min(1, dt * 6);
     if (this.tendsPantry) this.pantry.update(dt);
     this.activity = this.#describe(intent, felt.sweet);

@@ -139,6 +139,7 @@ try {
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "flyBookPage=needs");
   await page.getByRole("button", { name: "Offer sugar", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Offer water", exact: true }).count(), 0);
   assert.equal(await page.getByRole("meter", { name: "Hunger", exact: true }).count(), 0);
   await dump("fly-book");
   await audit("fly-book");

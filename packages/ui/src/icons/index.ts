@@ -90,7 +90,7 @@ export const ICON_IDS = Object.freeze([
   "star-empty", "chevron-left", "chevron-right", "chevron-up", "chevron-down", "sparkle",
   "clock-away", "share", "save", "pencil",
 
-  "remote", "remote-click", "remote-swipe", "remote-back", "remote-play-pause", "remote-up",
+  "remote", "remote-click", "remote-hold-up", "remote-swipe", "remote-back", "remote-play-pause", "remote-up",
   "remote-down", "remote-left", "remote-right", "pad-a", "pad-b", "pad-x", "pad-y", "pad-dpad",
   "pad-stick-left", "pad-stick-right", "pad-trigger", "key-enter", "key-escape", "key-tab",
   "key-space", "key-arrows", "mouse", "remote-press", "mouse-click", "tap", "touch",

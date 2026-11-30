@@ -112,6 +112,38 @@ try {
   } finally {
     await page.keyboard.up("ArrowUp");
   }
+  const contact = await page.evaluate(async () => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const { life } = game;
+    const peer = game.company.list[0].life;
+    const { x, z } = life.world.place.start;
+    life.setDown(x, z, 0);
+    peer.setDown(x + 0.2, z, Math.PI / 2);
+    await new Promise(requestAnimationFrame);
+    const drawn = game.others.companyPosition(0)!;
+    return {
+      touched: Math.max(life.crowd.touch, peer.crowd.touch),
+      gap: Math.hypot(life.body.position.x - peer.body.position.x, life.body.position.z - peer.body.position.z),
+      visualError: Math.hypot(peer.body.position.x - drawn.x, peer.body.position.z - drawn.z),
+    };
+  });
+  assert.ok(contact.touched > 0 && contact.gap >= 1.5, JSON.stringify(contact));
+  assert.equal(contact.visualError, 0, "the companion is drawn where it was separated");
+
+  const remoteUp = (down: boolean) => page.evaluate((down) => {
+    (globalThis as unknown as { __fly: Game }).__fly.remote.button("up", down, false, "remote");
+  }, down);
+  const switchCue = () => page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.homeBadge.switchCue);
+  for (const slot of [1, 0]) {
+    await remoteUp(true);
+    try {
+      assert.equal(await switchCue(), true);
+      await waitFor(page, `screen=play,followedFly=${slot}`);
+    } finally {
+      await remoteUp(false);
+    }
+  }
+  assert.equal(await switchCue(), false, "after two switches the remote hint goes away");
   await clickKit(page, "badge", 1);
   await waitFor(page, "screen=play,followedFly=1");
   await clickKit(page, "badge", 0);

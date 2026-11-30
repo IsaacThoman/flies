@@ -1923,6 +1923,10 @@ export class Game implements Shell {
     return regions.length ? `${description} Brightest regions: ${regions.join(", ")}.` : description;
   }
 
+  get #waitingForOffer() {
+    return this.#arrival?.step === "offer" && !this.sugarOffer;
+  }
+
   get sugarOffer(): Surface | null {
     const surface = this.#sugarButton.surface;
     return surface.root.visible ? surface : null;
@@ -2904,7 +2908,8 @@ export class Game implements Shell {
     if (living) this.#flock();
     if (living) this.#autoJoin(dt);
     this.#browse(dt);
-    this.#drawOthers(dt);
+    const roomTime = this.online?.now ?? 0;
+    this.others.sample(roomTime);
     // Going round the places in the screensaver, it moves on during a long one (at home: a room's place is the room's).
     if (!this.#moving) {
       const next = this.tour.next(dt, this.#here, this.wallpaper, !this.online && this.settings.visit < 0, this.settings.wallpaperPlaces === "turns");
@@ -2921,9 +2926,13 @@ export class Game implements Shell {
       this.#live(dt);
       this.#feel();
       this.eyes.beforeStep();
+      this.others.crowd(life.crowd, life.body, life.body);
       life.step(dt, now);
       this.#record(dt);
       this.#liveCompany(dt, now);
+    }
+    this.#drawOthers(roomTime, dt);
+    if (living) {
       const at = Date.now();
       for (const c of this.#roster) this.#tallies.get(c.life)?.update(c.life, at, dt);
       if (this.remembered.due(dt)) this.#keepFlies();
@@ -3260,18 +3269,11 @@ export class Game implements Shell {
     live.call(this.stage.set, dt, around);
   }
 
-  /**
-   * Every fly but the followed one drawn where it is now, and every fly this
-   * device lives put in the others' way: before any of them lives its frame.
-   */
-  #drawOthers(dt: number) {
+  /** Draws every fly after its body has moved, using the same remote poses as the crowds. */
+  #drawOthers(roomTime: number, dt: number) {
     const camera = this.director.camera;
     const pixels = this.shape.height * camera.zoom / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    const body = this.life.body;
-    this.others.update(this.online?.now ?? 0, dt, camera.position, pixels, body);
-    this.others.crowd(this.life.crowd, body, body);
-    const company = this.#otherLocals;
-    for (let i = 0; i < company.length; i++) this.others.crowd(company[i].life.crowd, company[i].life.body, body);
+    this.others.draw(roomTime, dt, camera.position, pixels, this.life.body);
   }
 
   /**
@@ -3326,6 +3328,7 @@ export class Game implements Shell {
       if (this.bubbles.enabled) pushAll(stimuli.looming, this.bubbles.looming);
       pushAll(stimuli.looming, felt.looming);
       if (online) pushAll(stimuli.looming, online.looming);
+      this.others.crowd(life.crowd, life.body, this.life.body);
       life.step(dt, now);
     }
     for (const c of this.#roster) poseCompanyFly(c);
@@ -3986,7 +3989,9 @@ export class Game implements Shell {
     const sugar = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === "sugar");
     this.#holdKind(Math.max(0, sugar));
     this.hands.release();
+    const waitingForRelease = this.#grip?.kind === "spent";
     this.#letGo();
+    if (waitingForRelease) this.#grip = { kind: "spent" };
     const bubble = this.#sugarButton;
     bubble.surface.root.visible = true;
     this.hud.home.icon = "back";
@@ -4024,8 +4029,8 @@ export class Game implements Shell {
     const a = this.#arrival;
     if (!this.sugarOffer || !a) return;
     this.#closeOffer();
-    this.#useTool();
     a.accepted();
+    this.#useTool();
     // Round to the side already in view so the fly's head and the sugar are both visible during the meal.
     const body = this.life.body;
     const side = Math.sin(this.director.yaw - body.yaw) >= 0 ? MEAL_SIDE : -MEAL_SIDE;
@@ -4095,6 +4100,7 @@ export class Game implements Shell {
 
   /** Uses the tool in hand where the pointer is, as Select does. */
   #useTool() {
+    if (this.#waitingForOffer) return;
     const hands = this.hands;
     if (hands.current.id === "finger") {
       this.finger.use();
@@ -4245,6 +4251,11 @@ export class Game implements Shell {
     }
     if (this.nav.current === "play" && this.sugarOffer) {
       this.#screenGesture(g, this.#offerPointer);
+      return;
+    }
+    // A gesture that began before the offer appeared can't hit its button on release.
+    if (this.nav.current === "play" && this.#waitingForOffer && !this.ring.isOpen) {
+      if (g.type === "down") this.#grip = { kind: "spent" };
       return;
     }
     if (this.nav.current === "photo") {
@@ -4695,6 +4706,7 @@ export class Game implements Shell {
         const next = roster[(start + i) % roster.length];
         if (next.life.brain.status !== "running") continue;
         this.#follow(next.slot);
+        if (this.glyphs === "remote") this.#learn("company-remote");
         return;
       }
     }
@@ -4845,7 +4857,7 @@ export class Game implements Shell {
       }
       offer.update(dt);
     }
-    hud.behindRing(this.ring.isOpen || offer.root.visible);
+    hud.behindRing(this.ring.isOpen || offer.root.visible || this.#waitingForOffer);
     hud.update(dt, this.#badge);
     if (!playing && this.ring.isOpen) this.ring.close();
     this.ring.update(dt);
@@ -4983,7 +4995,8 @@ export class Game implements Shell {
       this.#mateSlots.push(c.slot);
     }
     b.companions = mates;
-    b.switchCue = !!this.glyphs && !this.ring.isOpen && !this.nameCard.isOpen && this.#hasReadyCompanion();
+    b.switchCue = this.glyphs === "remote" && this.settings.hints && !this.#learned["company-remote"] &&
+      !this.ring.isOpen && !this.nameCard.isOpen && this.#hasReadyCompanion();
   }
 
   /** The regions glowing now, brightest first, as id:glow, for scripts to read the nervous system's state. */

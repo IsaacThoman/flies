@@ -286,7 +286,7 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
  */
 export const BUILD_LESSONS = ["build-choose", "build-place", "build-turn", "build-pick-up", "build-remove", "build-undo", "build-exit"] as const;
 export type BuildLesson = (typeof BUILD_LESSONS)[number];
-export const LESSONS = ["arrival", "name", "ring", "company", ...BUILD_LESSONS] as const;
+export const LESSONS = ["arrival", "name", "ring", "company", "company-remote", ...BUILD_LESSONS] as const;
 export type Lesson = (typeof LESSONS)[number];
 export type Learned = { [L in Lesson]?: true };
 /** Times a lesson's action has been done short of learning it. */
@@ -340,6 +340,7 @@ export function saveTableSeat(seat: TableSeat, store: Storage | null = storage()
 export type Day = { date: string; walked: number; meals: number; takeOffs: number; flown: number; groomed: number };
 export const DAY_COUNTS = ["walked", "meals", "takeOffs", "flown", "groomed"] as const;
 const DAY_KEY = "flies.day";
+const MEAL_COUNT_VERSION = 1;
 
 /** A day with nothing done in it yet. */
 export const freshDay = (date: string): Day => ({ date, walked: 0, meals: 0, takeOffs: 0, flown: 0, groomed: 0 });
@@ -350,6 +351,8 @@ export function loadDay(date: string, store: Storage | null = storage(), slot = 
   const saved = read(store, slot ? DAY_KEY + "." + slot : DAY_KEY);
   if (!saved || saved.date !== date || (id && saved.id && saved.id !== id)) return day;
   for (const key of DAY_COUNTS) {
+    // A tally of feeding restarts cannot be converted back into distinct meals.
+    if (key === "meals" && saved.mealVersion !== MEAL_COUNT_VERSION) continue;
     const value = saved[key];
     if (typeof value === "number" && Number.isFinite(value) && value >= 0) day[key] = value;
   }
@@ -357,7 +360,7 @@ export function loadDay(date: string, store: Storage | null = storage(), slot = 
 }
 
 export function saveDay(day: Day, store: Storage | null = storage(), slot = 0, id?: string) {
-  write(store, slot ? DAY_KEY + "." + slot : DAY_KEY, id ? { ...day, id } : day);
+  write(store, slot ? DAY_KEY + "." + slot : DAY_KEY, { ...day, id, mealVersion: MEAL_COUNT_VERSION });
 }
 
 const BUILDS_KEY = "flies.builds";
