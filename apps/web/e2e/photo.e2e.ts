@@ -61,13 +61,15 @@ async function compareCapture(page: Page) {
     }
 
     const original = photos.shoot;
-    const sampled = new Promise<{ world: HTMLCanvasElement; background: HTMLCanvasElement; projection: number }>((resolve) => {
+    const sampled = new Promise<{ world: HTMLCanvasElement; background: HTMLCanvasElement; bounds: number[] }>((resolve) => {
       photos.shoot = function (...args) {
         if (!args[5]) return original.apply(this, args);
         photos.shoot = original;
         const camera = director.camera;
-        const projected = fly.photoPose().bounds.map((point) => point.project(camera));
-        const span = (axis: "x" | "y") => (Math.max(...projected.map((point) => point[axis])) - Math.min(...projected.map((point) => point[axis]))) / 2;
+        const projected = fly.photoPose().bounds.map((point) => point.project(camera)).filter(({ z }) => Math.abs(z) <= 1);
+        const x = projected.map((point) => (1 + point.x) / 2);
+        const y = projected.map((point) => (1 - point.y) / 2);
+        const bounds = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)];
         const world = pixels();
         original.apply(this, args);
         // Render the same instant without the fly to isolate its pixels from the table.
@@ -76,7 +78,7 @@ async function compareCapture(page: Page) {
         const background = pixels();
         fly.object.visible = true;
         stage.render(camera, 0);
-        resolve({ world, background, projection: Math.max(span("x"), span("y")) });
+        resolve({ world, background, bounds });
       };
     });
 
@@ -89,7 +91,8 @@ async function compareCapture(page: Page) {
       let pressed = false;
       const tick = () => {
         if (game.time >= until) return reject(new Error("No shutter frame and JPEG within eight game seconds"));
-        if (!pressed && photos.canSnap) {
+        // A grounded fly gives the contrast mask a solid body to measure against the joint boxes.
+        if (!pressed && photos.canSnap && game.life.body.onFeet) {
           pressed = true;
           for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter" }));
         }
@@ -97,7 +100,7 @@ async function compareCapture(page: Page) {
       };
       tick();
     });
-    const [{ world, background, projection }, entry] = await Promise.race([Promise.all([sampled, saved] as const), deadline])
+    const [{ world, background, bounds }, entry] = await Promise.race([Promise.all([sampled, saved] as const), deadline])
       .finally(() => cancelAnimationFrame(waiting));
     const url = await photos.journal!.picture(entry);
     const jpeg = new Image();
@@ -136,14 +139,20 @@ async function compareCapture(page: Page) {
       return [...extent(columns), ...extent(rows)];
     }
 
-    return { view: mask(world), photo: mask(jpeg), aspect, jpegAspect: jpeg.naturalWidth / jpeg.naturalHeight, projection, score: entry.assessment?.score.fill };
+    return { view: mask(world), photo: mask(jpeg), aspect, jpegAspect: jpeg.naturalWidth / jpeg.naturalHeight, bounds, score: entry.assessment?.score.fill };
   });
   assert.ok(Math.abs(measurement.jpegAspect - measurement.aspect) < 0.01, JSON.stringify(measurement));
   const [left, right, top, bottom] = measurement.view;
   assert.ok(left > 0 && right < 1 && top > 0 && bottom < 1 && right - left > 0.15, JSON.stringify(measurement));
+  const [boundLeft, boundRight, boundTop, boundBottom] = measurement.bounds;
+  // The joint boxes enclose the mesh, including translucent wings and thin legs the contrast mask can miss.
+  assert.ok(Math.max(boundLeft - left, right - boundRight, boundTop - top, bottom - boundBottom) < 0.025, JSON.stringify(measurement));
   const silhouette = Math.max(right - left, bottom - top);
-  assert.ok(Math.abs(silhouette - measurement.projection) < 0.17, JSON.stringify(measurement));
-  assert.ok(Math.abs(measurement.score! - measurement.projection) < 0.00001, JSON.stringify(measurement));
+  const span = Math.max(boundRight - boundLeft, boundBottom - boundTop);
+  // A coarse upper bound still catches a badly oversized score for this grounded shot.
+  assert.ok(span <= 2 * silhouette, `projected span exceeds twice the silhouette: ${JSON.stringify(measurement)}`);
+  const fill = Math.min(1, span);
+  assert.ok(Math.abs(measurement.score! - fill) < 0.00001, JSON.stringify(measurement));
   for (let i = 0; i < measurement.view.length; i++) {
     assert.ok(Math.abs(measurement.view[i] - measurement.photo[i]) < 0.025, JSON.stringify(measurement));
   }

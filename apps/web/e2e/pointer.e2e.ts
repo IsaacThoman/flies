@@ -407,12 +407,25 @@ async function mouse() {
 
     step("mouse: the hand is under the cursor, and the system's cursor is hidden over the table");
     await withTableCamera(page, async () => {
+      // Escape switches to keys. Show the mouse's Home button before looking for empty table.
+      await moveTo(0.5, 0.3);
+      await targetOf(page, "kit:home");
       // Over the table, well away from the fly (over the fly, the hand is on the fly).
       const spot = await tableAway(page);
       assert.ok(spot, "table away from the fly and clear of the controls for the mouse hand");
       await moveTo(...spot);
+      // The hand can already be free from the first move, before Play reads the second one.
+      await waitForGameTime(page, 0.1);
       await waitFor(page, "pointer=free");
-      assert.equal(await page.evaluate(() => (document.getElementById("game") as HTMLCanvasElement).style.cursor), "none");
+      const { cursor, hit } = await page.evaluate(([x, y]) => {
+        const g = (globalThis as unknown as { __fly: Game }).__fly;
+        const cursor = g.canvas.style.cursor;
+        if (cursor === "none") return { cursor };
+        const { width, height } = g.shape.design;
+        const hit = g.ui.hitAt(x * width, y * height, 0, g.playHitOwner)?.screen ?? null;
+        return { cursor, hit };
+      }, spot);
+      assert.equal(cursor, "none", `cursor at ${spot}: ${cursor}, hit: ${JSON.stringify(hit)}`);
       await page.waitForFunction(([x, y]) => {
         const g = (globalThis as unknown as { __fly: Game }).__fly;
         const p = g.hands.pointer;
