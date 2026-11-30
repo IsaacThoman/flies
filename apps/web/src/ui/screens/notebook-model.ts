@@ -14,7 +14,7 @@ import { STRINGS } from "../strings.ts";
 const WORDS = STRINGS.notebook;
 const CHAPTERS = Object.entries(STRINGS.chapters) as [keyof typeof STRINGS.chapters, Chapter][];
 export const NOTEBOOK_TABS: readonly TabItem[] = [
-  { id: "today", icon: "home-notebook", label: WORDS.today, shortLabel: WORDS.shortChapters.today },
+  { id: "today", icon: "home-notebook", label: WORDS.today, shortLabel: WORDS.shortChapters.today, compactLabel: WORDS.compactToday },
   ...CHAPTERS.map(([id, label]): TabItem => ({
     id, label, icon: `chapter-${id}`, color: CHAPTER_COLOR[id],
     shortLabel: WORDS.shortChapters[id],

@@ -320,6 +320,7 @@ export const STRINGS = {
       today: "Today", meals: "Meals", feet: "Feet", air: "Air", resting: "Rest",
       weather: "Sky", hand: "Hand", together: "Flies", places: "Places", memories: "Scents",
     },
+    compactToday: "Day",
     seen: "Seen",
     earned: "Earned",
     unearned: "To earn",
