@@ -28,6 +28,7 @@ const PUFFS = 24;
 const PRESS_IN = 0.22;
 const HOLD_IN = 0.1;
 const RIPPLE_SECONDS = 0.8;
+const crystalRanges = new WeakMap<THREE.BufferGeometry, { bounds: THREE.Box3; first: number; end: number }[]>();
 
 function ringTexture() {
   const { canvas, g } = canvas2d(128, 128);
@@ -353,7 +354,9 @@ function sharedTextures() {
 function sugarCrystals(r: number, soaked: boolean) {
   const rnd = random(53);
   const parts: THREE.BufferGeometry[] = [];
+  const ranges = [];
   const count = 20;
+  let first = 0;
   for (let i = 0; i < count; i++) {
     const a = i * 2.399963;
     const size = r * rnd.range(0.09, 0.22);
@@ -368,8 +371,13 @@ function sugarCrystals(r: number, soaked: boolean) {
       const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f7eddb";
       return new THREE.Color(colour).multiplyScalar(shade * (0.82 + Math.max(0, n.y) * 0.18));
     }));
+    crystal.computeBoundingBox();
+    const end = first + crystal.attributes.position.count;
+    ranges.push({ bounds: crystal.boundingBox!, first, end });
+    first = end;
   }
-  const geometry = mergeGeometries(parts);
+  const geometry = mergeGeometries(parts)!;
+  crystalRanges.set(geometry, ranges);
   for (const part of parts) part.dispose();
   return geometry;
 }
@@ -531,21 +539,35 @@ export class HandsView {
     this.group.removeFromParent();
   }
 
-  /** Sugar is outside the world's collision meshes. Follow its rendered bounds
-   * as it falls and shrinks, so it can hide features from a low photo angle. */
+  /** Sugar is outside the world's collision meshes. Test the actual crystals
+   * so a low photo angle can see through the gaps between grains. */
   photoOcclusion(): PhotoOcclusion {
     const sugar = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
     for (const mesh of sugar) mesh.geometry.computeBoundingBox();
     const ray = new THREE.Ray();
     const instance = new THREE.Matrix4();
     const hit = new THREE.Vector3();
+    const end = new THREE.Vector3();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     return (eye, direction, distance) => {
       for (const mesh of sugar) {
+        const geometry = mesh.geometry;
+        const position = geometry.attributes.position;
         for (let i = 0; i < mesh.count; i++) {
           mesh.getMatrixAt(i, instance);
-          ray.set(eye, direction).applyMatrix4(instance.invert());
-          if (!ray.intersectBox(mesh.geometry.boundingBox!, hit)) continue;
-          if (hit.applyMatrix4(instance.invert()).distanceToSquared(eye) < distance * distance) return true;
+          instance.invert();
+          ray.set(eye, direction).applyMatrix4(instance);
+          if (!ray.intersectsBox(geometry.boundingBox!)) continue;
+          const reach = end.copy(direction).multiplyScalar(distance).add(eye).applyMatrix4(instance).distanceToSquared(ray.origin);
+          for (const crystal of crystalRanges.get(geometry)!) {
+            if (!ray.intersectsBox(crystal.bounds)) continue;
+            for (let j = crystal.first; j < crystal.end; j += 3) {
+              a.fromBufferAttribute(position, j);
+              b.fromBufferAttribute(position, j + 1);
+              c.fromBufferAttribute(position, j + 2);
+              if (ray.intersectTriangle(a, b, c, true, hit) && hit.distanceToSquared(ray.origin) < reach) return true;
+            }
+          }
         }
       }
       return false;
