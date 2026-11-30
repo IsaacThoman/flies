@@ -4,6 +4,7 @@ name: CI
 # for, so breakage shows on dev instead. A branch about to merge can be run by hand
 # (gh workflow run CI --ref <branch>), on the hosted runners rather than a busy machine.
 on:
+  workflow_dispatch:
   push:
     branches: [dev, main]
   workflow_dispatch:

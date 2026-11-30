@@ -8,8 +8,10 @@ const suites = globSync(`*${suffix}`, { cwd: directory }).sort().map((file) => f
 
 // Long suites run on their own. New suites get their own jobs until grouped here.
 const groups: Record<string, string> = {
+  accessibility: "controls",
   "ui-entry": "controls",
   why: "controls",
+  web: "controls",
   journal: "notebook",
   photo: "notebook",
   remembers: "notebook",
