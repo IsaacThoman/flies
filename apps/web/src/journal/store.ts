@@ -59,7 +59,7 @@ export type Budget = {
 export type Keeping = { budget: Budget; auto: number; own: number; quality: number };
 
 /** In localStorage: on the Apple TV, NSUserDefaults, where everything the app keeps shares 500 KB, up to three flies' records of 96 KB each among it. */
-export const SMALL: Keeping = { budget: { chars: 120_000, pictures: 16 }, auto: 192, own: 256, quality: 70 };
+export const SMALL: Keeping = { budget: { chars: 120_000, pictures: 16 }, auto: 192, own: 448, quality: 70 };
 /** In IndexedDB, in a browser or the iPhone and iPad app. */
 export const LARGE: Keeping = { budget: { chars: 8_000_000, pictures: 240 }, auto: 320, own: 960, quality: 85 };
 

@@ -1,4 +1,4 @@
-import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, paragraph, slideIn, write } from "@fly/ui";
+import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, drawIcon, paragraph, roundedRect, slideIn, write } from "@fly/ui";
 import type { AtlasImage, Kit, KitPoint, IconId, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -14,7 +14,11 @@ export type Detail = {
   note?: string;
   facts?: readonly string[];
   stars?: number;
+  slots?: readonly [boolean, boolean, boolean];
 };
+
+const SLOT_ICONS = ["view-eyes", "stamp-place", "star"] as const;
+const SLOT_NAMES = STRINGS.notebook.observationSlots;
 
 export class NotebookDetail {
   readonly surface: Surface;
@@ -74,6 +78,7 @@ export class NotebookDetail {
       detail.note,
       ...(detail.facts ?? []),
       detail.stars === undefined ? "" : STRINGS.album.score(detail.stars),
+      ...(detail.slots?.map((done, i) => `${SLOT_NAMES[i]}: ${done ? STRINGS.notebook.earned : STRINGS.notebook.unearned}`) ?? []),
     ].filter(Boolean).join(". ");
   }
 
@@ -131,12 +136,12 @@ export class NotebookDetail {
     this.#frame = frame;
     const safe = safeRect(frame);
     const layer = this.surface.kit.layer;
-    const wide = safe.w >= 510;
+    const wide = safe.w >= 420 && safe.w > safe.h;
     const book = notebookLayout(frame);
     const print = !this.#detail || !!this.#detail.facts;
     const stamp = this.#detail?.stamp !== undefined;
     const maxWidth = stamp ? 382 : book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
-    const maxHeight = stamp ? 246 : print ? (wide ? 308 : 420) : wide ? 198 : 256;
+    const maxHeight = stamp ? 246 : print ? (wide ? 308 : 465) : wide ? 198 : 256;
     const w = Math.max(1, Math.min(maxWidth, safe.w - 24));
     const h = Math.max(1, Math.min(maxHeight, safe.h - 20));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
@@ -203,9 +208,10 @@ export class NotebookDetail {
       g.fill();
     }
     const stamp = detail.stamp !== undefined;
-    const wide = !stamp && this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
+    const safe = safeRect(this.#frame);
+    const wide = !stamp && safe.w >= 420 && safe.w > safe.h;
     const x = wide ? w * 0.73 : w / 2;
-    const y = stamp ? 109 : wide ? (detail.facts ? 65 : h * 0.28) : h * 0.46;
+    const y = stamp ? 109 : wide ? (detail.facts ? h * 0.17 : h * 0.28) : detail.slots ? h * 0.44 : h * 0.46;
     const width = wide ? w * 0.46 : w - 36;
     const size = wide || stamp ? TYPE.heading : TYPE.emphasis;
     const titleH = paragraph(g, detail.title, x, y, width, { size, align: "center", lines: 2, leading: 1.1 });
@@ -224,6 +230,26 @@ export class NotebookDetail {
       g.stroke();
       for (let i = 0; i < facts.length; i++) write(g, facts[i], x, baseline + i * 26,
         { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 });
+      if (detail.slots) {
+        const span = width / 3;
+        const slotY = h - SIZE.pill - SPACE.lg - 66;
+        for (let i = 0; i < detail.slots.length; i++) {
+          const cx = x + (i - 1) * span;
+          const done = detail.slots[i];
+          g.save();
+          g.translate(cx - 14, slotY);
+          roundedRect(g, 0, 0, 28, 28, 8);
+          g.fillStyle = done ? "#ddf3eb" : "#e8eef0";
+          g.fill();
+          g.globalAlpha = done ? 1 : 0.34;
+          g.translate(4, 4);
+          drawIcon(g, SLOT_ICONS[i], 20);
+          g.restore();
+          const style = { size: TYPE.min, width: span, align: "center", ink: "soft" } as const;
+          write(g, STRINGS.notebook.observationSlotLabels[i], cx, slotY + 38, style);
+          if (i === 1) write(g, STRINGS.notebook.seenAtNight, cx, slotY + 53, style);
+        }
+      }
     } else {
       g.strokeStyle = "rgba(52, 109, 139, 0.10)";
       g.beginPath();
