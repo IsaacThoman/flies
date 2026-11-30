@@ -86,6 +86,9 @@ async function run() {
       await gameUp(page);
       await waitFor(page, "screen=play,brain=running");
       await shot(page, "bootstrap-recovered");
+      // Discoveries in Play can postpone Watch while their prints are showing.
+      await page.keyboard.press("Escape");
+      await waitFor(page, "screen=home");
       await page.evaluate(() => { (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter = 1; });
       await waitFor(page, "wallpaper=true");
     });
