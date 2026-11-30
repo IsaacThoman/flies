@@ -27,7 +27,13 @@ if (args[0] === "--matrix") {
     if (members) members.push(suite);
     else jobs.set(name, [suite]);
   }
-  console.log(JSON.stringify({ include: [...jobs].map(([name, members]) => ({ name, suites: members.join(" ") })) }));
+  const include = [...jobs].map(([name, members]) => ({
+    name,
+    suites: members.join(" "),
+    // Tables has taken 28 minutes including setup on the hosted runner.
+    timeout: name === "tables" ? 45 : 30,
+  }));
+  console.log(JSON.stringify({ include }));
 } else {
   for (const suite of args.length ? args : suites) {
     if (!suites.includes(suite)) throw new Error(`Unknown e2e suite: ${suite}`);
