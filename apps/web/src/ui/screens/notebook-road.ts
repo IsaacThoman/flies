@@ -1,4 +1,4 @@
-import { Glass, KIT_HIT, RADIUS, SIZE, Target, TYPE, Widget, measure, paragraph } from "@fly/ui";
+import { Glass, KIT_HIT, RADIUS, SIZE, Target, TYPE, Widget, lines, measure, paragraph, write } from "@fly/ui";
 import type { Card, Group, Surface } from "@fly/ui";
 import { drawSealCount, drawSealedEnvelope, sealCount, sealDescription, sealMomentIcon, sealProgress, waxSeal } from "../seals.ts";
 import type { roadRows } from "./notebook-model.ts";
@@ -26,10 +26,18 @@ export class RoadRow extends Widget {
       const routeWidth = Math.ceil(measure(g, sealCount(seal), TYPE.min)) + 22;
       const routeX = w - routeWidth / 2 - 7;
       const momentX = w - routeWidth - 24;
+      const nameWidth = Math.max(1, momentX - 69);
+      const fitsBesideSeal = lines(g, name, nameWidth, TYPE.min, 2).join(" ") === name;
       drawSealedEnvelope(g, icon, 6, y - 12, 38, 24);
-      paragraph(g, name, 51, y, Math.max(1, momentX - 69), { size: TYPE.min, lines: 2, leading: 1.04 });
-      waxSeal(g, sealMomentIcon(seal), momentX, y, 25);
-      drawSealCount(g, seal, routeX, y);
+      if (fitsBesideSeal) {
+        paragraph(g, name, 51, y, nameWidth, { size: TYPE.min, lines: 2, leading: 1.04 });
+        waxSeal(g, sealMomentIcon(seal), momentX, y, 25);
+        drawSealCount(g, seal, routeX, y);
+      } else {
+        write(g, name, 51, y - 8, { size: TYPE.min, width: w - 58 });
+        waxSeal(g, sealMomentIcon(seal), 59, y + 9, 15);
+        drawSealCount(g, seal, 71 + routeWidth / 2, y + 9);
+      }
       g.fillStyle = "rgba(64, 97, 105, 0.18)";
       g.fillRect(7, h - 1, w - 14, 1);
     });

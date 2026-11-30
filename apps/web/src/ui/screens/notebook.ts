@@ -426,6 +426,10 @@ export class NotebookScreen implements Screen {
       row.root.visible = i < shown;
       if (row.root.visible) row.place(16, nextY + titleH + i * ROAD_STEP, half - 32, ROAD_STEP);
     }
+    const focus = this.surface.focus.current;
+    if (focus instanceof RoadRow && !focus.focusable) {
+      this.surface.focusOn(this.#road[Math.min(this.#road.indexOf(focus), shown - 1)] ?? this.#book.tabs.widgets[0]);
+    }
     const stampH = Math.min(rows * step + 15, Math.max(52, available));
     this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
   }
@@ -497,13 +501,7 @@ export class NotebookScreen implements Screen {
     for (let i = 0; i < stamps.length; i++) (this.#stamps.cells[i] as StampRow).stamp = stamps[i];
     const road = roadRows(notebook.state);
     for (let i = 0; i < this.#road.length; i++) this.#road[i].item = road[i];
-    if (this.#tab === 0 && this.#book.paper.w > 0) {
-      const focus = this.surface.focus.current;
-      this.#layoutToday();
-      if (focus instanceof RoadRow && !focus.focusable) {
-        this.surface.focusOn(this.#road.find((row) => row.focusable) ?? this.#book.tabs.widgets[0]);
-      }
-    }
+    if (this.#tab === 0 && this.#book.paper.w > 0) this.#layoutToday();
     if (this.#detailKey === "locked") {
       const seal = sealOf(notebook.state, this.#detailId);
       if (!seal) this.closeDetail();

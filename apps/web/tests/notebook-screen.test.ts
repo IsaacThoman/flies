@@ -123,10 +123,12 @@ test("the road shows the next three rules and reuses the sighting's Try action",
   notebook.watchDay("2026-11-30", { place: "picnic", period: "day" }, now);
   update();
   assert.equal(rows().length, 3);
+  screen.surface.focusOn(screen.surface.widgets.get("next:2")!);
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
   screen.layout(landscape);
   update();
   assert.equal(rows().length, 1);
+  assert.equal(screen.surface.focus.current?.id, "next:0");
   assert.equal(screen.surface.describe().filter(({ id }) => id.startsWith("today:compact:")).length, 3);
 });
 
