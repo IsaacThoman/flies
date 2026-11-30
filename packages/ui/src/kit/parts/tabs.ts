@@ -78,7 +78,7 @@ class Tab extends Widget {
     this.#rim.place(-rim, -rim, w + 2 * rim, h + 2 * rim).radius = r + rim;
     this.#glass.place(0, 0, w, h).radius = r;
     const iconRoom = this.#shortLabel ? h - 14 : h;
-    const icon = Math.min(38, w * 0.8, iconRoom * (this.#shortLabel ? 0.84 : 0.72));
+    const icon = Math.min(44, w * 0.8, iconRoom * (this.#shortLabel ? 0.84 : 0.8));
     this.#icon.place((w - icon) / 2, (iconRoom - icon) / 2 - (this.#shortLabel ? 0 : SPACE.xs / 2), icon, icon);
     if (this.#shortLabel) {
       this.resize(this.#shortLabel, Math.max(1, w - 4), 15);

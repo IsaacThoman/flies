@@ -82,11 +82,14 @@ export class Remote {
   #devices: Devices | null;
   /** What the keys are: the remote's buttons (the TV host sends them), or a keyboard's. */
   #keys: Device;
+  /** Keys left to the page (Tab, which moves focus into the accessible controls when they are on). */
+  readonly #leave: ReadonlySet<string>;
 
-  constructor(target: InputTarget, now: () => number = () => performance.now(), devices: Devices | null = null, keys: Device = "remote") {
+  constructor(target: InputTarget, now: () => number = () => performance.now(), devices: Devices | null = null, keys: Device = "remote", leave: readonly string[] = []) {
     this.#now = now;
     this.#devices = devices;
     this.#keys = keys;
+    this.#leave = new Set(leave);
     target.addEventListener("keydown", (event) => this.#key(event as KeyboardEvent, true));
     target.addEventListener("keyup", (event) => this.#key(event as KeyboardEvent, false));
     target.addEventListener(REMOTE_TOUCH_EVENT, (event) => this.receiveTouch((event as CustomEvent<RemoteTouch>).detail));
@@ -102,7 +105,7 @@ export class Remote {
 
   #key(event: KeyboardEvent, down: boolean) {
     const button = REMOTE_KEYS[event.key];
-    if (!button) return;
+    if (!button || this.#leave.has(event.key)) return;
     event.preventDefault?.();
     const source = `key:${event.code || event.key}`;
     if (down && event.repeat && !this.#sources.get(button)?.has(source)) return;
@@ -481,18 +484,18 @@ export class Pointers {
 }
 
 /**
- * The keys a keyboard has that the remote hasn't (the arrows, Enter, Escape
- * and the space bar are the remote's): the number keys pick a tool, R or
- * Home takes the camera back to Follow's distance and height; held, Q and E
- * turn the camera round the fly, W and S up and down, and + and − bring it in
- * and take it out.
+ * The keys a keyboard has that the remote hasn't (the arrows, Enter, Escape,
+ * Tab and the space bar are the remote's): the number keys pick a slot of the
+ * Ring, R or Home takes the camera back to Follow's distance and height;
+ * held, Q and E turn the camera round the fly, W and S up and down, and + and
+ * − bring it in and take it out.
  */
-export type KeyAction = { kind: "tool"; index: number } | { kind: "home" };
+export type KeyAction = { kind: "slot"; index: number } | { kind: "home" };
 
 export function keyAction(code: string, key: string): KeyAction | null {
-  // 1 to 9 along the shelf, and 0 the tenth, as the keys lie.
-  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(code);
-  if (digit) return { kind: "tool", index: (Number(digit[1]) + 9) % 10 };
+  // 1 to 8 round the Ring, clockwise from the top.
+  const digit = /^(?:Digit|Numpad)([1-8])$/.exec(code);
+  if (digit) return { kind: "slot", index: Number(digit[1]) - 1 };
   if (code === "KeyR" || key === "Home") return { kind: "home" };
   return null;
 }
@@ -570,17 +573,19 @@ export const STICK_DEAD = 0.22;
 const REPEAT_FIRST = 400;
 const REPEAT_EVERY = 100;
 
-/** The standard pad's buttons that are the remote's (the W3C standard mapping): A, B, Start, the d-pad. */
+/** The standard pad's buttons that are the remote's (the W3C standard mapping): A, B, Y and Start (the Ring), the right stick pressed in (the next framing, as Down), the d-pad. */
 const PAD_BUTTONS: readonly [number, RemoteButton][] = [
   [0, "select"],
   [1, "back"],
+  [3, "playPause"],
   [9, "playPause"],
+  [11, "down"],
   [12, "up"],
   [13, "down"],
   [14, "left"],
   [15, "right"],
 ];
-/** Its shoulder buttons step through the tools, as left and right do. */
+/** Its shoulder buttons step through the kinds, as left and right do. */
 const PAD_SHOULDERS: readonly [number, RemoteButton][] = [
   [4, "left"],
   [5, "right"],
@@ -591,10 +596,10 @@ type PadLike = { connected: boolean; mapping: string; buttons: readonly { presse
 /**
  * A game pad, through the web's Gamepad API: polled once a frame, and only
  * once one has been connected. Its buttons are the remote's (A is Select, B
- * is Back, Start is Play/Pause, the d-pad the arrows, the shoulders the
- * tools); the left stick moves the hand as a finger on the touch surface
+ * is Back, Y and Start are Play/Pause, the d-pad the arrows, the shoulders
+ * the kinds); the left stick moves the hand as a finger on the touch surface
  * does, or, in a menu, steps as the arrows do; the right stick turns the
- * camera round the fly, and pressed in takes it back to Follow; the
+ * camera round the fly, and pressed in is Down (the next framing); the
  * triggers bring it in (right) and take it out (left), as far as they are
  * pressed.
  */
@@ -603,15 +608,12 @@ export class Gamepads {
   readonly look = { x: 0, y: 0 };
   /** The triggers: -1 (right, all the way: nearer) to 1 (left: farther). */
   zoom = 0;
-  /** The right stick was pressed in since the last frame. */
-  home = false;
   #active = false;
   #padIndex = -1;
   #awaitingNeutral = false;
   readonly #pressed = new Map<number, boolean>();
   readonly #repeatAt = new Map<RemoteButton, number>();
   #stickHeld: RemoteButton | null = null;
-  #stickIn = false;
   readonly #remote: Remote;
   readonly #devices: Devices;
   readonly #pads: () => readonly (PadLike | null)[];
@@ -639,9 +641,7 @@ export class Gamepads {
     this.#pressed.clear();
     this.#repeatAt.clear();
     this.#stickHeld = null;
-    this.#stickIn = false;
     this.look.x = this.look.y = this.zoom = 0;
-    this.home = false;
   }
 
   /** Once a frame: `menus` says whether the left stick steps (a menu) or moves the hand (play). */
@@ -649,7 +649,6 @@ export class Gamepads {
     this.look.x = 0;
     this.look.y = 0;
     this.zoom = 0;
-    this.home = false;
     if (!this.#active) return;
     const available = this.#pads();
     const index = available.findIndex((p) => p?.connected && p.mapping === "standard");
@@ -685,10 +684,7 @@ export class Gamepads {
     for (const [index, button] of PAD_BUTTONS) press(index, button);
     for (const [index, button] of PAD_SHOULDERS) press(index, button);
     const triggers = trigger(pad.buttons[6]?.value ?? 0) - trigger(pad.buttons[7]?.value ?? 0);
-    const stickIn = !!pad.buttons[11]?.pressed;
-    if (stickIn && !this.#stickIn) this.home = true;
-    this.#stickIn = stickIn;
-    if (triggers !== 0 || this.home) {
+    if (triggers !== 0) {
       this.zoom = triggers;
       this.#devices.use("pad", now);
       remote.lastInputAt = now;

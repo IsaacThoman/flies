@@ -57,8 +57,11 @@ belong in [the release guide](release.md).
 ## Remote and host
 
 The game reads the remote only as `packages/contracts/src/remote.ts` describes,
-and sets `window.__flyAtRoot` while on the title (or loading), where the Apple TV host handles Back
-by leaving the app. A host that wraps the web build (the iPhone and iPad app)
+and sets `window.__flyAtRoot` on Home and while loading. The Apple TV host
+handles Back at the root by leaving the app. The canvas reports
+`data-at-root` and `data-screen`. Once the brain wakes, the stack starts
+at Home → Play. In Play, `data-ring-open`, `data-slot` and `data-kinds`
+report the Ring and what's available in hand. A host that wraps the web build (the iPhone and iPad app)
 shows it edge to edge and says what its notch and home indicator cover by
 assigning `window.__flySafeArea` (`packages/contracts/src/screen.ts`) and
 dispatching a `resize`; otherwise CSS `env(safe-area-inset-*)` says. Arrow presses that arrive during a fast swipe are taken as the
@@ -80,7 +83,7 @@ from a lost graphics context (`apps/web/src/page.ts`); `docs/web.md` has the
 rest. On the Apple TV it is `globalThis.__native.brain`
 (`apps/web/src/brain/native-driver.ts`), which reuses its buffers and decoded state during steady-state ticks;
 initialization and error handling can allocate.
-The settings, the shelf's kept choices, what the hints have taught and what has been built in each place are in
+The settings, the saved framing, light and weather, what the hints have taught and what has been built in each place are in
 `localStorage` (`apps/web/src/settings.ts`), and so is each fly's record
 (`apps/web/src/fly-record.ts`, [From launch to launch](simulation.md#from-launch-to-launch));
 from a save made by another build, or a broken one, only what this build can use is kept.

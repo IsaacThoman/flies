@@ -11,7 +11,7 @@
 // fakes take the other seats. The count stays set after the soak.
 import { spawnSync } from "node:child_process";
 import { tableCode } from "@fly/net";
-import { PLACES } from "../apps/web/src/places/catalog.ts";
+import { POSTCARD_ORDER } from "../apps/web/src/ui/screens/places-model.ts";
 import { TIMES } from "../apps/web/src/scene/light.ts";
 import { TOOLS } from "../apps/web/src/tools/hands.ts";
 import { APP_ROOMS } from "../apps/web/src/online/invite.ts";
@@ -32,138 +32,216 @@ function pageSoakConfig(minutes: number, query: string) {
   return { script: "game.js", url: `http://fly.local/${query}`, logFile: true, stats: 5, drive };
 }
 
-/** The Sky's weathers, Now among them. */
-const SKY_WEATHERS = TOOLS.find((t) => t.id === "sky")!.second!.length;
+const HOME_TILES = { fly: [0, 0], places: [3, 0], watch: [2, 1], settings: [3, 1] } as const;
+type SoakTile = keyof typeof HOME_TILES;
 
-/**
- * Set up the requested roster before sampling frames, without changing the menu's focus.
- */
-function chooseFlies(flies: number): Step[] {
-  if (!Number.isInteger(flies) || flies < 1 || flies > NATIVE_MOST) throw Error(`--flies must be 1 to ${NATIVE_MOST}`);
-  return [
-    ["keepFlies", flies],
-    ["wait", { flies: String(flies) }, 180000],
-    ["log", `${flies} flies`],
-  ];
-}
+const SKY = TOOLS.find((tool) => tool.id === "sky")!;
 
-/** How far along the shelf one tool is from another: Right for more, Left for fewer. */
-const along = (from: string, to: string) => TOOLS.findIndex((t) => t.id === to) - TOOLS.findIndex((t) => t.id === from);
-
-export function soakConfig(minutes = 30, flies?: number) {
-  if (!Number.isFinite(minutes) || minutes < 2) throw Error("--minutes must be at least 2");
+function remoteDrive() {
   const drive: Step[] = [];
   const wait = (state: Record<string, string>, timeout?: number) => drive.push(timeout ? ["wait", state, timeout] : ["wait", state]);
   const press = (key: string, times = 1) => { for (let i = 0; i < times; i++) drive.push(["press", key]); };
   const phase = (name: string, ms: number) => { drive.push(["log", name], ["sleep", ms]); };
+
+  // Home remembers the last tile and Settings reopens on its chosen tab.
+  let tile: SoakTile = "fly";
+  let tab: "screensaver" | "display" = "screensaver";
+  const home = () => {
+    press("Escape");
+    wait({ screen: "home" });
+    // At the grid's vertical edge the arrow can reveal focus without moving it.
+    press(HOME_TILES[tile][1] === 0 ? "ArrowUp" : "ArrowDown");
+    wait({ screen: "home", focus: tile });
+  };
+  const homeTile = (target: SoakTile) => {
+    const [x, y] = HOME_TILES[tile];
+    const [toX, toY] = HOME_TILES[target];
+    if (toY !== y) press(toY > y ? "ArrowDown" : "ArrowUp");
+    if (toX !== x) press(toX > x ? "ArrowRight" : "ArrowLeft", Math.abs(toX - x));
+    wait({ screen: "home", focus: target });
+    tile = target;
+    press("Enter");
+  };
+  const play = () => {
+    press("MediaPlayPause");
+    wait({ screen: "play", wallpaper: "false" });
+  };
+  const openSettings = (target: typeof tab) => {
+    home();
+    homeTile("settings");
+    wait({ screen: "settings", tab });
+    press("ArrowUp");
+    wait({ focus: `page:${tab}` });
+    if (target !== tab) {
+      press(target === "display" ? "ArrowRight" : "ArrowLeft");
+      tab = target;
+      wait({ tab, focus: `page:${tab}` });
+    }
+  };
+  const closeSettings = () => {
+    press("Escape");
+    wait({ screen: "home" });
+    play();
+  };
+  const chooseFlies = (flies: number) => {
+    if (!Number.isInteger(flies) || flies < 1 || flies > NATIVE_MOST) throw Error(`--flies must be 1 to ${NATIVE_MOST}`);
+    drive.push(["keepFlies", flies]);
+    wait({ flies: String(flies) }, 180_000);
+    drive.push(["log", `${flies} flies`]);
+  };
+  const openRing = (from: string) => {
+    // Photo uses Up for zoom, and spatial focus reads the bubbles' animated positions.
+    press(from === "camera" ? "MediaPlayPause" : "ArrowUp");
+    wait({ ringOpen: "true", focus: from });
+    drive.push(["sleep", 650]);
+  };
+  const pointRing = (arrow: string, focus: string) => {
+    press(arrow);
+    wait({ ringOpen: "true", focus });
+  };
+  const takeSlot = (slot: string, tool: string) => {
+    press("Enter");
+    wait({ ringOpen: "false", slot, tool });
+  };
+  const ballFromFood = () => {
+    openRing("food");
+    pointRing("ArrowDown", "ball");
+    takeSlot("ball", "swoop");
+  };
+  const feed = (name: string) => {
+    wait({ screen: "play", tool: "feed", variant: "sugar" });
+    press("ArrowRight");
+    wait({ variant: "honey" });
+    press("Enter");
+    phase(name, 15000);
+  };
+  const watch = () => {
+    home();
+    homeTile("watch");
+    wait({ screen: "play", wallpaper: "true" });
+  };
+  return {
+    drive, wait, press, phase, home, homeTile, play, chooseFlies, openSettings, closeSettings,
+    openRing, pointRing, takeSlot, ballFromFood, feed, watch,
+  };
+}
+
+export function soakConfig(minutes = 30, flies?: number) {
+  if (!Number.isFinite(minutes) || minutes < 2) throw Error("--minutes must be at least 2");
+  const d = remoteDrive();
+  const { drive, wait, press, phase, openRing, pointRing, takeSlot } = d;
   const throws = () => { for (let i = 0; i < 8; i++) { press("Enter"); drive.push(["sleep", 2500]); } };
 
   // The splash lifts at ready: the log line's [js ms] is the time from launch.
   wait({ ready: "true" });
-  wait({ screen: "title", brain: "running" });
-  if (flies !== undefined) drive.push(...chooseFlies(flies));
-  phase("title", 15000);
-  press("Enter");
-  wait({ screen: "play", tool: "feed" });
-  press("ArrowDown");
-  press("Enter");
-  phase("feeding", 15000);
-  press("ArrowRight", along("feed", "swoop"));
-  wait({ tool: "swoop" });
+  wait({ screen: "play", brain: "running" });
+  if (flies !== undefined) d.chooseFlies(flies);
+  d.home();
+  phase("home", 15000);
+  d.play();
+  d.feed("feeding");
+  d.ballFromFood();
   throws();
-  // The Sky, from Now, whatever time of day a launch came back to.
-  press("ArrowRight", along("swoop", "sky"));
-  press("ArrowUp", 5);
-  press("ArrowDown", 2);
-  wait({ time: "noon" });
-  phase("daylight transition", 10000);
-  press("ArrowLeft", along("swoop", "sky"));
-  throws();
-  // Past the Sky and Place to View.
-  press("ArrowRight", along("swoop", "view"));
-  press("ArrowUp", 6);
-  press("ArrowDown", 5);
-  wait({ view: "eyes" });
-  phase("eye picture low", 15000);
-  // The menu (Play/Pause), Settings, the Picture tab, the fly's eyes up a step, and back to play.
-  press("MediaPlayPause");
-  wait({ screen: "title", focus: "play" });
-  press("ArrowDown", 2);
-  wait({ focus: "settings" });
-  press("Enter");
-  wait({ screen: "settings", focus: "page" });
-  press("ArrowRight", 3);
-  wait({ tab: "picture" });
-  press("ArrowDown", 2);
-  wait({ focus: "eyes" });
-  press("ArrowRight");
-  press("MediaPlayPause");
-  wait({ screen: "play" });
-  phase("eye picture high", 15000);
-  // Restore Low so an unattended run leaves the user's usual eye detail in place: the menu and Settings remember where they were.
-  press("MediaPlayPause");
-  wait({ screen: "title", focus: "play" });
-  press("ArrowDown", 2);
-  press("Enter");
-  wait({ screen: "settings", tab: "picture", focus: "eyes" });
-  press("ArrowLeft");
-  press("MediaPlayPause");
-  press("ArrowUp", 4);
-  wait({ view: "follow" });
-  // The shelf is on View. Clamp each choice from its first variant, regardless of saved settings.
-  const tools = TOOLS.map((t) => t.id as string);
-  let tool = tools.indexOf("view");
-  const choose = (id: string, variant: number) => {
-    const next = tools.indexOf(id);
-    press(next > tool ? "ArrowRight" : "ArrowLeft", Math.abs(next - tool));
-    tool = next;
-    wait({ tool: id });
-    press("ArrowUp", id === "sky" ? TIMES.length : PLACES.length - 1);
-    press("ArrowDown", variant);
+
+  openRing("ball");
+  pointRing("ArrowLeft", "camera");
+  pointRing("ArrowUp", "build");
+  pointRing("ArrowUp", "sky");
+  takeSlot("sky", "sky");
+  // A wrapping dial needs a known starting kind. A completed soak leaves it on the clock.
+  wait({ variant: "clock" });
+  let light = 0;
+  const chooseLight = (kind: string) => {
+    const count = SKY.variants.length;
+    const next = SKY.variants.findIndex((v) => v.id === kind);
+    const forward = (next - light + count) % count;
+    if (forward <= count / 2) press("ArrowRight", forward);
+    else press("ArrowLeft", count - forward);
+    light = next;
+    wait(kind === "clock" ? { variant: kind } : { variant: kind, time: kind });
   };
-  for (const [index, place] of PLACES.entries()) {
-    choose("place", index);
-    press("Enter");
-    wait({ place: place.id, moving: "" });
-    // Once, at the first: the screensaver stays home, so a long wallpaper phase never goes round the places
-    // (Settings → Screensaver → Places, Home only); the Place tool carries home with the fly.
-    if (index === 0) {
-      press("MediaPlayPause");
-      wait({ screen: "title", focus: "play" });
-      press("ArrowDown", 2);
+  chooseLight("noon");
+  phase("daylight transition", 10000);
+  openRing("sky");
+  pointRing("ArrowDown", "build");
+  pointRing("ArrowDown", "camera");
+  pointRing("ArrowRight", "ball");
+  takeSlot("ball", "swoop");
+  throws();
+
+  openRing("ball");
+  pointRing("ArrowLeft", "camera");
+  takeSlot("camera", "photo");
+  press("ArrowRight");
+  wait({ view: "eyes" });
+  const focusEyes = () => {
+    d.openSettings("display");
+    press("ArrowDown", 9);
+    wait({ focus: "eyes" });
+  };
+  focusEyes();
+  // Set Low before the first sample even if the saved detail was Off or High.
+  press("ArrowRight", 2);
+  press("ArrowLeft");
+  d.closeSettings();
+  phase("eye picture low", 15000);
+  focusEyes();
+  press("ArrowRight");
+  d.closeSettings();
+  phase("eye picture high", 15000);
+  focusEyes();
+  press("ArrowLeft");
+  d.closeSettings();
+  press("ArrowDown");
+  wait({ view: "follow" });
+
+  openRing("camera");
+  pointRing("ArrowUp", "build");
+  pointRing("ArrowUp", "sky");
+  takeSlot("sky", "sky");
+  d.openSettings("screensaver");
+  press("ArrowDown", 3);
+  wait({ focus: "wallpaperPlaces" });
+  press("ArrowLeft");
+  d.closeSettings();
+
+  // Start at Picnic with every postcard unlocked. TV shows the six postcards in a 3×2 grid.
+  for (const [index, place] of POSTCARD_ORDER.entries()) {
+    if (index > 0) {
+      const previous = POSTCARD_ORDER[index - 1];
+      d.home();
+      d.homeTile("places");
+      wait({ screen: "places", placesFocus: `places:${previous.id}` });
+      if (index === 3) {
+        press("ArrowDown");
+        wait({ placesFocus: `places:${POSTCARD_ORDER[5].id}` });
+        press("ArrowLeft", 2);
+      } else press("ArrowRight");
+      wait({ placesFocus: `places:${place.id}` });
       press("Enter");
-      // Settings is where it was left, on the fly's eyes, two below the tabs; its rows wrap round.
-      wait({ screen: "settings", tab: "picture", focus: "eyes" });
-      press("ArrowUp", 2);
-      wait({ focus: "page" });
-      press("ArrowLeft", 3);
-      wait({ tab: "wallpaper" });
-      press("ArrowDown", 4);
-      wait({ focus: "wallpaperPlaces" });
-      press("ArrowLeft");
-      press("MediaPlayPause");
-      wait({ screen: "play", place: place.id });
+      wait({ placesDetail: place.id, placesFocus: "places:travel" });
+      press("Enter");
     }
+    wait({ screen: "play", place: place.id, moving: "" });
+
     // Select steps the Sky's weather round, from wherever a launch left it: once round is every weather and Now.
-    for (let weather = 1; weather <= SKY_WEATHERS; weather++) {
-      choose("sky", 1);
+    for (let weather = 1; weather <= SKY.second!.length; weather++) {
+      chooseLight("morning");
       press("Enter");
-      for (const [timeIndex, time] of TIMES.entries()) {
-        choose("sky", timeIndex + 1);
-        wait({ time });
+      for (const time of TIMES) {
+        chooseLight(time);
         phase(`${place.id} weather ${weather} ${time}`, 5000);
       }
     }
-    for (const [variant, time] of [[2, "noon"], [5, "night"]] as const) {
-      choose("sky", variant);
-      wait({ time });
-      // The wallpaper comes after a minute without a press (the default), as long as a wait's default timeout: leave room.
-      wait({ wallpaper: "true" }, 150000);
-      phase(`${place.id} ${time} wallpaper`, minutes * 60000 / (PLACES.length * 2));
+    for (const time of ["noon", "night"]) {
+      chooseLight(time);
+      d.watch();
+      phase(`${place.id} ${time} wallpaper`, minutes * 60000 / (POSTCARD_ORDER.length * 2));
       press("Enter");
-      wait({ wallpaper: "false" });
+      wait({ wallpaper: "false", slot: "sky", variant: time });
     }
   }
+  chooseLight("clock");
   drive.push(["log", "soak complete"]);
   // Alone: a visit kept from an earlier run would otherwise sit it with everyone once its brain is awake.
   return { script: "game.js", stats: 10, logFile: true, url: "http://fly.local/?alone", drive };
@@ -171,37 +249,25 @@ export function soakConfig(minutes = 30, flies?: number) {
 
 /**
  * The TV at table `code` in the room server at `rooms`, with seven others already there: playing
- * among them (feeding, the ball now and then, the fly's eyes), then watching them as the
- * wallpaper. Half the minutes each. The table's light, weather and place are its starter's, one
- * of the fakes, so this soak leaves them be.
+ * among them (feeding and the ball now and then), then watching them as the wallpaper. Half the
+ * minutes each. The table's light, weather and place are its starter's, one of the fakes.
  */
 export function tableSoakConfig(minutes: number, code: string, rooms: string, flies?: number) {
   if (!Number.isFinite(minutes) || minutes < 2) throw Error("--minutes must be at least 2");
-  const drive: Step[] = [];
-  const wait = (state: Record<string, string>) => drive.push(["wait", state]);
-  const press = (key: string, times = 1) => { for (let i = 0; i < times; i++) drive.push(["press", key]); };
-  const phase = (name: string, ms: number) => { drive.push(["log", name], ["sleep", ms]); };
-  wait({ screen: "title", brain: "running", online: "joined" });
-  if (flies !== undefined) drive.push(...chooseFlies(flies));
-  phase("table title", 15000);
-  press("Enter");
-  wait({ screen: "play", tool: "feed" });
-  press("ArrowDown");
-  press("Enter");
-  phase("table feeding", 15000);
-  press("ArrowRight", along("feed", "swoop"));
-  wait({ tool: "swoop" });
+  const d = remoteDrive();
+  const { drive, wait, phase } = d;
+  wait({ screen: "play", brain: "running", online: "joined" });
+  if (flies !== undefined) d.chooseFlies(flies);
+  d.home();
+  phase("table home", 15000);
+  d.play();
+  d.feed("table feeding");
+  d.ballFromFood();
   // The ball thrown once every 20 s while playing among them.
   const throws = Math.max(1, Math.round((minutes * 60) / 2 / 20));
   drive.push(["log", "table play"]);
   for (let i = 0; i < throws; i++) drive.push(["press", "Enter"], ["sleep", 20000]);
-  // Watch, from the menu: the wallpaper, still at the table.
-  press("MediaPlayPause");
-  wait({ screen: "title", focus: "play" });
-  press("ArrowDown");
-  wait({ focus: "watch" });
-  press("Enter");
-  wait({ wallpaper: "true" });
+  d.watch();
   phase("table wallpaper", (minutes * 60000) / 2);
   drive.push(["log", "soak complete"]);
   return { script: "game.js", stats: 10, logFile: true, url: `http://fly.local/?rooms=${encodeURIComponent(rooms)}&table=${code}`, drive };

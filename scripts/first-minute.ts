@@ -31,14 +31,14 @@ try {
         await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
         await cdp.send("Network.emulateNetworkConditions", { offline: false, ...throttle });
         await page.addInitScript(() => {
-          const timings = { boot: 0, firstFrame: 0, title: 0 };
+          const timings = { boot: 0, firstFrame: 0, play: 0 };
           (globalThis as unknown as { __firstMinute: typeof timings }).__firstMinute = timings;
           const observe = () => {
             const data = document.getElementById("game")?.dataset;
             const now = performance.now();
             if (data?.boot && !timings.boot) timings.boot = now;
             if (data?.ready && !timings.firstFrame) timings.firstFrame = now;
-            if (data?.screen === "title" && !timings.title) timings.title = now;
+            if (data?.screen === "play" && data.brain === "running" && !timings.play) timings.play = now;
           };
           new MutationObserver(observe).observe(document, { subtree: true, attributes: true, childList: true });
         });
@@ -53,7 +53,7 @@ try {
           await page.screenshot({ path: path.join(dir, `${second}s.png`), timeout: 60_000 });
           photographs.push({ requestedSecond: second, actualSecond: (Date.now() - start) / 1000, state: await readState(page) });
         }
-        await page.waitForFunction(() => (globalThis as unknown as { __firstMinute: { title: number } }).__firstMinute.title > 0, null, { timeout: 600_000 });
+        await page.waitForFunction(() => (globalThis as unknown as { __firstMinute: { play: number } }).__firstMinute.play > 0, null, { timeout: 600_000 });
         const timings = await page.evaluate(() => (globalThis as unknown as { __firstMinute: Record<string, number> }).__firstMinute);
         const report = { device, network, throttle, timings, errors, photographs };
         await writeFile(path.join(dir, "measurements.json"), JSON.stringify(report, null, 2));

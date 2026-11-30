@@ -161,9 +161,9 @@ follow after the final source changes.
 The focused keyboard/WeatherKit e2e passes on the rebased implementation,
 as do pointer e2e and shared-table e2e (89 draws and 415,475 triangles at
 most across its tested screen shapes). The broader play suite failed when
-its menu-to-play sequence returned to the title during tool selection; this
-is an unresolved failure, not reported as the separately documented X-ray
-issue.
+its menu-to-play sequence returned to the former title screen during tool
+selection. That run left the failure unresolved. It was separate from the
+documented X-ray issue.
 
 A targeted brain-budget rerun measured 0.566 CPU s/s and failed. The full
 post-rebase run again passed all ordinary tests, lint and typecheck but

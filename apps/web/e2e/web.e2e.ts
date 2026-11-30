@@ -17,6 +17,7 @@
 //
 // Needs the connectome (npm run brain:fetch) and a Playwright Chromium.
 
+import { homeTile } from "./shell.ts";
 import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,7 +101,7 @@ try {
   });
   await page.goto(site.url);
   await shot("1-downloading");
-  const awake = await waitFor(page, "brain=running,screen=title", 120_000);
+  const awake = await waitFor(page, "brain=running,screen=play", 120_000);
   const seen = await page.evaluate(() => [...(globalThis as unknown as { __downloadProgress: Set<number> }).__downloadProgress]);
   assert.ok(seen.length >= 5, `the bytes counted up (${seen.join(", ")})`);
   const total = Number(awake.total);
@@ -110,7 +111,7 @@ try {
   assert.equal(awake.brainEngine, "wasm", "the brain built as WebAssembly");
   assert.deepEqual(moduleTypes, ["application/wasm"]);
   assert.ok(total > 14_000_000, `the connectome and the module counted (${total} bytes)`);
-  await shot("2-title");
+  await shot("2-play");
 
   step("the connection broke off partway, and the download carried on from there");
   const firstPart = brainRequests().find((r) => r.path.includes("/brain/connectome."))!.path;
@@ -128,7 +129,7 @@ try {
   await context.setOffline(true);
   const again = Date.now();
   await page.reload();
-  const offline = await waitFor(page, "brain=running,screen=title", 60_000);
+  const offline = await waitFor(page, "brain=running,screen=play", 60_000);
   console.log(`  awake after ${((Date.now() - again) / 1000).toFixed(1)} s`);
   assert.equal(offline.from, "cache");
   assert.equal(offline.brainEngine, "wasm");
@@ -139,7 +140,7 @@ try {
   step("offline ?brain=typescript runs the kept TypeScript brain, without the module");
   const asked = site.requests.length;
   await page.goto(`${site.url}?brain=typescript`);
-  const typescript = await waitFor(page, "brain=running,screen=title", 60_000);
+  const typescript = await waitFor(page, "brain=running,screen=play", 60_000);
   assert.equal(typescript.brainEngine, "typescript");
   assert.equal(typescript.from, "cache");
   // A service worker's earlier document revalidation can finish after the offline navigation.
@@ -147,15 +148,10 @@ try {
   assert.deepEqual(fetchedCode, [], "neither the fallback code nor brain data is fetched");
   await context.setOffline(false);
   await page.goto(site.url);
-  await waitFor(page, "brain=running,screen=title,brainEngine=wasm", 60_000);
+  await waitFor(page, "brain=running,screen=play,brainEngine=wasm", 60_000);
 
   step("the wallpaper keeps the screen awake");
-  // The first arrow after a mouse shows the focus; the next moves it.
-  await page.keyboard.press("ArrowDown");
-  await waitFor(page, "ring=true");
-  await page.keyboard.press("ArrowDown");
-  await waitFor(page, "focus=watch");
-  await page.keyboard.press("Enter");
+  await homeTile(page, "watch", "play");
   await waitFor(page, "wallpaper=true,wakeLock=held");
 
   step("hidden for a while: it sleeps, lets the screen go, and wakes without a jump");
@@ -169,11 +165,13 @@ try {
   await hide(true);
   await waitFor(page, "hidden=true,wakeLock=none");
   const livedBefore = await lived();
-  await page.waitForTimeout(6000);
   const jumped = await page.evaluate(async (before) => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
-    document.dispatchEvent(new Event("visibilitychange"));
+    const now = Date.now;
+    Date.now = () => now() + 6000;
+    try { document.dispatchEvent(new Event("visibilitychange")); }
+    finally { Date.now = now; }
     // Read in the first resumed frame, before protocol/driver delays can add normal awake time.
     await new Promise(requestAnimationFrame);
     return (globalThis as unknown as { __fly: { life: { time: number } } }).__fly.life.time - before;

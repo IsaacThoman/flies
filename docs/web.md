@@ -223,7 +223,9 @@ slow side; each run is a minute of the screensaver ("watch") or of play with
 the ball thrown every 3 s ("play"). Chromium can slow a page's own thread by
 a factor, but refuses to slow a worker that way, so the frame figures are a
 slow device's main thread with this machine's brain; the brain is measured
-from its own ticks instead, below.
+from its own ticks instead, below. Current runs report `play` in seconds,
+measured from navigation to Play with a running brain. The historical table
+uses the former title screen as its endpoint.
 
 | Browser | Page CPU | Brain running | Title | Frames a second (median / slowest tenth) | JavaScript a frame | Level |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -385,7 +387,7 @@ a retained platform capture.
 
 It is named "flies". The installed name is `APP_NAME` in
 `scripts/webBuild.ts`; `apps/web/index.html` also sets the title and social
-metadata, and `ui/wordmark.ts` draws the title screen's name.
+metadata, and `ui/wordmark.ts` draws the name on the loading screen.
 
 ## In an iPhone or iPad app
 

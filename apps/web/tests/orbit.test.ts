@@ -32,9 +32,9 @@ function cameraTarget(director: CameraDirector): PlayTarget {
     aim: (_x, y) => y > 1 / 3,
     unaim: () => {},
     use: () => {},
-    pressHud: () => {},
+    hud: () => {},
+    swipes: () => false,
     stepKind: () => {},
-    stepTool: () => {},
     turn: (yaw, pitch) => director.turnBy(yaw, pitch),
     zoom: (factor) => director.zoomBy(factor),
     holdCamera: (held) => {

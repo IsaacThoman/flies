@@ -41,9 +41,23 @@ test("CI fails explicitly if all attempts are contended, and tolerates its slowe
   assert.equal(await measureBudget(t, () => ({ ...clean, references: Array(20).fill(REFERENCE_MS * 3) as number[] }), { ci: true, pause: async () => {}, others: quiet }), 10);
 });
 
+test("different reference loads are checked against their own baselines", async () => {
+  const m5ProMs = 3;
+  const run = (sampleMs: number) => measureBudget(context(), () => ({
+    ...clean,
+    extraReferences: [{ references: Array(20).fill(sampleMs) as number[], m5ProMs }],
+  }), { ci: true, pause: async () => {}, others: quiet });
+  assert.equal(await run(10), 10);
+  await assert.rejects(run(13), /reference median .* exceeds .* \(reference series 2 of 2\)/);
+});
+
 test("measurement errors and invalid data cannot be hidden as contention", async () => {
   await assert.rejects(measureBudget(context(), () => { throw Error("broken work"); }, { pause: async () => {}, others: quiet }), /broken work/);
   await assert.rejects(measureBudget(context(), () => ({ ...clean, references: [NaN] }), { pause: async () => {}, others: quiet }), /invalid.*measurement/i);
+  await assert.rejects(measureBudget(context(), () => ({
+    ...clean,
+    extraReferences: [{ references: clean.references, m5ProMs: Infinity }],
+  }), { pause: async () => {}, others: quiet }), /invalid.*baseline/i);
 });
 
 

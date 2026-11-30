@@ -209,18 +209,18 @@ test("among actions of the same kind, the latest; a turn's side is its own DNa02
   assert.equal(nothing.to, clip.length);
 });
 
-test("the card fits between the caption and the tool's label on every screen, as large as any of its shapes can, its picture over the bars on a narrow one", () => {
+test("the card fits between the top HUD and the hand strip on every screen, as large as any of its shapes can, its picture over the bars on a narrow one", () => {
   for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) {
     const hud = hudLayout(frame);
     const a = safeRect(frame);
     const { rect, scale, shape } = cardLayout(frame, hud);
     assert.ok(rect.x >= a.x - 1e-6 && rect.x + rect.width <= a.x + a.w + 1e-6, `${name}: across`);
-    assert.ok(rect.y >= hud.captionY + 23 - 1e-6 && rect.y + rect.height <= hud.labelY - 29 + 1e-6, `${name}: down`);
-    // The smallest phone upright, short for seventeen senses in a column, is the least (0.54).
-    assert.ok(scale > 0.53, `${name}: readable (${scale.toFixed(2)})`);
+    assert.ok(rect.y >= hud.topClear - 1e-6 && rect.y + rect.height <= hud.hand.y - 12 + 1e-6, `${name}: down`);
+    // A phone on its side has the least space between the badge and carousel.
+    assert.ok(scale > 0.38, `${name}: readable (${scale.toFixed(2)})`);
     for (const kind of CARD_KINDS) {
       const other = cardShape(kind);
-      assert.ok(scale >= Math.min(1.6, (a.w * 0.84) / other.width, (Math.min(a.y + a.h * 0.73, hud.labelY - 29) - Math.max(a.y + a.h * 0.11, hud.captionY + 23)) / other.height) - 1e-9, `${name}: none larger than ${kind}`);
+      assert.ok(scale >= Math.min(1.6, (a.w * 0.84) / other.width, (Math.min(a.y + a.h * 0.73, hud.hand.y - 12) - Math.max(a.y + a.h * 0.11, hud.topClear)) / other.height) - 1e-9, `${name}: none larger than ${kind}`);
     }
     if (name === "a phone upright") assert.ok(shape.height > shape.width, `${name}: one over the other`);
   }

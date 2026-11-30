@@ -104,8 +104,8 @@ export type CardLayout = { shape: CardShape; scale: number; rect: { x: number; y
  */
 export function cardLayout(frame: Frame, hud: HudLayout = hudLayout(frame)): CardLayout {
   const a = safeRect(frame);
-  const top = Math.max(a.y + a.h * 0.11, hud.captionY + 23);
-  const bottom = Math.min(a.y + a.h * 0.73, hud.labelY - 29);
+  const top = Math.max(a.y + a.h * 0.11, hud.topClear);
+  const bottom = Math.min(a.y + a.h * 0.73, hud.handZone.y - 12);
   const room = { w: a.w * 0.84, h: Math.max(1, bottom - top) };
   let best = { shape: cardShape("wide"), scale: 0 };
   for (const kind of CARD_KINDS) {

@@ -3,6 +3,10 @@
 Scope: browser touch and the iPhone/iPad shell; no sound, changes to the
 brain, camera implementation, signing, or menu artwork.
 
+The measurements below describe the touch experiment before the app shell
+changed. The current game uses Home, the Ring and the In-hand carousel.
+[Controls in Play](playing.md#controls-in-play)
+
 ## Rubric
 
 Independent reviewers score each criterion from 0 to 10. A 10 means:

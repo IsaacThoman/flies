@@ -389,7 +389,7 @@ version, the bundle ID, the art pipeline and the web build, lives outside both.
 `-FlyReport <seconds>` on the command line (for example, `npm run ios -- --report 2`, or the check):
 that often the app reports the canvas's state, the brain's speed against real time and what its
 steps cost, frames, taps and keys the page saw, the safe area the page was given, what the
-browser's cache holds of the brain, where the menu's first row is, and the app's own memory,
+browser's cache holds of the brain, and the app's own memory,
 power and thermal state, as `report {json}` on the console and in
 `Library/Caches/report.log` (replaced each launch), and as the value of an accessibility element,
 `fly-report`, for UI tests. The page's errors and console warnings are passed on as they happen.
@@ -400,6 +400,10 @@ report includes the table in the page's address; the canvas's state says how the
 like the rest, they do nothing unless given.
 
 ## Checking it
+
+The simulator sequence below was written against the earlier title screen.
+The current app enters Play when the brain wakes. Tap Home to reach Settings
+and Visit.
 
 `npm run ios:check` (`apps/ios/tests/simulator.ios.ts`; `--no-build`, `--device <type>`,
 `--runtime iOS-27-0`) builds the app and its tests, creates and boots a fresh iPhone 18 Pro
@@ -429,7 +433,7 @@ doesn't require. Earlier simulator checks reported no keyboard attached in headl
 and reported that XCUITest Return and Escape did not reach the page, while newline arrived
 as Enter. Those input observations are not assertions made by this test.
 
-Measured by it over several runs, 16 November 2026, fresh iPhone 18 Pro simulator, iOS 27.0, M5
+Measured before the shell change over several runs, 16 November 2026, fresh iPhone 18 Pro simulator, iOS 27.0, M5
 Pro shared with other work: the brain awake and the title up 20 to 31 s after the first launch
 (WebKit compiling everything for the first time), a relaunch drawing its first screen in about
 4 s (2.2 s on a simulator used before); 27 to 59 fps on the title, as busy as the Mac was; the

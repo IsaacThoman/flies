@@ -16,6 +16,7 @@ import type { WorkerBrainDriver } from "../apps/web/src/brain/worker-driver.ts";
 import type { Game } from "../apps/web/src/game.ts";
 import { PLACES } from "../apps/web/src/places/catalog.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
+import { framing, homeTile, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { chromiumPath, gpuFlags, readState, waitFor, waitForGameTime } from "./play.ts";
 import { serveSite } from "./serve.ts";
 import { WorkerHeap } from "./webSoak.ts";
@@ -29,12 +30,12 @@ export function distribution(xs: number[]) {
   return { n: xs.length, median: xs.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2, min: sorted[0], max: sorted.at(-1)!, p95: quantile(0.95), samples: xs };
 }
 
-type Probe = { firstFrame: number; title: number; frames: { ms: number; interval: number; quality: number; calls: number; triangles: number }[]; heldFrame?: Game["frame"] };
+type Probe = { firstFrame: number; play: number; frames: { ms: number; interval: number; quality: number; calls: number; triangles: number }[]; heldFrame?: Game["frame"] };
 declare global { var __webPerf: Probe; }
 
 async function instrument(page: Page) {
   await page.addInitScript(() => {
-    globalThis.__webPerf = { firstFrame: 0, title: 0, frames: [] };
+    globalThis.__webPerf = { firstFrame: 0, play: 0, frames: [] };
     const raf = window.requestAnimationFrame.bind(window);
     let installed = false;
     let last = 0;
@@ -49,7 +50,7 @@ async function instrument(page: Page) {
           const end = performance.now();
           const p = globalThis.__webPerf;
           p.firstFrame ||= end;
-          if (g.canvas.dataset.screen === "title" && g.brain.status === "running") p.title ||= end;
+          if (g.canvas.dataset.screen === "play" && g.brain.status === "running") p.play ||= end;
           // Bounded storage: the memory lane clears this each sample.
           if (p.frames.length < 100_000) p.frames.push({ ms: end - start, interval: last ? time - last : 0, quality: g.quality?.level ?? 0, calls: g.stage.renderer.info.render.calls, triangles: g.stage.renderer.info.render.triangles });
           last = time;
@@ -92,8 +93,8 @@ async function bundle(out: string, dir: string) {
 
 async function ready(page: Page, url: string) {
   await page.goto(url);
-  await waitFor(page, "brain=running,screen=title", 180_000);
-  await page.waitForFunction(() => globalThis.__webPerf.title > 0);
+  await waitFor(page, "brain=running,screen=play", 180_000);
+  await page.waitForFunction(() => globalThis.__webPerf.play > 0);
 }
 
 async function metrics(cdp: CDPSession) {
@@ -103,24 +104,25 @@ async function metrics(cdp: CDPSession) {
 
 async function move(page: Page, place: PlaceId, watch = false) {
   if ((await readState(page)).wallpaper === "true") { await page.keyboard.press("Enter"); await waitFor(page, "wallpaper=false"); }
-  await page.evaluate(({ place, watch }) => {
+  // Keep the benchmark's place change free of a Settings tour.
+  await page.evaluate((place) => {
     const g = globalThis.__fly;
-    g.play();
     g.settings.place = place;
     g.settings.wallpaperAfter = 0;
     g.settings.realWeather = false;
     g.quality?.reset();
     g.applySettings(false);
     g.moveTo(place);
-    g.hands.setKind("light", "noon");
-    g.hands.setKind("weather", "clear");
-    g.hands.setKind("view", "follow");
-    for (let i = 0; i < 12 && g.hands.current.id !== "view"; i++) g.hands.stepTool(1);
-    g.stage.setTime("noon");
-    g.stage.weather.choose("clear", true);
-    if (watch) g.watch();
-  }, { place, watch });
+  }, place);
   await waitFor(page, `place=${place},moving=,brain=running`);
+  await pickSlot(page, "sky");
+  await pickKind(page, "noon");
+  await pickWeather(page, "clear");
+  await framing(page, "follow");
+  if (watch) {
+    await homeTile(page, "watch", "play");
+    await waitFor(page, "wallpaper=true");
+  }
   await waitForGameTime(page, 3);
   await waitFor(page, "time=noon,weather=clear");
 }
@@ -164,18 +166,18 @@ async function main() {
   assert.ok(!values["compare-dir"] || (!values.build && phases.every(p => ["loads", "frames"].includes(p))), "--compare-dir uses prebuilt sites and loads/frames phases");
   const batches = Array.from({ length: runs }, (_, i) => [i]);
   const builtArtifact = values.build ? await bundle(out, dir) : null;
-  const report: Record<string, unknown> = { complete: false, runnerRevision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), dirty: execFileSync("git", ["diff", "--stat"], { encoding: "utf8" }), node: process.version, host: os.cpus()[0].model, options: values, notes: "Timings include instrumentation; title uses the canvas state, published about every 200 ms; frame submission is not GPU/display time. Phone CPU throttling affects page only. Memory includes worker Wasm separately; memory checkpoints n=1; active batches separated by a paused two-minute cooldown; GC queries hold frames briefly." };
+  const report: Record<string, unknown> = { complete: false, runnerRevision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), dirty: execFileSync("git", ["diff", "--stat"], { encoding: "utf8" }), node: process.version, host: os.cpus()[0].model, options: values, notes: "Timings include instrumentation; play uses the canvas state, published about every 200 ms; frame submission is not GPU/display time. Phone CPU throttling affects page only. Memory includes worker Wasm separately; memory checkpoints n=1; active batches separated by a paused two-minute cooldown; GC queries hold frames briefly." };
   const artifacts: Record<string, ReturnType<typeof artifact>> = {};
   if (builtArtifact) artifacts["0"] = builtArtifact;
   report.artifacts = artifacts;
   const registerArtifact = (directory: string) => { artifacts[String(directories.indexOf(directory))] ??= artifact(directory); };
   const save = () => {
-    const loads = (report.loads ?? []) as { variant?: number; profile: string; cache: string; title: number; firstFrame: number; titleBytes: number }[];
+    const loads = (report.loads ?? []) as { variant?: number; profile: string; cache: string; play: number; firstFrame: number; playBytes: number }[];
     const frames = (report.frames ?? []) as { variant?: number; place: string; mode: string; jsMs: { median: number }; taskMsPerFrame: number; longFrames50ms: number }[];
     const summary: Record<string, unknown> = {};
     for (let variant = 0; variant < directories.length; variant++) for (const profile of ["desktop", "phone"]) for (const cache of ["cold", "warm"]) {
       const rows = loads.filter(r => (r.variant ?? 0) === variant && r.profile === profile && r.cache === cache);
-      if (rows.length) summary[`${variant}/${profile}/${cache}`] = Object.fromEntries((["title", "firstFrame", "titleBytes"] as const).map(k => [k, distribution(rows.map(r => r[k]))]));
+      if (rows.length) summary[`${variant}/${profile}/${cache}`] = Object.fromEntries((["play", "firstFrame", "playBytes"] as const).map(k => [k, distribution(rows.map(r => r[k]))]));
     }
     for (let variant = 0; variant < directories.length; variant++) for (const place of PLACES) for (const mode of ["play", "watch"]) {
       const rows = frames.filter(r => (r.variant ?? 0) === variant && r.place === place.id && r.mode === mode);
@@ -213,15 +215,15 @@ async function main() {
           const onError = (e: Error) => errors.push(e.message);
           page.on("pageerror", onError);
           await ready(page, site.url);
-          const probe = await page.evaluate(() => ({ firstFrame: globalThis.__webPerf.firstFrame, title: globalThis.__webPerf.title }));
-          const titleBytes = bytes;
-          const titleServerBodyBytes = serverBytes;
+          const probe = await page.evaluate(() => ({ firstFrame: globalThis.__webPerf.firstFrame, play: globalThis.__webPerf.play }));
+          const playBytes = bytes;
+          const playServerBodyBytes = serverBytes;
           const state = await readState(page);
           assert.equal(state.from, cache === "cold" ? "network" : "cache");
           // Let installation and cache writes finish: warm means the offline shell and brain are complete.
           await page.evaluate(async () => { await navigator.serviceWorker.ready; });
           await page.waitForFunction(() => { const source = (globalThis.__fly.brain as WorkerBrainDriver).source as BrainFiles; return source.connectome.kept === true && (!source.module || source.module.kept === true); });
-          loads.push({ run, variant: directories.indexOf(directory), profile, cache, ...probe, titleBytes, titleServerBodyBytes, settledServerBodyBytes: serverBytes, settledBytes: bytes, state, errors, loadAverage: os.loadavg() });
+          loads.push({ run, variant: directories.indexOf(directory), profile, cache, ...probe, playBytes, playServerBodyBytes, settledServerBodyBytes: serverBytes, settledBytes: bytes, state, errors, loadAverage: os.loadavg() });
           assert.deepEqual(errors, []);
           page.off("pageerror", onError);
           save();
@@ -248,8 +250,6 @@ async function main() {
       const workers = new WorkerHeap(cdp);
       await workers.start();
       await ready(page, site.url);
-      await page.keyboard.press("Enter");
-      await waitFor(page, "screen=play");
       return { page, cdp, workers, errors, close: async () => { await browser!.close(); await site.close(); } };
     } catch (error) { await browser?.close(); await site.close(); throw error; }
   }
@@ -262,7 +262,7 @@ async function main() {
         try {
           for (const place of (run % 2 ? [...PLACES].reverse() : PLACES)) for (const mode of ["play", "watch"]) {
             await move(l.page, place.id, mode === "watch");
-            if (mode === "play") await l.page.evaluate(() => { while (globalThis.__fly.hands.current.id !== "swoop") globalThis.__fly.hands.stepTool(1); });
+            if (mode === "play") await pickSlot(l.page, "ball");
             frames.push({ run, variant: directories.indexOf(directory), place: place.id, mode, ...await frameSample(l.page, l.cdp, seconds, mode === "play"), loadAverage: os.loadavg() });
             save();
           }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { clickKit, homeTile } from "./shell.ts";
 
 /** Locate the engine's current target and tap it through the browser's normal input path. */
 async function click(page: Page, id: string) {
@@ -22,19 +23,9 @@ async function click(page: Page, id: string) {
 }
 
 async function openBook(page: Page) {
-  await page.waitForFunction(() => {
-    const state = document.querySelector("canvas")?.dataset;
-    return state?.screen === "title" && state.brain === "running";
-  }, undefined, { timeout: 120_000 });
-  for (let i = 0; i < 10; i++) {
-    const state = await readState(page);
-    if (state.focus === "fly-book") break;
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, state.ring === "false" ? "ring=true" : `focus~^(?!${state.focus}$)`);
-  }
-  await waitFor(page, "focus=fly-book");
-  await page.keyboard.press("Enter");
-  await waitFor(page, "screen=fly-book,flyBookPage=profile");
+  await waitFor(page, "screen=play,brain=running", 120_000);
+  await homeTile(page, "fly", "fly-book");
+  await waitFor(page, "flyBookPage=profile");
 }
 
 const supplied = process.argv.indexOf("--url");
@@ -50,15 +41,18 @@ try {
   assert.ok(before.flyName, "an unnamed fly has a suggested name");
   await click(page, "fly-book-rename");
   await waitFor(page, "flyBookDialog=name");
-  await page.locator('input[name="fly-book-name"]').fill("Clover");
+  await page.locator('input[name="fly-book-name"]').fill("Cloverseed");
   await page.keyboard.press("Enter");
   await waitFor(page, "flyBookDialog=confirm");
+  assert.equal((await readState(page)).flyName, before.flyName);
   await page.keyboard.press("Enter");
-  await waitFor(page, "flyName=Clover,flyBookDialog=");
+  await waitFor(page, "flyName=Cloverseed,flyBookDialog=");
 
   await page.reload();
-  await openBook(page);
-  assert.equal((await readState(page)).flyName, "Clover");
+  await waitFor(page, "screen=play,brain=running", 120_000);
+  await clickKit(page, "badge", 0);
+  await waitFor(page, "screen=fly-book,stack=home>play>fly-book,flyBookPage=profile");
+  assert.equal((await readState(page)).flyName, "Cloverseed");
   console.log("✓ A name is confirmed and kept across reloads");
 
   await page.evaluate(() => {
@@ -108,6 +102,17 @@ try {
   assert.match((await readState(page)).day, /meals [3-9]/);
   console.log("✓ Adding and following a fly switches the live target and its journal");
 
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play");
+  await clickKit(page, "badge", 1);
+  await waitFor(page, "screen=play,followedFly=0");
+  await clickKit(page, "badge", 1);
+  await waitFor(page, "screen=play,followedFly=1");
+  await clickKit(page, "badge", 0);
+  await waitFor(page, "screen=fly-book,flyBookPage=profile,flyBookSlot=1");
+  await click(page, "fly-book-tab:companions");
+  await waitFor(page, "flyBookPage=companions");
+
   await click(page, "fly-book-fly-0");
   await waitFor(page, "flyBookSlot=0");
   await click(page, "fly-book-rest");
@@ -115,7 +120,7 @@ try {
   await click(page, "dialog-action");
   await waitFor(page, "flies=1,followedFly=1");
   await page.reload();
-  await waitFor(page, "screen=title,flies=1,followedFly=1", 120_000);
+  await waitFor(page, "screen=play,flies=1,followedFly=1", 120_000);
   assert.equal((await readState(page)).kept.split(";").map((fly) => fly.split(":").slice(0, 2).join(":")).join(";"), `1:${actual.companionId}`);
   console.log("✓ Letting the first fly rest keeps the chosen fly and its slot after reload");
   assert.deepEqual(run.errors, []);

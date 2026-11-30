@@ -14,6 +14,33 @@ export async function disableScreensaver(page: Page) {
   });
 }
 
+/** Focus a Settings group and row through the remote's buttons. */
+export async function settingsRow(page: Page, tab: "screensaver" | "display" | "controls" | "about", row: string) {
+  const groups = ["screensaver", "display", "controls", "about"];
+  let { focus, tab: current } = await readState(page);
+  if (current === tab && focus === row) return;
+  if (!focus) {
+    await page.keyboard.press("ArrowUp");
+    ({ focus, tab: current } = await waitFor(page, "ring=true"));
+  }
+  // Leave a row at its group's tab, then move horizontally between groups.
+  for (let i = 0; i < 12 && !focus.startsWith("page:"); i++) {
+    await page.keyboard.press("ArrowUp");
+    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
+  }
+  for (let i = groups.indexOf(current); groups[i] !== tab;) {
+    const dir = Math.sign(groups.indexOf(tab) - i);
+    i += dir;
+    await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+    ({ focus } = await waitFor(page, `tab=${groups[i]},focus=page:${groups[i]}`));
+  }
+  for (let i = 0; i < 12 && focus !== row; i++) {
+    await page.keyboard.press("ArrowDown");
+    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
+  }
+  await waitFor(page, `focus=${row}`);
+}
+
 /** Set up the desired room size, including when the table has too few seats. Book actions are exercised in fly-book.e2e.ts. */
 export async function chooseFlies(page: Page, count: number) {
   await page.evaluate((flies) => {

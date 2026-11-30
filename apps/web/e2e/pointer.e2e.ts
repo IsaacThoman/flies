@@ -3,8 +3,8 @@
 // Chromium.
 //
 // With fingers, on a phone held upright with a notch and a home indicator:
-// the menus are tapped, the tools picked from the shelf and their kinds from
-// the label's arrows, honey is dropped by tapping the table in front of the
+// the menus are tapped, the tools picked from the Ring and their kinds from
+// the carousel, honey is dropped by tapping the table in front of the
 // fly and reaches its taste senses and feed command, the feather strokes it while a finger is held
 // on it, a puff blows while a finger is held by it, a pinch brings the camera
 // in and takes it out, a drag across the air turns it and it stays where it
@@ -22,6 +22,7 @@
 //
 //   node apps/web/e2e/pointer.e2e.ts [--url http://localhost:5173/]
 
+import { clickKit, homeTile, pickSlot, tapNextKind, tapSlot } from "./shell.ts";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import type { Page } from "playwright";
@@ -29,7 +30,7 @@ import { Fingers, canvasPoint, doubleClick, openGame, readState, screenOf, start
 
 import type { Game } from "../src/game.ts";
 import { FLY_MIDDLE, FLY_REACH } from "../src/tools/aim.ts";
-import { FEATHER_REACH, TOOLS } from "../src/tools/hands.ts";
+import { FEATHER_REACH } from "../src/tools/hands.ts";
 import { dropFood, feedHoney } from "./feeding.ts";
 
 /** The frame's budget on the Apple TV, as play.e2e.ts holds it to. */
@@ -82,8 +83,8 @@ async function withAir(page: Page, gesture: (sky: [number, number]) => Promise<v
       if (c.position.y <= g.life.body.position.y + ${FLY_MIDDLE} + ${FLY_REACH}) return false;
       return [[0.5, 0.4], [0.75, 0.44]].every(([x, y]) => {
         const d = c.position.clone().set(x * 2 - 1, 1 - y * 2, 0.5).unproject(c).sub(c.position).normalize();
-        const hud = g.overlay.hits.at(x * width, y * height, 0);
-        return d.y > 0 && !g.life.world.raycast(c.position, d, hit) && (!hud || hud.kind === 'panel');
+        return d.y > 0 && !g.life.world.raycast(c.position, d, hit)
+          && !g.ui.hitAt(x * width, y * height, 0, "play");
       });
     })()`);
     assert.ok(air, "the camera fixture points at air clear of the HUD");
@@ -123,7 +124,7 @@ async function tableAway(page: Page): Promise<[number, number] | null> {
       let best = null, furthest = 1.5 * ${FEATHER_REACH};
       for (let y = 0.1; y < 0.9; y += 0.04) for (let x = 0.08; x < 0.95; x += 0.06) {
         const d = new c.position.constructor(x * 2 - 1, 1 - y * 2, 0.5).unproject(c).sub(c.position).normalize();
-        if (!g.life.world.raycast(c.position, d, hit) || g.overlay.hits.at(x * width, y * height, 12)) continue;
+        if (!g.life.world.raycast(c.position, d, hit) || g.ui.hitAt(x * width, y * height, 12, "play")) continue;
         const away = Math.hypot(hit.point.x - fly.x, hit.point.z - fly.z);
         if (away > furthest) [best, furthest] = [[x, y], away];
       }
@@ -181,33 +182,27 @@ async function fingers() {
   });
   const cost = budget(page);
   const touch = await Fingers.on(page);
-  const tapOn = async (kind: string, index?: number) => touch.tap(await targetOf(page, kind, index));
-  const tools = await game<string[]>(page, "[...Array(16).keys()].map((i) => { const h = g.hands; const at = h.tool; h.tool = i; const id = h.current?.id; h.tool = at; return id; }).filter(Boolean)");
-  const tool = async (id: string) => {
-    await tapOn("tool", tools.indexOf(id));
-    await waitFor(page, `tool=${id}`);
-  };
+  const tap = (point: [number, number]) => touch.tap(point);
+  const tapKit = async (id: string, index?: number) => tap(await targetOf(page, `kit:${id}`, index));
   try {
-    step("fingers: the brain wakes, the title is tapped");
-    const awake = await waitFor(page, "brain=running,screen=title", 90_000);
+    step("fingers: the brain wakes and Play is ready");
+    const awake = await waitFor(page, "brain=running,screen=play,stack=home>play", 90_000);
     assert.equal(awake.device, "touch");
     assert.equal(awake.frame, "376x815", "the phone's shape, square pixels, the TV's number of them");
-    await tapOn("row", 0);
-    await waitFor(page, "screen=play,stack=title>play");
 
-    step("fingers: clear weather and midday, picked from the shelf and the arrows of the Sky's two labels");
-    await tool("sky");
-    await touch.tap(await targetOf(page, "kind", 1, 1));
+    step("fingers: clear weather and midday through the Ring, weather bubble and carousel");
+    await tapSlot(page, "sky", tap);
+    await tapKit("weather");
     await waitFor(page, "sky=clock/clear,weather=clear");
-    await touch.tap(await targetOf(page, "kind", 1, 0));
-    await touch.tap(await targetOf(page, "kind", 1, 0));
+    await tapNextKind(page, tap);
+    await tapNextKind(page, tap);
     await waitFor(page, "sky=noon/clear,time=noon");
     await waitForGameTime(page, 3);
     await waitWithin(page, "mode~standing|walking", 60);
 
     step("fingers: honey, dropped by tapping in front of the fly, reaches taste senses and produces a feed command");
-    await tool("feed");
-    await tapOn("kind", 1);
+    await tapSlot(page, "food", tap);
+    await tapNextKind(page, tap);
     await waitFor(page, "variant=honey");
     // The camera stays where it was put however the fly turns, so, as a player would, turn it to the fly's side first, where the spot in front of its mouth is in sight.
     await feedHoney(page, () =>
@@ -222,7 +217,7 @@ async function fingers() {
     for (let i = 0; i < 12; i++) {
       const at = (await readState(page)).variant;
       if (at === "clear") break;
-      await tapOn("kind", 1);
+      await tapNextKind(page, tap);
       await waitFor(page, `variant~^(?!${at}$)`);
     }
     await waitFor(page, "variant=clear");
@@ -239,7 +234,7 @@ async function fingers() {
     assert.equal(await game<number>(page, "g.life.pantry.foods.length"), placeFoods);
 
     step("fingers: a finger held on the fly strokes it with the feather, on its back");
-    await tool("feather");
+    await tapSlot(page, "feather", tap);
     // The screen point travels through Playwright and the input queue before it is cast into
     // the world. Keep the fly and camera in place across that gap while its senses and brain run.
     const release = await page.evaluateHandle(() => {
@@ -272,7 +267,7 @@ async function fingers() {
     }
 
     step("fingers: a finger held beside it blows");
-    await tool("blow");
+    await tapSlot(page, "breeze", tap);
     await touch.hold(await screenOf(page, "fly"), () => waitFor(page, "wind>0.05"));
 
     step("fingers: a pinch brings the camera in, smoothly and as far as the fingers go, and takes it out");
@@ -294,34 +289,44 @@ async function fingers() {
     await waitForGameTime(page, 6);
     assert.equal((await readState(page)).yaw, turned, "it stays where it was put");
 
-    step("fingers: the menu's button, its back button, and Settings changed by tapping");
-    await tapOn("menu");
-    await waitFor(page, "screen=title,ring=false");
-    await tapOn("row", 2);
-    await waitFor(page, "screen=settings,tab=wallpaper");
-    await tapOn("tab", 2);
-    await waitFor(page, "tab=picture");
-    const pixels = await game<number>(page, "g.screens.settings.menu.items.findIndex((i) => i.id === 'pixels')");
-    await tapOn("step", pixels);
+    step("fingers: Home, Settings groups and rows, and About are all reachable by touch");
+    await homeTile(page, "settings", "settings", tap);
+    await waitFor(page, "tab=screensaver,ring=false");
+    await tapKit("page:display");
+    await waitFor(page, "tab=display");
+    // Pixels is lower in Display's scroll pane.
+    const [from, to] = await page.evaluate(() => {
+      const g = (globalThis as unknown as { __fly: Game }).__fly;
+      const { width, height } = g.shape.design;
+      const pane = g.screens.settings.pane!;
+      const x = (pane.x + pane.w * 0.25) / width;
+      return [[x, (pane.y + pane.h * 0.82) / height], [x, (pane.y + pane.h * 0.25) / height]] as const;
+    });
+    await touch.drag([from[0], from[1]], [to[0], to[1]], 400);
+    await tapKit("pixels", 1);
     await waitFor(page, "pixels=chunky");
-    await tapOn("step", pixels);
+    await tapKit("pixels", 1);
     await waitFor(page, "pixels=chunkier");
-    await tapOn("row", pixels);
+    await tapKit("pixels", 0);
     await waitFor(page, "pixels=classic");
-    // Outside the pane is Back.
-    await touch.tap([0.5, 0.97]);
-    await waitFor(page, "screen=title");
-    await tapOn("row", 6);
+    await tapKit("back");
+    await waitFor(page, "screen=home");
+    await homeTile(page, "settings", "settings", tap);
+    await tapKit("page:about");
+    await waitFor(page, "tab=about");
+    await tapKit("about");
     await waitFor(page, "screen=about");
-    await tapOn("notice", 0);
+    await tapKit("acknowledgements");
     await waitFor(page, "acknowledgement=0");
-    await tapOn("notice", 1);
+    await tapKit("next-notice");
     await waitFor(page, "acknowledgement=1");
-    await tapOn("back");
+    await tapKit("back");
     await waitFor(page, "screen=about,acknowledgement=");
-    await tapOn("back");
-    await waitFor(page, "screen=title");
-    await tapOn("row", 0);
+    await tapKit("back");
+    await waitFor(page, "screen=settings");
+    await tapKit("back");
+    await waitFor(page, "screen=home");
+    await page.keyboard.press("Escape");
     await waitFor(page, "screen=play");
 
     step("fingers: turned on its side, the screen is laid out again and the world isn't built again");
@@ -333,7 +338,7 @@ async function fingers() {
     });
     await waitFor(page, "frame=816x376");
     assert.equal(await game<string>(page, "g.stage.set.group.userData.mark"), "still here");
-    await tool("feed");
+    await tapSlot(page, "food", tap);
 
     step("fingers: rotating during a held world press cancels the obsolete release");
     await waitForGameTime(page, 0.5);
@@ -375,37 +380,29 @@ async function fingers() {
 async function mouse() {
   const { browser, page, errors } = await openGame({ url, width: 1280, height: 720, steady: true });
   const cost = budget(page);
-  const click = async (kind: string, index?: number) => {
-    const p = await canvasPoint(page, await targetOf(page, kind, index));
-    await page.mouse.click(p.x, p.y);
-  };
   const moveTo = async (x: number, y: number, steps = 8) => {
     const p = await canvasPoint(page, [x, y]);
     await page.mouse.move(p.x, p.y, { steps });
   };
   try {
-    step("mouse: hovering over the menu moves no focus and shows no ring; the first arrow shows it where it was; a click acts on what it clicks");
-    await waitFor(page, "brain=running,screen=title", 90_000);
+    step("mouse: hovering over Home shows no focus ring; the first arrow shows it, and a click acts on the tile it hits");
+    await waitFor(page, "brain=running,screen=play", 90_000);
     await moveTo(0.3, 0.3);
-    for (const row of [4, 3, 2, 1]) {
-      const at = await targetOf(page, "row", row);
-      await moveTo(...at, 4);
-    }
     await waitFor(page, "device=mouse");
-    assert.deepEqual([(await readState(page)).focus, (await readState(page)).ring], ["play", "false"]);
+    await clickKit(page, "home");
+    await waitFor(page, "screen=home");
+    for (const tile of ["fly", "notebook", "album", "settings"]) {
+      await moveTo(...await targetOf(page, `kit:${tile}`), 4);
+    }
+    await waitFor(page, "device=mouse,ring=false,focus=");
     await page.keyboard.press("ArrowDown");
-    await waitFor(page, "ring=true,focus=play,device=keys");
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, "focus=watch");
-    await click("row", 2);
+    await waitFor(page, "ring=true,device=keys,focus~.");
+    await clickKit(page, "settings");
     await waitFor(page, "screen=settings,ring=false");
-    // A right click is Back.
     const p0 = await canvasPoint(page, [0.5, 0.5]);
     await page.mouse.click(p0.x, p0.y, { button: "right" });
-    await waitFor(page, "screen=title,focus=settings");
-    // A click on the world behind the title plays.
-    const world = await canvasPoint(page, [0.2, 0.8]);
-    await page.mouse.click(world.x, world.y);
+    await waitFor(page, "screen=home");
+    await page.keyboard.press("Escape");
     await waitFor(page, "screen=play");
 
     step("mouse: the hand is under the cursor, and the system's cursor is hidden over the table");
@@ -507,12 +504,11 @@ async function mouse() {
     assert.equal((await readState(page)).food, foodBeforeDoubleClick, "a double click in the air drops nothing");
     await waitWithin(page, `view=follow,reach~^11\\.1$,yaw=${before}`, 15);
 
-    step("keys: a number picks a tool, and the hints are a keyboard's");
-    // The key for the feather is its place on the shelf, which grows as tools are added.
-    await page.keyboard.press(String(TOOLS.findIndex((t) => t.id === "feather") + 1));
+    step("keys: numbers pick Ring slots and hide the pointer Home button");
+    await pickSlot(page, "feather");
     await waitFor(page, "tool=feather,device=keys");
-    await page.keyboard.press("1");
-    await waitFor(page, "tool=feed");
+    await page.waitForFunction(() => !(globalThis as unknown as { __fly: Game }).__fly.hud.home.root.visible);
+    await pickSlot(page, "food");
 
     step("mouse: in the wallpaper a nudge of the desk changes nothing; a mouse moved as if meant brings the controls back");
     await moveTo(0.5, 0.5, 4);
