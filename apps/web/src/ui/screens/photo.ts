@@ -1,20 +1,23 @@
-import { Button, Group, IconBubble, KIT_HIT, LabelPill, Scrim, Sparkle, Surface, Target, TYPE, Widget, slideIn } from "@fly/ui";
-import type { Kit, KitButton, KitPoint, Sprite } from "@fly/ui";
+import { Button, Glass, Group, IconBubble, KIT_HIT, LabelPill, Scrim, Sparkle, Surface, Target, TYPE, Widget, slideIn, uiPreferences, write } from "@fly/ui";
+import type { Card, Kit, KitButton, KitPoint, Sprite } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { TV_FRAME } from "../../display.ts";
 import type { Photos } from "../../journal/photos.ts";
+import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
 import { safeRect } from "../layout.ts";
-import { RewardLane } from "../shell/reward-lane.ts";
 import { STRINGS } from "../strings.ts";
+import { printCriteria } from "./album-model.ts";
+import { entryIcon } from "./notebook-model.ts";
+import { drawPrintCriteria } from "./photo-criteria.ts";
 import { AlbumPrint } from "./album-print.ts";
 import type { framingHint } from "./photo-model.ts";
 import { photoOffer } from "./photo-model.ts";
 
 const WORDS = STRINGS.photo;
-const PRINT_SIDE = 12;
-const PRINT_TOP = 25;
-const PRINT_FOOT = 12;
+const REVIEW_HOLD = 1.3;
+const STARS_AT = 0.36;
+const SIGHTING_AT = 0.65;
 const HINT_COLORS = {
   hidden: [0, 0, 0],
   searching: [0.87, 0.97, 1],
@@ -66,11 +69,14 @@ export class PhotoMode {
   readonly #flash: Scrim;
   readonly #back: IconBubble;
   readonly #shutter: IconBubble;
-  readonly #lane = new RewardLane();
-  readonly #printLane: Group;
   readonly #result: Group;
   readonly #print: AlbumPrint;
-  readonly #new: LabelPill;
+  readonly #judging: Group;
+  readonly #criteria: Card;
+  readonly #offerBook: Sprite;
+  readonly #offerGlyph: Sprite;
+  readonly #offerCue: Sprite;
+  readonly #offerLabel: LabelPill;
   readonly #zoomOut: PhotoZoom;
   readonly #zoomIn: PhotoZoom;
   readonly #offerButton: Button;
@@ -87,6 +93,11 @@ export class PhotoMode {
   #zoom = 0;
   #hint: ReturnType<typeof framingHint> = "hidden";
   #warmth = 0;
+  #reviewTime = Infinity;
+  #reviewing = false;
+  #revealed = false;
+  #spotlight = "";
+  #thumbnailScale = 0.42;
 
   constructor(kit: Kit, actions: Actions) {
     this.#actions = actions;
@@ -133,21 +144,33 @@ export class PhotoMode {
     this.#shutter.semantic = { name: WORDS.shutter };
     this.#shutter.onActivate = actions.snap;
 
-    this.#printLane = layer.add(new Group(), surface.content);
-    this.#printLane.visible = false;
-    this.#printLane.clipChildren = true;
-    this.#result = layer.add(new Group(), this.#printLane);
-    this.#result.originX = 0.5;
-    this.#result.originY = 0.65;
+    this.#result = layer.add(new Group(), surface.content);
+    this.#result.originX = this.#result.originY = 1;
     this.#print = new AlbumPrint(surface, "photo-print", this.#result, "preview");
     this.#print.onActivate = () => {
       if (this.#print.entry) actions.album(this.#print.entry.id);
     };
-    this.#new = new LabelPill(kit, "photo", "new", this.#result);
-    this.#new.text = WORDS.fresh;
-    this.#offerButton = new Button(surface, "photo-offer", { primary: true, labelSize: TYPE.label });
+    this.#judging = layer.add(new Group(), this.#result);
+    const judgeGlass = layer.add(new Glass(), this.#judging);
+    judgeGlass.radius = 12;
+    judgeGlass.solid = true;
+    this.#criteria = layer.card("photo:criteria", 1, 1, (g, w, h) => {
+      const score = this.#print.entry?.assessment?.score;
+      if (!score) return;
+      write(g, WORDS.pictureScore, w / 2, 13, { size: TYPE.min, align: "center", width: w });
+      g.save();
+      g.translate(0, 25);
+      drawPrintCriteria(g, w, h - 25, score);
+      g.restore();
+    }, judgeGlass);
+    this.#criteria.hittable = false;
+    this.#offerButton = new Button(surface, "photo-offer", { primary: true });
     this.#offerButton.onActivate = () => { void this.#attach(); };
-    this.#reward = new Sparkle(kit, this.#printLane, 7);
+    this.#offerBook = layer.sprite(kit.icon("home-notebook"), this.#offerButton.root);
+    this.#offerGlyph = layer.sprite(kit.icon("home-notebook"), this.#offerButton.root);
+    this.#offerCue = layer.sprite(kit.icon("chevron-right"), this.#offerButton.root);
+    this.#offerLabel = new LabelPill(kit, "photo", "offer", surface.content);
+    this.#reward = new Sparkle(kit, surface.content, 7);
     this.#result.visible = this.#offerButton.root.visible = false;
   }
 
@@ -163,7 +186,7 @@ export class PhotoMode {
   leave() {
     this.surface.root.visible = false;
     this.surface.showFocus(false);
-    this.#flash.motion().opacity.snap(0);
+    this.#flash.opacity = this.#flash.motion().opacity.snap(0).value;
     this.#reticle.visible = false;
     this.#reward.clear();
   }
@@ -183,15 +206,21 @@ export class PhotoMode {
       if (!journal) return;
       this.#attaching = false;
       this.#journalVersion = journal.changes;
-      this.#lane.reset();
+      this.#reviewTime = 0;
+      this.#reviewing = true;
+      this.#revealed = false;
+      this.#spotlight = "";
       this.#result.visible = true;
+      this.#print.revealStars(false);
       this.#print.show(entry, (photo) => journal.picture(photo));
       this.#refreshOffer();
-      slideIn(this.#result, 5, -24, 0.48).motion().rotation.tune(0.5, 0.68).snap(-0.12).to(0);
+      const motion = slideIn(this.#result, 0, -18, 0.4).motion();
+      this.#result.scale = motion.scale.snap(1).value;
+      motion.rotation.tune(0.36, 0.78).snap(uiPreferences.reduceMotion ? 0 : 0.045).to(0);
     });
     this.#unsubscribeNotebook = notebook?.onPhotograph(({ entryId, photo }) => {
       if (photo?.[0] === this.#print.entry?.id && entryId === this.#offer?.entry.id) {
-        this.#reward.burst(this.#result.x + this.#result.w / 2, this.#result.y + this.#result.h / 2, 34);
+        this.#reward.burst(this.#offerButton.root.x + 36, this.#offerButton.root.y + 22, 26);
       }
       this.#refreshOffer();
     });
@@ -223,43 +252,36 @@ export class PhotoMode {
 
     const portrait = safe.w < safe.h * 0.9;
     const shutter = frame.coarse ? 54 : 56;
-    const showOffer = this.#offerButton.root.visible;
-    const offerMax = Math.max(1, right - left - 24);
-    const offer = this.#offer;
-    if (offer) {
-      const full = WORDS.add(offer.entry.name);
-      const short = Button.widthFor(this.surface.kit, { label: full, labelSize: TYPE.label }) > offerMax;
-      this.#offerButton.label = short ? WORDS.addShort(offer.entry.name) : full;
-      this.#offerButton.icon = short ? "home-notebook" : undefined;
-    }
-    const offerW = Math.min(offerMax, Button.widthFor(this.surface.kit, { label: this.#offerButton.label, labelSize: TYPE.label, icon: this.#offerButton.icon }));
-    const offerX = right - offerW - 12;
-    const stack = !portrait && showOffer && offerX < mid + shutter / 2 + 12;
-    const controlsY = bottom - shutter - 10 - (portrait && showOffer ? 48 : 0);
-    const shutterX = mid - (portrait ? 13 : 0);
+    const controlsY = bottom - shutter - 10;
     this.#back.place(left + 12, controlsY + (shutter - 44) / 2, 44, 44);
-    this.#shutter.place(shutterX - shutter / 2, controlsY, shutter, shutter);
+    this.#shutter.place(mid - shutter / 2, controlsY, shutter, shutter);
 
     this.#track.place(mid - 45, top + 16, 90, 4);
     this.#zoomOut.place(mid - 83, top, 44, 36);
     this.#zoomIn.place(mid + 39, top, 44, 36);
     this.#setZoom();
-    const offerY = portrait ? bottom - 46 : stack ? controlsY - 58 : controlsY + 2;
-    this.#offerButton.place(portrait ? mid - offerW / 2 : offerX, offerY, offerW, 44);
+    const trayRight = right - 8;
+    this.#offerButton.place(trayRight - 74, controlsY + (shutter - 44) / 2, 74, 44);
+    this.#offerBook.place(9, 9, 26, 26);
+    this.#offerGlyph.place(36, 9, 26, 26);
+    this.#offerCue.place(-20, 13, 17, 17);
+    this.#offerLabel.placeAt(trayRight - Math.max(37, this.#offerLabel.width / 2), controlsY - 35);
 
     const print = this.#print.entry;
-    const printRight = right - 12;
-    const printMax = portrait ? printRight - shutterX - shutter / 2 - 11 : safe.w < 690 ? 132 : 182;
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
-    const printBottom = portrait ? (showOffer ? offerY - 10 : bottom - 10) : (showOffer ? offerY : controlsY) - 10;
-    const apertureW = Math.max(1, Math.min(printMax, (right - left) * 0.54) - 12);
-    const apertureH = Math.max(1, Math.min(portrait ? 112 : 130, printBottom - top - 33));
-    const imageW = Math.min(apertureW, apertureH * ratio);
-    const printW = imageW + 12;
-    const printH = imageW / ratio + 33;
-    this.#result.place(PRINT_SIDE, PRINT_TOP, printW, printH);
-    this.#print.place(0, 0, printW, printH);
-    this.#new.placeAt(32, -8);
+    const printW = Math.min(portrait ? 212 : 242, right - left - 16);
+    const judgeH = 66;
+    const imageH = Math.max(1, Math.min((printW - 12) / ratio, portrait ? 178 : 114, controlsY - top - 36 - judgeH - 37));
+    const printH = imageH + 33;
+    const resultH = judgeH + 5 + printH;
+    this.#result.place(trayRight - printW, controlsY - resultH - 9, printW, resultH);
+    this.#judging.place(0, 0, printW, judgeH);
+    this.#criteria.parent!.place(0, 0, printW, judgeH);
+    this.surface.kit.layer.resizeCard(this.#criteria, printW - 10, judgeH);
+    this.#criteria.place(5, 0, printW - 10, judgeH);
+    this.#print.place(0, judgeH + 5, printW, printH);
+    this.#thumbnailScale = Math.min(1, 96 / printW);
+    if (!this.#reviewing) this.#result.motion().scale.to(this.#thumbnailScale);
   }
 
   point(point: KitPoint) {
@@ -296,7 +318,9 @@ export class PhotoMode {
   }
 
   flash() {
-    this.#flash.motion().opacity.snap(0.68).to(0);
+    const opacity = this.#flash.motion().opacity;
+    this.#flash.opacity = opacity.snap(uiPreferences.reduceMotion ? 0.23 : 0.78).value;
+    opacity.to(0);
   }
 
   hint(hint: ReturnType<typeof framingHint>) {
@@ -305,12 +329,12 @@ export class PhotoMode {
 
   get hasPrint() { return this.#print.entry !== undefined; }
 
-  update(dt: number, zoom: number, x: number, y: number, radius = 0) {
+  update(dt: number, zoom: number, x: number, y: number) {
     this.#checkPrint();
     this.#buttonReady();
     this.#zoom += (zoom - this.#zoom) * Math.min(1, dt * 12);
     this.#setZoom();
-    this.#placePrint(x, y, radius);
+    this.#updateReview(dt);
     const ring = this.#reticle;
     ring.visible = this.#hint !== "hidden" && Math.abs(x) < 1 && Math.abs(y) < 1;
     if (ring.visible) {
@@ -326,7 +350,6 @@ export class PhotoMode {
     this.surface.update(dt);
   }
 
-  // The print can move out of the reward lane while the fly crosses it.
   get accessPrint() {
     return this.hasPrint ? { id: this.#print.id, name: WORDS.openPrint, kind: "action" as const } : undefined;
   }
@@ -336,34 +359,41 @@ export class PhotoMode {
   }
 
   get accessBody() {
-    return WORDS.framingHint[this.#hint];
+    return this.#spotlight || WORDS.framingHint[this.#hint];
   }
 
-  #placePrint(ndcX: number, ndcY: number, radius: number) {
-    if (!this.hasPrint) return;
-    const lane = this.#lane;
-    const topLeft = this.#corners[0];
-    const topRight = this.#corners[2];
-    const bottomLeft = this.#corners[4];
-    const { w, h } = this.#finder;
-    lane.begin(topLeft.x + 6, topLeft.y + 34, topRight.x + topRight.w - 6, bottomLeft.y - 8, (ndcX + 1) * w / 2, (1 - ndcY) * h / 2, radius);
-    const back = this.#back.root;
-    const shutter = this.#shutter.root;
-    const offer = this.#offerButton.root;
-    lane.block(back.x, back.y, back.w, back.h);
-    lane.block(shutter.x, shutter.y, shutter.w, shutter.h);
-    if (offer.visible) lane.block(offer.x, offer.y, offer.w, offer.h);
-    const width = this.#result.w + PRINT_SIDE * 2;
-    const height = this.#result.h + PRINT_TOP + PRINT_FOOT;
-    const visible = lane.place(width, height, true, true);
-    this.#printLane.visible = visible;
-    if (visible) this.#printLane.place(lane.x, lane.y, width, height);
-    else if (this.surface.focus.current === this.#print) this.#select(this.#offerButton.focusable ? "offer" : "shutter", this.surface.showingFocus);
+  #updateReview(dt: number) {
+    if (this.#reviewing && this.#print.ready) {
+      this.#reviewTime += dt;
+      const score = this.#print.entry?.assessment?.score;
+      if (this.#reviewTime >= STARS_AT && !this.#revealed) {
+        this.#revealed = true;
+        this.#print.revealStars(true);
+        if (score) {
+          this.#spotlight = [WORDS.pictureScore, STRINGS.album.score(score.stars),
+            ...printCriteria(score).map((value, i) => `${STRINGS.album.criteria[i]} ${Math.round(value * 100)} percent`)].join(". ");
+          this.#actions.changed();
+        }
+        if (score?.stars === 3) this.#reward.burst(this.#result.x + this.#result.w - 30, this.#result.y + this.#result.h - 14, 22);
+      }
+      if (this.#reviewTime >= REVIEW_HOLD) {
+        this.#reviewing = false;
+        this.#judging.motion().opacity.tune(0.18).to(0);
+        const motion = this.#result.motion();
+        if (uiPreferences.reduceMotion) this.#result.scale = motion.scale.snap(this.#thumbnailScale).value;
+        else motion.scale.tune(0.38, 0.91).to(this.#thumbnailScale);
+      }
+    }
+    const cue = this.surface.showingFocus && this.surface.focus.current === this.#shutter && this.#offerButton.focusable;
+    this.#offerCue.visible = cue;
+    const offer = this.#offerButton;
+    this.#offerLabel.show(offer.root.visible && (offer.hovered || offer.focused || this.#reviewing && this.#reviewTime >= SIGHTING_AT));
   }
 
   publish(data: DOMStringMap) {
     data.photoPrint = this.#print.entry?.id ?? "";
     data.photoReady = String(this.#print.ready);
+    data.photoReview = this.#reviewing ? this.#revealed ? "score" : "print" : "";
     data.photoOffer = this.#offer?.entry.id ?? "";
     data.photoNew = String(!!this.#offer?.fresh);
     const focus = this.surface.focus.current;
@@ -413,22 +443,29 @@ export class PhotoMode {
     this.#offer = null;
     this.#attaching = false;
     this.#print.show(undefined);
-    this.#result.visible = this.#offerButton.root.visible = this.#printLane.visible = false;
-    this.#new.show(false);
+    this.#result.visible = this.#offerButton.root.visible = false;
+    this.#offerLabel.show(false);
+    this.#reviewing = false;
+    this.#spotlight = "";
     if (wasShowing && this.#frame) this.layout(this.#frame);
   }
 
   #refreshOffer() {
     const print = this.#print.entry;
     const notebook = this.#notebook;
-    const linked = !!(print && notebook?.hasPhoto(print.id));
-    this.#offer = print && notebook && !linked ? photoOffer(print, notebook.state) : null;
+    const link = print && notebook ? print.assessment?.matches.find((id) => notebook.state.grants[id]?.[4]?.[0] === print.id) : undefined;
+    this.#offer = print && notebook && !link ? photoOffer(print, notebook.state) : null;
     const offer = this.#offer;
-    this.#new.show(!!offer?.fresh);
-    this.#offerButton.root.visible = !!offer || linked;
-    this.#offerButton.label = linked ? WORDS.added : offer ? WORDS.add(offer.entry.name) : "";
+    const entry = offer?.entry ?? (link ? ENTRY_BY_ID[link] : undefined);
+    this.#judging.visible = !!print?.assessment;
+    this.#judging.opacity = this.#judging.motion().opacity.snap(this.#reviewing ? 1 : 0).value;
+    this.#criteria.invalidate();
+    this.#offerButton.root.visible = !!entry;
+    this.#offerBook.image = this.surface.kit.icon(link ? "check" : "home-notebook");
+    this.#offerGlyph.visible = !!entry;
+    if (entry) this.#offerGlyph.image = this.surface.kit.icon(entryIcon(entry));
+    this.#offerLabel.text = entry?.name ?? "";
     this.#offerButton.semantic = offer ? { name: WORDS.add(offer.entry.name) } : undefined;
-    this.#offerButton.icon = linked ? "check" : undefined;
     this.#offerButton.enabled = !!offer && !this.#attaching;
     if (this.surface.focus.current === this.#offerButton && !offer) this.#select("shutter", this.surface.showingFocus);
     if (this.#frame) this.layout(this.#frame);

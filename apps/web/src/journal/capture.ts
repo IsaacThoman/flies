@@ -1,8 +1,8 @@
 // Taking a picture: the frame already drawn, as the world is in it before the
 // pictures in the corners, the hints and the menus go over it, copied on the
 // GPU, made smaller with one quad, read back without waiting for it, and made
-// into a JPEG a little at a time. Nothing of the world is drawn again for it,
-// and no frame waits on it: on the Apple TV, where JavaScript is slow, the
+// into a JPEG a little at a time. No frame waits on it: on the Apple TV,
+// where JavaScript is slow, the
 // encoding is spread over as many frames as it takes.
 
 import * as THREE from "three";

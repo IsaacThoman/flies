@@ -53,19 +53,32 @@ export class Moments {
   }
 
   /** Once a frame, after the fly's life has stepped `dt`: any firsts it has just had, added to `out`. */
-  watch(life: Lived, dt: number, out: Moment[]) {
+  watch(life: Lived, dt: number, out: Moment[], observe?: (key: string) => void) {
     const { activity, body, sweetBite } = life;
     if (sweetBite) {
       const name = sweetBite.name;
       const key = this.#mealKey(name);
-      if (!this.#had.has(key)) this.#first("meal", key, name.toLowerCase(), out);
+      this.#first("meal", key, this.#had.has(key) ? "" : name.toLowerCase(), out);
+      observe?.(key);
     }
-    if (body.events.jumped) this.#first("escape", "escape", "", out);
+    if (body.events.jumped) {
+      this.#first("escape", "escape", "", out);
+      observe?.("escape");
+    }
     this.#flying = activity === "flying" ? this.#flying + dt : 0;
-    if (this.#flying >= FLIGHT_SECONDS) this.#first("flight", "flight", "", out);
+    if (this.#flying >= FLIGHT_SECONDS) {
+      this.#first("flight", "flight", "", out);
+      observe?.("flight");
+    }
     this.#grooming = activity === "grooming" ? this.#grooming + dt : 0;
-    if (this.#grooming >= GROOM_SECONDS) this.#first("groom", "groom", "", out);
-    if (activity === "sleeping") this.#first("sleep", "sleep", "", out);
+    if (this.#grooming >= GROOM_SECONDS) {
+      this.#first("groom", "groom", "", out);
+      observe?.("groom");
+    }
+    if (activity === "sleeping") {
+      this.#first("sleep", "sleep", "", out);
+      observe?.("sleep");
+    }
     if (life.walkedOnto >= 0) {
       this.#first("climb", "climb", life.world.solids[life.walkedOnto]?.name ?? "", out);
     }

@@ -1,3 +1,4 @@
+import { observationSlots } from "../../notebook/notebook.ts";
 import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, SIZE, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
 import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
@@ -535,6 +536,7 @@ export class NotebookScreen implements Screen {
     if (this.#layout.side) this.#sheet.motion().opacity.to(0.24);
     this.#detail.show(grant ? {
       title: entry.name, icon: entryIcon(entry), stars: grant[4]?.[1],
+      slots: observationSlots(this.#host.notebook.state, entry.id),
       facts: [notebookDate(grant[0]), placeInfo(grant[2]).name, this.#host.notebookFlyName(grant[1])],
     } : {
       title: WORDS.unseen, icon: entryIcon(entry), silhouette: true, note: entry.hint,

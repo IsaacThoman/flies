@@ -22,10 +22,8 @@ export const STRINGS = {
     near: "Zoom in",
     far: "Zoom out",
     openPrint: "Open print in Album",
-    fresh: "New",
-    added: "Added to notebook",
+    pictureScore: "Picture score",
     add: (name: string) => `Add to notebook: ${name}`,
-    addShort: (name: string) => `Add ${name}`,
     framingHint: {
       hidden: "Fly hard to see",
       searching: "Center the fly or zoom in",
@@ -271,6 +269,7 @@ export const STRINGS = {
     /** An unseen entry's name. */
     unseen: "? ? ?",
     unseenSighting: "Unseen sighting",
+    observationSlots: ["Seen", "Elsewhere / night", "3-star photo"],
     photographed: "Photographed",
     today: "Today",
     sightings: "Today’s sightings",

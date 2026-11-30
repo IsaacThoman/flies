@@ -50,6 +50,8 @@ import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
 import type { PhotoOcclusion } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
+import { pictureSize } from "./journal/capture.ts";
+import { Cameraman } from "./cameraman.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
@@ -515,6 +517,10 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
+  #momentCamera: THREE.PerspectiveCamera | null = null;
+  #momentCameraman: Cameraman | null = null;
+  #momentWorld: Life["world"] | null = null;
+  #momentTarget: THREE.WebGLRenderTarget | null = null;
   readonly #framed = (target: Life | null) => this.#framedWell(target);
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
@@ -1035,8 +1041,12 @@ export class Game implements Shell {
     this.#notebookScreen?.showEntry(id);
   }
 
+  openPhotoMode() {
+    this.open("photo");
+  }
+
   attachPicture(entry: Entry, id: string) {
-    return this.photos.attach(id, entry.id);
+    return this.photos.attach(id, entry.id, true);
   }
 
   get journal(): Journal | null {
@@ -2457,6 +2467,8 @@ export class Game implements Shell {
   contextLost() {
     this.glLost = true;
     this.photos.contextLost();
+    this.#momentTarget?.dispose();
+    this.#momentTarget = null;
   }
 
   /** three.js rebuilds its own state; what was drawn into textures (the reflections) has to be drawn again. */
@@ -2778,8 +2790,11 @@ export class Game implements Shell {
       stage.render(camera, dt);
       if (shot) {
         // Score the world pass's projection before the eyes or UI draw.
-        const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
-        this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        if (shot === "moment" && this.#building) this.#shootBuildMoment();
+        else {
+          const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
+          this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
+        }
         if (shot === "own" && this.nav.current === "photo") {
           this.#photoMode?.flash();
           this.haptics.feel("shutter");
@@ -2952,6 +2967,9 @@ export class Game implements Shell {
   #watchFly(witness: Witness, life: Life, felt: Felt, bubble: boolean, dt: number, at: number) {
     const frame = this.#notebookFrame;
     const { body } = life;
+    const hours = life.rhythm?.hours ?? 12;
+    const sun = this.outside.sunTimes ?? SUMMER;
+    frame.night = hours < sun.sunrise || hours >= sun.sunset;
     frame.rain = !!felt.rain;
     frame.leaf = !!felt.leaf;
     frame.shadow = !!felt.shadow;
@@ -3815,18 +3833,48 @@ export class Game implements Shell {
     return { score, matches };
   }
 
-  /** Whether this frame shows the followed fly well enough for a first's picture: in front, clear of the edges, big enough to see, nothing fading over it. */
+  /** Use the same camera for the visibility check and the resulting print. */
   #framedWell(target: Life | null): boolean {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
-    const camera = this.director.camera;
     if (target && !this.#witnesses.has(target)) return false;
-    const at = target?.body.position;
-    const p = at ? this.#photoAt.set(at.x, at.y, at.z) : this.fly.root.position;
-    const ndc = this.#ndc.set(p.x, p.y, p.z).project(camera);
-    if (!(ndc.z < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
+    const life = target ?? this.life;
+    const camera = this.#building ? this.#frameBuildMoment(life) : this.director.camera;
+    const at = life.body.position;
+    const p = this.#photoAt.set(at.x, at.y + FLY_LENGTH * 0.3, at.z);
+    const ndc = this.#ndc.copy(p).project(camera);
+    if (!(Math.abs(ndc.z) < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
     const rows = this.stage.worldRows;
     const long = pixelsLong(camera, p, FLY_LENGTH, rows);
-    return long >= 12 && long <= rows * 0.8;
+    if (long < 12 || long > rows * 0.8) return false;
+    this.#foodOcclusion ??= this.handsView.photoOcclusion();
+    return photoSight(camera, life.world, this.#foodOcclusion)(p);
+  }
+
+  #frameBuildMoment(life: Life) {
+    const camera = this.#momentCamera ??= new THREE.PerspectiveCamera();
+    const scene = this.stage.current.camera;
+    if (life.world !== this.#momentWorld) {
+      this.#momentCameraman = new Cameraman(life.world, camera, scene, { across: 0, low: 0 });
+      this.#momentWorld = life.world;
+    }
+    camera.aspect = this.stage.frame.aspect;
+    camera.near = 0.5;
+    camera.far = scene.reach ?? 4000;
+    camera.updateProjectionMatrix();
+    this.#momentCameraman!.still(life.body, scene);
+    return camera;
+  }
+
+  #shootBuildMoment() {
+    const { renderer, frame } = this.stage;
+    const { w, h } = pictureSize(frame.aspect, this.photos.keeping.auto);
+    const target = this.#momentTarget ??= new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    target.setSize(w, h);
+    renderer.setRenderTarget(target);
+    renderer.clear(true, true, false);
+    this.stage.renderPasses(this.#momentCamera!);
+    this.photos.shoot(renderer, w, h, frame.aspect, this.#here);
+    renderer.setRenderTarget(null);
   }
 
   get playHitOwner() {
@@ -4452,10 +4500,10 @@ export class Game implements Shell {
       const { life } = this;
       photo.hint(framingHint(preview.score(camera, this.fly.model, life.world, !life.body.onFeet, this.stage.veil, this.#foodOcclusion)));
     }
-    this.#projectRewardFly(camera, photo.hasPrint);
-    const { x, y, radius } = this.#rewardFly;
+    this.#projectRewardFly(camera, false);
+    const { x, y } = this.#rewardFly;
     const { width, height } = this.shape.design;
-    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height, radius);
+    photo.update(dt, this.director.zoomFraction, 2 * x / width - 1, 1 - 2 * y / height);
   }
 
   #projectRewardFly(camera: THREE.PerspectiveCamera, reserve: boolean) {

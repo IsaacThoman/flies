@@ -1,7 +1,7 @@
-import { KIT_HIT, Scrim, Target, TYPE, Widget, drawIcon, measure, roundedRect, write } from "@fly/ui";
+import { KIT_HIT, Scrim, Target, Widget, drawIcon, roundedRect } from "@fly/ui";
 import type { Card, Quad, Surface } from "@fly/ui";
 import type { Entry } from "../../journal/store.ts";
-import { printDate, printIcon, printSighting, printTitle } from "./album-model.ts";
+import { printDate, printIcon, printTitle } from "./album-model.ts";
 import { STRINGS } from "../strings.ts";
 import { isPlaceId, placeInfo } from "../../places/catalog.ts";
 
@@ -13,6 +13,7 @@ export class AlbumPrint extends Widget {
   #entry: Entry | undefined;
   #image: HTMLImageElement | null = null;
   #request = 0;
+  #revealStars = true;
 
   constructor(surface: Surface, id: string, parent: Quad, style: "thumbnail" | "detail" | "preview" = "thumbnail") {
     super(surface, id, parent);
@@ -76,6 +77,12 @@ export class AlbumPrint extends Widget {
     }).catch(() => {});
   }
 
+  revealStars(show: boolean) {
+    if (show === this.#revealStars) return;
+    this.#revealStars = show;
+    this.#card?.invalidate();
+  }
+
   protected override lift() {
     if (this.#detail) this.root.motion().scale.to(1);
     else if (this.focused) this.root.motion().scale.to(1.025);
@@ -126,19 +133,10 @@ export class AlbumPrint extends Widget {
     }
     if (this.#detail) return;
     const y = h - caption / 2;
-    const stars = entry.assessment?.score.stars ?? 0;
-    if (!stars) iconAt(g, printIcon(entry), 20, rim + 2, y - 10);
-    for (let i = 0; i < stars; i++) iconAt(g, "star", 16, rim + 1 + 14 * i, y - 8);
-    if (this.#style === "preview") {
-      iconAt(g, "home-album", 19, w - rim - 20, y - 9);
-      return;
-    }
-    const date = printDate(entry.at);
-    write(g, date, w - rim - 3, y, { size: TYPE.min, align: "right", ink: "soft", width: w - 22 - Math.max(20, 14 * stars) });
-    if (entry.kind !== "photo") {
-      const titleRoom = w - 45 - measure(g, date, TYPE.min);
-      if (titleRoom >= 48) write(g, printSighting(entry)?.name ?? entry.label, rim + 26, y, { size: TYPE.min, width: titleRoom });
-    }
+    const stars = this.#revealStars ? entry.assessment?.score.stars ?? 0 : 0;
+    iconAt(g, this.#style === "preview" ? "home-album" : printIcon(entry), 19, rim + 2, y - 10);
+    const start = w - rim - 3 - 14 * stars;
+    for (let i = 0; i < stars; i++) iconAt(g, "star", 16, start + 14 * i, y - 8);
   }
 }
 
