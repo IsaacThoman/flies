@@ -10,14 +10,15 @@ export const NOTEBOOK_KEY = "flies.notebook";
 export const STARTER_UNLOCKS = ["picnic", "sugar", "honey", "water", "tile-blue", "tile-yellow", "crumb"] as const;
 
 /**
- * The first hour's unlocks each follow a moment that leads to it: the next
- * food after the fly eats one you gave it, the kitchen after it eats the jam,
- * a first lesson on arriving there, the next piece after it walks on one you
- * built. `after` is any one of those sightings. `count` (of ordinary
- * sightings the player had a hand in, not the quiet ones every fly gives on
- * its own) is the way there for a player who only watches, and paces the
- * places after the kitchen: a place's own food is often where the fly is set
- * down, and would open the next at once.
+ * Each unlock follows a moment that leads to it, carrying on the first
+ * hour's chain for the weeks after: the next food after the fly eats one you
+ * gave it, the kitchen after it eats the jam, a first lesson on arriving
+ * there, the next piece after it walks on one you built, and each place after
+ * it walks on the last one's landmark. `after` is any one of those sightings,
+ * the first the one a seal shows. `count` (of sightings, every one but the
+ * quiet ones every fly gives on its own) is the way there for a player who
+ * only watches, and paces the road: a place's own food is often where the fly
+ * is set down, so no place opens on a meal of the one before.
  */
 export type UnlockRule = { readonly count: number; readonly ids: readonly string[]; readonly after?: readonly string[] };
 const PIECES = ["kit:tile", "kit:crumb", "kit:leaf", "kit:dish", "kit:twig", "kit:ramp", "kit:wall"] as const;
@@ -26,19 +27,47 @@ export const UNLOCKS: readonly UnlockRule[] = [
   { count: 5, ids: ["dish-blue"], after: PIECES },
   { count: 6, ids: ["kitchen"], after: ["meal:jam"] },
   { count: 8, ids: ["scent-drops"], after: ["place:kitchen"] },
-  { count: 9, ids: ["berry"], after: ["meal:strawberry juice", "meal:orange", "meal:lemonade"] },
-  { count: 9, ids: ["leaf"], after: ["kit:dish", "spot:picnic"] },
+  { count: 9, ids: ["berry"], after: ["meal:lemonade", "meal:strawberry juice", "meal:orange"] },
+  { count: 10, ids: ["leaf"], after: ["kit:dish"] },
   { count: 11, ids: ["banana"], after: ["meal:banana"] },
-  { count: 11, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
-  { count: 13, ids: ["windowsill", "blueprint-path"] },
-  { count: 18, ids: ["greenhouse", "dish-yellow"] },
-  { count: 20, ids: ["blueprint-feeding-station"] },
-  { count: 22, ids: ["ramp", "blueprint-garden"], after: ["kit:twig", "land:high"] },
-  { count: 24, ids: ["lab"] },
-  { count: 27, ids: ["wall"], after: ["kit:ramp"] },
-  { count: 30, ids: ["restaurant"] },
-  { count: 33, ids: ["blueprint-maze"] },
+  { count: 12, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
+  { count: 13, ids: ["blueprint-path"], after: ["walk:metre"] },
+  { count: 15, ids: ["windowsill"], after: ["spot:kitchen"] },
+  { count: 17, ids: ["dish-yellow"], after: ["spot:picnic"] },
+  { count: 20, ids: ["greenhouse"], after: ["spot:windowsill"] },
+  { count: 22, ids: ["blueprint-feeding-station"], after: ["meal:grape juice"] },
+  { count: 24, ids: ["ramp"], after: ["kit:twig", "land:high"] },
+  { count: 26, ids: ["blueprint-garden"], after: ["meal:fig flesh"] },
+  { count: 28, ids: ["lab"], after: ["spot:greenhouse"] },
+  { count: 31, ids: ["wall"], after: ["kit:ramp"] },
+  { count: 34, ids: ["restaurant"], after: ["spot:lab"] },
+  { count: 38, ids: ["blueprint-maze"], after: ["kit:wall"] },
 ];
+
+const RULE_BY_ID = new Map(UNLOCKS.flatMap((rule) => rule.ids.map((id) => [id, rule] as const)));
+
+/** A sealed unlock as its seal shows it: the moment that opens it, and how far the count route has come. */
+export type Seal = { readonly id: string; readonly count: number; readonly have: number; readonly moment: NotebookEntry | undefined };
+
+/** The seal of `id`, or undefined once it is open (or for nothing that is ever sealed). */
+export function sealOf(doc: NotebookDocument, id: string): Seal | undefined {
+  const rule = RULE_BY_ID.get(id);
+  if (!rule || doc.unlocks.includes(id)) return undefined;
+  const moment = rule.after?.map((after) => ENTRY_BY_ID[after]).find((entry) => entry && !doc.grants[entry.id]);
+  return { id, count: rule.count, have: towardUnlocks(doc), moment };
+}
+
+/** The sealed things nearest to opening by count, first of each rule: the next bends of the road. */
+export function nextSeals(doc: NotebookDocument, limit: number): Seal[] {
+  const seals: Seal[] = [];
+  for (const rule of UNLOCKS) {
+    if (seals.length === limit) break;
+    const id = rule.ids.find((unlock) => !doc.unlocks.includes(unlock));
+    const seal = id && sealOf(doc, id);
+    if (seal) seals.push(seal);
+  }
+  return seals;
+}
 
 export type PictureRef = readonly [album: string, id: string];
 type PhotoSelection = readonly [id: string, at: number];
@@ -48,6 +77,8 @@ export type PhotographChange = Readonly<{ entryId: string; photo: PhotoUpgrade |
 export type Grant = readonly [firstSeen: number, fly: string, place: PlaceId, picture?: PictureRef | null, photo?: PhotoUpgrade];
 
 export type DailySightings = { readonly date: string; readonly at: number; readonly endsAt: number; readonly entries: readonly string[] };
+/** The next day's three, chosen when a day's three are done, so Home can show them as silhouettes until that day comes. */
+export type UpcomingSightings = { readonly date: string; readonly entries: readonly string[] };
 export type SightingContext = {
   readonly place: PlaceId;
   readonly period: "day" | "night";
@@ -64,6 +95,7 @@ export type NotebookDocument = {
   readonly stamps: readonly string[];
   readonly unlocks: readonly string[];
   readonly today: DailySightings | null;
+  readonly upcoming?: UpcomingSightings;
   /** Masks for actual sightings of an assignment, kept until one of that day's assignments is complete. */
   readonly dailyProgress: Readonly<Record<string, number>>;
   /** Places and night visits actually witnessed for an entry, apart from its first. */
@@ -81,6 +113,7 @@ type MutableDocument = {
   stamps: string[];
   unlocks: string[];
   today: DailySightings | null;
+  upcoming?: UpcomingSightings;
   dailyProgress: Record<string, number>;
   observations?: Record<string, number>;
   removedPhotos?: string[];
@@ -138,6 +171,21 @@ function readDaily(value: unknown): DailySightings | null {
   return { date: saved.date, at: saved.at, endsAt: saved.endsAt, entries: ids(saved.entries).slice(0, 3) };
 }
 
+function readUpcoming(value: unknown): UpcomingSightings | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const saved = value as Partial<UpcomingSightings>;
+  if (typeof saved.date !== "string" || !DATE.test(saved.date)) return undefined;
+  return { date: saved.date, entries: ids(saved.entries).slice(0, 3) };
+}
+
+/** The local date after `date` (YYYY-MM-DD). */
+export function dayAfter(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  const next = new Date(y, m - 1, d + 1);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${next.getFullYear()}-${two(next.getMonth() + 1)}-${two(next.getDate())}`;
+}
+
 function load(saved: Record<string, unknown> | null, seed: string): MutableDocument {
   const doc = empty(saved?.v === 1 && isToken(saved.seed) ? saved.seed : seed);
   if (saved?.v !== 1) return doc;
@@ -179,6 +227,8 @@ function load(saved: Record<string, unknown> | null, seed: string): MutableDocum
     }
   }
   doc.today = readDaily(saved.today);
+  const upcoming = readUpcoming(saved.upcoming);
+  if (upcoming) doc.upcoming = upcoming;
   if (saved.dailyProgress && typeof saved.dailyProgress === "object" && !Array.isArray(saved.dailyProgress)) {
     for (const key of Object.keys(saved.dailyProgress).sort()) {
       const mask = (saved.dailyProgress as Record<string, unknown>)[key];
@@ -209,21 +259,17 @@ for (const entry of CATALOG) {
   for (const place of entry.stampPlaces ?? entry.places ?? []) places.get(place)?.push(entry.id);
 }
 
-/** The sightings that count towards unlocks: not rare finds, nor the quiet things every fly does by itself. */
+/** The one count every screen shows: sightings, every entry but the quiet things every fly does by itself. */
+export const SIGHTINGS = CATALOG.filter((entry) => !entry.quiet).length;
+
 export function towardUnlocks(doc: NotebookDocument) {
-  let ordinary = 0;
-  for (const entry of CATALOG) if (doc.grants[entry.id] && entry.rarity !== "rare" && !entry.quiet) ordinary++;
-  return ordinary;
+  let count = 0;
+  for (const entry of CATALOG) if (doc.grants[entry.id] && !entry.quiet) count++;
+  return count;
 }
 
 function derive(doc: MutableDocument) {
-  let count = 0;
-  let ordinary = 0;
-  for (const entry of CATALOG) {
-    if (!doc.grants[entry.id]) continue;
-    count++;
-    if (entry.rarity !== "rare" && !entry.quiet) ordinary++;
-  }
+  const count = towardUnlocks(doc);
   const tags = new Set(doc.stamps);
   if (count) tags.add("first");
   for (const milestone of [10, 25, 50]) if (count >= milestone) tags.add(`entries:${milestone}`);
@@ -235,7 +281,7 @@ function derive(doc: MutableDocument) {
   doc.stamps = [...tags].sort();
   const unlocked = new Set(doc.unlocks);
   for (const rule of UNLOCKS) {
-    if (ordinary >= rule.count || rule.after?.some((id) => doc.grants[id])) for (const id of rule.ids) unlocked.add(id);
+    if (count >= rule.count || rule.after?.some((id) => doc.grants[id])) for (const id of rule.ids) unlocked.add(id);
   }
   doc.unlocks = [...unlocked].sort();
   return count;
@@ -263,6 +309,12 @@ function comparePicture(a: PictureRef | null | undefined, b: PictureRef | null |
 function combineDaily(a: DailySightings | null, b: DailySightings | null): DailySightings | null {
   if (!a || !b) return a ?? b;
   const order = compare(b.date, a.date) || a.at - b.at || a.endsAt - b.endsAt || compare(a.entries.join(","), b.entries.join(","));
+  return order <= 0 ? a : b;
+}
+
+function combineUpcoming(a: UpcomingSightings | undefined, b: UpcomingSightings | undefined) {
+  if (!a || !b) return a ?? b;
+  const order = compare(b.date, a.date) || compare(a.entries.join(","), b.entries.join(","));
   return order <= 0 ? a : b;
 }
 
@@ -297,6 +349,8 @@ export function merge(a: NotebookDocument, b: NotebookDocument): NotebookDocumen
   doc.unlocks = [...new Set([...doc.unlocks, ...a.unlocks, ...b.unlocks])];
   const today = combineDaily(a.today, b.today);
   doc.today = today ? { ...today, entries: [...today.entries] } : null;
+  const upcoming = combineUpcoming(a.upcoming, b.upcoming);
+  if (upcoming) doc.upcoming = { date: upcoming.date, entries: [...upcoming.entries] };
   derive(doc);
   return doc;
 }
@@ -443,9 +497,8 @@ export class Notebook {
 
   get state(): NotebookDocument { return this.#doc; }
   get revision() { return this.#revision; }
+  /** Sightings: what each seal's count route and each milestone counts (see UNLOCKS). */
   get count() { return this.#count; }
-  /** What counts towards the next unlock by count (see UNLOCKS). */
-  get toward() { return towardUnlocks(this.#doc); }
   get latest() { return this.#latest; }
   get todayText() { return this.#todayText; }
 
@@ -463,12 +516,17 @@ export class Notebook {
     return () => this.#rewards.delete(listener);
   }
 
+  /** What tomorrow's three will be, once today's are done: a promise watchDay keeps. */
+  get upcoming() { return this.#doc.upcoming; }
+
   /** Only the first selection each local date is kept, including across launches and place changes. */
   watchDay(date: string, context: SightingContext, at: number) {
     if (this.#doc.today?.date === date) return;
     // A displaced clock does not overwrite a selection already made for a later date.
     if (this.#doc.today && this.#doc.today.date > date) return;
-    const entries = pickSightings(this.#doc, date, context);
+    const promised = this.#doc.upcoming?.date === date ? this.#doc.upcoming.entries.filter((id) => !this.#doc.grants[id]) : [];
+    const entries = [...promised, ...pickSightings(this.#doc, date, context).filter((id) => !promised.includes(id))].slice(0, 3);
+    delete this.#doc.upcoming;
     const local = new Date(at);
     const endsAt = new Date(local.getFullYear(), local.getMonth(), local.getDate() + 1).getTime();
     this.#doc.today = { date, at, endsAt, entries };
@@ -482,6 +540,7 @@ export class Notebook {
     this.#doc.grants[id] = makeGrant(at, fly, place, picture);
     this.#markSighting(id, at);
     this.#noteLatest(id, at);
+    this.#promiseTomorrow(stamps, place);
     this.#derive();
     if (this.#rewards.size) {
       const reward: NotebookReward = {
@@ -640,6 +699,16 @@ export class Notebook {
     const entries = [...today.entries].sort();
     const key = `${today.date}/${entries.join("/")}`;
     this.#doc.dailyProgress[key] = (this.#doc.dailyProgress[key] ?? 0) | (1 << entries.indexOf(id));
+  }
+
+  /** Today's three just done: tomorrow's are chosen now, for where the fly is by day, to be shown ahead as silhouettes. */
+  #promiseTomorrow(before: readonly string[], place: PlaceId) {
+    const today = this.#doc.today;
+    if (!today || before.includes(`day:${today.date}`)) return;
+    const entries = [...today.entries].sort();
+    if (this.#doc.dailyProgress[`${today.date}/${entries.join("/")}`] !== ALL_SIGHTINGS) return;
+    const date = dayAfter(today.date);
+    this.#doc.upcoming = { date, entries: pickSightings(this.#doc, date, { place, period: "day" }) };
   }
 
   #noteLatest(id: string, at: number) {

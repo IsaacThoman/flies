@@ -70,7 +70,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   const met = [second.smell];
   const calls: string[] = [];
   const screen = new LessonsScreen(shell, kit, {
-    notebook: { isUnlocked: () => unlocked, toward: 5, revision: 3 },
+    notebook: { isUnlocked: () => unlocked, count: 5, revision: 3 },
     smellMemory: () => readings,
     metSmells: () => met,
     lessonReady: () => readiness,

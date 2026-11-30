@@ -117,7 +117,6 @@ export class HomeScreen extends KitScreen {
   #revision = -1;
   #count = 0;
   /** The sightings that count towards the lessons opening (not the quiet ones every fly gives by itself). */
-  #toward = 0;
   #locked = true;
   #placesValue = "";
   #journal: HomeHost["homeJournal"] = null;
@@ -311,7 +310,7 @@ export class HomeScreen extends KitScreen {
     const icon = TILES.find((tile) => tile.id === id)!.icon;
     const size = Math.min(w - 11, h * 0.74);
     if (id === "lessons" && this.#locked) {
-      homeSeal(g, w, h, `${Math.min(this.#toward, LESSONS_SIGHTINGS)}/${LESSONS_SIGHTINGS}`);
+      homeSeal(g, w, h, `${Math.min(this.#count, LESSONS_SIGHTINGS)}/${LESSONS_SIGHTINGS}`);
     } else if (id === "album" && this.#print) {
       homePrint(g, this.#print, w, h);
     } else if (id === "places" && this.#postcard && this.#place) {
@@ -360,9 +359,8 @@ export class HomeScreen extends KitScreen {
       const opened = !ownerChanged && this.#notebook === notebook && lockChanged && !locked;
       this.#notebook = notebook;
       this.#revision = notebook.revision;
-      const countChanged = this.#count !== notebook.count || this.#toward !== notebook.toward;
+      const countChanged = this.#count !== notebook.count;
       this.#count = notebook.count;
-      this.#toward = notebook.toward;
       this.#locked = locked;
       this.#placesValue = PLACES.filter(({ id }) => id !== "picnic" && notebook.isUnlocked(id)).map(({ id }) => id).join(",");
       this.tile("notebook").semantic = { name: STRINGS.home.notebook, value: WORDS.count(this.#count), description: this.#ribbons.has("notebook") ? WORDS.fresh : undefined };
@@ -388,7 +386,7 @@ export class HomeScreen extends KitScreen {
       if (dayChanged) this.#dailyHeading.invalidate();
       if (dayChanged || countChanged) this.#previews.get("notebook")?.invalidate();
       if (countChanged || lockChanged || ownerChanged) this.#previews.get("lessons")?.invalidate();
-      this.tile("lessons").semantic = locked ? { name: STRINGS.home.lessons, description: WORDS.lessonsLocked, value: WORDS.lessonsProgress(Math.min(this.#toward, LESSONS_SIGHTINGS), LESSONS_SIGHTINGS) } : undefined;
+      this.tile("lessons").semantic = locked ? { name: STRINGS.home.lessons, description: WORDS.lessonsLocked, value: WORDS.lessonsProgress(Math.min(this.#count, LESSONS_SIGHTINGS), LESSONS_SIGHTINGS) } : undefined;
       if (opened) this.tile("lessons").glow();
       this.shell.menuChanged?.();
     }
