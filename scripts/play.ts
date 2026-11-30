@@ -2,11 +2,12 @@
 // looking at it and for scripted checks. Starts its own Vite server unless
 // --url is given.
 //
-//   node scripts/play.ts [--url http://localhost:5173/] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
+//   node scripts/play.ts [--url http://localhost:5173/] [--query ui=gallery] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
 //
 // --device takes one of Playwright's device descriptors (a phone or a tablet,
 // with its screen, touch and pixel ratio); --landscape turns it on its side.
-// --size sets the window's size (with a device, its screen's).
+// --size sets the window's size (with a device, its screen's). --query adds to
+// the page's query (`ui=gallery` shows the UI layer's gallery).
 //
 // Steps run in order. Points on the screen (x,y) run from 0 to 1 across and
 // down the canvas.
@@ -443,6 +444,7 @@ export async function openGame(options: OpenOptions, own: (stop: () => Promise<v
 async function main() {
   const args = process.argv.slice(2);
   let url = "";
+  let query = "";
   let size = "";
   let headed = false;
   let device: string | undefined;
@@ -450,6 +452,7 @@ async function main() {
   const steps: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--url") url = args[++i];
+    else if (args[i] === "--query") query = args[++i].replace(/^\?/, "");
     else if (args[i] === "--size") size = args[++i];
     else if (args[i] === "--device") device = args[++i];
     else if (args[i] === "--landscape") landscape = true;
@@ -479,6 +482,7 @@ async function main() {
       const started = await startServer((owned) => { server = owned; });
       url = started.url;
     }
+    if (query) url += (url.includes("?") ? "&" : "?") + query;
     const [width, height] = (size || "1280x720").split("x").map(Number);
     const { page } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape }, (owned) => { stopBrowser = owned; }, errors);
     if (device && size) await page.setViewportSize({ width, height });

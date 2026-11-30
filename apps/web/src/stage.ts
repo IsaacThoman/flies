@@ -2,10 +2,19 @@
 // the light of the day and the weather over it, the reflections that follow
 // them, the veil drawn while the fly is carried to another place, and the
 // frame's cost.
+//
+// The world is drawn at the frame's pixels, and the UI over it at the
+// screen's (`Display.pixels`). In a browser whose screen has more, the canvas
+// is the UI's size and the world is drawn into its bottom-left corner at the
+// frame's size, where everything that reads the world back (photos, the touch
+// loupe, the eyes' picture) finds it as it always has; `beginUi` copies it out
+// and scales it over the whole canvas, pixels kept square and sharp. The
+// Apple TV's host does the same itself (contracts' UiComposite).
 
 import * as THREE from "three";
 import { TV_FRAME, worldSize } from "./display.ts";
-import type { Frame, PixelSize } from "./display.ts";
+import type { Frame, PixelSize, Pixels } from "./display.ts";
+import type { UiComposite } from "@fly/contracts";
 import type { Scene, SceneBackdrop, SceneSet } from "./places/types.ts";
 import { disposeAll } from "./scene/build.ts";
 import { Daylight } from "./scene/light.ts";
@@ -77,6 +86,11 @@ export class Stage {
   #lowRes: THREE.WebGLRenderTarget | null = null;
   #blit: { scene: THREE.Scene; camera: THREE.OrthographicCamera; material: THREE.MeshBasicMaterial } | null = null;
   #veil: { scene: THREE.Scene; material: THREE.MeshBasicMaterial };
+  /** The canvas is bigger than the frame, for the UI: the world is copied out of its corner into `#up` and scaled up. */
+  #crisp = false;
+  #up: { scene: THREE.Scene; uniforms: { map: THREE.IUniform<THREE.Texture | null> }; texture: THREE.FramebufferTexture | null } | null = null;
+  #ui: Pixels = { width: TV_FRAME.width, height: TV_FRAME.height };
+  #composite: UiComposite | null = null;
   pixels: PixelSize = "classic";
   /** The frame rendered into. */
   frame: Frame = TV_FRAME;
@@ -256,11 +270,74 @@ export class Stage {
   /** The screen changed shape: the frame (and the chunkier world's, if it is) follows. Nothing in the world is built again. */
   resize(frame: Frame) {
     this.frame = frame;
-    this.renderer.setSize(frame.width, frame.height, false);
     if (this.#lowRes) {
       const { width, height } = worldSize(frame, this.pixels);
       this.#lowRes.setSize(width, height);
     }
+    this.#fitUi();
+  }
+
+  /** The UI is composited at `pixels`; on the Apple TV its host does that (`composite`). */
+  setUi(pixels: Pixels, composite: UiComposite | null = null) {
+    this.#ui = pixels;
+    if (composite && !this.#composite) composite.enable();
+    this.#composite = composite;
+    this.#fitUi();
+  }
+
+  get uiPixels(): Pixels {
+    return this.#ui;
+  }
+
+  #fitUi() {
+    const { width, height } = this.frame;
+    const crisp = !this.#composite && (this.#ui.width !== width || this.#ui.height !== height);
+    this.#crisp = crisp;
+    this.renderer.setSize(crisp ? this.#ui.width : width, crisp ? this.#ui.height : height, false);
+    // The canvas is already the screen's pixels: smoothing what little the page still scales beats doubling some of its pixels.
+    const style = (this.renderer.domElement as Partial<HTMLCanvasElement>).style;
+    if (style) style.imageRendering = crisp ? "auto" : "";
+    const up = this.#up;
+    if (up?.texture && (!crisp || up.texture.image.width !== width || up.texture.image.height !== height)) {
+      up.texture.dispose();
+      up.texture = null;
+    }
+    if (!crisp) return;
+    if (!this.#up) {
+      // Display values in, display values out: the copy holds what the canvas held, and nothing converts it again.
+      const uniforms = { map: { value: null as THREE.Texture | null } };
+      const material = new THREE.ShaderMaterial({
+        uniforms,
+        vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        fragmentShader: "uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = vec4(texture2D(map, vUv).rgb, 1.0); }",
+        depthTest: false,
+        depthWrite: false,
+      });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+      quad.frustumCulled = false;
+      this.#up = { scene: new THREE.Scene().add(quad), uniforms, texture: null };
+    }
+    if (!this.#up.texture) {
+      const texture = new THREE.FramebufferTexture(width, height);
+      texture.minFilter = texture.magFilter = THREE.NearestFilter;
+      this.#up.texture = texture;
+      this.#up.uniforms.map.value = texture;
+    }
+  }
+
+  /** After the world and everything that reads it back, before the UI: the canvas at the UI's pixels, the world scaled into it. */
+  beginUi() {
+    const r = this.renderer;
+    r.setRenderTarget(null);
+    if (this.#composite) {
+      this.#composite.begin();
+      return;
+    }
+    const up = this.#up;
+    if (!this.#crisp || !up?.texture) return;
+    r.copyFramebufferToTexture(up.texture);
+    r.setViewport(0, 0, this.#ui.width, this.#ui.height);
+    r.render(up.scene, VEIL_CAMERA);
   }
 
   /** Pixel rows in the world pass, before it is stretched over the overlays. */
@@ -291,6 +368,8 @@ export class Stage {
   render(camera: THREE.PerspectiveCamera, dt: number) {
     const r = this.renderer;
     this.#refreshEnvironment(dt);
+    // The world is the frame's size, in the canvas's corner when the canvas is bigger for the UI.
+    if (this.#crisp) r.setViewport(0, 0, this.frame.width, this.frame.height);
     if (this.veil >= 1) {
       // Nothing of the world shows through a black veil, but a place being built behind it is still
       // drawn, so that its buffers and programs are on the GPU before it lifts: into one pixel, as

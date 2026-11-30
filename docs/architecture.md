@@ -17,7 +17,7 @@ The game has no sound, by design.
 | `packages/body` | Movement, senses, hunger, daily rhythm and the body reflexes that interpret brain commands. |
 | `packages/world` | Collision shapes, walkable surfaces, food and place geometry, apart from how they are drawn. |
 | `packages/fly` | The fly's appearance: a 3D model that knows how a fly moves its legs, wings and mouthparts, with its nervous system drawn inside it. |
-| `packages/ui` | Reusable menu state, navigation, hit targets, drawing and QR codes. |
+| `packages/ui` | Reusable menu state, navigation, hit targets, drawing, QR codes, and the retained UI layer the menus are drawn with: cards on atlas pages, effects, springs ([The UI layer](rendering.md#the-ui-layer)). |
 | `packages/contracts` | The interfaces the parts agree on: the remote, the fly's pose, the brain driver, the weather outside, a table's line to its room, typing into a field the game draws. |
 | `packages/net` | How flies share a table: the wire format, the room's clock, other flies as they are heard of, the shared food, balls and bubbles, and what a player may do. Runs in a browser and in Node. |
 | `apps/web` | The game: the world, each fly's life and senses, the remote's tools and menus. `apps/web/src/company.ts` keeps this device's companion flies. Runs in a browser as it is. |
@@ -111,8 +111,9 @@ when constructing a brain.
    in `packages/brain/README.md`.
 2. **Say what is real.** Anything shown to the player as "the brain doing X"
    has to be the brain doing X.
-3. **640×480.** On the TV the game renders 640×480 and is stretched to the
-   screen, laid out for 16:9. Elsewhere the frame uses approximately the same
+3. **World pixel budget.** On the Apple TV the world renders at 640×480 by
+   default and is scaled to 1280×720, where the game composites the UI.
+   Elsewhere the frame uses approximately the same world
    pixel budget, with rounded dimensions following the screen's shape between
    aspect ratios 1:4 and 4:1; more extreme shapes stretch it. The world can
    render at lower resolution than the overlays (`apps/web/src/display.ts`).

@@ -19,7 +19,6 @@ test("provisional feedback can draw at once while ordinary overlay updates keep 
     assert.equal(overlay.redraw(1 / 60, "play", draw), false, "the normal cap resumes afterward");
     assert.equal(overlay.redraw(1 / 60, "play", draw), true);
     overlay.texture.dispose();
-    overlay.material.dispose();
   } finally {
     if (before) Object.defineProperty(globalThis, "document", before);
     else Reflect.deleteProperty(globalThis, "document");

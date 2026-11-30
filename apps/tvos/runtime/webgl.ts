@@ -181,7 +181,6 @@ function texUpload(variant: number, target: number, level: number, internalforma
   } else if (isPixelSource(src)) {
     p = beginWithPayload(OP.TEX_IMAGE, HEAD, null);
     I[p + HEAD] = src._sourceKind; I[p + HEAD + 1] = src._sourceId;
-    if (w < 0) { w = src.width; h = src.height; }
   } else if (isImageData(src)) {
     if (w < 0) { w = src.width; h = src.height; }
     p = beginWithPayload(OP.TEX_IMAGE, HEAD, bytesOf(src.data));
@@ -191,7 +190,8 @@ function texUpload(variant: number, target: number, level: number, internalforma
     console.warn('texImage: unsupported source', Object.prototype.toString.call(src));
     return;
   }
-  if (w < 0) { w = 0; h = 0; }
+  // The executor needs the omitted size to distinguish whole-source bitmap uploads from crops.
+  if (w < 0 && !isPixelSource(src)) { w = 0; h = 0; }
   I[p + 1] = variant; I[p + 2] = target; I[p + 3] = level; I[p + 4] = internalformat;
   I[p + 5] = x; I[p + 6] = y; I[p + 7] = z; I[p + 8] = w; I[p + 9] = h; I[p + 10] = d;
   I[p + 11] = border; I[p + 12] = format; I[p + 13] = type;
@@ -257,13 +257,14 @@ export class WebGL2RenderingContext {
     queueMicrotask(() => { this._resizeQueued = false; this._resize(); });
   }
   _resizeQueued = false;
-  _resize() {
+  _resize(force = false) {
     const w = Math.max(1, this._host.canvas.width | 0), h = Math.max(1, this._host.canvas.height | 0);
-    if (w === this._w && h === this._h) return;
+    if (!force && w === this._w && h === this._h) return;
     this._w = w; this._h = h;
     const a = this._attrs;
-    const p = begin(OP.RESIZE_DEFAULT_FB, 7);
+    const p = begin(OP.RESIZE_DEFAULT_FB, 9);
     I[p + 1] = w; I[p + 2] = h; I[p + 3] = +a.antialias; I[p + 4] = +a.depth; I[p + 5] = +a.stencil; I[p + 6] = +a.alpha;
+    I[p + 7] = overlayWidth; I[p + 8] = overlayHeight;
     end();
   }
 
@@ -746,6 +747,18 @@ export class WebGL2RenderingContext {
       default: return sync._id <= fencesDone[0] ? C.SIGNALED : C.UNSIGNALED;
     }
   }
+}
+
+let overlayWidth = 0, overlayHeight = 0;
+export function setOverlaySize(width: number, height: number) {
+  overlayWidth = width;
+  overlayHeight = height;
+}
+
+export function beginOverlay() {
+  drawnThisFrame = true;
+  begin(OP.BEGIN_OVERLAY, 1);
+  end();
 }
 
 function wrapParam(pname: number, v: number | number[] | string | boolean | null): unknown {

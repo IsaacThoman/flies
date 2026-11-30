@@ -14,6 +14,7 @@ import { Devices, Gamepads, Keyboard, Pointers, Remote, initialDevice } from "./
 import { Page } from "./page.ts";
 import { Quality, Warmth } from "./quality.ts";
 import { loadingLayout } from "./ui/layout.ts";
+import { Gallery } from "./ui/gallery.ts";
 import { drawFailure } from "./ui/loading.ts";
 import { drawWordmark } from "./ui/wordmark.ts";
 
@@ -51,10 +52,14 @@ try {
 
 if (game) {
   (globalThis as { __fly?: Game }).__fly = game;
+  // For developers and reviewers only: the UI layer's primitives, over the game.
+  const gallery = new URLSearchParams(location.search).get("ui") === "gallery";
+  if (gallery) game.cards = new Gallery(game.ui, game.icons, display, canvas);
   let page: Page | null = null;
   // A host that says how hot the device is: the game holds to what it can sustain.
   const thermal = (globalThis as { __native?: { thermalState?: NativeThermal } }).__native?.thermalState;
-  if (thermal) game.warmth = new Warmth(() => thermal(), storage());
+  // The gallery is a fixed load for measuring the UI layer: its frame rate isn't traded for warmth.
+  if (thermal && !gallery) game.warmth = new Warmth(() => thermal(), storage());
   if (!native) {
     game.quality = new Quality(storage(), (globalThis as { __quality?: number }).__quality ?? null);
     game.applySettings(false);

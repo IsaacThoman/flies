@@ -26,8 +26,8 @@ try {
   const fingers = await Fingers.on(page);
   await fingers.tap(await targetOf(page, "row", 3));
   await waitFor(page, "onlineView=rooms,rooms~Input");
-  // Past Go online and New room, to Code.
-  await fingers.tap(await targetOf(page, "row", 2));
+  // Past New room, to Code.
+  await fingers.tap(await targetOf(page, "row", 1));
   await waitFor(page, "typing=code");
   await page.keyboard.type(code.toUpperCase());
   await waitForGameTime(page, 0.2);

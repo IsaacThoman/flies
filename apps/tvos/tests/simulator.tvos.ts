@@ -89,6 +89,7 @@ function connectomeCounts() {
 type Report = {
   frames: number; keys: string[]; touches: number; lastTouch: { x: number; y: number; touching: boolean } | null;
   text: { width: number; inked: number } | null;
+  canvasUpload: { cropped: boolean; flipped: boolean; whole: boolean } | null;
   readback: { ok: boolean; reads: number; meanMs: number; maxMs: number; frameMs: number; plainFrameMs: number } | null;
   readbackAsync: { ok: boolean; reads: number; meanMs: number; meanFrames: number; frameMs: number } | null;
   layers: { target: boolean; screen: boolean } | null;
@@ -210,6 +211,7 @@ try {
   assert.ok(t && Math.abs(t.x - 0.6) < 1e-6 && Math.abs(t.y + 0.2) < 1e-6 && !t.touching, `the finger lifted where it was: ${JSON.stringify(t)}`);
   // Text on a 2D canvas.
   assert.ok(r.text && r.text.width > 50 && r.text.inked > 100, `canvas text measured and drawn: ${JSON.stringify(r.text)}`);
+  assert.deepEqual(r.canvasUpload, { cropped: true, flipped: true, whole: true }, 'canvas texture uploads preserve the crop and whole-source overload');
   // The eye's readback, both ways.
   assert.ok(r.readback?.ok && r.readback.reads > 0, `readRenderTargetPixels: ${JSON.stringify(r.readback)}`);
   assert.ok(r.readbackAsync?.ok, `readRenderTargetPixelsAsync: ${JSON.stringify(r.readbackAsync)}`);
