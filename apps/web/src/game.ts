@@ -1721,6 +1721,7 @@ export class Game implements Shell {
             // On a short screen the gap can be narrower than the fly, but the lens still has space alongside it.
             framing.cover(this.lessons.stripPane);
             framing.cover(hud.badge);
+            if (this.devices.pointing) framing.cover(hud.home);
             framing.cover(hud.handZone);
           }
         }
