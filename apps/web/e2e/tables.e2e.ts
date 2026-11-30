@@ -496,7 +496,7 @@ try {
   for (const tab of [one, two]) {
     await homeTile(tab.page, "visit", "online");
     await waitFor(tab.page, `screen=online,onlineView=rooms,rooms~^${EVERYONE}:Everyone:`, 10_000);
-    assert.equal(await fly(tab.page, "g.screens.online.accessItems().some((i) => i.id === 'home')"), false, "no Go home at home");
+    assert.equal(await fly(tab.page, "g.screens.online.accessSurface.describe().some((i) => i.id === 'home')"), false, "no Go home at home");
     await clickKit(tab.page, `room:${EVERYONE}`);
   }
   const sat = await Promise.all([one, two].map((tab) => waitFor(tab.page, "brain=running,online=joined,everyone=yes,roomName=Everyone,visit=0", 60_000)));
@@ -511,7 +511,7 @@ try {
   // Online says where it is, and lets it browse the rooms without leaving: Everyone's first, then each place's own.
   await homeTile(one.page, "visit", "online");
   await waitFor(one.page, "screen=online,onlineView=room");
-  assert.equal(await fly(one.page, "g.screens.online.accessItems().some((i) => i.id === 'rooms')"), true);
+  assert.equal(await fly(one.page, "g.screens.online.accessSurface.describe().some((i) => i.id === 'rooms')"), true);
   await clickKit(one.page, "rooms");
   // Somewhere Everyone's room isn't now, by the clock.
   const [to, toName] = (await readState(one.page)).place === "lab" ? ["kitchen", "Kitchen counter"] : ["lab", "Lab bench"];
