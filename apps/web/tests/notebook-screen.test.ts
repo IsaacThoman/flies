@@ -15,6 +15,7 @@ import { bookEntry, dailyRows, entryIcon, entryPictures, notebookLayout, noteboo
 import { NotebookScreen } from "../src/ui/screens/notebook.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
 import { blankCanvas } from "./canvas.ts";
+import { quadOverflows } from "./tv-safe-bounds.ts";
 
 function notebookCanvas(width: number, height: number) {
   return { width, height, getContext: blankCanvas };
@@ -75,6 +76,48 @@ test("today checks actual sightings, including after the daily stamp is earned",
   for (const { entry } of rows) notebook.grant(entry.id, now + 2, "fly", "picnic");
   assert.ok(dailyRows(notebook.state).every((row) => row.checked));
   assert.equal(notebookStamps(notebook.state).find((stamp) => stamp.id === "day")?.earned, true);
+});
+
+test("the week card opens, pages and fits the safe area on each screen", () => {
+  const frames = [
+    TV_FRAME,
+    frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true),
+    frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true),
+    frameFor(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, true),
+    frameFor(1440, 900),
+  ];
+  const notebook = new Notebook(null, "seed");
+  notebook.grant("meal:sugar", Date.now() - 14 * 86_400_000, "fly", "picnic");
+  for (const frame of frames) {
+    const layer = new UiLayer(notebookCanvas);
+    const { width, height } = frame.design;
+    layer.resize(width, height, frame.width, frame.height);
+    const screen = new NotebookScreen(new Kit(layer, notebookCanvas), {
+      shape: frame, notebook, notebookAlbum: "fly", notebookAlbumChanges: 0, glyphs: "remote",
+      notebookFlyName: () => "Fly 1", notebookPicture: async () => null, openAlbum() {}, back() {},
+    });
+    const state: DOMStringMap = {};
+    screen.enter();
+    screen.update(1 / 60);
+    assert.equal(screen.accessSurface.access({ id: "notebook:week", action: "activate" }), true);
+    for (let i = 0; i < 60; i++) {
+      screen.update(1 / 60);
+      layer.update(1 / 60);
+    }
+    screen.publish(state);
+    assert.equal(state.notebookDetail, "week");
+    const current = state.notebookWeek;
+    assert.match(current ?? "", /^\d{4}-\d{2}-\d{2}$/);
+    assert.deepEqual(quadOverflows(layer.quads.map((quad) => ({ ...quad, name: quad === layer.legacy ? "legacy overlay" : quad.constructor.name })), frame).failures, []);
+    screen.press("left", false);
+    screen.publish(state);
+    assert.notEqual(state.notebookWeek, current);
+    assert.equal(screen.accessSurface.access({ id: "week:next", action: "activate" }), true);
+    screen.publish(state);
+    assert.equal(state.notebookWeek, current);
+    assert.equal(screen.closeDetail(), true);
+    screen.dispose();
+  }
 });
 
 test("page focus is remembered and a detail returns to the same entry", () => {

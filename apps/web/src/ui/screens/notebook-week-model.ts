@@ -12,8 +12,8 @@ export function firstWeekday(locale = dateFormat.resolvedOptions().locale) {
     getWeekInfo?: () => { firstDay: number };
     weekInfo?: { firstDay: number };
   };
-  const regional = new Intl.Locale(locale) as WeekLocale;
-  return (regional.getWeekInfo?.().firstDay ?? regional.weekInfo?.firstDay ?? 1) % 7;
+  const regional = typeof Intl.Locale === "function" ? new Intl.Locale(locale) as WeekLocale : undefined;
+  return (regional?.getWeekInfo?.().firstDay ?? regional?.weekInfo?.firstDay ?? 1) % 7;
 }
 
 const DEFAULT_FIRST = firstWeekday();

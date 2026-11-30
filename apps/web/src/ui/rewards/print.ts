@@ -24,7 +24,7 @@ const DAY_ICON = 21;
 const DAY_ROW = 110;
 const DAY_STEP = 31;
 const EXTRA_STAY = 1;
-const DAY_X = PRINT_W - DAY_STAMP - 2;
+const DAY_X = PRINT_W - DAY_STAMP - 11;
 const DAY_Y = 33;
 /** The print shows the middle of the snapshot, magnified: the camera keeps the fly there, and at print size the whole frame makes it a speck. */
 const CROP = 1.9;
@@ -199,6 +199,7 @@ export class RewardPrint {
     this.#caption = caption;
     this.#rare = !!variant?.rare;
     this.#ribbon.visible = this.#rare;
+    if (this.#rare && !uiPreferences.reduceMotion) this.#rareLanding ??= new Sparkle(this.#kit, this.root, 18);
     this.#day = !!variant?.day;
     if (variant?.day) this.#prepareDay(variant.day);
     if (this.#dayRow) this.#dayRow.visible = false;
@@ -260,7 +261,7 @@ export class RewardPrint {
     for (let i = 0; i < icons.length; i++) this.#dailyIcons[i].image = this.#kit.icon(icons[i]);
     const last = this.#dailyChecks[2];
     last.visible = false;
-    last.scale = 1;
+    last.motion().scale.tune(MOTION.land.response, MOTION.land.damping).snap(1);
   }
 
   #paintRare(g: CanvasRenderingContext2D, w: number, h: number) {
@@ -319,23 +320,22 @@ export class RewardPrint {
     if (was < GROW && t >= GROW) {
       this.#squash.snap(0.88).to(1);
       if (this.#day && this.#dayRow) this.#dayRow.visible = true;
-      if (!uiPreferences.reduceMotion) {
-        if (this.#rare) this.#rareLanding ??= new Sparkle(this.#kit, this.root, 18);
-        const sparkle = this.#rare ? this.#rareLanding! : this.#landing;
-        sparkle.burst(PRINT_W / 2, PRINT_H / 2, PRINT_W / 3);
-      }
+      if (this.#rare) this.#rareLanding?.burst(PRINT_W / 2, PRINT_H / 2, PRINT_W / 4, 0.7);
+      else this.#landing.burst(PRINT_W / 2, PRINT_H / 2, PRINT_W / 3);
       this.onLand?.();
     }
     if (this.#day && was < GROW + DAY_CHECK_AT && t >= GROW + DAY_CHECK_AT) {
       const check = this.#dailyChecks[2];
       check.visible = true;
-      if (!uiPreferences.reduceMotion) check.motion().scale.tune(MOTION.land.response, MOTION.land.damping).snap(0.5).to(1);
+      if (!uiPreferences.reduceMotion) check.motion().scale.snap(0.5).to(1);
     }
     if (!this.#stamped && t >= this.#stampAt) {
       this.#stamped = true;
       if (this.#stamp) {
         this.#stamp.root.visible = true;
-        this.#stamp.land(this.#day ? 0.85 : 1.6, this.#day ? 0.71 : undefined);
+        // Keep the wax's ring of sparkle inside the same lane as the paper.
+        if (this.#day) this.#stamp.land(0.85, 0.71, 0.32);
+        else this.#stamp.land(1.6);
       }
       // The postmark is inked on in one press: down large, a squash, and there.
       if (this.#place) {

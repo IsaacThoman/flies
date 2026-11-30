@@ -8,6 +8,7 @@ import type { ChildProcess } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { SAFE_AREA_PROPERTY } from "@fly/contracts";
 import { gameUp, openGame, readState, startServer, stopServer, swipe, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { clickKit } from "./shell.ts";
@@ -23,6 +24,7 @@ try {
   const url = new URL(values.url ?? (await startServer((child) => { server = child; })).url);
   url.searchParams.set("alone", "");
   const [width, height] = values.size.split("x").map(Number);
+  const tv = !values.device && width === 1920 && height === 1080;
   opened = await openGame({ url: url.href, width, height, device: values.device, landscape: values.landscape, steady: true });
   const { page, errors } = opened;
   if (values.shots) await mkdir(values.shots, { recursive: true });
@@ -50,12 +52,15 @@ try {
     };
     return { date, saved };
   });
-  await page.addInitScript((doc) => localStorage.setItem("flies.notebook", JSON.stringify(doc)), saved);
+  await page.addInitScript(({ saved, safeArea }) => {
+    localStorage.setItem("flies.notebook", JSON.stringify(saved));
+    if (safeArea) Object.defineProperty(window, safeArea, { value: { top: 60, right: 80, bottom: 60, left: 80 } });
+  }, { saved, safeArea: tv ? SAFE_AREA_PROPERTY : null });
   await page.reload();
   await gameUp(page);
   await waitFor(page, "screen=play,brain=running", 120_000);
   assert.equal((await readState(page)).notebookToday, "meal:sugar,kit:dish,feather:face");
-  if (width === 1920 && height === 1080) await swipe(page, [0, 0], [0.03, 0]);
+  if (tv) await swipe(page, [0, 0], [0.03, 0]);
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=home");
   await waitForGameTime(page, 0.45);
@@ -102,6 +107,7 @@ try {
   await shot("notebook-week");
   const current = (await readState(page)).notebookWeek;
   await page.keyboard.press("ArrowRight");
+  await waitForGameTime(page, 0.05);
   assert.equal((await readState(page)).notebookWeek, current);
   await page.keyboard.press("ArrowLeft");
   await waitFor(page, `notebookWeek~^(?!${current}$).+`);
