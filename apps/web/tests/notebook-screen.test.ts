@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ICON_IDS, Kit, UiLayer } from "@fly/ui";
+import { Group, ICON_IDS, Kit, UiLayer } from "@fly/ui";
 import { frameFor, TV_FRAME } from "../src/display.ts";
 import { insetLayout } from "../src/eyes/inset.ts";
 import { nervesLayout } from "../src/nerves/panel.ts";
@@ -269,6 +269,43 @@ test("a portrait phone can show a readable print beside its controls and all thr
   const half = PRINT_H * print.scale / 2;
   assert.ok(print.y + PRINT_H / 2 - half >= fly.y + fly.radius);
   assert.ok(print.x + PRINT_W / 2 + PRINT_W * print.scale / 2 < controls.inHand.root.x);
+});
+
+test("a print's paper given up to other cards between prints is placed and drawn again for the next", () => {
+  const layer = new UiLayer(notebookCanvas, 512, 512);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  const notebook = new Notebook(null, "seed");
+  rewards.watch(notebook);
+  const hud = hudLayout(TV_FRAME);
+  const fly = { x: 700, y: 210, radius: 45 };
+  let now = 0;
+  const run = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 0.25) {
+      now += 0.25;
+      rewards.update(0.25, stage(fly, hud, { now }));
+      layer.update(0.25);
+    }
+  };
+  notebook.grant("meal:sugar", 1, "fly", "picnic");
+  rewards.picture("meal:sugar", null);
+  run(1);
+  const paper = layer.quads.find((q) => (q as { image?: { name: string } }).image?.name === "notebook-reward:paper") as unknown as { image: { page: number; dirty: boolean; draws: number } };
+  assert.ok(paper && paper.image.page >= 0);
+  const draws = paper.image.draws;
+  run(8);
+  assert.equal(rewards.showing, "");
+  // Another screen's cards take every place while no print shows.
+  const other = layer.add(new Group());
+  // As many page-sized cards as there are pages.
+  for (let i = 0; i < 3; i++) layer.card(`filler-${i}`, 500, 500, () => {}, other);
+  layer.update(0.25);
+  assert.ok(paper.image.page < 0, "the print's paper gave its place up");
+  other.visible = false;
+  notebook.grant("meal:honey", 20, "fly", "picnic");
+  rewards.picture("meal:honey", null);
+  run(1);
+  assert.equal(rewards.showing, "sighting");
+  assert.ok(paper.image.page >= 0 && !paper.image.dirty && paper.image.draws > draws, "placed and drawn again, with the new print on it");
 });
 
 test("an earned postcard waits for its first reveal across launches", () => {
