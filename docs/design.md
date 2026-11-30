@@ -178,8 +178,8 @@ It is a book: a two-page spread, entries as pictures in a grid, the count
 - **Unlocks** each follow a moment that leads to it: the next food after
   the fly eats one you gave it (honey opens jam), the kitchen after it eats
   the jam, a first lesson on arriving at the kitchen, the next piece after it
-  walks on one you built, the next place after it finds the last place's own
-  food or thing to stand on. A count of sightings (not the quiet ones) is the
+  walks on one you built, the next place after it eats the last place's own
+  food. A count of sightings (not the quiet ones) is the
   way there for a player who only watches. Each is announced once, and handed
   over ready to use. They are things to use, never decoration.
 

@@ -22,7 +22,7 @@ test("a print too old for its moment is let go; its unlock still comes", () => {
   const queue = new RewardQueue();
   queue.add(moment("meal:honey", [], ["jam"]), false, 0);
   queue.picture("meal:honey", null);
-  assert.deepEqual(queue.next(FRESH + 1), { kind: "unlock", id: "jam", at: 0 });
+  assert.deepEqual(queue.next(FRESH + 1), { kind: "unlock", ids: ["jam"], at: 0 });
   assert.equal(queue.pending, false);
 });
 
@@ -64,7 +64,7 @@ test("the arrival's first meal is its one print; the notebook opened lets the re
 
   queue.add(moment("feather:face", ["entries:10"], ["kitchen"]), false, 20);
   queue.seen();
-  assert.deepEqual(queue.next(21), { kind: "unlock", id: "kitchen", at: 20 });
+  assert.deepEqual(queue.next(21), { kind: "unlock", ids: ["kitchen"], at: 20 });
 });
 
 test("what couldn't be shown goes back first, its stamp kept", () => {
@@ -75,5 +75,14 @@ test("what couldn't be shown goes back first, its stamp kept", () => {
   queue.putBack(print);
   const again = queue.next(2);
   assert.equal(again?.kind === "print" && again.stamp, "first");
-  assert.deepEqual(queue.next(3), { kind: "unlock", id: "jam", at: 0 });
+  assert.deepEqual(queue.next(3), { kind: "unlock", ids: ["jam"], at: 0 });
+});
+
+test("what one moment unlocks shares an envelope; a place already gone to needs none", () => {
+  const queue = new RewardQueue();
+  queue.add(moment("meal:peach juice", [], ["windowsill", "blueprint-path"]), true, 0);
+  queue.add(moment("meal:jam", [], ["kitchen"]), true, 1);
+  queue.forget("kitchen");
+  assert.deepEqual(queue.next(2), { kind: "unlock", ids: ["windowsill", "blueprint-path"], at: 0 });
+  assert.equal(queue.pending, false);
 });

@@ -119,7 +119,8 @@ export const CATALOG: readonly NotebookEntry[] = [
   entry("company:near", "Together", "flies", "Near another fly", "Watch two flies come close together.", "uncommon", "Crowd positions · nearby dwell"),
   entry("company:meal", "Together", "flies", "Eating together", "Give nearby flies room at the same food.", "rare", "Local lives eating from the same patch at once"),
   entry("company:bump", "Together", "flies", "A bump", "Watch when two flies cross paths.", "uncommon", "Crowd capsule contact transition", NEVER_DAILY),
-  ...PLACES.map(({ id, name, to }) => entry(`place:${id}`, "Places", id, name, `Take the fly to ${to}.`, "common", "journal/moments.ts · game place arrival", { places: [id], daily: false }, "moment")),
+  // Every fly starts at the picnic: being there is no visit.
+  ...PLACES.map(({ id, name, to }) => entry(`place:${id}`, "Places", id, name, `Take the fly to ${to}.`, "common", "journal/moments.ts · game place arrival", { places: [id], daily: false, quiet: id === "picnic" }, "moment")),
   spot("picnic", "saucer", "On the saucer", "Watch it step or land on the picnic saucer.", "uncommon"),
   spot("kitchen", "kitchen peach", "On the peach", "Watch it step or land on the kitchen peach.", "uncommon"),
   spot("windowsill", "sea glass", "Sea glass", "Watch it step or land on the sill's sea glass.", "uncommon"),

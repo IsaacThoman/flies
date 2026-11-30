@@ -18,7 +18,7 @@ import { read, write as keep } from "../settings.ts";
 import type { Storage } from "../settings.ts";
 import type { CornerPicture } from "./corners.ts";
 import type { HudLayout } from "./layout.ts";
-import { ENVELOPE_H, ENVELOPE_W, RewardEnvelope } from "./rewards/envelope.ts";
+import { ENVELOPE_H, ENVELOPE_W, MOST, RewardEnvelope } from "./rewards/envelope.ts";
 import { NEWS_H, NEWS_W, NewsStack } from "./rewards/news.ts";
 import { PRINT_H, PRINT_W, RewardPrint } from "./rewards/print.ts";
 import { RewardQueue } from "./rewards/queue.ts";
@@ -160,6 +160,8 @@ export class NotebookRewards {
   travelled(place: PlaceId) {
     this.#travelledTo = `place:${place}`;
     this.#queue.lead(this.#travelledTo);
+    // Carried there behind the veil, nothing was playing: the envelope for this place is still queued, and moot.
+    this.#queue.forget(place);
   }
 
   /** A sighting's snapshot is ready (null: there will be none). */
@@ -239,7 +241,7 @@ export class NotebookRewards {
       const [x, y] = this.#at(ENVELOPE_W, ENVELOPE_H, 1);
       envelope.place(x, y);
       envelope.root.scale = this.#scale;
-      envelope.aim(this.#target(active.id, stage));
+      for (let i = 0; i < Math.min(MOST, active.ids.length); i++) envelope.aim(i, this.#target(active.ids[i], stage));
       envelope.update(dt);
       if (!envelope.playing) this.#finish();
       return;
@@ -298,15 +300,15 @@ export class NotebookRewards {
       const [x, y] = this.#at(ENVELOPE_W, ENVELOPE_H, 1);
       const envelope = this.#envelope ??= new RewardEnvelope(this.#kit);
       envelope.onHandOver = () => {
-        if (!isPlaceId(item.id) && item.id !== "scent-drops") this.onHandOver?.(item.id);
-        else {
-          this.#stack!.bump(this.#news.size);
-          this.onHandOver?.(item.id);
+        for (const id of item.ids) {
+          if (!IN_HAND.has(id)) this.#stack!.bump(this.#news.size);
+          this.onHandOver?.(id);
         }
       };
-      const what = unlock(item.id);
-      this.#announcement = `Unlocked: ${what.name}`;
-      envelope.play(what.name, what.icon, x, y);
+      const things = item.ids.map(unlock);
+      const names = things.map(({ name }) => name).join(", ");
+      this.#announcement = `Unlocked: ${names}`;
+      envelope.play(names, things.map(({ icon }) => icon), x, y);
       return;
     }
     const [x, y] = this.#at(PRINT_W, PRINT_H, 0.5);

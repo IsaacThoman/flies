@@ -21,6 +21,8 @@ const SLIP_H = 104;
 const SLIP_IN = BODY_Y + 3;
 const SLIP_OUT = 6;
 const ICON = 50;
+/** Things one moment can unlock at once, side by side on the slip. */
+export const MOST = 3;
 const CAPTION = 19;
 /** Seconds: the drop, the flap opening, the slip rising, the stay, the thing flying to where it's used. */
 const DROP = 0.4;
@@ -62,17 +64,17 @@ export class RewardEnvelope {
   readonly #closed: Card;
   readonly #slip = new Group();
   readonly #slipCard: Card;
-  readonly #icon: Sprite;
-  readonly #item: Sprite;
+  readonly #icons: Sprite[] = [];
+  readonly #items: Sprite[] = [];
+  readonly #to: { x: number; y: number }[] = [];
+  #count = 0;
   readonly #sparkle: Sparkle;
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #caption = "";
   #elapsed = 0;
-  #toX = 0;
-  #toY = 0;
   #handed = false;
   playing = false;
-  /** On the frame the new thing reaches where it is used. */
+  /** On the frame the new things reach where they are used. */
   onHandOver: (() => void) | null = null;
 
   constructor(kit: Kit) {
@@ -101,7 +103,7 @@ export class RewardEnvelope {
       paragraph(g, this.#caption, w / 2, ICON + 6 + (h - ICON - 6) / 2, w - 12, { size: CAPTION, lines: 2, leading: 1.08, align: "center" });
     }, this.#slip);
     this.#slipCard.hittable = false;
-    this.#icon = layer.sprite(kit.icon("sparkle"), this.#slip).place((SLIP_W - ICON) / 2, 6, ICON, ICON);
+    for (let i = 0; i < MOST; i++) this.#icons.push(layer.sprite(kit.icon("sparkle"), this.#slip));
     const front = layer.card("notebook-reward:envelope-front", ENVELOPE_W, BODY_H, (g, w, h) => {
       g.fillStyle = PAPER;
       g.strokeStyle = LINE;
@@ -139,13 +141,28 @@ export class RewardEnvelope {
     }, this.#body).place(0, BODY_Y, ENVELOPE_W, FLAP_H);
     this.#open.hittable = this.#closed.hittable = false;
     this.#sparkle = new Sparkle(kit, this.#body, 10);
-    this.#item = layer.sprite(kit.icon("sparkle"), this.root);
+    for (let i = 0; i < MOST; i++) {
+      this.#items.push(layer.sprite(kit.icon("sparkle"), this.root));
+      this.#to.push({ x: 0, y: 0 });
+    }
   }
 
-  play(caption: string, icon: IconId, x: number, y: number) {
+  /** `icons`: the things unlocked (up to MOST), each to fly to its own place. */
+  play(caption: string, icons: readonly IconId[], x: number, y: number) {
     this.#caption = caption;
     this.#slipCard.invalidate();
-    this.#icon.image = this.#item.image = this.#kit.icon(icon);
+    this.#count = Math.min(MOST, icons.length);
+    // Smaller side by side, so two or three still fit the slip.
+    const size = this.#count > 1 ? ICON * 0.8 : ICON;
+    const gap = 4;
+    const row = this.#count * size + (this.#count - 1) * gap;
+    for (let i = 0; i < MOST; i++) {
+      const on = i < this.#count;
+      this.#icons[i].visible = on;
+      if (!on) continue;
+      this.#icons[i].image = this.#items[i].image = this.#kit.icon(icons[i]);
+      this.#icons[i].place((SLIP_W - row) / 2 + i * (size + gap), 6 + (ICON - size) / 2, size, size);
+    }
     this.place(x, y);
     this.#elapsed = 0;
     this.#handed = false;
@@ -161,10 +178,10 @@ export class RewardEnvelope {
     this.root.place(x, y, ENVELOPE_W, ENVELOPE_H);
   }
 
-  /** Where the new thing goes, this frame (design units). */
-  aim(to: Point) {
-    this.#toX = to.x;
-    this.#toY = to.y;
+  /** Where the `i`th new thing goes, this frame (design units). */
+  aim(i: number, to: Point) {
+    this.#to[i].x = to.x;
+    this.#to[i].y = to.y;
   }
 
   stop() {
@@ -209,17 +226,23 @@ export class RewardEnvelope {
       body.opacity = fly > 0 ? Math.max(0, 1 - fly * 1.6) : reduce ? Math.min(1, t / MOTION.fade) : 1;
     }
     body.scale = this.#squash.value;
-    // The thing leaves the slip for where it is used: the slip's picture of it gives way to it in flight.
-    const item = this.#item;
-    this.#icon.visible = fly === 0;
-    item.visible = fly > 0 && !this.#handed;
-    if (!item.visible) return;
-    const sx = (ENVELOPE_W - ICON) / 2;
-    const sy = this.#slip.dy + 6;
-    item.place(sx, sy, ICON, ICON);
+    // The things leave the slip for where they are used: the slip's pictures of them give way to them in flight.
     const e = reduce ? 1 : fly * fly * (3 - 2 * fly);
-    item.dx = (this.#toX - (r.x + sx + ICON / 2)) * e;
-    item.dy = (this.#toY - (r.y + sy + ICON / 2)) * e - (reduce ? 0 : 40 * Math.sin(Math.PI * fly));
-    item.scale = 1 - 0.35 * e;
+    const slipX = (ENVELOPE_W - SLIP_W) / 2;
+    for (let i = 0; i < MOST; i++) {
+      const icon = this.#icons[i];
+      const item = this.#items[i];
+      const on = i < this.#count;
+      icon.visible = on && fly === 0;
+      item.visible = on && fly > 0 && !this.#handed;
+      if (!item.visible) continue;
+      const sx = slipX + icon.x;
+      const sy = this.#slip.dy + icon.y;
+      item.place(sx, sy, icon.w, icon.h);
+      const to = this.#to[i];
+      item.dx = (to.x - (r.x + sx + icon.w / 2)) * e;
+      item.dy = (to.y - (r.y + sy + icon.h / 2)) * e - (reduce ? 0 : 40 * Math.sin(Math.PI * fly));
+      item.scale = 1 - 0.35 * e;
+    }
   }
 }

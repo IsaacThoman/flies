@@ -568,7 +568,7 @@ unlock follows a sighting that leads to it (`UNLOCKS` in
 `apps/web/src/notebook/notebook.ts`): honey eaten opens jam, jam eaten opens
 the kitchen, arriving at the kitchen opens the scent drops and the lessons,
 the fly walking on a piece you built opens the next piece, and a place's own
-food or spot opens the next place. Otherwise a count of sightings opens it.
+food eaten opens the next place. Otherwise a count of sightings opens it.
 What every fly does by itself in its first minutes (steps, a pause,
 grooming, a takeoff, flight, a changed connection) is kept quietly: no
 print, and it counts towards no unlock. Each local day offers up to three

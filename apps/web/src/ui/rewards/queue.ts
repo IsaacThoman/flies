@@ -25,7 +25,8 @@ export type PrintItem = {
   more: number;
 };
 export type StampItem = { readonly kind: "stamp"; readonly stamp: string; readonly at: number };
-export type UnlockItem = { readonly kind: "unlock"; readonly id: string; readonly at: number };
+/** What one moment unlocked, in one envelope. */
+export type UnlockItem = { readonly kind: "unlock"; ids: readonly string[]; readonly at: number };
 export type RewardItem = PrintItem | StampItem | UnlockItem;
 
 export class RewardQueue {
@@ -40,7 +41,7 @@ export class RewardQueue {
   add(reward: NotebookReward, quiet: boolean, now: number) {
     if (!quiet) this.#items.push({ kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0 });
     for (const stamp of reward.stamps) this.#stamps.push({ stamp, at: now });
-    for (const id of reward.unlocks) this.#items.push({ kind: "unlock", id, at: now });
+    if (reward.unlocks.length) this.#items.push({ kind: "unlock", ids: [...reward.unlocks], at: now });
   }
 
   /** The sighting's snapshot is ready (or there won't be one). */
@@ -79,6 +80,16 @@ export class RewardQueue {
       if (item.kind === "print" && item.stamp) this.#stamps.unshift({ stamp: item.stamp, at: item.at });
       if (item.kind === "print") item.stamp = null;
       this.#items.unshift(item);
+    }
+  }
+
+  /** Something already met (a place the player has gone to) needs no envelope. */
+  forget(id: string) {
+    for (let j = this.#items.length - 1; j >= 0; j--) {
+      const item = this.#items[j];
+      if (item.kind !== "unlock" || !item.ids.includes(id)) continue;
+      item.ids = item.ids.filter((other) => other !== id);
+      if (!item.ids.length) this.#items.splice(j, 1);
     }
   }
 

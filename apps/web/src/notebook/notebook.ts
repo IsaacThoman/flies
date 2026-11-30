@@ -12,7 +12,8 @@ export const STARTER_UNLOCKS = ["picnic", "sugar", "honey", "water", "tile-blue"
 /**
  * Each unlock follows a moment that leads to it: the next food after the fly
  * eats one you gave it, the next piece after it walks on one you built, the
- * next place after it finds that place's own food or thing to stand on, a
+ * next place after it finds that place's own food (not where it stands: it
+ * may be set down there), a
  * first lesson on arriving at the kitchen. `after` is any one of those
  * sightings; `count` (of ordinary sightings the player had a hand in, not the
  * quiet ones every fly gives on its own) is the way there for a player who
@@ -29,13 +30,13 @@ export const UNLOCKS: readonly UnlockRule[] = [
   { count: 9, ids: ["leaf"], after: ["kit:dish", "spot:picnic"] },
   { count: 11, ids: ["banana"], after: ["meal:banana"] },
   { count: 11, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
-  { count: 13, ids: ["windowsill", "blueprint-path"], after: ["spot:kitchen", "meal:peach juice", "meal:grape juice"] },
-  { count: 18, ids: ["greenhouse", "dish-yellow"], after: ["spot:windowsill", "meal:plum juice"] },
+  { count: 13, ids: ["windowsill", "blueprint-path"], after: ["meal:peach juice", "meal:grape juice"] },
+  { count: 18, ids: ["greenhouse", "dish-yellow"], after: ["meal:plum juice"] },
   { count: 20, ids: ["blueprint-feeding-station"] },
   { count: 22, ids: ["ramp", "blueprint-garden"], after: ["kit:twig", "land:high"] },
-  { count: 24, ids: ["lab"], after: ["spot:greenhouse", "meal:fig flesh", "meal:tomato juice"] },
+  { count: 24, ids: ["lab"], after: ["meal:fig flesh", "meal:tomato juice"] },
   { count: 27, ids: ["wall"], after: ["kit:ramp"] },
-  { count: 30, ids: ["restaurant"], after: ["spot:lab", "meal:fly food", "meal:grape agar"] },
+  { count: 30, ids: ["restaurant"], after: ["meal:fly food", "meal:grape agar"] },
   { count: 33, ids: ["blueprint-maze"] },
 ];
 
