@@ -514,8 +514,8 @@ event is consumed, though held inputs can act on subsequent frames.
 See [eye-picture details](simulation.md#the-eyes) and
 [neural display details](rendering.md#its-nervous-system).
 
-Watch shows the living scene without HUD or corner pictures by default.
-A brief wake glyph can appear the first time. To show a corner picture,
+Watch shows the living scene without input cues, and keeps the HUD and
+corner pictures hidden by default. To show a corner picture,
 choose Settings → Display → Fly's eyes, Nervous system, or Stats. Choose
 Screensaver to show one only in Watch, or Always to show it in both Play
 and Watch. Build and the full camera views keep the corners clear.
