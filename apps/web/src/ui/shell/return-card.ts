@@ -43,7 +43,7 @@ export function returnStory(recap: AwayRecap, doc: NotebookDocument, date: strin
     reach = {
       ...unlock(seal.id), almost,
       progress: almost ? WORDS.almost : STRINGS.notebook.count(seal.have, seal.count),
-      spokenProgress: almost ? WORDS.almost : STRINGS.homeDaily.lessonsProgress(seal.have, seal.count),
+      spokenProgress: almost ? WORDS.almost : STRINGS.seals.progress(seal.have, seal.count),
     };
   }
 
