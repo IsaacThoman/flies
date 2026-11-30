@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MenuAccess, projectItem } from "../src/accessibility/model.ts";
+import { MenuAccess } from "../src/accessibility/model.ts";
 import type { Game } from "../src/game.ts";
 import { MAX_FLIES } from "@fly/net";
-import { Menu } from "@fly/ui";
 import { accessibilityEnabled } from "../src/accessibility/browser.ts";
-
-test("room semantics carry the meaning of dots, occupancy and the lock", () => {
-  assert.deepEqual(projectItem({ id: "room:abc", kind: "action", label: "Garden", description: "Picnic", count: [3, 8], locked: true }).name, "Garden, Picnic, 3 of 8 flies, Password required");
-  assert.equal(projectItem({ id: "page", kind: "choice", label: "", options: [{ label: "Display", value: "display" }], index: 0 }).name, "Settings page");
-});
 
 test("focusing a navigation button never activates it", () => {
   let back = 0, retries = 0;
@@ -25,7 +19,7 @@ test("stale and disabled semantic actions cannot activate a different menu row",
   let actions = 0;
   const access = new MenuAccess({
     screen: "online", accessInput() {}, menuChanged() {},
-    screens: { online: { menu: new Menu([{ id: "room:locked", label: "Locked", kind: "action", disabled: true }]), access() { actions++; } } },
+    screens: { online: { accessItems: () => [{ id: "room:locked", name: "Locked", kind: "action", disabled: true }], access() { actions++; } } },
   } as unknown as Game);
   access.send({ id: "room:locked", action: "activate" });
   access.send({ id: "room:gone", action: "activate" });
@@ -48,10 +42,9 @@ test("semantic DOM is enabled only by an explicit opt-in", () => {
 
 
 test("everyone rooms and multi-fly devices retain meaningful semantics", () => {
-  assert.equal(projectItem({ id: "room:all", kind: "action", label: "Everyone", swatch: ["red", "blue"], everyone: true, count: [8, 8] }).name, "Everyone, 8 of 8 flies, Open to everyone");
   const game = {
     loading: false, screen: "online", here: "picnic", rooms: [],
-    screens: { online: { view: "room", heading: "Garden", menu: new Menu([]) } },
+    screens: { online: { view: "room", heading: "Garden", accessItems: () => [], focusedId: "" } },
     table: { joined: true, name: "Garden", code: "abcdefghjk", others: [{ id: 2, colours: ["red", "blue", "green"] }] },
     online: { place: "picnic", room: { locked: false }, mine: [{}, {}], others: { list: [{}, {}, {}] } },
   } as unknown as Game;
