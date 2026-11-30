@@ -101,6 +101,18 @@ try {
   }
   await dump("settings");
   await audit("settings");
+  await tab("tab", "Screensaver");
+  await page.keyboard.press("End");
+  await waitFor(page, "tab=about");
+  await activate("About Flies");
+  await waitFor(page, "screen=about");
+  await page.getByRole("heading", { name: "About the fly" }).waitFor();
+  await activate("Acknowledgements");
+  await page.getByRole("heading", { name: "Acknowledgements" }).waitFor();
+  await audit("acknowledgements");
+  await activate("Back");
+  await activate("Back");
+  await waitFor(page, "screen=settings");
   await activate("Back");
   await waitFor(page, "screen=home");
   assert.equal(await page.getByRole("button", { name: "Settings", exact: true }).evaluate((node) => node === document.activeElement), true);

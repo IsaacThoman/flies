@@ -546,7 +546,7 @@ export class VisitScreen extends KitScreen {
     const field = id === "code" ? new VisitCode(this.surface, this.#panel.root, id) : new ListRow(this.surface, id, { label }, this.#panel.root);
     field.onActivate = () => this.typeNow(id);
     const canType = !!this.shell.typing && !(this.view === "door" && this.#table?.code === this.shell.knock?.code);
-    this.#track(field, { id, kind: "field", name: label, value: this.#value(id), secret: id === "password", disabled: !canType });
+    this.#track(field, { id, kind: "field", name: label, description: undefined, value: this.#value(id), secret: id === "password", disabled: !canType });
     field.enabled = canType;
     this.#updateField(id);
   }

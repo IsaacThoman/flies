@@ -1597,6 +1597,8 @@ export class Game implements Shell {
   get building() { return this.#building; }
   get notebookAnnouncement() { return this.#notebookRewards.announcement; }
 
+  accessOpenRing() { this.#openRing(true); }
+
   accessCompanions() {
     return this.#mateSlots.map((slot, index) => ({
       id: `follow:${slot}`,

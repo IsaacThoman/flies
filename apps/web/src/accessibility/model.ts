@@ -128,7 +128,7 @@ export class MenuAccess {
     } else if (surface?.owner === "play" && command.id.startsWith("follow:")) {
       if (activate) g.accessFollow(Number(command.id.slice("follow:".length)));
     } else if (surface?.owner === "play" && command.id === "open-ring") {
-      if (activate) surface.access({ id: "in-hand", action: "activate" });
+      if (activate) g.accessOpenRing();
     } else if (surface?.owner === "build-mode" && command.id === "palette" && command.action === "value") {
       surface.access({ id: command.id, action: "focus" });
       g.accessBuild(command.id, Number(command.value));
