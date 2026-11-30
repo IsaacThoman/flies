@@ -74,7 +74,7 @@ export function auditLayout(layer: UiLayer, frame: Frame, where: string, root?: 
       const left = align === "center" ? x - width / 2 : align === "right" || align === "end" ? x - width : x;
       const rect = { x: left, y: y - size * 0.44, w: width, h: size * 0.88 };
       const name = q.image.name;
-      if (!name.startsWith("why:") && size + 0.01 < TYPE.min) problems.push(`small type ${name}: ${text}`);
+      if (size + 0.01 < TYPE.min) problems.push(`small type ${name}: ${text}`);
       const roomTitle = name === "visit:title" && where === "Visit / joined table";
       if (text.endsWith("…") && !nameEllipsis.test(name) && !roomTitle) problems.push(`ellipsis ${name}: ${text}`);
       if (!contains({ x: 0, y: 0, w: q.image.w, h: q.image.h }, rect))

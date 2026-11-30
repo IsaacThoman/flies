@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Dialog, Group } from "@fly/ui";
+import { Card, Dialog, Group, Sprite } from "@fly/ui";
 import { EVERYONE } from "@fly/net";
 import { createFly } from "@fly/fly";
 import type { Quad } from "@fly/ui";
@@ -139,19 +139,26 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     return { kit, layer, shell, settle, start };
   }
 
-  test("Home tiles and Soon keep their quads inside title safe", () => {
-    const { kit, shell, start } = rig();
+  test("Home tiles and Soon keep their quads inside the safe area", () => {
+    const { kit, layer, shell, start } = rig();
     const home = homeRig(shell, kit, null, (notebook) => notebook.watchDay("2026-09-28", today, 1_790_582_400_000));
     home.labelAll(true);
     home.surface.showFocus(true);
     start(home);
+    assert.equal(home.surface.access({ id: "fly", action: "activate" }), true);
+    home.update(0.12);
+    layer.update(0.12);
+    assert.ok(home.growerPane);
+    const previews = layer.quads.filter((q) =>
+      (q instanceof Card || q instanceof Sprite) && q.image.name === "home:fly" && !q.culled && q.wOpacity > 0.05);
+    assert.equal(previews.length, 1, "the growing tile owns the fly preview");
     home.hide();
     const soon = new SoonScreen(shell, kit);
     soon.about("settings-about", "About");
     start(soon);
   });
 
-  test("Settings pages and About keep their quads inside title safe", () => {
+  test("Settings pages and About keep their quads inside the safe area", () => {
     const { kit, shell, start, settle } = rig();
     const settings = new SettingsScreen(shell, kit);
     start(settings);
@@ -169,7 +176,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("About / acknowledgements", (dt) => about.update(dt));
   });
 
-  test("Fly Book tabs keep their quads inside title safe", () => {
+  test("Fly Book tabs keep their quads inside the safe area", () => {
     const { kit, settle } = rig();
     const book = new FlyBook(kit, typing, { close: noop, rename: noop, follow: noop, rest: noop, add: noop, offer: noop });
     const update = (dt: number) => book.update(dt, frame, {
@@ -190,7 +197,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("Fly Book / add confirmation", update, 55, book.accessSurface!.root);
   });
 
-  test("Notebook chapters and entry detail keep their quads inside title safe", () => {
+  test("Notebook chapters and entry detail keep their quads inside the safe area", () => {
     const { kit, settle } = rig();
     const notebook = new Notebook(null, "seed");
     notebook.grant("meal:sugar", 1, "fly", "picnic");
@@ -216,7 +223,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("Notebook / entry", update, 55, screen.accessSurface.root);
   });
 
-  test("Album grid and print keep their quads inside title safe", async () => {
+  test("Album grid and print keep their quads inside the safe area", async () => {
     const { kit, settle } = rig();
     const notebook = new Notebook(null, "seed");
     const journal = await Journal.open(memoryShelf(), "fly", SMALL.budget, notebook);
@@ -236,7 +243,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("Album / print", (dt) => album.update(dt));
   });
 
-  test("Places and its postcard detail keep their quads inside title safe", () => {
+  test("Places and its postcard detail keep their quads inside the safe area", () => {
     const { kit, settle } = rig();
     const notebook = new Notebook(null, "seed");
     notebook.unlock("kitchen");
@@ -251,7 +258,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("Places / postcard", (dt) => screen.update(dt), 55, screen.accessSurface.root);
   });
 
-  test("Lessons and lesson result keep their quads inside title safe", () => {
+  test("Lessons and lesson result keep their quads inside the safe area", () => {
     const { kit, shell, start, settle } = rig();
     let unlocked = false;
     const lessons = new LessonsScreen(shell, kit, {
@@ -307,7 +314,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     audit("joined table");
   });
 
-  test("Photo controls and reticle stay inside title safe", () => {
+  test("Photo controls and reticle stay inside the safe area", () => {
     const { kit, layer, settle } = rig();
     const photo = new PhotoMode(kit, { zoom: noop, back: noop, snap: noop, album: noop, refused: noop, changed: noop });
     photo.layout(frame);
@@ -320,7 +327,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     assert.equal(reticle().culled, true);
   });
 
-  test("Play HUD and tool ring keep their quads inside title safe", () => {
+  test("Play HUD and tool ring keep their quads inside the safe area", () => {
     const { kit, settle } = rig();
     const hud = new PlayHud(kit);
     hud.layout(hudLayout(frame, true), frame.design.width, frame.design.height, frame.safe);
@@ -336,7 +343,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     settle("Play tool ring", (dt) => ring.update(dt), 55, ring.surface.root);
   });
 
-  test("Build palette keeps its quads inside title safe", () => {
+  test("Build palette keeps its quads inside the safe area", () => {
     const { kit, settle } = rig();
     const builder = new Builder(new World(PICNIC), {}, noop);
     builder.enter("picnic", PICNIC);
@@ -344,10 +351,15 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     palette.layout(frame, frame.coarse);
     palette.offer(builder);
     palette.show();
-    settle("Build palette", (dt) => palette.update(dt, frame.coarse, builder, false, false));
+    const update = (dt: number) => palette.update(dt, frame.coarse, builder, false, false);
+    settle("Build palette", update);
+    assert.equal(palette.surface.showingFocus, !frame.coarse);
+    palette.aimLabel({ ...builder.aim, showing: "target", target: 0 }, false);
+    settle("Build palette / world target", update);
+    assert.equal(palette.surface.showingFocus, false);
   });
 
-  test("Why? replay keeps its quads inside title safe", (t) => {
+  test("Why? replay keeps its quads inside the safe area", (t) => {
     const document = Object.getOwnPropertyDescriptor(globalThis, "document");
     Object.defineProperty(globalThis, "document", {
       configurable: true, value: { createElement: () => ({ width: 300, height: 150, getContext: blankCanvas }) },

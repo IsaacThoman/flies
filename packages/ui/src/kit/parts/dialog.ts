@@ -174,9 +174,10 @@ export class Dialog {
     const textY = padding + (this.#icon.visible ? picture + SPACE.md : 0);
     const textRoom = safeHeight - textY - SIZE.pill - SPACE.md - padding;
     const textSize = compact ? TYPE.caption : TYPE.body;
-    const maxRows = Math.max(1, Math.floor(textRoom / (LEADING * textSize)));
+    const lineHeight = Math.max(LEADING, uiPreferences.textScale) * textSize;
+    const maxRows = Math.max(1, Math.floor(textRoom / lineHeight));
     const rows = lines(this.#surface.kit.g, this.#text, textWidth, textSize, maxRows).length;
-    const textHeight = Math.max(1, Math.ceil(rows * LEADING * textSize));
+    const textHeight = Math.max(1, Math.ceil(rows * lineHeight));
     if (this.#textSize !== textSize || this.#textRows !== maxRows) this.#card.invalidate();
     this.#textSize = textSize;
     this.#textRows = maxRows;
