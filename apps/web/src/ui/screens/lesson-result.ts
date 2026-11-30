@@ -139,7 +139,7 @@ export class LessonResultScreen extends KitScreen {
       this.#rows.set(smell.smell, row);
     }
     this.#also = layer.card("lesson:also", 1, 1, (g, w, h) => write(g, WORDS.linked, 0, h / 2, { size: TYPE.min, ink: "soft", width: w }), pane);
-    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.memoryWiring, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
+    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.memoryWiring, w / 2, h / 2, { size: w < 235 ? TYPE.min : TYPE.caption, ink: "soft", align: "center", width: w }), pane);
     this.#also.hittable = this.#note.hittable = false;
     this.#status = layer.card("lesson:status", 1, 1, (g, w, h) =>
       write(g, this.#statusText, w / 2, h / 2, { size: TYPE.label, align: "center", ink: "soft", width: w }), pane);
@@ -306,7 +306,7 @@ export class LessonResultScreen extends KitScreen {
     const row = this.#rows.get(run.smell.smell)!;
     if (this.#shown === "none" && run.before !== undefined) {
       this.#shown = "before";
-      row.set(run.reading("before"), true);
+      row.set(run.reading("before"), false);
     }
     if (this.#shown !== "after" && run.after !== undefined && run.before !== undefined) {
       this.#shown = "after";
