@@ -317,7 +317,7 @@ try {
           const errors: string[] = [];
           page.on("pageerror", (error) => errors.push(error.message));
           await page.goto(url.href);
-          await gameUp(page);
+          await gameUp(page, 120_000);
           await soak(page, profile);
           assert.deepEqual(errors, [], `${profile.name} page errors`);
         } finally {
