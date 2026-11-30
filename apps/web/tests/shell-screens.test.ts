@@ -328,9 +328,9 @@ test("the return only shows the nearest seal if close or plausible, and hides a 
   assert.equal(story().today.length, 3);
   for (const { id } of story().today) notebook.grant(id, at + 1, "fly", "picnic");
   assert.deepEqual(story().today, []);
-  const synced = structuredClone(notebook.state);
-  const id = synced.today!.entries[0];
-  const grant = synced.grants[id]!;
-  synced.grants[id] = [at - 1, grant[1], grant[2]];
+  const state = notebook.state;
+  const id = state.today!.entries[0];
+  const grant = state.grants[id]!;
+  const synced = { ...state, grants: { ...state.grants, [id]: [at - 1, grant[1], grant[2]] as const } };
   assert.deepEqual(returnStory(newRecap(), synced, date, picnicDay).today, []);
 });
