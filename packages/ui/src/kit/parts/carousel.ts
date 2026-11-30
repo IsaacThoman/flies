@@ -68,7 +68,7 @@ export class Carousel extends Widget {
 
   override arrow(direction: Direction, repeat: boolean) {
     if (!this.enabled || (direction !== "left" && direction !== "right")) return super.arrow(direction, repeat);
-    this.#choose(this.#index + (direction === "left" ? -1 : 1));
+    this.choose(this.#index + (direction === "left" ? -1 : 1));
     return true;
   }
 
@@ -82,7 +82,7 @@ export class Carousel extends Widget {
     super.pointUp(hit, p, false);
     if (!use || !this.enabled) return;
     if (hit.index === this.#index) this.select();
-    else this.#choose(hit.index);
+    else this.choose(hit.index);
   }
 
   protected layout(w: number, h: number) {
@@ -121,12 +121,13 @@ export class Carousel extends Widget {
     return slot;
   }
 
-  #choose(index: number) {
+  /** Slides to `index`, as if the player chose it; `quiet` doesn't call onChange (the game chose it). */
+  choose(index: number, quiet = false) {
     if (index < 0 || index >= this.#items.length || index === this.#index) return;
     this.#index = index;
     this.#position(false);
     this.restyle();
-    this.onChange?.(index);
+    if (!quiet) this.onChange?.(index);
   }
 
   #position(snap: boolean) {
