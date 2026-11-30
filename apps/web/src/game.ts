@@ -121,7 +121,6 @@ import { FlyBook, flyBookBounds } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import type { RewardStage } from "./ui/notebook-rewards.ts";
-import type { Picture } from "./journal/capture.ts";
 import { entryIcon, notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
@@ -306,7 +305,7 @@ export class Game implements Shell {
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   readonly #rewardStage: RewardStage;
   /** A sighting's snapshot, for its print. */
-  readonly #pictured = (entryId: string, picture: Picture | null) => this.#notebookRewards.picture(entryId, picture);
+  readonly #rewardPicture = (entryId: string) => this.#notebookRewards.pictureFor(entryId);
   #notebookScreen: NotebookScreen | null = null;
   #placesScreen: PlacesScreen | null = null;
   #photoMode: PhotoMode | null = null;
@@ -3151,7 +3150,7 @@ export class Game implements Shell {
     const notebook = this.notebook;
     const now = Date.now();
     if (!this.#progress.synced) migrateNotebook(notebook, journal.entries, fly, saveStore.legacy, now);
-    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key), this.#pictured);
+    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key), this.#rewardPicture);
     this.#witnesses.set(this.life, witness);
     for (const visit of this.#visits) witness.arrived(visit.place, visit.at, visit.time);
     this.#visits.length = 0;
@@ -3159,7 +3158,7 @@ export class Game implements Shell {
   }
 
   #watchCompanion(life: Life, slot: number, at: number) {
-    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false, [], this.#pictured);
+    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false, [], this.#rewardPicture);
     this.#witnesses.set(life, witness);
     witness.arrived(this.#here, at, this.time, this.#nightFor(life));
   }

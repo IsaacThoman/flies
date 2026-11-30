@@ -33,6 +33,17 @@ type Profile = (typeof profiles)[number];
 const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
+const rewardImages = new Set([
+  "notebook-reward:paper",
+  "notebook-reward:postmark",
+  "notebook-reward:news",
+  "notebook-reward:flap-open",
+  "notebook-reward:envelope-back",
+  "notebook-reward:slip",
+  "notebook-reward:envelope-front",
+  "notebook-reward:flap-closed",
+  "notebook-reward-stamp:stamp:rim",
+]);
 
 const atlasState = (page: Page) => page.evaluate(async () => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -247,13 +258,19 @@ async function soak(page: Page, profile: Profile) {
         } else await selectSlot(id, `screen=play,slot=${id}`);
       }
       const last = await check("Play after the tour");
-      if (round === 1) first = await imageNames(page);
+      const names = await imageNames(page);
+      // Rewards are built on first use, which can happen in any round. Each
+      // part has one card at most, and their sprites use the kit's shared icons.
+      const rewards = names.filter((name) => name.startsWith("notebook-reward"));
+      assert.ok(rewards.every((name) => rewardImages.has(name)) && rewards.length === new Set(rewards).size,
+        `round ${round}: unexpected reward images ${JSON.stringify(rewards)}`);
+      const other = names.filter((name) => !rewardImages.has(name));
+      if (round === 1) first = other;
       completed = round;
       if (round === profile.rounds) {
-        const names = await imageNames(page);
         const remaining = new Map<string, number>();
         for (const name of first) remaining.set(name, (remaining.get(name) ?? 0) + 1);
-        const added = names.filter((name) => {
+        const added = other.filter((name) => {
           const count = remaining.get(name) ?? 0;
           if (count === 0) return true;
           remaining.set(name, count - 1);
@@ -262,11 +279,11 @@ async function soak(page: Page, profile: Profile) {
         // Live activity and journal rewards can introduce icons after round one.
         // Only the single shared copy of a new icon can explain extra growth.
         const newIcons = new Set(added.filter((name) => name.startsWith("icon:") && !remaining.has(name)));
-        const growth = names.length - first.length;
+        const growth = other.length - first.length;
         assert.ok(growth <= newIcons.size + imageGrowthAllowance,
-          `atlasImages grew from ${first.length} to ${names.length} (added ${JSON.stringify(added)})`);
+          `non-reward atlasImages grew from ${first.length} to ${other.length} (added ${JSON.stringify(added)})`);
         const { atlasEvicted, atlasRepacks, atlasBytes } = last.counters;
-        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new icons=${newIcons.size}`);
+        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, other atlasImages=${first.length}/${other.length}, reward images=${rewards.length}, atlasBytes=${atlasBytes}, new icons=${newIcons.size}`);
       }
     }
   } catch (error) {
