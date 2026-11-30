@@ -14,7 +14,8 @@ function loadFlyPortrait(ready: () => void) {
 
 function paintFlyPortrait(g: CanvasRenderingContext2D, w: number, h: number, mirrored: boolean, model?: HTMLImageElement) {
   const size = Math.min(w, h);
-  const edge = -size * 0.065;
+  const art = size * 1.13;
+  const edge = (size - art) / 2;
   g.save();
   g.translate((w - size) / 2, (h - size) / 2);
   g.beginPath();
@@ -30,7 +31,7 @@ function paintFlyPortrait(g: CanvasRenderingContext2D, w: number, h: number, mir
       g.translate(size, 0);
       g.scale(-1, 1);
     }
-    g.drawImage(model, edge, edge, size - 2 * edge, size - 2 * edge);
+    g.drawImage(model, edge, edge, art, art);
   } else {
     g.translate(size * 0.15, size * 0.15);
     drawIcon(g, "home-fly", size * 0.7);

@@ -63,15 +63,18 @@ try {
   });
   const tapRight = () => page.evaluate(async () => {
     const right = (detail: boolean) => window.dispatchEvent(new CustomEvent("book-pad-right", { detail }));
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const before = game.time;
     right(true);
-    await new Promise(requestAnimationFrame);
+    while (game.time === before) await new Promise(requestAnimationFrame);
+    const after = game.time;
     right(false);
-    await new Promise(requestAnimationFrame);
+    while (game.time === after) await new Promise(requestAnimationFrame);
+    return game.flyBook?.page;
   });
-  await tapRight();
-  await waitFor(page, "device=pad");
   // A first arrow from a pointer can reveal focus without turning a page.
-  if ((await readState(page)).flyBookPage === "profile") await tapRight();
+  if (await tapRight() === "profile") await tapRight();
+  await waitFor(page, "device=pad");
   await waitFor(page, "flyBookPage=needs");
   console.log("✓ A standard gamepad can turn the book's pages");
 
@@ -122,7 +125,8 @@ try {
     const { x, z } = life.world.place.start;
     life.setDown(x, z, 0);
     peer.setDown(x + 0.2, z, Math.PI / 2);
-    await new Promise(requestAnimationFrame);
+    const before = game.time;
+    while (game.time === before) await new Promise(requestAnimationFrame);
     const drawn = game.others.companyPosition(0)!;
     return {
       touched: Math.max(life.crowd.touch, peer.crowd.touch),

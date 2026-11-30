@@ -226,7 +226,9 @@ export class OtherFlies {
 
   /** Samples visiting flies once for this frame's contacts and rendering. */
   sample(now: number) {
-    for (const o of this.list) {
+    const list = this.list;
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
       const s = o.state;
       o.present = o.track.sample(now - o.track.delay, s) !== "empty";
       if (!o.present) continue;
@@ -269,7 +271,8 @@ export class OtherFlies {
       this.#standIn(body.position, body.yaw, body.up, true, !near, true);
     }
     const list = this.list;
-    for (const o of list) {
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
       o.near = false;
       if (o.present) o.size = this.#size(o.position, camera, pixels);
     }
