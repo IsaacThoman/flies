@@ -10,7 +10,7 @@ import { HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, pressureLeftAlone, usualP
 import { Pantry, createPicnic } from "@fly/world";
 import { MirroredBrain, unmirrored } from "../src/brain/mirror.ts";
 import { COMPANION_RETRIES, Company } from "../src/company.ts";
-import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, newRecap, note, restore, saveFly, toBase64 } from "../src/fly-record.ts";
+import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, newRecap, note, parseFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
 import { newDeviceKey } from "../src/online/invite.ts";
 import { Life, flyNeeds } from "../src/life.ts";
 import { clockHours } from "../src/scene/light.ts";
@@ -141,6 +141,27 @@ test("only the fly whose antennae meet a detectable plume remembers its source s
   assert.deepEqual(remembered.metSmells(1), []);
   remembered.save(0, fly, "picnic", NOON);
   assert.deepEqual(loadFly(0, NOON, make, store).metSmells, ["banana"]);
+  assert.equal(loadFly(0, NOON, make, store).mealSmells, undefined, "a scent alone is not a meal");
+  fly.onSweetBite?.();
+  remembered.save(0, fly, "picnic", NOON);
+  assert.deepEqual(loadFly(0, NOON, make, store).mealSmells, ["banana"]);
+  assert.equal(fly.onSweetBite, undefined, "only the first observed bite records the air around it");
+});
+
+test("a new companion skips names already kept in another slot", () => {
+  const store = memory();
+  let id = 0;
+  const sameSuggestion = () => ((++id) * 8).toString(16).padStart(32, "0");
+  const remembered = new Remembered(sameSuggestion, store);
+  for (const slot of [0, 1, 2, 3]) remembered.arrive(slot, life(), NOON, SUMMER, "picnic", true);
+  const names = [0, 1, 2, 3].map((slot) => remembered.get(slot)?.name);
+  assert.equal(new Set(names).size, 4);
+  const nameless = { v: FLY_VERSION, id: "12345670", born: NOON, at: NOON };
+  assert.notEqual(parseFly(nameless, NOON, ["Pip"])?.name, "Pip");
+  assert.equal(parseFly({ ...nameless, name: "Pip" }, NOON, ["Pip"])?.name, "Pip");
+
+  remembered.arrive(2, life(), NOON, SUMMER, "picnic", true);
+  assert.equal(remembered.get(2)?.name, names[2]);
 });
 
 test("time away is lived out: hungrier and thirstier (to a point), the crop emptier, the sleep pressure as a fly left to itself would have it", () => {
