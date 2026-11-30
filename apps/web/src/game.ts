@@ -1837,7 +1837,11 @@ export class Game implements Shell {
     for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== current) screen.hide();
     if (current !== "play") {
       const screen = this.screens[current];
-      if (screen instanceof KitScreen) screen.show();
+      if (screen instanceof KitScreen) {
+        screen.show();
+        // As on the legacy screens: focus shows unless a pointer was last in hand.
+        screen.surface.showFocus(!this.devices.pointing);
+      }
       screen.enter();
     }
     this.#frameRoom();
