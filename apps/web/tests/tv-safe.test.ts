@@ -36,7 +36,6 @@ import { BuildPalette } from "../src/ui/shell/build.ts";
 import { Ring } from "../src/ui/shell/ring.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import type { KitScreen } from "../src/ui/shell/screen.ts";
-import { SLOTS } from "../src/ui/shell/slots.ts";
 import { SoonScreen } from "../src/ui/shell/soon.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
 import { Recorder } from "../src/why/recorder.ts";
@@ -268,11 +267,11 @@ test("TV Play HUD and tool ring keep their quads inside title safe", () => {
   hud.showWeather("weather-rain");
   hud.showVisit("picnic", 3);
   hud.hint("key-tab");
-  hud.hold([{ id: "sugar", icon: "food-sugar", label: "Sugar" }], 0, true);
+  hud.hold([{ id: "sugar", icon: "food-sugar", label: "Sugar" }], 0);
   settle("Play HUD", (dt) => hud.update(dt, { colour: "#ffd21f", name: "Clover", activity: "resting", needs: [], companions: [] }), 48);
   const ring = new Ring(kit);
-  ring.layout(frame.design.width, frame.design.height);
-  ring.open(frame.design.width / 2, frame.design.height / 2, 0, SLOTS.map(({ icon }) => icon), frame.safe, true);
+  ring.layout(frame);
+  ring.open(frame.design.width / 2, frame.design.height / 2, 0, false, true);
   settle("Play tool ring", (dt) => ring.update(dt));
 });
 

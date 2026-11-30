@@ -8,6 +8,9 @@ import type { Frame } from "../display.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
+/** Phone layouts need the same thumb reach when rotated. */
+export const phoneLayout = (frame: Frame) => frame.coarse && Math.min(frame.design.width, frame.design.height) < 400;
+
 /** The part of the screen clear of notches, home indicators and rounded corners. */
 export function safeRect(frame: Frame): Rect {
   const { width, height } = frame.design;
@@ -89,7 +92,7 @@ export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const left = a.x + ex;
   const top = a.y + ey;
   const right = a.x + a.w - ex;
-  const bottom = a.y + a.h - ey;
+  const bottom = a.y + a.h - (phoneLayout(frame) ? 8 : ey);
   const badge = { x: left, y: top, w: Math.min(240, a.w - 2 * EDGE - HOME - EDGE), h: BADGE_H };
   const home = { x: right - HOME, y: Math.max(a.y, top - 2), w: HOME, h: HOME };
   // The bubble and one kind either side, a little apart (the carousel shrinks the neighbours to about three quarters).
