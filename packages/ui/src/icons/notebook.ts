@@ -118,6 +118,73 @@ export const chapters = {
 
 // The source shape stays recognizable in ink, even when the entry is unseen.
 export const entries = {
+  "entry-steps": steps,
+  "entry-climb": (g: Ctx) => {
+    poly(g, WOOD, [12, 72, 37, 72, 37, 50, 60, 50, 60, 26, 87, 26, 87, 85, 12, 85]);
+    inset(g, 12, 4, 0.56, (ctx) => arrow(ctx, -Math.PI / 3, AQUA));
+  },
+  "entry-edge": (g: Ctx) => {
+    ledge(g);
+    line(g, BERRY.edge, 6, [49, 65, 87, 49]);
+    inset(g, 12, 0, 0.5, steps);
+  },
+  "entry-takeoff": (g: Ctx) => {
+    inset(g, 0, 4, 0.73, fly);
+    inset(g, 53, 19, 0.47, (ctx) => arrow(ctx, -Math.PI / 2, AQUA));
+    line(g, WOOD.edge, 6, [15, 81, 85, 81]);
+  },
+  "entry-wings": wings,
+  "entry-perch": perch,
+  "entry-ledge": (g: Ctx) => {
+    ledge(g);
+    inset(g, 32, 8, 0.48, fly);
+  },
+  "entry-groom": groom,
+  "entry-wake": eye,
+  "entry-shadow": (g: Ctx) => {
+    g.save();
+    try {
+      g.translate(51, 81);
+      g.scale(1, 0.37);
+      const shade = g.createRadialGradient(0, 0, 2, 0, 0, 43);
+      shade.addColorStop(0, `${INK.fill}e0`);
+      shade.addColorStop(0.5, `${INK.fill}b0`);
+      shade.addColorStop(1, `${INK.fill}00`);
+      g.beginPath();
+      g.arc(0, 0, 43, 0, Math.PI * 2);
+      g.fillStyle = shade;
+      g.fill();
+    } finally {
+      g.restore();
+    }
+    inset(g, 28, 54, 0.48, fly);
+
+    g.beginPath();
+    g.moveTo(7, 16);
+    g.quadraticCurveTo(25, 17, 40, 29);
+    g.quadraticCurveTo(46, 34, 52, 29);
+    g.quadraticCurveTo(59, 18, 64, 23);
+    g.lineTo(72, 28);
+    g.quadraticCurveTo(83, 21, 93, 19);
+    g.quadraticCurveTo(83, 32, 69, 37);
+    g.quadraticCurveTo(64, 51, 49, 49);
+    g.lineTo(36, 54);
+    g.lineTo(38, 45);
+    g.quadraticCurveTo(22, 32, 7, 16);
+    g.closePath();
+    paint(g, INK, 3);
+    gloss(g, 30, 31, 6, 1.8, 0.55);
+  },
+  "entry-bubble": (g: Ctx) => {
+    oval(g, WATER, 50, 50, 35);
+    g.beginPath();
+    g.arc(50, 50, 29, 0.21, 1.92);
+    stroke(g, BERRY.fill, 4.5);
+    g.beginPath();
+    g.arc(50, 50, 25, 3.59, 4.48);
+    stroke(g, WHITE, 6);
+  },
+  "entry-flies": twoFlies,
   "entry-peach": (g: Ctx) => {
     oval(g, GOLDEN, 50, 54, 31, 29, -0.13);
     g.beginPath();
@@ -258,73 +325,6 @@ export const entries = {
     drop(g, WATER, 18, 27, 11);
     drop(g, SKY, 81, 38, 14);
   },
-  "entry-steps": steps,
-  "entry-climb": (g: Ctx) => {
-    poly(g, WOOD, [12, 72, 37, 72, 37, 50, 60, 50, 60, 26, 87, 26, 87, 85, 12, 85]);
-    inset(g, 12, 4, 0.56, (ctx) => arrow(ctx, -Math.PI / 3, AQUA));
-  },
-  "entry-edge": (g: Ctx) => {
-    ledge(g);
-    line(g, BERRY.edge, 6, [49, 65, 87, 49]);
-    inset(g, 12, 0, 0.5, steps);
-  },
-  "entry-takeoff": (g: Ctx) => {
-    inset(g, 0, 4, 0.73, fly);
-    inset(g, 53, 19, 0.47, (ctx) => arrow(ctx, -Math.PI / 2, AQUA));
-    line(g, WOOD.edge, 6, [15, 81, 85, 81]);
-  },
-  "entry-wings": wings,
-  "entry-perch": perch,
-  "entry-ledge": (g: Ctx) => {
-    ledge(g);
-    inset(g, 32, 8, 0.48, fly);
-  },
-  "entry-groom": groom,
-  "entry-wake": eye,
-  "entry-shadow": (g: Ctx) => {
-    g.save();
-    try {
-      g.translate(51, 81);
-      g.scale(1, 0.37);
-      const shade = g.createRadialGradient(0, 0, 2, 0, 0, 43);
-      shade.addColorStop(0, `${INK.fill}e0`);
-      shade.addColorStop(0.5, `${INK.fill}b0`);
-      shade.addColorStop(1, `${INK.fill}00`);
-      g.beginPath();
-      g.arc(0, 0, 43, 0, Math.PI * 2);
-      g.fillStyle = shade;
-      g.fill();
-    } finally {
-      g.restore();
-    }
-    inset(g, 28, 54, 0.48, fly);
-
-    g.beginPath();
-    g.moveTo(7, 16);
-    g.quadraticCurveTo(25, 17, 40, 29);
-    g.quadraticCurveTo(46, 34, 52, 29);
-    g.quadraticCurveTo(59, 18, 64, 23);
-    g.lineTo(72, 28);
-    g.quadraticCurveTo(83, 21, 93, 19);
-    g.quadraticCurveTo(83, 32, 69, 37);
-    g.quadraticCurveTo(64, 51, 49, 49);
-    g.lineTo(36, 54);
-    g.lineTo(38, 45);
-    g.quadraticCurveTo(22, 32, 7, 16);
-    g.closePath();
-    paint(g, INK, 3);
-    gloss(g, 30, 31, 6, 1.8, 0.55);
-  },
-  "entry-bubble": (g: Ctx) => {
-    oval(g, WATER, 50, 50, 35);
-    g.beginPath();
-    g.arc(50, 50, 29, 0.21, 1.92);
-    stroke(g, BERRY.fill, 4.5);
-    g.beginPath();
-    g.arc(50, 50, 25, 3.59, 4.48);
-    stroke(g, WHITE, 6);
-  },
-  "entry-flies": twoFlies,
   "entry-memory": wiring,
   "entry-unseen": (g: Ctx) => {
     g.beginPath();
