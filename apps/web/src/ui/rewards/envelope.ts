@@ -12,14 +12,15 @@ import type { Point } from "./print.ts";
 export const ENVELOPE_W = 156;
 /** With the room above it the slip rises into. */
 export const ENVELOPE_H = 196;
-const BODY_H = 98;
+const BODY_H = 110;
 const BODY_Y = ENVELOPE_H - BODY_H;
-const FLAP_H = 58;
+const FLAP_H = 64;
 const SLIP_W = 128;
-const SLIP_H = 116;
-const SLIP_IN = BODY_Y + 8;
+const SLIP_H = 104;
+/** Inside, the slip is wholly behind the pocket and the closed flap. */
+const SLIP_IN = BODY_Y + 3;
 const SLIP_OUT = 6;
-const ICON = 58;
+const ICON = 50;
 const CAPTION = 19;
 /** Seconds: the drop, the flap opening, the slip rising, the stay, the thing flying to where it's used. */
 const DROP = 0.4;
@@ -97,10 +98,10 @@ export class RewardEnvelope {
       g.beginPath();
       g.roundRect(0, 0, w, h, 6);
       g.fill();
-      paragraph(g, this.#caption, w / 2, ICON + 8 + (h - ICON - 8) / 2, w - 12, { size: CAPTION, lines: 2, leading: 1.12 });
+      paragraph(g, this.#caption, w / 2, ICON + 6 + (h - ICON - 6) / 2, w - 12, { size: CAPTION, lines: 2, leading: 1.08 });
     }, this.#slip);
     this.#slipCard.hittable = false;
-    this.#icon = layer.sprite(kit.icon("sparkle"), this.#slip).place((SLIP_W - ICON) / 2, 8, ICON, ICON);
+    this.#icon = layer.sprite(kit.icon("sparkle"), this.#slip).place((SLIP_W - ICON) / 2, 6, ICON, ICON);
     const front = layer.card("notebook-reward:envelope-front", ENVELOPE_W, BODY_H, (g, w, h) => {
       g.fillStyle = PAPER;
       g.strokeStyle = LINE;
@@ -214,7 +215,7 @@ export class RewardEnvelope {
     item.visible = fly > 0 && !this.#handed;
     if (!item.visible) return;
     const sx = (ENVELOPE_W - ICON) / 2;
-    const sy = this.#slip.dy + 8;
+    const sy = this.#slip.dy + 6;
     item.place(sx, sy, ICON, ICON);
     const e = reduce ? 1 : fly * fly * (3 - 2 * fly);
     item.dx = (this.#toX - (r.x + sx + ICON / 2)) * e;

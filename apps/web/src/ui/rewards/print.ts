@@ -15,6 +15,8 @@ const PHOTO_H = 92;
 const ICON = 60;
 const CAPTION = 19;
 const STAMP = 62;
+/** The print shows the middle of the snapshot, magnified: the camera keeps the fly there, and at print size the whole frame makes it a speck. */
+const CROP = 1.6;
 /** Seconds: out of the fly to the lane, the stamp's press after landing, the stay, the flight into the stack. */
 const GROW = 0.55;
 const STAMP_AFTER = 0.3;
@@ -77,8 +79,7 @@ export class RewardPrint {
       g.fill();
       const image = this.#image;
       if (image) {
-        // Cover the well, keeping the middle of the frame, where the camera keeps the fly.
-        const scale = Math.max(PHOTO_W / image.naturalWidth, PHOTO_H / image.naturalHeight);
+        const scale = CROP * Math.max(PHOTO_W / image.naturalWidth, PHOTO_H / image.naturalHeight);
         const iw = image.naturalWidth * scale;
         const ih = image.naturalHeight * scale;
         g.save();
