@@ -19,14 +19,14 @@ in vec4 iRect;  // the rectangle drawn, in the quad's own units
 in vec4 iUv;    // an image's texture rectangle, or a shape's own rectangle
 in vec4 iColor; // tint × opacity, premultiplied
 in vec4 iClip;  // the clip, screen units
-in vec4 iFx;    // corner radius, a shape's parameter
+in vec4 iFx;    // corner radius, a shape's parameter, its style
 out vec2 vUv;
 out vec2 vLocal;
 out vec2 vWorld;
 flat out vec4 vColor;
 flat out vec4 vClip;
 flat out vec4 vInner;
-flat out vec2 vFx;
+flat out vec4 vFx;
 flat out ivec2 vKind;
 flat out vec2 vGlint;
 
@@ -67,7 +67,7 @@ void main() {
   vColor = iColor;
   vClip = iClip;
   vInner = iUv;
-  vFx = iFx.xy;
+  vFx = iFx;
   vKind = ivec2(int(iT.z + 0.5), int(iT.w + 0.5));
   vGlint = vec2(0.0);
   if (vKind.x == 1) {
@@ -91,7 +91,7 @@ in vec2 vWorld;
 flat in vec4 vColor;
 flat in vec4 vClip;
 flat in vec4 vInner;
-flat in vec2 vFx;
+flat in vec4 vFx;
 flat in ivec2 vKind;
 flat in vec2 vGlint;
 out vec4 outColor;
@@ -134,29 +134,36 @@ vec4 ring(vec2 p, vec2 hb, float r, float aa) {
   vec2 dir = vec2(cos(a) * b.x, sin(a) * b.y);
   float u = 0.5 + 0.5 * dot(p, dir) / max(1e-3, dot(dir, dir));
   c = over(c, pm(film(u), band(d, 3.5, aa)));
-  c = over(c, pm(vec3(1.0), clamp(1.0 - length(p - vGlint) / 9.0, 0.0, 1.0)));
+  c = over(c, pm(vec3(1.0), 0.6 * clamp(1.0 - length(p - vGlint) / 6.0, 0.0, 1.0)));
   return c * vColor.a;
 }
 
+// Frosted white glass, calm so the world stays the colour (style 0), or the
+// primary action's aqua jelly (style 1): a body lighter at the top, a soft
+// gloss over its upper half, a thin rim and a bright inner edge; style 2 is the
+// frosted glass nearly opaque, for a card read over the world.
 vec4 glass(vec2 p, vec2 hb, float r, float aa) {
   vec3 tint = vColor.rgb / max(vColor.a, 1e-4);
+  bool jelly = vFx.z > 0.5 && vFx.z < 1.5;
+  bool solid = vFx.z > 1.5;
   float d = box(p, hb, r);
   float t = clamp((p.y + hb.y) / max(1.0, 2.0 * hb.y), 0.0, 1.0);
   // The shadow: soft, a little below, under the body.
-  float ds = box(p - vec2(0.0, 6.0), hb + vec2(2.0, 1.0), r + 2.0);
-  vec4 c = pm(vec3(0.016, 0.157, 0.353), 0.28 * vFx.y * (1.0 - smoothstep(-6.0, 12.0, ds)));
-  vec3 top = mix(tint, vec3(1.0), 0.8);
-  vec3 bottom = tint * vec3(0.76, 0.9, 0.98);
+  float ds = box(p - vec2(0.0, 4.0), hb, r + 1.0);
+  vec4 c = pm(vec3(0.03, 0.13, 0.26), 0.16 * vFx.y * (1.0 - smoothstep(-4.0, 10.0, ds)));
+  vec3 top = mix(tint, vec3(1.0), jelly ? 0.45 : 0.6);
+  vec3 bottom = jelly ? tint * vec3(0.72, 0.86, 0.94) : tint * vec3(0.93, 0.97, 0.995);
   vec3 body = t < 0.5 ? mix(top, tint, t * 2.0) : mix(tint, bottom, t * 2.0 - 1.0);
   float fill = inside(d, aa);
-  c = over(c, pm(body, 0.9 * fill));
-  // The gloss: a bright band over the top half.
-  float gh = hb.y * 0.46;
-  float dg = box(p - vec2(0.0, -hb.y + 3.0 + gh), vec2(hb.x - 3.0, gh), max(0.0, r - 3.0));
-  float gt = clamp((p.y + hb.y - 3.0) / max(1.0, 2.0 * gh), 0.0, 1.0);
-  c = over(c, pm(vec3(1.0), mix(0.85, 0.05, gt) * inside(dg, aa) * fill));
-  c = over(c, pm(vec3(0.157, 0.51, 0.824), 0.55 * band(d, 2.0, aa)));
-  c = over(c, pm(vec3(1.0), 0.9 * band(box(p, hb - 2.0, max(0.0, r - 2.0)), 1.5, aa)));
+  c = over(c, pm(body, (jelly || solid ? 0.97 : 0.86) * fill));
+  float gh = hb.y * 0.44;
+  float dg = box(p - vec2(0.0, -hb.y + 2.5 + gh), vec2(hb.x - 2.5, gh), max(0.0, r - 2.5));
+  float gt = clamp((p.y + hb.y - 2.5) / max(1.0, 2.0 * gh), 0.0, 1.0);
+  c = over(c, pm(vec3(1.0), mix(jelly ? 0.55 : 0.38, 0.0, gt) * inside(dg, aa) * fill));
+  vec3 rim = jelly ? vec3(0.06, 0.5, 0.66) : vec3(0.22, 0.78, 0.88);
+  c = over(c, pm(rim, (jelly ? 0.7 : 0.5) * band(d, 1.25, aa)));
+  float edge = mix(0.85, 0.25, t);
+  c = over(c, pm(vec3(1.0), edge * band(box(p, hb - 1.5, max(0.0, r - 1.5)), 1.0, aa)));
   return c * vColor.a;
 }
 

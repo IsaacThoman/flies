@@ -243,19 +243,44 @@ Apple TV a quarter of its frame rate at 720p, so motion never draws:
   frosted: nothing reads the world back) and dimming scrims (`Scrim`) are
   drawn by the shader from their shapes' signed distances, so their shimmer
   and motion cost no drawing either.
-- Icons are drawn once at startup onto the atlas (`apps/web/src/ui/icons.ts`)
-  and shown as sprites.
+- Icons (`packages/ui/src/icons/`, one illustrated family: Ring slots, foods,
+  kit pieces, needs, activities, chapters, places, stamps, Home tiles,
+  settings, actions, and the remote's, a pad's and a keyboard's buttons) are
+  drawn onto the atlas the first time each is wanted (`Kit.icon`) and shown
+  as sprites after that.
 - A pointer is mapped back through each card's current transform to the
   target its drawing recorded (`UiLayer.hitAt`), and a card belongs to a
   screen (`Card.owner`) as the legacy hit map does.
 
+### The component kit
+
+Screens are built from the kit (`packages/ui/src/kit/`), on the layer. Its
+tokens (`packages/ui/src/kit/tokens.ts`) are the design's look in numbers: one material (calm
+frosted glass, aqua jelly for the primary action), aqua focus, the type
+scale (nothing under 14 design units), spacing, radii and motion. Text goes
+through `packages/ui/src/kit/type.ts`, which cuts a label that doesn't fit with an ellipsis and
+wraps a sentence to a few lines; the words themselves are all in
+`apps/web/src/ui/strings.ts`. A `Surface` is one screen's widgets: it owns
+their focus, the soap-bubble ring that glides to it, and their pointer
+targets. Focus moves spatially (`packages/ui/src/kit/focus.ts`): an arrow goes to what is
+nearest that way as things are drawn now, preferring the same row or column,
+a group is entered where it was left, and an edge can wrap. It shows only
+after an arrow; a pointer hides it. Each widget (panel, pill button, icon
+bubble, tile, list row, toggle, stepper, slider, tabs, paged grid, tooltip,
+dialog, toast, print drop with sparkles, stamp, gauge, counter chip, book
+spread, carousel) is a few quads: shader glass, a card drawn once, shared
+icon sprites. Hover, focus, presses and comings and goings only move them.
+
 The legacy overlay (today's screens and HUD, drawn whole onto a canvas the
 frame's size, `apps/web/src/ui/overlay.ts`) is the layer's first quad, so
-screens move onto cards one at a time. `?ui=gallery` shows the layer's
-primitives animating over the game, for developers and reviewers
+screens move onto cards one at a time. `?ui=gallery` shows every component
+of the kit over the game (`&sky=night` or `&sky=noon` for the light behind),
+for developers and reviewers
 (`apps/web/src/ui/gallery.ts`; `node scripts/play.ts --query ui=gallery`); its
 soak on a TV is `npm run tvos:soak -- --device <udid> --minutes 2 --url '?alone&ui=gallery'`.
-The layer's per-frame CPU cost has a budget (`apps/web/tests/ui-cards.budget.ts`).
+The layer's per-frame CPU cost has a budget (`apps/web/tests/ui-cards.budget.ts`),
+and so does a screen full of the kit's components animating at once
+(`apps/web/tests/ui-kit.budget.ts`).
 
 The shots are framed for 16:9. On a wider screen the camera keeps their
 height and sees more to the sides; on a narrower one it keeps seven tenths of

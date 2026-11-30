@@ -15,6 +15,7 @@ import { saveStore } from "./save-store.ts";
 import { Page } from "./page.ts";
 import { Quality, Warmth } from "./quality.ts";
 import { loadingLayout } from "./ui/layout.ts";
+import { loadFonts } from "./ui/fonts.ts";
 import { Gallery } from "./ui/gallery.ts";
 import { drawFailure } from "./ui/loading.ts";
 import { drawWordmark } from "./ui/wordmark.ts";
@@ -44,9 +45,11 @@ if (!native) {
 (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = true;
 
 function start() {
+  const query = new URLSearchParams(location.search);
+  const showGallery = query.get("ui") === "gallery";
   let game: Game | null = null;
   try {
-    game = new Game(canvas, remote, createBrains(), display, inputs);
+    game = new Game(canvas, remote, createBrains(), display, showGallery ? { devices } : inputs);
   } catch (error) {
     if (native) throw error;
     cannotDraw(error);
@@ -54,9 +57,16 @@ function start() {
 
   if (game) {
     (globalThis as { __fly?: Game }).__fly = game;
-    // For developers and reviewers only: the UI layer's primitives, over the game.
-    const gallery = new URLSearchParams(location.search).get("ui") === "gallery";
-    if (gallery) game.cards = new Gallery(game.ui, game.icons, display, canvas);
+    // For developers and reviewers only: every component of the kit, over the game.
+    const gallery = showGallery ? new Gallery(game.ui, display, canvas, !!inputs.pointers) : null;
+    if (gallery) {
+      game.cards = gallery;
+      const sky = query.get("sky");
+      if (sky === "night" || sky === "noon") {
+        game.hands.setKind("light", sky);
+        game.stage.setTime(sky);
+      }
+    }
     let page: Page | null = null;
     // A host that says how hot the device is: the game holds to what it can sustain.
     const thermal = (globalThis as { __native?: { thermalState?: NativeThermal } }).__native?.thermalState;
@@ -107,14 +117,29 @@ function start() {
       page?.update();
       const dt = Math.min(Math.max(0, (now - last) / 1000), 0.1);
       last = now;
+      // The gallery takes the remote, the keys and a pointer itself.
+      if (gallery) {
+        inputs.pads?.poll(dt, now, true);
+        gallery.input(remote.presses, inputs.pointers?.gestures);
+        remote.endFrame();
+        inputs.pointers?.endFrame();
+        inputs.keyboard?.endFrame();
+      }
       game.frame(dt, now);
+      if (native && gallery?.modalOpen) (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = false;
     };
     requestAnimationFrame(frame);
   }
 }
 
-if (saveStore.native) void saveStore.open().then(start);
-else start();
+// The interface's type first (ui/fonts.ts); a face arriving late has every card drawn again in it.
+const fonts = loadFonts(() => {
+  const game = (globalThis as { __fly?: Game }).__fly;
+  if (!game) return;
+  for (const image of game.ui.atlas.images) image.dirty = true;
+  game.overlay.dirty = true;
+});
+void Promise.all([fonts, saveStore.native ? saveStore.open() : null]).then(start);
 
 /** No WebGL 2 (or it couldn't start): the failure, drawn in 2D on the same canvas at the screen's shape, and a reload to try again. */
 function cannotDraw(error: unknown) {

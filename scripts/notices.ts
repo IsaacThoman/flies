@@ -93,7 +93,7 @@ export function notices(): Notice[] {
   const fdlibm = read("packages/brain-native/src/fdlibm.cpp");
   result.push({ heading: "fdlibm / V8", body: fdlibm.slice(fdlibm.indexOf("// The following is adapted"), fdlibm.indexOf("\n#include")).replace(/^\/\/ ?/gm, "").trim() });
   const sources: Record<string, string> = JSON.parse(read("docs/licenses/sources.json"));
-  for (const [file, url] of Object.entries(sources)) result.push({ heading: file === "cc-by-4.0.txt" ? "CC BY 4.0 — legal terms" : file === "v8.txt" ? "V8 — BSD licence" : `WebAssembly runtime: ${file.replace(/\.txt$/, "")}`, body: `Source: ${url}\n\n${read(`docs/licenses/${file}`)}` });
+  for (const [file, url] of Object.entries(sources)) result.push({ heading: file === "cc-by-4.0.txt" ? "CC BY 4.0 — legal terms" : file === "v8.txt" ? "V8 — BSD licence" : file === "nunito.txt" ? "Nunito — SIL Open Font License 1.1" : `WebAssembly runtime: ${file.replace(/\.txt$/, "")}`, body: `Source: ${url}\n\n${read(`docs/licenses/${file}`)}` });
   return result;
 }
 

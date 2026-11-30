@@ -12,7 +12,7 @@
 import type { Hit } from "../hits.ts";
 import { Atlas, AtlasImage } from "./atlas.ts";
 import type { MakeCanvas, Paint } from "./atlas.ts";
-import { Card, Picture, Quad, QuadKind, Sprite } from "./quad.ts";
+import { Card, Picture, Quad, QuadKind, Sprite, Target } from "./quad.ts";
 
 /** Floats a quad takes in the instance block, 7 vec4s. The order is the shader's (cards/shader.ts). */
 export const QUAD_FLOATS = 28;
@@ -21,7 +21,7 @@ const UNSEEN = 0.002;
 
 /** What a pointer found on a card: the target as drawn (card units), and where it is on the screen now. */
 export type CardHit = {
-  card: Card;
+  card: Card | Target;
   /** The target as recorded, in the card's own units. */
   hit: Hit;
   /** The same target as the screen sees it this frame: its bounding box, design units. */
@@ -57,7 +57,7 @@ export class UiLayer {
     this.legacy.originX = this.legacy.originY = 0;
     this.quads.push(this.legacy);
     const blank: Hit = { kind: "", index: 0, value: 0, x: 0, y: 0, w: 0, h: 0 };
-    this.#found = { card: null as unknown as Card, hit: blank, screen: { ...blank }, x: 0, y: 0 };
+    this.#found = { card: null as unknown as Card | Target, hit: blank, screen: { ...blank }, x: 0, y: 0 };
   }
 
   /** Targets are recorded only where something points: off on the Apple TV. */
@@ -114,11 +114,23 @@ export class UiLayer {
     return this.add(new Sprite(image), parent);
   }
 
-  /** Draws `quad` over everything so far, in `parent`'s space if given. */
+  /**
+   * Draws `quad` over everything so far, or, given a `parent`, in its space
+   * over everything else inside it but under whatever was added after the
+   * parent: a screen's later parts stay under the focus ring it added last.
+   */
   add<Q extends Quad>(quad: Q, parent: Quad | null = null): Q {
-    if (parent && !this.quads.includes(parent)) throw new Error("A quad's parent must be in the layer first");
+    const quads = this.quads;
     quad.parent = parent;
-    this.quads.push(quad);
+    if (!parent) {
+      quads.push(quad);
+      return quad;
+    }
+    const at = quads.indexOf(parent);
+    if (at < 0) throw new Error("A quad's parent must be in the layer first");
+    let end = at + 1;
+    while (end < quads.length && this.#within(quads[end], parent)) end++;
+    quads.splice(end, 0, quad);
     return quad;
   }
 
@@ -268,7 +280,7 @@ export class UiLayer {
       f[o + 23] = q.cy1;
       f[o + 24] = q.radius;
       f[o + 25] = q.param;
-      f[o + 26] = 0;
+      f[o + 26] = q.style;
       f[o + 27] = 0;
       o += QUAD_FLOATS;
       count++;
@@ -286,14 +298,14 @@ export class UiLayer {
    */
   hitAt(x: number, y: number, slop = 0, owner?: string): CardHit | null {
     let best: Hit | null = null;
-    let bestCard: Card | null = null;
+    let bestCard: Card | Target | null = null;
     let bestD = slop;
     let bx = 0;
     let by = 0;
     const quads = this.quads;
     for (let i = quads.length - 1; i >= 0; i--) {
       const q = quads[i];
-      if (q.culled || !(q instanceof Card) || !q.hittable || q.wOpacity < 0.05 || (owner !== undefined && q.owner !== owner)) continue;
+      if (q.culled || !(q instanceof Card || q instanceof Target) || !q.hittable || q.wOpacity < 0.05 || (owner !== undefined && q.owner !== owner)) continue;
       if (x < q.cx0 - slop || x > q.cx1 + slop || y < q.cy0 - slop || y > q.cy1 + slop) continue;
       const det = q.wa * q.wd - q.wb * q.wc;
       if (Math.abs(det) < 1e-9) continue;

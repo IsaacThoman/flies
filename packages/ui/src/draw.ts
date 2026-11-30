@@ -6,7 +6,7 @@
 type Ctx = CanvasRenderingContext2D;
 
 /** Friendly rounded type, with fallbacks. */
-export const FONT = '"Arial Rounded MT Bold", "Nunito", "Varela Round", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
+export const FONT = '"Nunito", "Arial Rounded MT Bold", "Varela Round", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
 export const INK = "#0d3b66";
 export const INK_SOFT = "rgba(13, 59, 102, 0.72)";
 export const TAU = Math.PI * 2;

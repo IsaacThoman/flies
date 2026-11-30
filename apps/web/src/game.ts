@@ -109,8 +109,6 @@ import type { HudLayout, LoadingLayout } from "./ui/layout.ts";
 import { LOADING_HITS, arrival, drawLoading } from "./ui/loading.ts";
 import { Overlay } from "./ui/overlay.ts";
 import { UiRenderer, pageCanvas } from "./ui/cards.ts";
-import { drawIcons } from "./ui/icons.ts";
-import type { Icons } from "./ui/icons.ts";
 import { Settle } from "./ui/settle.ts";
 import { AboutScreen } from "./ui/screens/about.ts";
 import { JournalScreen } from "./ui/screens/journal.ts";
@@ -217,8 +215,6 @@ export class Game implements Shell {
   /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
   readonly ui = new UiLayer(pageCanvas);
   readonly #uiRenderer = new UiRenderer(this.ui, this.overlay.texture);
-  /** Every vector icon, drawn once onto the cards' atlas, for sprites. */
-  readonly icons: Icons = drawIcons(this.ui);
   readonly #composite = uiComposite() ?? null;
   /** Something that builds its own cards and moves them each frame, before the layer's update (the dev gallery). */
   cards: { update(dt: number, time: number): void } | null = null;
