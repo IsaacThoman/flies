@@ -89,6 +89,7 @@ try {
     await waitFor(page, "view=inside");
   }
   assert.match(`${why.whySenses} ${why.whyRegions}`, /loom|lamina|medulla|lobula|visual-projection|optic/, "what its eyes took in rose before it");
+  assert.equal(why.whyDetails, "false", "the replay opens on the visual summary");
   assert.equal(why.nerves, "hidden", "the corner pictures make way");
   // Where it plays: from before the take-off, forward.
   const first = await at();
@@ -145,6 +146,10 @@ try {
   await waitFor(page, "device=mouse");
   await page.mouse.click(tapX, tapY);
   await waitWithin(page, "whyAt>0", 1);
+  await page.keyboard.press("Enter");
+  await waitFor(page, "whyDetails=true");
+  await page.keyboard.press("Enter");
+  await waitFor(page, "whyDetails=false");
 
   const lived = await fly();
   await waitForGameTime(page, 0.5);

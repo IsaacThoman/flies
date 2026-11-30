@@ -156,7 +156,7 @@ try {
   assert.equal(awake.neurons, "166700");
   assert.equal(awake.atRoot, "false");
   assert.equal(awake.ringOpen, "false");
-  await waitFor(page, "eyesInset=top-right");
+  await waitFor(page, "eyesInset=hidden,nerves=hidden,statsPanel=hidden");
 
   step("Back opens Home, and Settings groups are reachable by the remote");
   await homeTile(page, "settings", "settings");
@@ -286,7 +286,12 @@ try {
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: { settings: { wallpaperAfter: number } } }).__fly.settings.wallpaperAfter = 2;
   });
-  await waitFor(page, "wallpaper=true");
+  await waitFor(page, "wallpaper=true,eyesInset=hidden,nerves=hidden,statsPanel=hidden");
+  await page.evaluate(() => {
+    const { settings } = (globalThis as unknown as { __fly: Game }).__fly;
+    settings.eyesInset = "always";
+    settings.nerves = "wallpaper";
+  });
   const corner = await waitFor(page, "wallpaper=true,eyesInset~^(top|bottom)-(left|right)$,nerves~^(top|bottom)-(left|right)$");
   assert.equal(corner.nerves, corner.eyesInset, "its nervous system shares the corner with what it sees");
   assert.equal(corner.xray, "0.00", "no X-ray unless asked for");
@@ -305,7 +310,7 @@ try {
   assert.equal(back.tool, "swoop", "the press that woke it did nothing else");
   assert.equal(back.screen, "play");
 
-  step("what it sees: while playing by default, but never over the full picture or a menu; on Wallpaper it hides while playing");
+  step("what it sees: opt-in in Play, but never over the full picture or a menu; on Wallpaper it hides while playing");
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter = 0;
   });

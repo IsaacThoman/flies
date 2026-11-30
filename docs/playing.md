@@ -229,7 +229,7 @@ clockwise from the top. Number keys **1–8** take these slots in order.
 | Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
-| Camera | Photo mode, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
+| Camera | Photo mode, From above, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
 | Build | | Arrange pieces and blueprints at home. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
@@ -249,10 +249,10 @@ without changing what's in hand.
 | Remote | Pad | Keyboard | Does |
 | --- | --- | --- | --- |
 | Swipe | Left stick | | Move the hand. Turn the camera with Camera in hand. In Why?, move through the replay. |
-| Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. Fly's eyes, Inside it and Why? have no Select action. |
+| Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. In Why?, switch between the summary and details. |
 | Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
 | Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. |
-| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. |
+| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide, Whole place and From above. |
 | Back | B | Escape | Open Home. |
 | | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
 | | | R or Home | Return to Follow's distance and height. |
@@ -311,9 +311,12 @@ a notebook entry, choose **Add to notebook**. **New** marks an entry that
 has no photo yet. Use Right to reach the offer and print, or tap either.
 Opening the print takes you to that picture in the Album.
 
-Back returns to Play with Camera in the carousel. Use Left or Right or tap
-a neighbour to look through the fly's eyes, see its nervous system inside
-its glass body, or replay its last seconds in [Why?](#why).
+Back returns to Play with Camera in the carousel. In the Ring, focus Camera
+to see its views. Press Up to enter them, then use Left or Right and Select.
+Tap Camera to bring up the choices on touch. From above looks down on the
+fly. Fly's eyes opens a larger view beside the fly, or above it on narrow
+screens. Inside it shows the nervous system through the glass body.
+[Why?](#why) replays its last seconds.
 
 A launch starts with Food and sugar. The last framing is kept. A chosen
 time of day or weather is kept for six hours, then it returns to Now so
@@ -329,11 +332,13 @@ fly's last six seconds all the time, 30 times a second: each region's firing
 rate as the nervous-system display gets it, the rate of each group of neurons
 a command is read from, the commands, every sense as its body sent it, and
 what the body did with them. Choosing Why? takes a copy of that and plays it
-back at a quarter of the speed, over and over, in a large glass card centered on small screens and
-on TV, and docked to the side where there is room: its nervous system from above, glowing as it did (the
-same drawing and glow as the corner panel, [rendering.md](rendering.md#its-nervous-system)),
-the In and out bars (as Stats content → In and out has them) as they were, and under
-them a timeline with a line where the body acted.
+back at a quarter of the speed, over and over. The first view shows a few
+icons for the senses that rose, the nervous system glowing as it did, and the
+recorded action. The timeline marks when the body acted. Select or tap
+**More** for the In and Out bars and the firing rates of the highlighted
+neurons. The nervous-system view uses the same drawing and glow as the
+[corner panel](rendering.md#its-nervous-system). The model's song command
+is absent from the table because play offers no way to elicit it.
 
 What it plays is the most striking thing the body began in those seconds: a
 take-off, then feeding, backing up, grooming, singing, a turn either way, and
@@ -468,7 +473,7 @@ while, not to find a better side. Where you leave it, it stays.
 The camera follows your orbit through scenery. A prop or wall can block the
 view of the fly as you turn or zoom past it.
 
-Down steps through four framings on the same orbit. Follow is nominally
+Down steps through five framings on the same orbit. Follow is nominally
 11 mm out, low over the table. In a historical TV-sized reference the fly
 was about 170 pixels long in Follow, about twice that in Close and a third
 in Wide. Framing depends on the screen's shape. Whole place goes out to the
@@ -485,10 +490,11 @@ widens. Play eases from the current shot into your orbit.
 
 ## Screensaver and displays
 
-After 30 seconds without input in Play or Home, the controls fade and the
-screensaver takes over. Change the wait with Settings → Screensaver →
-Starts after, from 15 seconds to five minutes, or choose Never. Deliberate
-mouse movement wakes the screensaver.
+After a period without input in Play or Home, Watch takes over. Change the wait with Settings → Screensaver →
+Starts after. It defaults to two minutes, with choices from 15 seconds to
+five minutes and Never. Automatic Watch waits while the followed fly is
+eating, while a lesson is running, and for a few seconds after a reward print.
+Deliberate mouse movement wakes the screensaver.
 In solo play, the screensaver stays in the current place by default. With
 Settings → Screensaver → Places tour set to Each in turn, it carries the fly
 to the next place after 20 minutes watched in one. Waking the screensaver
@@ -506,20 +512,17 @@ event is consumed, though held inputs can act on subsequent frames.
 See [eye-picture details](simulation.md#the-eyes) and
 [neural display details](rendering.md#its-nervous-system).
 
-A small picture of what the fly's eyes see sits in a corner of the screensaver
-(Settings → Display → Fly's eyes, off, in the screensaver, or always, the default, which keeps it in
-the top right while you play too), and under it a picture of its nervous
-system at work (Nervous system, the same choices). Each time the screensaver
-moves on to a new shot, and at least once a minute, they fade out and come
-back together in the next corner, reducing how long bright edges stay in one
-place; this is not a guarantee against OLED burn-in. The corners aren't chosen: a picture pinned
-to one would sit there for hours in a screensaver, its glass edge and its
-words the sharpest, brightest things on screen, which is how an OLED screen
-is marked, so the overlays move periodically. Corner size (small,
-medium, the default, or large) and Corner opacity (solid, the default, soft or
-faint, which also dims them for the screen) set how much of the screensaver
-they take. Reward prints use an open lane along the edge, clear of the
-corner pictures, the fly badge and the fly.
+Watch shows the living scene without HUD or corner pictures by default.
+A brief wake glyph can appear the first time. To show a corner picture,
+choose Settings → Display → Fly's eyes, Nervous system, or Stats. Choose
+Screensaver to show one only in Watch, or Always to show it in both Play
+and Watch. Build and the full camera views keep the corners clear.
+
+On a new shot and at least once a minute, Watch fades any active corner
+pictures and brings them back in another corner. The movement reduces
+how long bright glass edges and lettering stay in one place on an OLED
+screen. Burn-in remains possible. Corner size and Corner opacity adjust
+how much space and brightness the pictures use.
 
 ## Stats
 

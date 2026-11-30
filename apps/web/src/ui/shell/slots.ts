@@ -38,7 +38,7 @@ export const SLOTS: readonly Slot[] = [
 ];
 
 /** The framings Down steps through, nearest first. */
-export const FRAMINGS = ["close", "follow", "wide", "table"] as const;
+export const FRAMINGS = ["close", "follow", "wide", "table", "above"] as const;
 
 /** Every kind some unlock gives: until it is unlocked, it isn't in the Ring. */
 const GATED: ReadonlySet<string> = new Set(UNLOCKS.flatMap((u) => u.ids));
@@ -71,6 +71,7 @@ const ICONS: Readonly<Record<string, IconId>> = {
   "view:follow": "frame-follow",
   "view:wide": "frame-wide",
   "view:table": "frame-whole",
+  "view:above": "frame-whole",
 };
 
 const WEATHER_ICONS: Readonly<Record<string, IconId>> = {
