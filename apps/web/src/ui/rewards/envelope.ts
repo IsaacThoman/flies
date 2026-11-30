@@ -98,7 +98,7 @@ export class RewardEnvelope {
       g.beginPath();
       g.roundRect(0, 0, w, h, 6);
       g.fill();
-      paragraph(g, this.#caption, w / 2, ICON + 6 + (h - ICON - 6) / 2, w - 12, { size: CAPTION, lines: 2, leading: 1.08 });
+      paragraph(g, this.#caption, w / 2, ICON + 6 + (h - ICON - 6) / 2, w - 12, { size: CAPTION, lines: 2, leading: 1.08, align: "center" });
     }, this.#slip);
     this.#slipCard.hittable = false;
     this.#icon = layer.sprite(kit.icon("sparkle"), this.#slip).place((SLIP_W - ICON) / 2, 6, ICON, ICON);

@@ -87,7 +87,7 @@ export class RewardPrint {
         g.drawImage(image, INSET + (PHOTO_W - iw) / 2, INSET + (PHOTO_H - ih) / 2, iw, ih);
         g.restore();
       }
-      paragraph(g, this.#caption, w / 2, (INSET + PHOTO_H + h) / 2, w - 2 * INSET, { size: CAPTION, lines: 2, leading: 1.12 });
+      paragraph(g, this.#caption, w / 2, (INSET + PHOTO_H + h) / 2, w - 2 * INSET, { size: CAPTION, lines: 2, leading: 1.12, align: "center" });
     }, this.root);
     this.#paper.hittable = false;
     this.#icon = layer.sprite(kit.icon("sparkle"), this.root).place((PRINT_W - ICON) / 2, INSET + (PHOTO_H - ICON) / 2, ICON, ICON);
