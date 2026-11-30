@@ -69,6 +69,7 @@ export class PhotoMode {
   #controlsKey = -1;
   #controlsX = 0;
   #controlsY = 0;
+  #compactControls = false;
   #hint: ReturnType<typeof framingHint> = "hidden";
   #warmth = 0;
 
@@ -207,15 +208,24 @@ export class PhotoMode {
     const portrait = safe.w < safe.h * 0.9;
     const shutter = frame.coarse ? 54 : 56;
     const showOffer = this.#offerButton.root.visible;
-    const offerW = Math.min(right - left - 24, Button.widthFor(this.surface.kit, { label: this.#offerButton.label, labelSize: TYPE.label, icon: this.#offerButton.icon }));
+    const offerMax = Math.max(1, right - left - 24);
+    const offer = this.#offer;
+    if (offer) {
+      const full = WORDS.add(offer.entry.name);
+      const short = Button.widthFor(this.surface.kit, { label: full, labelSize: TYPE.label }) > offerMax;
+      this.#offerButton.label = short ? WORDS.addShort(offer.entry.name) : full;
+      this.#offerButton.icon = short ? "home-notebook" : undefined;
+    }
+    const offerW = Math.min(offerMax, Button.widthFor(this.surface.kit, { label: this.#offerButton.label, labelSize: TYPE.label, icon: this.#offerButton.icon }));
     const offerX = right - offerW - 12;
     const stack = !portrait && showOffer && offerX < mid + shutter / 2 + 12;
     const controlsY = bottom - shutter - (frame.coarse ? 10 : 24) - (portrait && showOffer ? 48 : 0);
     const shutterX = mid - (portrait ? 13 : 0);
     this.#back.place(left + 12, controlsY + (shutter - 44) / 2, 44, 44);
     this.#shutter.place(shutterX - shutter / 2, controlsY, shutter, shutter);
-    this.#controlsX = shutterX;
-    this.#controlsY = portrait && showOffer ? controlsY - 33 : bottom - 20;
+    this.#compactControls = portrait && showOffer;
+    this.#controlsX = shutterX - (this.#compactControls ? 20 : 0);
+    this.#controlsY = this.#compactControls ? controlsY - 33 : bottom - 20;
     this.#placeControls();
 
     this.#track.place(mid - 45, top + 16, 90, 4);
@@ -277,13 +287,13 @@ export class PhotoMode {
   update(dt: number, zoom: number, x: number, y: number, glyphs: GlyphSet | null) {
     this.#checkPrint();
     this.#buttonReady();
-    const key = (this.#print.entry ? 1 : 0) + (this.#offer ? 2 : 0) + (this.#focus === "offer" ? 4 : this.#focus === "print" ? 8 : 0);
+    const key = (this.#print.entry ? 1 : 0) + (this.#offer ? 2 : 0) + (this.#focus === "offer" ? 4 : this.#focus === "print" ? 8 : 0) + (this.#compactControls ? 16 : 0);
     if (this.#glyphs !== glyphs || this.#controlsKey !== key) {
       this.#glyphs = glyphs;
       this.#controlsKey = key;
       const action = this.#focus === "shutter" ? WORDS.take : this.#focus === "offer" ? WORDS.attach : WORDS.album;
       const next = this.#focus === "shutter" && this.#offer ? WORDS.toOffer : this.#focus !== "print" && this.#print.entry ? WORDS.toPrint : "";
-      this.#controls.text = action + next;
+      this.#controls.text = this.#compactControls ? action : action + next;
       this.#controls.show(!!glyphs);
       this.#selectIcon.visible = this.#zoomOut.visible = this.#zoomIn.visible = !!glyphs;
       if (glyphs) this.#selectIcon.image = this.surface.kit.icon(SELECT_ICON[glyphs]);
@@ -316,7 +326,7 @@ export class PhotoMode {
       { id: "photo-near", kind: "action", name: WORDS.near },
       { id: "photo-far", kind: "action", name: WORDS.far },
     ];
-    if (this.#offer) items.push({ id: this.#offerButton.id, kind: "action", name: this.#offerButton.label, disabled: this.#attaching });
+    if (this.#offer) items.push({ id: this.#offerButton.id, kind: "action", name: WORDS.add(this.#offer.entry.name), disabled: this.#attaching });
     if (this.#print.entry) items.push({ id: this.#print.id, kind: "action", name: WORDS.openPrint });
     return items;
   }

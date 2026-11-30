@@ -25,6 +25,7 @@ export const STRINGS = {
     fresh: "New",
     added: "Added to notebook",
     add: (name: string) => `Add to notebook: ${name}`,
+    addShort: (name: string) => `Add ${name}`,
     take: "Shutter",
     attach: "Add",
     album: "Album",
