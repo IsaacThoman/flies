@@ -7,13 +7,10 @@
 // CPU time, and its memory is slower against its arithmetic than an M5 Pro's.
 // So a fixed reference load runs on the same thread between the laps of the
 // measured work, and the work's time is scaled by what the reference takes here
-// against what it takes on an M5 Pro. The reference reads and writes a 4 MB table
-// at random, past the first-level cache, as the brain's sweep over its neurons
-// and synapses does: with it, the brain's work reads 1.0 to 1.4 times its M5 Pro
-// cost on the CI runner and the fly's update, arithmetic in cache, up to 1.6 (a
-// reference of arithmetic alone left the brain at 1.2 to 1.5). Each budget sits
-// 1.5 to 1.8 times above what the work costs on an M5 Pro, so it holds on the CI
-// runner, and doubling the work fails it on either.
+// against what it takes on an M5 Pro. The default reference reads and writes in
+// a 4 MiB array, but its floating-point generator only visits about 360 KiB of
+// cache lines on Apple silicon. It calibrates the lighter workloads. A larger
+// working set can supply a different reference and its own M5 Pro baseline.
 //
 // Cache and memory contention can affect the work and the reference differently.
 // Budgets run alone after the other tests and accept measurements only when the
@@ -94,11 +91,14 @@ export const REFERENCE_MS = 4.0;
 /** Warmed past the JIT's tiers, so each lap's reference is the optimised code. */
 for (let i = 0; i < 40; i++) reference();
 
-const timeReference = () => {
+const timeReference = (load = reference) => {
   const start = threadMs();
-  reference();
+  load();
   return threadMs() - start;
 };
+
+export type CpuReference = { readonly load: () => void; readonly m5ProMs: number };
+const defaultReference: CpuReference = { load: reference, m5ProMs: REFERENCE_MS };
 
 /**
  * Measures work done between laps on this thread's CPU, with the reference run
@@ -107,20 +107,27 @@ const timeReference = () => {
  */
 export class CpuMeter {
   #work = 0;
-  #referenceSamples = [timeReference()];
-  #since = threadMs();
+  #reference: CpuReference;
+  #referenceSamples: number[];
+  #since: number;
+
+  constructor(reference = defaultReference) {
+    this.#reference = reference;
+    this.#referenceSamples = [timeReference(reference.load)];
+    this.#since = threadMs();
+  }
 
   /** Ends a lap of the work here. */
   lap() {
     this.#work += threadMs() - this.#since;
-    const sample = timeReference();
+    const sample = timeReference(this.#reference.load);
     this.#referenceSamples.push(sample);
     this.#since = threadMs();
   }
 
   /** The work's CPU milliseconds so far, as an M5 Pro would spend them. */
   get ms() {
-    return scaleCpuMs(this.#work, this.#referenceSamples);
+    return scaleCpuMs(this.#work, this.#referenceSamples, this.#reference.m5ProMs);
   }
 
   /** The reference CPU times beside this work, for detecting contention. */
@@ -140,7 +147,7 @@ export const median = (samples: number[]) => {
 };
 
 /** The same robust reference statistic used to judge the measurement conditions. */
-export const scaleCpuMs = (rawMs: number, references: readonly number[]) => rawMs * REFERENCE_MS / median([...references]);
+export const scaleCpuMs = (rawMs: number, references: readonly number[], m5ProMs = REFERENCE_MS) => rawMs * m5ProMs / median([...references]);
 
 /** The busiest that other processes may keep the machine, in cores on average over an attempt. */
 export const OTHERS_LIMIT = 1;
@@ -178,20 +185,18 @@ export const CONTENDED = "machine too busy to measure";
 type Measurement<T> = {
   value: T;
   references: readonly number[];
+  /** Different loads can scale differently on the same machine, so judge each on its own. */
+  extraReferences?: readonly { references: readonly number[]; m5ProMs: number }[];
   /** One series per cost metric; deterministic repetitions of the same work. */
   samples?: readonly (readonly number[])[];
 };
 type BudgetContext = { skip(message: string): void; diagnostic(message: string): void };
 type Conditions = { ci?: boolean; pause?: (ms: number) => Promise<unknown>; others?: typeof watchOthers };
 
-function contention<T>({ references, samples = [] }: Measurement<T>, ci: boolean, others: number): string | null {
-  for (const series of [references, ...samples]) {
-    if (!series.length || series.some((sample) => !Number.isFinite(sample) || sample <= 0)) throw Error("Invalid CPU measurement: samples must be finite and positive");
-  }
-  if (others > OTHERS_LIMIT) return `other processes kept ${others.toFixed(1)} cores busy; at most ${OTHERS_LIMIT} may`;
+function referenceContention(references: readonly number[], m5ProMs: number, ci: boolean): string | null {
   const sorted = references.toSorted((a, b) => a - b);
   const middle = median(sorted);
-  const limit = REFERENCE_MS * (ci ? 4 : 1.2);
+  const limit = m5ProMs * (ci ? 4 : 1.2);
   if (middle > limit) return `reference median ${middle.toFixed(2)} ms exceeds ${limit} ms`;
   const low = sorted[Math.floor((sorted.length - 1) * 0.1)];
   const high = sorted[Math.ceil((sorted.length - 1) * 0.9)];
@@ -199,6 +204,20 @@ function contention<T>({ references, samples = [] }: Measurement<T>, ci: boolean
   const outliers = sorted.filter((sample) => sample > 2 * sorted[0]).length;
   const allowed = Math.floor(sorted.length / 20);
   if (outliers > allowed) return `${outliers} of ${sorted.length} references exceed 2x the fastest (reference max/min ${(sorted.at(-1)! / sorted[0]).toFixed(2)}; at most ${allowed} may)`;
+  return null;
+}
+
+function contention<T>({ references, extraReferences = [], samples = [] }: Measurement<T>, ci: boolean, others: number): string | null {
+  const calibrations = [{ references, m5ProMs: REFERENCE_MS }, ...extraReferences];
+  if (calibrations.some(({ m5ProMs }) => !Number.isFinite(m5ProMs) || m5ProMs <= 0)) throw Error("Invalid CPU measurement: M5 Pro baselines must be finite and positive");
+  for (const series of [...calibrations.map((calibration) => calibration.references), ...samples]) {
+    if (!series.length || series.some((sample) => !Number.isFinite(sample) || sample <= 0)) throw Error("Invalid CPU measurement: samples must be finite and positive");
+  }
+  if (others > OTHERS_LIMIT) return `other processes kept ${others.toFixed(1)} cores busy; at most ${OTHERS_LIMIT} may`;
+  for (const [i, calibration] of calibrations.entries()) {
+    const reason = referenceContention(calibration.references, calibration.m5ProMs, ci);
+    if (reason) return extraReferences.length ? `${reason} (reference series ${i + 1} of ${calibrations.length})` : reason;
+  }
   for (const [i, series] of samples.entries()) {
     const spread = Math.max(...series) / Math.min(...series);
     if (spread > 1.35) return `work sample max/min ${spread.toFixed(2)} exceeds 1.35 (series ${i + 1} of ${samples.length})`;
@@ -233,6 +252,6 @@ export async function measureBudget<T>(t: BudgetContext, measure: () => Measurem
 }
 
 if (import.meta.main) {
-  const samples = Array.from({ length: 200 }, timeReference);
+  const samples = Array.from({ length: 200 }, () => timeReference());
   console.log(`reference: ${median(samples).toFixed(2)} CPU ms here (median of 200; REFERENCE_MS is ${REFERENCE_MS})`);
 }
