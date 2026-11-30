@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { canvasPoint, readState, targetOf, waitFor } from "../../../scripts/play.ts";
+import { canvasPoint, readState, targetOf, waitFor, waitWithin } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { TOOLS } from "../src/tools/hands.ts";
@@ -12,7 +12,7 @@ type Tap = (point: Pt) => Promise<void>;
 const homeOrder: readonly HomeTileId[] = ["fly", "notebook", "album", "places", "lessons", "visit", "watch", "settings"];
 
 export async function focusHome(page: Page, id: HomeTileId | "play") {
-  const wait = (spec: string) => waitFor(page, `screen=home,${spec}`, 8_000);
+  const wait = (spec: string) => waitWithin(page, `screen=home,${spec}`, 8);
   let { focus } = await wait("ring=true");
   const wanted = homeOrder.indexOf(id as HomeTileId);
   for (let step = 0; step < homeOrder.length && focus !== id; step++) {
