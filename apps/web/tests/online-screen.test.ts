@@ -73,6 +73,7 @@ function world(canShare = true) {
     brain: { status: "running" } as unknown as Shell["brain"],
     meter: {} as Shell["meter"],
     life: {} as Shell["life"],
+    smellMemory: () => null,
     weatherOutside: false,
     weatherAttribution: () => null,
     shape: TV_FRAME,

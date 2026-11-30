@@ -4,6 +4,7 @@
 // same seed with the mushroom body's learning on and off.
 //
 //   node scripts/smell-learning.ts --part select --out <dir> [--seeds 1-12]
+//   node scripts/smell-learning.ts --part map
 //   node scripts/smell-learning.ts --part train --out <dir> [--seeds 1-12] [--shard 1/4]
 //   node scripts/smell-learning.ts --part long --out <dir> [--seeds 1-3] [--hours 6] [--shard 1/4]
 //   node scripts/smell-learning.ts --reduce <dir>
@@ -11,6 +12,8 @@
 // select: which KCs each of the world's odours fires, the brain alone, and
 //   the pair the protocol's rule chooses (kcs.json in <dir>, which the other
 //   parts read).
+// map: repeats the standard 12-seed probe and commits no output except the
+//   game's derived index map (apps/web/src/smell-memory-data.ts).
 // train: two odour sources in the ethogram's arena, one paired with the
 //   swoop's loom or with sugar for 300 s, then 180 s with neither.
 // long: a fly set down beside the lab's fermenting fly food, living there for
@@ -29,6 +32,8 @@ import { ODORANTS, TASTES, WORLDS, World } from '@fly/world';
 import type { Food, Odor } from '@fly/world';
 import { loadConnectome } from '@fly/brain';
 import { Life } from '../apps/web/src/life.ts';
+import { readMemory } from '../apps/web/src/smell-memory.ts';
+import type { SmellMemoryMap } from '../apps/web/src/smell-memory.ts';
 import { FlyBrain } from '../packages/brain/src/runtime.ts';
 import { loom } from '../packages/brain/src/stimuli.ts';
 import { RESTING_SENSES } from '../packages/brain/src/types.ts';
@@ -36,7 +41,7 @@ import { ARENA } from './ethogram.ts';
 import { InProcessBrain, brainData } from './fuzz/brain.ts';
 
 const DT = 0.01;
-/** The world's odours, one food for each different smell (packages/world tastes.ts, SMELLS). */
+/** The world's odours at source strength. Add any named scent drops here at their own source strength. */
 const ODOURS: Record<string, Odor> = {
   fruit: TASTES.strawberry.odor,
   banana: TASTES.banana.odor,
@@ -44,7 +49,8 @@ const ODOURS: Record<string, Odor> = {
   soda: TASTES.cola.odor,
   'fly food': TASTES.flyFood.odor,
 };
-const SELECT = { rest: 1, odour: 2, least: 0.01 } as const;
+const SELECT = { rest: 1, odour: 2, hunger: 1, least: 0.01 } as const;
+const PANEL = Array.from({ length: 12 }, (_, i) => i + 1);
 const TRAIN = { trainSeconds: 300, testSeconds: 180, x: 10, r: 3, near: 5, start: { x: 0, z: -12, yaw: 0 }, swoopEvery: 10, hour: 6, grey: 0.5 } as const;
 const LONG = { hour: 8, food: { x: 36, z: -8 }, start: 6, window: 600, near: 2 } as const;
 /** The compartments the loom's DANs (PPL1) and sugar's (PAM-γ4, PAM-β'2a) teach. */
@@ -61,16 +67,16 @@ const range = (text: string) => text.split(',').flatMap((part) => {
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 
 /** Which KCs each odour fires, the brain alone (eyes shut, at rest), at its food's edge strength at both antennae for 2 s after 1 s without. */
-function select(seeds: number[]) {
-  const connectome = loadConnectome(brainData());
+function select(seeds: number[], connectome = loadConnectome(brainData())) {
   const sets: Record<string, Record<string, number[]>> = {};
   for (const seed of seeds) {
     sets[seed] = {};
     for (const [name, odor] of Object.entries(ODOURS)) {
       const brain = new FlyBrain(connectome, { seed });
-      for (let t = 0; t < SELECT.rest * 1000; t += 10) brain.tick(10, RESTING_SENSES);
+      const rest = { ...RESTING_SENSES, hunger: SELECT.hunger };
+      for (let t = 0; t < SELECT.rest * 1000; t += 10) brain.tick(10, rest);
       brain.sim.setRecording(true);
-      const senses = { ...RESTING_SENSES, odor: { left: [...odor], right: [...odor] } };
+      const senses = { ...rest, odor: { left: [...odor], right: [...odor] } };
       for (let t = 0; t < SELECT.odour * 1000; t += 10) brain.tick(10, senses);
       const r = brain.sim.recording!;
       sets[seed][name] = [...brain.learning!.kcs].filter((i) => r[i] > 0);
@@ -95,6 +101,71 @@ function select(seeds: number[]) {
 
 type Sets = ReturnType<typeof select>;
 const readSets = (dir: string): Sets => JSON.parse(readFileSync(join(dir, 'kcs.json'), 'utf8'));
+
+/** The saved edge indices are sorted, so most gaps fit into one byte. */
+function packEdges(indices: number[]) {
+  const bytes: number[] = [];
+  let previous = 0;
+  for (const index of indices) {
+    let delta = index - previous;
+    previous = index;
+    while (delta >= 128) {
+      bytes.push((delta & 127) | 128);
+      delta >>>= 7;
+    }
+    bytes.push(delta);
+  }
+  return Buffer.from(bytes).toString('base64');
+}
+
+/** Project the probe's KCs onto positions in the saved layout, not indices in the connectome. */
+function writeMap() {
+  const connectome = loadConnectome(brainData());
+  const sets = select(PANEL, connectome);
+  if (!sets.chosen) throw new Error('No pair of odours fires enough KCs');
+  const learning = new FlyBrain(connectome, { seed: 1 }).learning!;
+  const { a, b } = sets.chosen;
+  const groups = {
+    sweet: new Set(['g4', 'bp2a']),
+    fright: new Set(['g1', 'g2', 'ap1', 'a3']),
+  };
+  const smells = Object.keys(ODOURS).map((smell) => {
+    const other = smell === a ? b : smell === b ? a : null;
+    const hits = new Map<number, number>();
+    for (const seed of PANEL) {
+      const shared = other && new Set(sets.sets[seed][other]);
+      for (const kc of sets.sets[seed][smell]) {
+        if (!shared || !shared.has(kc)) hits.set(kc, (hits.get(kc) ?? 0) + 1);
+      }
+    }
+    const kcs = new Set([...hits].filter(([, n]) => n > PANEL.length / 2).map(([kc]) => kc));
+    const sweet: number[] = [];
+    const fright: number[] = [];
+    for (let p = 0; p < learning.edges.length; p++) {
+      if (!kcs.has(learning.kcs[learning.edgeKC[p]])) continue;
+      const g = learning.edgeGate[p];
+      let inSweet = false, inFright = false;
+      for (let j = learning.gatePtr[g]; j < learning.gatePtr[g + 1]; j++) {
+        const compartment = learning.compartments[learning.gateCompartments[j]].split(' ')[0];
+        inSweet ||= groups.sweet.has(compartment);
+        inFright ||= groups.fright.has(compartment);
+      }
+      if (inSweet) sweet.push(p);
+      if (inFright) fright.push(p);
+    }
+    console.log(`${smell}: ${kcs.size} KCs, ${sweet.length} sweet edges, ${fright.length} fright edges`);
+    return { smell, kcs: kcs.size, sweet: packEdges(sweet), fright: packEdges(fright) };
+  });
+  const map = { layoutHash: learning.layoutHash, edgeCount: learning.edges.length, smells };
+  if (map.edgeCount > 65536) throw new Error('The layout exceeds 16-bit edge indices');
+  const source = '// Generated by scripts/smell-learning.ts --part map.\nexport const SMELL_MEMORY_DATA = {\n' +
+    `  layoutHash: ${map.layoutHash},\n  edgeCount: ${map.edgeCount},\n  smells: [\n` +
+    smells.map(({ smell, kcs, sweet, fright }) =>
+      `    { smell: ${JSON.stringify(smell)}, kcs: ${kcs},\n      sweet: "${sweet}",\n      fright: "${fright}" },\n`).join('') +
+    '  ],\n};\n';
+  writeFileSync(new URL('../apps/web/src/smell-memory-data.ts', import.meta.url), source);
+  console.log(`${Buffer.byteLength(source)} bytes`);
+}
 
 /** Mean factor of each taught compartment's learning connections from these KCs (both hemispheres). */
 function byCompartment(brain: FlyBrain, kcs: Set<number>) {
@@ -161,7 +232,7 @@ class Zones {
 }
 
 /** One fly: training with the CS+ (source 0 in the results) paired with the US, then the test. */
-function train(sets: Sets, seed: number, plus: string, minus: string, us: 'loom' | 'sugar', learns: boolean, seconds: { train: number; test: number }) {
+function train(sets: Sets, seed: number, plus: string, minus: string, us: 'loom' | 'sugar', learns: boolean, seconds: { train: number; test: number }, map: SmellMemoryMap) {
   const cpu = process.cpuUsage();
   const driver = new InProcessBrain(brainData(), seed, learns);
   const brain = driver.brain;
@@ -187,6 +258,7 @@ function train(sets: Sets, seed: number, plus: string, minus: string, us: 'loom'
     draw(eyes.right.directions, light.right, at);
   };
   look(null);
+  const before = learns ? readMemory(brain.memory(), map) : null;
   const frame = (t: number, zones: Zones, swooping: number | null) => {
     life.body.point(HEAD_AHEAD, HEAD_UP, 0, head);
     for (let s = 0; s < 2; s++) near[s] = Math.hypot(head.x - sources[s].x, head.z - sources[s].z) <= TRAIN.near;
@@ -209,7 +281,7 @@ function train(sets: Sets, seed: number, plus: string, minus: string, us: 'loom'
   }
   let kcSpikes = 0, kcsFired = 0;
   for (const i of kcs) { kcSpikes += r[i]; if (r[i] > 0) kcsFired++; }
-  const afterTraining = learns ? { changed: changed(brain), plus: byCompartment(brain, own.plus), minus: byCompartment(brain, own.minus) } : null;
+  const afterTraining = learns ? { changed: changed(brain), plus: byCompartment(brain, own.plus), minus: byCompartment(brain, own.minus), smellMemory: readMemory(brain.memory(), map) } : null;
   // The test: neither source sweet, nothing swooping.
   sources[0].sweet = 0;
   const test = new Zones();
@@ -221,7 +293,7 @@ function train(sets: Sets, seed: number, plus: string, minus: string, us: 'loom'
     ownKCs: { plus: own.plus.size, minus: own.minus.size, shared: plusSet.size - own.plus.size },
     training: { ...training.summary(), swoops, eating, kcSpikes, kcsFired },
     test: test.summary(),
-    afterTraining, afterTest,
+    before, afterTraining, afterTest,
     cpuSeconds: (used.user + used.system) / 1e6,
   };
 }
@@ -367,6 +439,10 @@ async function main() {
     console.log(JSON.stringify(reduce(values.reduce), null, 2));
     return;
   }
+  if (values.part === 'map') {
+    writeMap();
+    return;
+  }
   if (!values.out) throw new Error('--out <dir>');
   mkdirSync(values.out, { recursive: true });
   if (values.part === 'select') {
@@ -380,15 +456,17 @@ async function main() {
   const jobs: { name: string; run: () => unknown }[] = [];
   if (values.part === 'train') {
     if (!sets.chosen) throw new Error('no pair of odours fires enough KCs: see kcs.json');
+    const { smellMemoryMap } = await import('../apps/web/src/smell-memory-map.ts');
+    const map = smellMemoryMap();
     const [a, b] = [sets.chosen.a, sets.chosen.b];
     const [trainSeconds, testSeconds] = (values.seconds ?? `${TRAIN.trainSeconds},${TRAIN.testSeconds}`).split(',').map(Number);
     for (const us of ['loom', 'sugar'] as const) for (const seed of range(values.seeds ?? '1-12')) for (const [plus, minus] of [[a, b], [b, a]]) for (const learns of [true, false]) {
-      jobs.push({ name: `train-${us}-${seed}-${plus.replace(' ', '')}-${learns ? 'on' : 'off'}`, run: () => train(sets, seed, plus, minus, us, learns, { train: trainSeconds, test: testSeconds }) });
+      jobs.push({ name: `train-${us}-${seed}-${plus.replace(' ', '')}-${learns ? 'on' : 'off'}`, run: () => train(sets, seed, plus, minus, us, learns, { train: trainSeconds, test: testSeconds }, map) });
     }
   } else if (values.part === 'long') {
     const hours = Number(values.hours);
     for (const seed of range(values.seeds ?? '1-3')) for (const learns of [true, false]) jobs.push({ name: `long-${seed}-${learns ? 'on' : 'off'}`, run: () => long(sets, seed, learns, hours) });
-  } else throw new Error('--part select|train|long, or --reduce <dir>');
+  } else throw new Error('--part select|map|train|long, or --reduce <dir>');
   for (let i = k - 1; i < jobs.length; i += n) {
     const file = join(values.out, `${jobs[i].name}.json`);
     if (existsSync(file)) continue;
