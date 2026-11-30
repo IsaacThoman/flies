@@ -166,6 +166,7 @@ export class NotebookScreen implements Screen {
     this.#back.onActivate = () => this.#host.back();
     this.#book = new BookSpread(this.surface, "book", { chapters: NOTEBOOK_TABS, entries: [], count: "", paperHeading: true, firstHeading: WORDS.sightings, unseenLabel: WORDS.unseen, columns: 4 }, this.#sheet);
     this.#book.onChapter = (tab) => this.#chapter(tab);
+    this.#book.onPage = () => this.#loadPage();
     this.#book.onEntry = (index) => this.#showEntry(this.#entries[index]);
     this.#today = kit.layer.add(new Group(), this.#book.paper);
     this.#stampsTitle = this.#heading("stamps", WORDS.stamps);
@@ -249,7 +250,6 @@ export class NotebookScreen implements Screen {
     this.#total.place(totalX, 0, totalWidth, 36);
     this.#book.place(0, header, w, h);
     this.#layoutToday();
-    this.#book.grid.onPage = () => this.#loadPage();
     this.#loadPage();
   }
 
@@ -435,7 +435,6 @@ export class NotebookScreen implements Screen {
       return row;
     }));
     this.#book.grid.root.visible = this.#tab > 0;
-    this.#book.grid.onPage = () => this.#loadPage();
   }
 
   #key(ref: PictureRef, search: boolean) { return `${search ? "*" : ref[0]}/${ref[1]}`; }

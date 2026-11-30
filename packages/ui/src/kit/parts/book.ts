@@ -1,4 +1,5 @@
 import type { AtlasImage } from "../../cards/atlas.ts";
+import { Spring } from "../../cards/motion.ts";
 import { Glass, Group, Scrim, Target } from "../../cards/quad.ts";
 import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
@@ -206,6 +207,12 @@ export class BookSpread extends Widget {
   readonly tabs: Tabs;
   readonly #backing = new Glass();
   readonly #binding: Scrim | null;
+  readonly #turningPaper: Group | null;
+  readonly #fold: Sprite | null;
+  readonly #foldShadow: Scrim | null;
+  readonly #turn = new Spring(1, MOTION.settle.response, MOTION.settle.damping);
+  #turnDirection = 1;
+  #page = 0;
   readonly #left: Card;
   readonly #right: Card;
   readonly #entriesLayer = new Group();
@@ -224,6 +231,7 @@ export class BookSpread extends Widget {
   #tabsAtFoot = false;
   onEntry: ((index: number) => void) | null = null;
   onChapter: ((index: number) => void) | null = null;
+  onPage: ((page: number) => void) | null = null;
 
   constructor(surface: Surface, id: string, options: BookSpreadOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
@@ -244,6 +252,14 @@ export class BookSpread extends Widget {
     this.#right = this.card("right", 1, 1, (g, w, h) => this.#paintPaper(g, w, h, 1));
     this.#left.hittable = this.#right.hittable = false;
     this.layer.add(this.#entriesLayer, this.root);
+    this.#turningPaper = options.paperHeading ? this.layer.add(new Group(), this.root) : null;
+    this.#fold = this.#turningPaper ? this.layer.sprite(this.#left.image, this.#turningPaper) : null;
+    this.#foldShadow = this.#turningPaper ? this.layer.add(new Scrim(0.24, 0.18, 0.14, 0.18), this.#turningPaper) : null;
+    if (this.#turningPaper) {
+      this.#turningPaper.clipChildren = true;
+      this.#turningPaper.visible = false;
+    }
+    if (this.#foldShadow) this.#foldShadow.feather = 9;
     this.layer.add(this.paper, this.root);
     this.tabs = new Tabs(surface, `${id}:chapters`, { tabs: options.chapters, selected: 0, labelsAbove: options.paperHeading, hideSelectedLabel: options.paperHeading, quiet: options.paperHeading, followFocus: options.paperHeading }, this.root);
     this.#heading = options.paperHeading ? this.card("heading", 1, 1, (g, w, h) => {
@@ -294,6 +310,7 @@ export class BookSpread extends Widget {
     const wasEmpty = this.#entries.length === 0;
     this.#entries = entries;
     this.#grid.setCount(entries.length);
+    this.#page = this.#grid.page;
     this.#updateEntries();
     if (count !== undefined) this.count = count;
     if (this.root.w > 0 && (wasPaged !== (this.#grid.pages > 1) || wasEmpty !== (entries.length === 0))) {
@@ -341,6 +358,7 @@ export class BookSpread extends Widget {
     this.#placePaper(this.#left, inset, paperY, pageW, paperH);
     if (wide) this.#placePaper(this.#right, inset + pageW, paperY, pageW, paperH);
     this.#grid.place(inset + rail, gridY, Math.max(1, paperW - 2 * rail), gridH);
+    this.#turningPaper?.place(inset, paperY, paperW, paperH);
     this.paper.place(inset, gridY, paperW, gridH);
     if (this.#heading) {
       this.resize(this.#heading, paperW, SIZE.labelPill);
@@ -352,7 +370,8 @@ export class BookSpread extends Widget {
   }
 
   #makeGrid() {
-    return new Grid(this.surface, `${this.id}:entries`, {
+    this.#page = 0;
+    const grid = new Grid(this.surface, `${this.id}:entries`, {
       count: this.#entries.length,
       columns: this.#columns,
       rows: this.#rows,
@@ -369,6 +388,47 @@ export class BookSpread extends Widget {
         return cell;
       },
     }, this.#entriesLayer);
+    grid.onPage = (page) => {
+      const direction = Math.sign(page - this.#page);
+      this.#page = page;
+      if (direction && this.#turningPaper) {
+        this.#turnDirection = direction;
+        this.#turn.snap(0).to(1);
+        this.#turningPaper.visible = true;
+        this.#placeFold(0);
+      }
+      this.onPage?.(page);
+    };
+    return grid;
+  }
+
+  override update(dt: number) {
+    if (!this.#turningPaper?.visible) return;
+    this.#turn.step(dt);
+    if (this.#turn.settled) this.#turningPaper.visible = false;
+    else this.#placeFold(this.#turn.value);
+  }
+
+  #placeFold(value: number) {
+    const page = this.#turningPaper!;
+    const fold = this.#fold!;
+    const shadow = this.#foldShadow!;
+    const progress = Math.min(1, Math.max(0, value));
+    const angle = progress * Math.PI;
+    const opening = Math.cos(angle);
+    const lift = Math.sin(angle);
+    const width = page.w * Math.abs(opening) * (this.#wide ? 0.5 : 0.65);
+    const towardsRight = opening * this.#turnDirection > 0;
+    const seam = this.#wide ? page.w / 2 : page.w * (0.22 + 0.56 * progress);
+    const edge = towardsRight ? seam + width : seam - width;
+    const height = page.h - Math.min(15, page.h * 0.04) * lift;
+    fold.image = towardsRight && this.#wide ? this.#right.image : this.#left.image;
+    fold.place(towardsRight ? seam : edge, (page.h - height) / 2, width, height);
+    fold.opacity = Math.min(0.94, 1.45 * lift);
+    const shade = 1 - 0.14 * lift;
+    fold.tint(shade, shade, shade);
+    shadow.place(edge - 3, 6, 6, Math.max(1, page.h - 12));
+    shadow.opacity = 0.22 * lift;
   }
 
   #updateEntries() {

@@ -1,4 +1,4 @@
-import { Button, COLOR, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, paragraph, slideIn, write } from "@fly/ui";
+import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, paragraph, slideIn, write } from "@fly/ui";
 import type { AtlasImage, Kit, KitPoint, IconId, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -167,8 +167,8 @@ export class NotebookDetail {
     g.clip();
     const sheen = g.createLinearGradient(0, 0, 0, h);
     sheen.addColorStop(0, "#ffffff");
-    sheen.addColorStop(0.46, detail.stamp !== undefined ? "#fffaf1" : COLOR.paper);
-    sheen.addColorStop(1, detail.stamp !== undefined ? "#f7edda" : "#f2f8fb");
+    sheen.addColorStop(0.46, detail.stamp !== undefined ? "#fffaf1" : "#fffdf6");
+    sheen.addColorStop(1, detail.stamp !== undefined ? "#f7edda" : "#f2f5f5");
     g.fillStyle = sheen;
     g.fillRect(0, 0, w, h);
     if (detail.stamp !== undefined) {
