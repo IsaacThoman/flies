@@ -45,8 +45,7 @@ import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
 import { Life, flyNeeds } from "./life.ts";
-import { canHandOn, handOn } from "./journal/hand-on.ts";
-import type { HandedOn } from "./journal/hand-on.ts";
+import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { photoSight, scoreFraming } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
 import type { Entry, Journal } from "./journal/store.ts";
@@ -120,7 +119,8 @@ import { placesLayout } from "./ui/screens/places-model.ts";
 import { PlacesScreen } from "./ui/screens/places.ts";
 import { NotebookScreen } from "./ui/screens/notebook.ts";
 import type { NotebookPicture } from "./ui/screens/notebook.ts";
-import { JournalScreen } from "./ui/screens/journal.ts";
+import { AlbumScreen } from "./ui/screens/album.ts";
+import { albumLayout } from "./ui/screens/album-model.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
 import { PlayHud } from "./ui/shell/hud.ts";
@@ -326,7 +326,7 @@ export class Game implements Shell {
   readonly outside = new Outside(nativeWeather());
   /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
   readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: OnlineScreen; journal: JournalScreen; sync: MenuScreen; soon: SoonScreen };
+  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: OnlineScreen; album: AlbumScreen; sync: MenuScreen; soon: SoonScreen };
   /** Play's few things on screen, and the Ring. */
   readonly hud: PlayHud;
   readonly ring: Ring;
@@ -624,7 +624,7 @@ export class Game implements Shell {
       settings: new SettingsScreen(this, this.uiKit),
       about: new AboutScreen(this, this.uiKit),
       online: new OnlineScreen(this),
-      journal: new JournalScreen(this),
+      album: new AlbumScreen(this.uiKit, this),
       sync: syncScreen(this),
       soon,
     };
@@ -861,43 +861,36 @@ export class Game implements Shell {
     return progress === this.#progress ? picture : null;
   }
 
-  openAlbum(picture?: NotebookPicture) {
-    this.open("journal");
-    if (picture) this.screens.journal.showReference(picture, this.notebookAlbum);
+  openAlbum(photoId?: string, reference?: NotebookPicture) {
+    const album = this.screens.album;
+    if (this.nav.stack.at(-2) === "album") {
+      this.back();
+      if (photoId && album.showing(photoId, reference?.album ?? this.notebookAlbum)) return;
+    } else if (this.nav.current !== "album") this.open("album");
+    album.start(photoId, reference);
   }
 
-  canAttachPicture(entry: Entry) {
-    const score = entry.assessment?.score.stars ?? 0;
-    return entry.kind === "photo" && entry.size > 0 && entry.assessment?.matches.some((id) => {
-      const grant = this.notebook.state.grants[id];
-      return grant && score > (grant[4]?.[1] ?? 0);
-    }) === true;
+  openNotebookEntry(id: string) {
+    // When the Notebook brought us here, return to its existing chapter.
+    if (this.nav.stack.at(-2) === "notebook") this.back();
+    else this.open("notebook");
+    this.#notebookScreen?.showEntry(id);
   }
 
-  async attachPicture(entry: Entry) {
-    const photos = this.photos;
-    let kept = false;
-    for (const id of entry.assessment?.matches ?? []) {
-      if (photos !== this.photos) break;
-      if (await photos.attach(id, entry.id)) kept = true;
-    }
-    return kept;
+  attachPicture(entry: Entry, id: string) {
+    return this.photos.attach(id, entry.id);
   }
 
-  /** The fly's journal, once it is open. */
   get journal(): Journal | null {
     return this.photos.journal;
   }
 
-  /** Whether a picture can be handed on from here (not on the Apple TV, where the journal keeps it). */
   get canSavePictures(): boolean {
     return canHandOn();
   }
 
-  /** Hands a picture from the journal on: on a phone the share sheet, elsewhere a download. Called from a press. */
-  async savePicture(entry: Entry): Promise<HandedOn> {
-    const url = await this.photos.journal?.picture(entry);
-    return url ? handOn(url, entry.at, this.shape.coarse) : "failed";
+  get canSharePictures(): boolean {
+    return this.shape.coarse && canSharePhoto();
   }
 
   /** A share sheet or a clipboard to hand the link on with: not on the Apple TV, where a phone scans the room's QR code instead. */
@@ -1354,6 +1347,14 @@ export class Game implements Shell {
       const layout = notebookLayout(this.shape);
       if (layout.side) room.across = 2 * (layout.x * 0.52 / this.shape.design.width) - 1;
       else if (!layout.wide && layout.y > 90) {
+        room.across = 0;
+        room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
+      }
+    }
+    if (!this.#loading && this.nav.current === "album") {
+      const layout = albumLayout(this.shape);
+      if (layout.side) room.across = 2 * (layout.x * 0.52 / this.shape.design.width) - 1;
+      else if (layout.portrait) {
         room.across = 0;
         room.low = 2 * (layout.y * 0.53 / this.shape.design.height) - 1;
       }
@@ -2119,6 +2120,7 @@ export class Game implements Shell {
     }
     if (this.#flyBook) this.ui.legacy.visible = current !== "fly-book";
     if (current !== "online" && current !== "fly-book" && !this.#transferPanel) this.typing?.end();
+    if (current !== "album") this.screens.album.leave();
     for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== current) screen.hide();
     if (current === "places") {
       this.#placesScreen ??= new PlacesScreen(this.uiKit, this, loadPostcard);
@@ -2131,7 +2133,7 @@ export class Game implements Shell {
       this.#notebookScreen ??= new NotebookScreen(this.uiKit, this);
       this.#notebookScreen.enter();
     } else {
-      if (current === "journal") this.#notebookScreen?.leave();
+      if (current === "album") this.#notebookScreen?.leave();
       else if (this.#notebookScreen) {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
@@ -2823,13 +2825,14 @@ export class Game implements Shell {
       } else if (screen === "fly-book") this.#flyBook?.press(press.button, press.repeat);
       else if (screen === "notebook") this.#notebookScreen?.press(press.button, press.repeat);
       else if (screen === "places") this.#placesScreen?.press(press.button, press.repeat);
+      else if (screen === "album") this.screens.album.press(press.button, press.repeat);
       else if (this.screens[screen] instanceof KitScreen) this.screens[screen].press(press.button, press.repeat);
       else if (isArrow(press.button) && !this.#ringShown) {
         // After a mouse or a finger the legacy screens show no focus: the first arrow shows where it is, on what was last pressed.
         this.#ringShown = true;
       } else this.screens[screen].press(press.button, press.repeat);
     }
-    const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : null;
+    const paging = this.nav.current === "notebook" ? this.#notebookScreen : this.nav.current === "places" ? this.#placesScreen : this.nav.current === "album" ? this.screens.album : null;
     if (paging && remote.touch.touching) {
       this.#pageSwipe += remote.dx;
       this.#pageSwipeY += remote.dy;
@@ -3225,6 +3228,7 @@ export class Game implements Shell {
         if (g.button === 2) {
           this.#grip = { kind: "spent" };
           if (showingBook) this.#flyBook?.press("back");
+          else if (current === "album") this.screens.album.back();
           else if (!(current === "notebook" && this.#notebookScreen?.closeDetail()) && !(current === "places" && this.#placesScreen?.closeDetail())) this.back();
           return;
         }
@@ -3636,7 +3640,7 @@ export class Game implements Shell {
     d.flyName = this.remembered.get(this.#followed.slot)?.name ?? "";
     if (shown === "online") this.screens.online.publish(d);
     if (shown === "about") this.screens.about.publish(d);
-    if (shown === "journal") this.screens.journal.publish(d);
+    if (shown === "album") this.screens.album.publish(d);
     if (shown === "notebook") this.#notebookScreen?.publish(d);
     if (shown === "places") this.#placesScreen?.publish(d);
     const reward = this.#notebookRewards.showing;

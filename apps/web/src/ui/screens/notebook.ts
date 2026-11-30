@@ -30,7 +30,7 @@ export interface NotebookHost {
   readonly glyphs: unknown;
   notebookFlyName(id: string): string;
   notebookPicture(ref: PictureRef, findAlbum: boolean): Promise<NotebookPicture | null>;
-  openAlbum(picture?: NotebookPicture): void;
+  openAlbum(photoId?: string, reference?: NotebookPicture): void;
   back(): void;
 }
 
@@ -496,6 +496,15 @@ export class NotebookScreen implements Screen {
     }
   }
 
+  showEntry(id: string) {
+    const chapter = CHAPTER_ENTRIES.findIndex((entries) => entries.some((entry) => entry.id === id));
+    if (chapter < 0) return;
+    this.#book.tabs.selected = chapter;
+    const index = CHAPTER_ENTRIES[chapter].findIndex((entry) => entry.id === id);
+    this.#book.grid.focusIndex(index);
+    this.#showEntry(CHAPTER_ENTRIES[chapter][index]);
+  }
+
   #showEntry(entry?: NotebookEntry) {
     if (!entry) return;
     this.#detailId = entry.id;
@@ -515,7 +524,7 @@ export class NotebookScreen implements Screen {
 
   #detailPicture(id: string) {
     const loaded = this.#kept(id);
-    if (loaded) this.#detail.picture(loaded.card.image, () => this.#host.openAlbum(loaded.picture));
+    if (loaded) this.#detail.picture(loaded.card.image, () => this.#host.openAlbum(loaded.picture.entry.id, loaded.picture));
   }
 
   #showStamp(stamp: Stamp) {

@@ -25,6 +25,8 @@ export type GridOptions = {
   pagingAtFoot?: boolean;
   /** A short list can use the chevrons without drawing page dots. */
   showDots?: boolean;
+  /** A fixed paging target when side gutters already reserve its space. */
+  pagingTarget?: number;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
@@ -220,7 +222,7 @@ export class Grid extends Widget {
       this.#cells[i].place(x, y, width, height);
     }
     const foot = this.#options.pagingAtFoot;
-    const d = Math.min(SIZE.target, w / 5, bodyHeight / 3);
+    const d = this.#options.pagingTarget ?? Math.min(SIZE.target, w / 5, bodyHeight / 3);
     const y = foot ? bodyHeight + (dotsBelow ?? 0) + (dotsHeight - d) / 2 : (bodyHeight - d) / 2;
     // Just outside its sides, clear of the cells (a pointer's way to turn the page; the remote turns it at the edge).
     this.#previous.bubble.place(foot ? 0 : -d - SPACE.xs, y, d, d);
