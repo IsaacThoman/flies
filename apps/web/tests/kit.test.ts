@@ -449,6 +449,7 @@ test("a blueprint ghost is one mesh and its vertices match the placed arrangemen
   const mesh = drawn[0] as THREE.Mesh;
   mesh.updateMatrixWorld();
   const positions = mesh.geometry.getAttribute("position");
+  const edge = mesh.geometry.getAttribute("ghostEdge");
   let index = 0;
   const vertex = new THREE.Vector3();
   const expected = new THREE.Vector3();
@@ -456,6 +457,7 @@ test("a blueprint ghost is one mesh and its vertices match the placed arrangemen
   for (const piece of aim.pieces) {
     const source = kitGeometries().get(piece.kind)!.getAttribute("position");
     for (let i = 0; i < source.count; i++) {
+      assert.equal(edge.getX(index), 0);
       vertex.fromBufferAttribute(positions, index++).applyMatrix4(mesh.matrixWorld);
       expected.fromBufferAttribute(source, i).applyAxisAngle(up, pieceAngle(piece));
       expected.x += piece.x;
@@ -463,6 +465,12 @@ test("a blueprint ghost is one mesh and its vertices match the placed arrangemen
       expected.z += piece.z;
       assert.ok(vertex.distanceTo(expected) < 1e-5);
     }
+    const firstEdge = index;
+    while (index < edge.count && edge.getX(index) === 1) {
+      vertex.fromBufferAttribute(positions, index++).applyMatrix4(mesh.matrixWorld);
+      assert.ok(Math.abs(vertex.y - piece.y - 0.075) < 1e-5, "the rim follows this part's resting height");
+    }
+    assert.ok(index > firstEdge, "every part has a visible footprint");
   }
   assert.equal(index, positions.count);
 });

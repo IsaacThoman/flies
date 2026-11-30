@@ -25,7 +25,7 @@ test("Ring slots expose the kinds they hold and each kind has artwork", () => {
   assert.deepEqual(SLOTS.map((_, i) => ids(i)), [
     ["sugar", "honey", "water", "coffee", "laced", "clear"],
     ["feather"], ["fingertip"], ["gentle", "strong"], ["ball"],
-    ["picture", "eyes", "inside", "why"], ["tile-blue", "tile-yellow", "crumb", "turn", "remove", "clear"],
+    ["picture", "eyes", "inside", "why"], [],
     ["clock", "morning", "noon", "golden", "dusk", "night"],
   ]);
   const scents = TOOLS.find(({ id }) => id === "feed")!.variants.filter((v) => "unlock" in v && v.unlock === "scent-drops");
