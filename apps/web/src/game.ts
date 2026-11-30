@@ -554,9 +554,9 @@ export class Game implements Shell {
   #momentWorld: Life["world"] | null = null;
   #momentTarget: THREE.WebGLRenderTarget | null = null;
   /** The best of a few frames for the followed fly's sighting; in Build, its own camera films the first good one, the builder's view left where it is. */
-  readonly #framed = (target: Life | null, ranked: boolean): FramingScore | boolean => {
+  readonly #framed = (target: Life | null, ranked: boolean, preview = false): FramingScore | boolean => {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
-    if (!ranked || target || this.#building) return this.#framedWell(target);
+    if (!ranked || target || this.#building) return this.#framedWell(target, preview);
     const { life } = this;
     return this.#photoPreview.score(this.director.camera, this.fly.model, life.world, !life.body.onFeet, 0, this.#foodOcclusion, this.#photoSpeed(), life.body.turnRate, true) ?? false;
   };
@@ -4172,7 +4172,7 @@ export class Game implements Shell {
   }
 
   /** Use the same camera for the visibility check and the resulting print. */
-  #framedWell(target: Life | null): boolean {
+  #framedWell(target: Life | null, preview: boolean): boolean {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
     if (target && !this.#witnesses.has(target)) return false;
     const life = target ?? this.life;
@@ -4184,6 +4184,13 @@ export class Game implements Shell {
     const rows = this.stage.worldRows;
     const long = pixelsLong(camera, p, FLY_LENGTH, rows);
     if (long < 12 || long > rows * 0.8) return false;
+    if (preview) {
+      // The return print shows a tight central crop. Use the kit icon when that crop would cut off the fly.
+      const aspect = this.stage.frame.aspect;
+      const radius = long / rows;
+      if (Math.abs(ndc.x) + radius / aspect > 0.45 * Math.min(1, 1.5 / aspect) ||
+          Math.abs(ndc.y) + radius > 0.45 * Math.min(1, aspect / 1.5)) return false;
+    }
     const eye = this.#momentEye.setFromMatrixPosition(camera.matrixWorld);
     const ray = this.#momentRay.subVectors(p, eye);
     const distance = ray.length();

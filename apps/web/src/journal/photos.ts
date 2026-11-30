@@ -29,6 +29,7 @@ type Pending = {
   until: number;
   target: Life | null;
   complete: (picture: Picture | null) => void;
+  preview?: true;
   held: HeldFrame | null;
   holds: number;
   best: number;
@@ -105,7 +106,7 @@ export class Photos {
   preview(time: number, place: string, target: Life, complete: (picture: Picture | null) => void) {
     if (!this.#photographer || this.#photographer.busy) return complete(null);
     this.#pending.push({
-      place, target, complete, due: time, until: time + 0.15,
+      place, target, complete, preview: true, due: time, until: time + 0.15,
       held: null, holds: 0, best: -Infinity, ready: false,
     });
   }
@@ -126,7 +127,7 @@ export class Photos {
   }
 
   /** Before drawing the world, see whether it needs to be drawn without the pointer. */
-  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean) => Frame): Shot {
+  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean, preview?: boolean) => Frame): Shot {
     this.#shooting = null;
     const pending = this.#pending;
     if (!pending.length && !this.#own) return null;
@@ -145,7 +146,7 @@ export class Photos {
         return null;
       }
       if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
-      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
+      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false, p.preview);
       if (!score) continue;
       const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
       if (!rank) continue;
