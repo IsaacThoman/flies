@@ -111,6 +111,51 @@ test("a card too large for any page at any density still records its targets and
   assert.equal(layer.hitAt(100, 50)?.hit.id, "huge");
 });
 
+test("room given back is tried once: a card still too big stays put, frame after frame, and one with no place is tried again", (t) => {
+  t.mock.method(console, "warn", () => {});
+  const layer = new UiLayer(makeCanvas, 64, 72);
+  const root = layer.add(new Group());
+  const filler = Array.from({ length: 6 }, (_, i) => layer.card(`filler-${i}`, 62, 30, noPaint, root));
+  layer.update(DT);
+  const late = layer.card("late", 40, 10, noPaint, root);
+  const big = layer.card("big", 60, 30, noPaint, root);
+  layer.update(DT);
+  assert.equal(late.image.scale, 0.5);
+  assert.equal(big.image.page, -1, "every place is on screen: nothing to take back");
+  const small = layer.card("small", 4, 4, noPaint, root);
+  layer.update(DT);
+  layer.remove(small);
+  // The room given back is tried: the card with no place once more, as it shows.
+  layer.update(DT);
+  layer.update(DT);
+  const at = [late.image.page, late.image.px, late.image.py, late.image.draws];
+  for (let i = 0; i < 30; i++) layer.update(DT);
+  assert.deepEqual([late.image.page, late.image.px, late.image.py, late.image.draws], at, "no room for it yet, and it isn't moved again for that");
+  assert.equal(layer.drawn, 0);
+  layer.remove(filler[0]);
+  layer.remove(filler[1]);
+  layer.update(DT);
+  layer.update(DT);
+  assert.ok(big.image.page >= 0, "the card with no place is placed once there is room");
+  assert.equal(layer.atlas.stats.reduced, layer.atlas.images.filter((image) => image.page >= 0 && image.scale < 1).length);
+});
+
+test("a card scrolled wholly out of its clip takes no place on the atlas", () => {
+  const layer = new UiLayer(makeCanvas, 64, 64);
+  const list = layer.add(new Group().place(0, 0, 50, 20));
+  list.clipChildren = true;
+  const near = layer.card("near", 40, 10, noPaint, list).place(0, 0, 40, 10);
+  const far = layer.card("far", 40, 10, noPaint, list).place(0, 400, 40, 10);
+  layer.atlas.remove(far.image);
+  layer.atlas.add(far.image);
+  layer.update(DT);
+  assert.equal(near.image.shown, layer.atlas.frame);
+  assert.notEqual(far.image.shown, layer.atlas.frame);
+  far.y = 5;
+  layer.update(DT);
+  assert.equal(far.image.shown, layer.atlas.frame, "in view again, it is on screen");
+});
+
 test("empty shelves join their neighbours and split for whatever comes next", () => {
   const packer = new ShelfPacker(64, 64);
   const rows = [packer.alloc(64, 16), packer.alloc(64, 16), packer.alloc(64, 16), packer.alloc(64, 16)];
