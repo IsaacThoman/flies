@@ -3,7 +3,7 @@ import type { RoomWire } from "@fly/net";
 import { Button, Dialog, ListRow, MOTION, Panel, SIZE, Scrim, Stepper, Toggle, TYPE, slideIn, write } from "@fly/ui";
 import type { Card, IconId, Kit, Widget } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
-import type { AccessibleItem } from "../../accessibility/model.ts";
+import type { SemanticCommand, WidgetSemantics } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { suggestName } from "../../online/invite.ts";
 import { PLACES, isPlaceId, placeInfo } from "../../places/catalog.ts";
@@ -41,7 +41,6 @@ export class VisitScreen extends KitScreen {
   readonly #controls = new Map<string, Widget>();
   readonly #kept = new Set<string>();
   readonly #lineStyle = new Map<string, string>();
-  #items: AccessibleItem[] = [];
   #prints = new Map<PlaceId, HTMLImageElement>();
   readonly #load: (id: PlaceId) => Promise<HTMLImageElement>;
   readonly #requested = new Set<PlaceId>();
@@ -115,9 +114,7 @@ export class VisitScreen extends KitScreen {
   override get focusedId() { return this.#dialog.isOpen ? "dialog-action" : super.focusedId; }
   override get focusId() { return this.#dialog.isOpen ? "dialog-action" : super.focusId; }
   override get semanticFocus() { return this.#dialog.isOpen || super.semanticFocus; }
-  accessItems() {
-    return this.#dialog.isOpen ? [{ id: "dialog-action", name: "OK", kind: "action" } satisfies AccessibleItem] : this.#items;
-  }
+  get accessSurface() { return this.#dialog.isOpen ? this.#dialog.accessSurface : this.surface; }
 
   override enter() {
     this.#looking = false;
@@ -237,7 +234,6 @@ export class VisitScreen extends KitScreen {
     if (this.#subtitle) this.kit.layer.remove(this.#subtitle);
     this.#content = this.#subtitle = null;
     this.#rows = [];
-    this.#items = [];
     this.#title.invalidate();
     const back = this.#button("back", "Back", () => this.backVisit(), "back", false, false);
     back.label = "";
@@ -270,10 +266,10 @@ export class VisitScreen extends KitScreen {
     }
   }
 
-  #track(widget: Widget, item?: AccessibleItem) {
+  #track(widget: Widget, semantic?: Partial<WidgetSemantics>) {
     this.#controls.set(widget.id, widget);
     this.#kept.add(widget.id);
-    if (item) this.#items.push(item);
+    widget.semantic = semantic;
   }
 
   #button(id: string, label: string, action: () => void, icon?: IconId, primary = false, access = true, size: number = TYPE.label) {
@@ -281,7 +277,7 @@ export class VisitScreen extends KitScreen {
     const button = existing instanceof Button ? existing : new Button(this.surface, id, { label, icon, primary, labelSize: size }, this.#panel.root);
     button.label = label;
     button.onActivate = action;
-    this.#track(button, access ? { id, kind: "action", name: label } : undefined);
+    this.#track(button, access ? undefined : { name: label });
     return button;
   }
 
@@ -413,11 +409,11 @@ export class VisitScreen extends KitScreen {
     if (pages <= 1) return;
     const prev = this.#button("prev", "Previous page", () => set(page - 1), "chevron-left");
     const next = this.#button("next", "Next page", () => set(page + 1), "chevron-right");
+    prev.semantic = { name: prev.label };
+    next.semantic = { name: next.label };
     prev.label = next.label = "";
     prev.enabled = page > 0;
     next.enabled = page < pages - 1;
-    this.#items.at(-2)!.disabled = !prev.enabled;
-    this.#items.at(-1)!.disabled = !next.enabled;
   }
 
   #make() {
@@ -425,24 +421,20 @@ export class VisitScreen extends KitScreen {
     const place = new Stepper(this.surface, "place", {
       label: "Place", choices: PLACES_LABELS, index: PLACES.findIndex((p) => p.id === this.#draft.place), wrap: true,
     }, this.#panel.root);
-    const choice: AccessibleItem = { id: "place", name: "Place", kind: "choice", value: place.index, options: PLACES_LABELS };
-    place.onChange = (index) => { this.#draft.place = PLACES[index].id; choice.value = index; this.shell.menuChanged?.(); };
-    this.#track(place, choice);
+    place.onChange = (index) => { this.#draft.place = PLACES[index].id; this.shell.menuChanged?.(); };
+    this.#track(place);
 
     const locked = new Toggle(this.surface, "locked", { label: "Require password", value: this.#locked }, this.#panel.root);
-    const lock: AccessibleItem = { id: "locked", name: "Require password", kind: "choice", value: Number(this.#locked), options: ["Open", "Locked"] };
     locked.onChange = (value) => {
       this.#finishTyping();
       this.#locked = value;
-      lock.value = Number(value);
       this.#showPassword();
     };
-    this.#track(locked, lock);
+    this.#track(locked);
     this.#field("password", "Password");
     const listed = new Toggle(this.surface, "listed", { label: "List publicly", value: this.#draft.listed }, this.#panel.root);
-    const listing: AccessibleItem = { id: "listed", name: "List publicly", kind: "choice", value: Number(this.#draft.listed), options: ["Unlisted", "Listed"] };
-    listed.onChange = (value) => { this.#draft.listed = value; listing.value = Number(value); this.shell.menuChanged?.(); };
-    this.#track(listed, listing);
+    listed.onChange = (value) => { this.#draft.listed = value; this.shell.menuChanged?.(); };
+    this.#track(listed);
     this.#button("create", "Create", () => {
       this.#finishTyping();
       if (!this.#beforeJoin()) return;
@@ -459,7 +451,6 @@ export class VisitScreen extends KitScreen {
   #showPassword(layout = true) {
     const password = this.#controls.get("password")!;
     password.root.visible = this.#locked;
-    this.#items.find((item) => item.id === "password")!.disabled = !this.#locked || !this.shell.typing;
     if (layout) {
       this.layout(this.#frame);
       this.shell.menuChanged?.();
@@ -517,11 +508,11 @@ export class VisitScreen extends KitScreen {
       const row = existing ? held : new VisitLine(this.surface, this.#panel.root, id, flyCount(other.colours.length), "", other.colours,
         { remove: table.starting, readOnly: !table.starting });
       this.#lineStyle.set(id, style);
-      row.onActivate = () => {
+      row.onActivate = table.starting ? () => {
         if (this.shell.table?.others.includes(other)) this.shell.removeFly(other.id);
-      };
+      } : null;
       this.#rows.push(id);
-      this.#track(row, table.starting ? { id, kind: "action", name: `Remove player ${other.id}, ${flyCount(other.colours.length)}` } : undefined);
+      this.#track(row, table.starting ? { id, kind: "action", name: `Remove player ${other.id}, ${flyCount(other.colours.length)}` } : { kind: "text", name: flyCount(other.colours.length) });
     }
     this.#pager(this.#tablePage, others.length, (page) => {
       this.#tablePage = page;
@@ -548,7 +539,6 @@ export class VisitScreen extends KitScreen {
     const button = this.#controls.get("share");
     if (!(button instanceof Button)) return;
     button.label = this.#copied ? "Link copied" : button.root.w < 125 ? "Share link" : "Share the link";
-    this.#items.find((item) => item.id === "share")!.name = button.label;
     this.shell.menuChanged?.();
   }
 
@@ -569,7 +559,7 @@ export class VisitScreen extends KitScreen {
 
   #updateField(id: Field) {
     const widget = this.#controls.get(id);
-    const item = this.#items.find((i) => i.id === id);
+    const item = widget?.semantic;
     if (!widget || !item) return;
     const value = this.#value(id);
     const typing = this.shell.typing;
@@ -584,12 +574,10 @@ export class VisitScreen extends KitScreen {
     const join = this.#controls.get("join");
     if (join && (id === "password" || id === "code")) {
       join.enabled = id === "code" ? isTableCode(value) : !!value && this.#table?.code !== this.shell.knock?.code;
-      this.#items.find((i) => i.id === "join")!.disabled = !join.enabled;
     }
     const erase = this.#controls.get("delete");
     if (erase) {
       erase.enabled = this.#code.length > 0;
-      this.#items.find((item) => item.id === "delete")!.disabled = !erase.enabled;
     }
   }
 
@@ -604,8 +592,8 @@ export class VisitScreen extends KitScreen {
 
   typeNow(id: string) {
     const typing = this.shell.typing;
-    const field = this.#items.find((item) => item.id === id && item.kind === "field" && !item.disabled);
-    if (!typing || !field || typing.active === id || this.#dialog.isOpen) return;
+    const field = this.#controls.get(id)?.describe();
+    if (!typing || field?.kind !== "field" || field.disabled || typing.active === id || this.#dialog.isOpen) return;
     this.#finishTyping();
     const key = id as Field;
     this.#editing = key;
@@ -713,19 +701,15 @@ export class VisitScreen extends KitScreen {
     else super.point(point);
   }
 
-  access(id: string, value?: string | number) {
-    if (this.#dialog.isOpen) {
-      if (id === "dialog-action") this.#dialog.close();
+  access(command: SemanticCommand) {
+    const field = this.accessSurface.widgets.get(command.id)?.describe();
+    if (field?.kind === "field" && !field.disabled) {
+      if (command.action === "submit") this.submitField(command.id);
+      else if (command.action === "value") this.#store(command.id as Field, String(command.value ?? ""));
+      else if (command.action === "focus") this.focusItem(command.id);
       return;
     }
-    const widget = this.#controls.get(id);
-    if (!widget?.focusable) return;
-    if (widget instanceof Toggle && (value === 0 || value === 1)) widget.value = value === 1;
-    else if (widget instanceof Stepper && typeof value === "number" && PLACES[value]) {
-      while (widget.index !== value) widget.arrow("right", false);
-    } else if (typeof value === "string" && this.#items.some((item) => item.id === id && item.kind === "field" && !item.disabled)) {
-      this.#store(id as Field, value);
-    } else if (value === undefined) widget.select();
+    this.accessSurface.access(command);
   }
 
   focusItem(id: string) {

@@ -65,6 +65,8 @@ export function entryIcon(entry: NotebookEntry): IconId {
 export function bookEntry(entry: NotebookEntry, grant: Grant | undefined, flyName: (id: string) => string): BookEntry {
   return {
     id: entry.id, icon: entryIcon(entry), label: grant ? entry.name : WORDS.unseen,
+    accessName: grant ? undefined : WORDS.unseenSighting,
+    description: grant ? undefined : entry.hint,
     state: grant?.[4] ? "photographed" : grant ? "seen" : "unseen",
     stars: grant?.[4]?.[1], metadata: grant ? WORDS.credit(Number.isFinite(new Date(grant[0]).getTime()) ? shortDate.format(grant[0]) : "", flyName(grant[1])) : undefined,
   };

@@ -4,6 +4,7 @@
 // smaller than TYPE.min: a long label is cut, not shrunk out of reach.
 
 import { COLOR, TYPE, typeface } from "./tokens.ts";
+import { uiPreferences } from "../preferences.ts";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -13,7 +14,7 @@ const INKS: Record<Ink, string> = { ink: COLOR.ink, soft: COLOR.inkSoft, onJelly
 const ELLIPSIS = "…";
 
 export function setType(g: Ctx, size: number, weight = 700) {
-  g.font = typeface(Math.max(TYPE.min, size), weight);
+  g.font = typeface(Math.max(TYPE.min, size) * uiPreferences.textScale, weight);
 }
 
 export function measure(g: Ctx, value: string, size: number, weight = 700): number {
@@ -75,7 +76,7 @@ export function write(g: Ctx, value: string, x: number, y: number, style: Write)
 export function paragraph(g: Ctx, value: string, x: number, y: number, width: number, style: Write & { lines?: number; leading?: number }) {
   const weight = style.weight ?? 700;
   const rows = lines(g, value, width, style.size, style.lines ?? 3, weight);
-  const step = Math.max(TYPE.min, style.size) * (style.leading ?? 1.3);
+  const step = Math.max(TYPE.min, style.size) * Math.max(uiPreferences.textScale, style.leading ?? 1.3);
   const top = y - ((rows.length - 1) * step) / 2;
   for (let i = 0; i < rows.length; i++) write(g, rows[i], x, top + i * step, { ...style, width: undefined });
   return rows.length * step;

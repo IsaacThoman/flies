@@ -13,6 +13,11 @@
 export type SafeArea = { top: number; right: number; bottom: number; left: number };
 export const SAFE_AREA_PROPERTY = "__flySafeArea";
 
+/** A native host can publish these preferences, then dispatch UI_PREFERENCES_EVENT to apply a change. */
+export type PlatformUiPreferences = { reduceMotion: boolean; textScale: number };
+export const UI_PREFERENCES_PROPERTY = "__flyUiPreferences";
+export const UI_PREFERENCES_EVENT = "flies-ui-preferences";
+
 /**
  * A host that shows the game's world at fewer pixels than its menus. The
  * Apple TV renders the world 640×480 but composites the menus and HUD at this

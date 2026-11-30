@@ -2,6 +2,7 @@ import { Spring, Tween, linear } from "../../cards/motion.ts";
 import { Glass, Group, Sprite, Target } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
+import { uiPreferences } from "../../preferences.ts";
 import { COLOR, MOTION, SPACE } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
@@ -22,6 +23,8 @@ export class StampEmblem extends Widget {
   readonly #fall = new Tween(1);
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #earned: boolean;
+
+  protected override describeContents() { return { kind: this.onActivate ? "action" as const : "text" as const, description: this.earned ? "Earned" : "Unearned" }; }
 
   constructor(surface: Surface, id: string, { icon, earned = false, focusable = true }: StampOptions, parent: Quad | null = null) {
     super(surface, id, parent, focusable);
@@ -57,6 +60,10 @@ export class StampEmblem extends Widget {
   }
 
   land() {
+    if (uiPreferences.reduceMotion) {
+      this.#face.motion().opacity.snap(0).to(1);
+      return;
+    }
     this.#sparkle ??= new Sparkle(this.kit, this.root);
     this.#sparkle.clear();
     this.#fall.snap(0).to(1, FALL_TIME, linear);
@@ -66,6 +73,11 @@ export class StampEmblem extends Widget {
 
   override update(dt: number) {
     if (!this.#fall.settled) {
+      if (uiPreferences.reduceMotion) {
+        this.#fall.snap(1);
+        this.#approach(1);
+        return;
+      }
       const remaining = FALL_TIME - this.#fall.elapsed;
       if (this.#fall.step(dt)) {
         this.#approach(this.#fall.value);

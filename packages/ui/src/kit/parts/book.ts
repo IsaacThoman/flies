@@ -3,6 +3,7 @@ import { Spring } from "../../cards/motion.ts";
 import { Glass, Group, Scrim, Target } from "../../cards/quad.ts";
 import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
+import { uiPreferences } from "../../preferences.ts";
 import { COLOR, GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import type { Rgb } from "../tokens.ts";
 import { write } from "../type.ts";
@@ -20,6 +21,8 @@ export type BookEntry = {
   stars?: number;
   label: string;
   metadata?: string;
+  accessName?: string;
+  description?: string;
   /** An atlas picture from the notebook. Entries can show their icon while it loads. */
   photo?: AtlasImage;
 };
@@ -95,6 +98,18 @@ export class EntryCell extends Widget {
     this.#caption.visible = (!photo || !!entry.metadata) && !(this.#unseenWord && unseen);
     this.restyle();
     if (this.root.w > 0) this.layout(this.root.w, this.root.h);
+  }
+
+  protected override describeContents() {
+    const entry = this.#entry;
+    const unseen = entry.state === "unseen";
+    return {
+      name: entry.accessName ?? entry.label,
+      description: entry.description ?? (unseen ? undefined : [
+        entry.state === "seen" ? "Seen" : `Photographed, ${this.#starCount} of 3 stars`,
+        entry.metadata,
+      ].filter(Boolean).join(". ")),
+    };
   }
 
   protected layout(w: number, h: number) {
@@ -392,7 +407,7 @@ export class BookSpread extends Widget {
     grid.onPage = (page) => {
       const direction = Math.sign(page - this.#page);
       this.#page = page;
-      if (direction && this.#turningPaper) {
+      if (direction && this.#turningPaper && !uiPreferences.reduceMotion) {
         this.#turnDirection = direction;
         this.#turn.snap(0).to(1);
         this.#turningPaper.visible = true;

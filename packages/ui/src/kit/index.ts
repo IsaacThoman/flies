@@ -21,3 +21,4 @@ export * from "./parts/grid.ts";
 export * from "./parts/tooltip.ts";
 export * from "./parts/carousel.ts";
 export * from "./parts/book.ts";
+export * from "./semantics.ts";

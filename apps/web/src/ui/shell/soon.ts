@@ -37,6 +37,9 @@ export class SoonScreen extends KitScreen {
     this.#title.invalidate();
   }
 
+  get accessName() { return this.#name || STRINGS.soon; }
+  get accessBody() { return STRINGS.soon; }
+
   override enter() {
     popIn(this.#icon);
     this.#pill.show(true);

@@ -2,6 +2,7 @@
 // Keeping that orbit through scenery makes turning and zooming predictable.
 
 import * as THREE from "three";
+import { uiPreferences } from "@fly/ui";
 import { FLY_LENGTH } from "@fly/body";
 import type { FlyBody } from "@fly/body";
 import type { SceneCamera } from "./places/types.ts";
@@ -235,7 +236,8 @@ export class OrbitRig {
       this.#fov = fov;
     } else if (building) {
       // Keep the drop cell stable even when the fly takes off beneath the hand.
-      t.lerp(this.#buildAt, 1 - Math.exp(-dt / VIEW_EASE));
+      if (uiPreferences.reduceMotion) t.copy(this.#buildAt);
+      else t.lerp(this.#buildAt, 1 - Math.exp(-dt / VIEW_EASE));
     } else {
       // Led by the fly's own speed, just enough that smoothing a stride never leaves it behind a steady walk or flight.
       const decay = Math.exp(-dt / FOLLOW_EASE);
@@ -245,13 +247,18 @@ export class OrbitRig {
       t.y += (p.y + MIDDLE - t.y) * follow + v.y * lead;
       t.z += (p.z - t.z) * follow + v.z * lead;
     }
-    this.#yaw = ease(this.#yaw, goal.yaw, this.#turnEase, dt);
-    this.#pitch = ease(this.#pitch, goal.pitch, this.#turnEase, dt);
+    if (uiPreferences.reduceMotion && this.#turnEase === VIEW_EASE) {
+      this.#yaw = goal.yaw;
+      this.#pitch = goal.pitch;
+    } else {
+      this.#yaw = ease(this.#yaw, goal.yaw, this.#turnEase, dt);
+      this.#pitch = ease(this.#pitch, goal.pitch, this.#turnEase, dt);
+    }
     const ratio = goal.distance / this.#distance;
-    this.#distance = Math.abs(ratio - 1) < 1e-7 ? goal.distance : this.#distance * Math.pow(ratio, 1 - Math.exp(-dt / this.#distanceEase));
-    const fade = 1 - Math.exp(-dt / VIEW_EASE);
-    this.#aimOff.multiplyScalar(1 - fade);
-    this.#fov = ease(this.#fov, fov, VIEW_EASE, dt);
+    this.#distance = Math.abs(ratio - 1) < 1e-7 || uiPreferences.reduceMotion && this.#distanceEase === VIEW_EASE
+      ? goal.distance : this.#distance * Math.pow(ratio, 1 - Math.exp(-dt / this.#distanceEase));
+    this.#aimOff.multiplyScalar(uiPreferences.reduceMotion ? 0 : Math.exp(-dt / VIEW_EASE));
+    this.#fov = uiPreferences.reduceMotion ? fov : ease(this.#fov, fov, VIEW_EASE, dt);
 
     this.#started = true;
 

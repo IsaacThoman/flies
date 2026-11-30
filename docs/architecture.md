@@ -117,8 +117,10 @@ when constructing a brain.
    aspect ratios 1:4 and 4:1; more extreme shapes stretch it. The world can
    render at lower resolution than the overlays (`apps/web/src/display.ts`).
 4. **Keep TV JavaScript small.** See [AGENTS.md](../AGENTS.md).
-5. **Draw the visible game in engine.** Menus and text fields too. Browser
-   text entry uses a hidden `<input>` for keyboard, input-method and password
+5. **Draw the visible game in engine.** Menus and text fields too.
+   Accessibility hosts can mirror the active surface's semantics for assistive technology.
+   Widget names, values and actions come from the same controls the game draws.
+   Browser text entry uses a hidden `<input>` for keyboard, input-method and password
    manager integration; the Apple TV uses a native keyboard. A hidden DOM
    probe also reads the browser's safe-area insets (`apps/web/src/ui/text-entry.ts`,
    `apps/web/src/display.ts`).

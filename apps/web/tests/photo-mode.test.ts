@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FramingScore } from "../src/journal/framing.ts";
+import { TV_FRAME } from "../src/display.ts";
 import type { Entry } from "../src/journal/store.ts";
 import { Notebook } from "../src/notebook/notebook.ts";
 import { framingHint, photoOffer } from "../src/ui/screens/photo-model.ts";
+import { PhotoMode } from "../src/ui/screens/photo.ts";
+import { kitRig } from "./shell-rig.ts";
 
 const score: FramingScore = {
   stars: 3, inFrame: true, fill: 0.28, size: 0.65, facing: 0.65, visibility: 0.99, sharpness: 0.9,
@@ -19,6 +22,24 @@ test("the framing hint only warms when the fly is visible, in frame and large en
   assert.equal(framingHint({ ...score, visibility: 0.98 }), "close");
   assert.equal(framingHint(score), "ready");
   assert.equal(framingHint({ ...score, sharpness: 0 }), "ready", "motion has no bearing on the framing cue");
+});
+
+test("Photo mode mirrors framing and routes zoom and Back through the surface", () => {
+  const { kit } = kitRig();
+  const actions: (string | number)[] = [];
+  const photo = new PhotoMode(kit, {
+    zoom: (direction) => actions.push(direction), back: () => actions.push("back"),
+    snap: () => actions.push("snap"), album() {}, refused() {}, changed() {},
+  });
+  photo.layout(TV_FRAME);
+  photo.enter(false);
+  photo.hint(framingHint(score));
+  assert.equal(photo.accessBody, "Fly framed");
+  assert.equal(photo.surface.describe().find((item) => item.name === "Take a photo")?.disabled, true);
+  assert.equal(photo.surface.access({ id: "photo-near", action: "activate" }), true);
+  assert.equal(photo.surface.focus.current?.id, "photo-near");
+  assert.equal(photo.surface.access({ id: "photo-back", action: "activate" }), true);
+  assert.deepEqual(actions, [-1, "back"]);
 });
 
 test("the print offers the highest ranked eligible entry and marks first photos New", () => {

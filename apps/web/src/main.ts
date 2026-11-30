@@ -2,7 +2,7 @@
 // loop. In a browser also the page's lifecycle (page.ts) and the frame rate
 // this device can afford (quality.ts); if it can't draw at all, it says so.
 
-import { accessibilityEnabled, browserAccessibility } from "./accessibility/browser.ts";
+import { accessibilityEnabled, browserAccessibility, VOICE_OVER_EVENT } from "./accessibility/browser.ts";
 import { AT_ROOT_PROPERTY } from "@fly/contracts";
 import type { NativeThermal } from "@fly/contracts";
 import { HitMap } from "@fly/ui";
@@ -34,7 +34,7 @@ const native = !!(globalThis as { __native?: unknown }).__native;
 const display = new Display(native);
 const devices = new Devices(initialDevice(native, display.frame.coarse));
 // With the accessible controls on, Tab moves focus into them rather than opening the Ring.
-const remote = new Remote(window, undefined, devices, native ? "remote" : "keys", accessibilityEnabled(location.search) ? ["Tab"] : []);
+const remote = new Remote(window, undefined, devices, native ? "remote" : "keys");
 const inputs: Inputs = { devices };
 if (!native) {
   const pointers = new Pointers(() => canvas.getBoundingClientRect(), undefined, devices);
@@ -77,7 +77,19 @@ function start() {
       game.quality = new Quality(saveStore.legacy, (globalThis as { __quality?: number }).__quality ?? null);
       game.applySettings(false);
       page = new Page(game, canvas);
-      if (accessibilityEnabled(location.search)) browserAccessibility(game);
+      let disconnectAccess: (() => void) | undefined;
+      const connectAccess = () => {
+        const enabled = accessibilityEnabled(location.search);
+        remote.leaveKey("Tab", enabled);
+        if (enabled) {
+          disconnectAccess ??= browserAccessibility(game);
+        } else if (disconnectAccess) {
+          disconnectAccess();
+          disconnectAccess = undefined;
+        }
+      };
+      connectAccess();
+      window.addEventListener(VOICE_OVER_EVENT, connectAccess);
       Page.keepForOffline();
     } else {
       // The host stops frames in the background and says so: a room hears at once that the fly is

@@ -119,7 +119,7 @@ test("Settings keeps the tab targets and Back inside the safe area while rows ca
     screen.layout(frame);
     screen.show();
     screen.enter();
-    screen.focusItem("page");
+    screen.access({ id: `page:${screen.tab}`, action: "focus" });
     step((dt) => screen.update(dt));
     const pane = screen.pane!;
     assert.ok(inside(pane, safeRect(frame)), name);
@@ -129,8 +129,8 @@ test("Settings keeps the tab targets and Back inside the safe area while rows ca
       assert.ok(inside(bounds, pane), `${name}: ${id}`);
       assert.equal(layer.hitAt(bounds.x + bounds.w / 2, bounds.y + bounds.h / 2, 0, screen.id)?.hit.id, id);
     }
-    screen.access("page", 1);
-    screen.focusItem("stats");
+    screen.access({ id: "page:display", action: "activate" });
+    screen.access({ id: "stats", action: "focus" });
     step((dt) => screen.update(dt));
     const stats = screen.surface.widgets.get("stats")!.bounds({ x: 0, y: 0, w: 0, h: 0 });
     assert.equal(layer.hitAt(stats.x + stats.w / 2, stats.y + stats.h / 2, 0, screen.id)?.hit.id, "stats", name);

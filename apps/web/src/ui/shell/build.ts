@@ -1,4 +1,4 @@
-import { Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, Sprite, Surface, Target, popIn } from "@fly/ui";
+import { Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, Sprite, Surface, Target, popIn, uiPreferences } from "@fly/ui";
 import type { GlyphSet, IconId, Kit } from "@fly/ui";
 import { MAX_PIECES, PlacementReason } from "@fly/world";
 import type { BuildLesson } from "../../settings.ts";
@@ -12,6 +12,12 @@ const PIECES = STRINGS.notebook.kit;
 const REASONS: Record<Exclude<PlacementReason, "ok">, IconId> = {
   fly: "blocked-fly", food: "blocked-food", slope: "blocked-slope", edge: "blocked-edge",
   overlap: "blocked-overlap", full: "blocked-full", "away-from-home": "place-house", locked: "lock",
+};
+
+const REASON_TEXT: Record<PlacementReason, string> = {
+  ok: "Ready", fly: "A fly is in the way", food: "Food is in the way", slope: "The surface is too steep",
+  edge: "Off the building surface", overlap: "Another piece is in the way", full: "The table is full",
+  "away-from-home": "Build at home", locked: "This piece is locked",
 };
 
 const HINT_GLYPHS = {
@@ -89,12 +95,15 @@ export class BuildPalette {
     this.#shield.owner = s.owner;
     kit.layer.add(this.#shield, this.#tray).is("build-tray");
     this.palette = new Carousel(s, "palette", { items: [], index: 0, visible: 4, strip: true }, this.#tray);
+    this.palette.semantic = { name: "Build palette" };
     this.palette.onChange = () => this.#label();
     this.#name = new LabelPill(kit, s.owner, "selection", this.#tray);
     this.#name.show(true);
     this.#count = new CounterChip(s, "count", { text: `0/${MAX_PIECES}` });
+    this.#count.semantic = { name: "Pieces placed" };
     this.#countWidth = CounterChip.widthFor(kit, { text: `${MAX_PIECES}/${MAX_PIECES}` }) + 4;
     this.exit = bubble("exit", "back", WORDS.exit);
+    this.exit.semantic = { name: "Exit Build" };
     this.undo = bubble("undo", "undo", WORDS.undo);
     this.redo = bubble("redo", "redo", WORDS.redo);
     this.bin = bubble("bin", "bin", WORDS.bin);
@@ -143,7 +152,7 @@ export class BuildPalette {
     this.#shown = false;
     this.surface.showFocus(false);
     this.surface.root.motion().opacity.to(0);
-    this.#tray.motion().dy.to(38);
+    this.#tray.motion().dy.to(uiPreferences.reduceMotion ? 0 : 38);
     this.marker(false, PlacementReason.Ok, 0, 0, false);
     this.hint(null, null);
   }
@@ -216,6 +225,7 @@ export class BuildPalette {
       popIn(this.#reason, 0.78, MOTION.spring.response, MOTION.spring.damping);
     }
     this.#reason.visible = showReason;
+    this.palette.semantic!.description = visible ? REASON_TEXT[reason] : undefined;
     this.turn.root.visible = visible && turn && this.#pointing;
     if (!visible || !frame) return;
     const { width } = frame.design;

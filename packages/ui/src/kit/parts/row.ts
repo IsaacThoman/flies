@@ -3,6 +3,7 @@ import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import { slideIn } from "../../cards/transitions.ts";
 import type { Hit } from "../../hits.ts";
 import type { IconId } from "../../icons/index.ts";
+import { uiPreferences } from "../../preferences.ts";
 import type { Direction } from "../focus.ts";
 import { GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { measure, write } from "../type.ts";
@@ -40,6 +41,8 @@ abstract class Row extends Widget {
   #controlWidth = 0;
   protected stacked = false;
   protected get canStack() { return true; }
+
+  protected override describeContents() { return { name: this.label }; }
 
   constructor(surface: Surface, id: string, label: string, parent: Quad | null, icon?: IconId) {
     super(surface, id, parent);
@@ -137,6 +140,8 @@ export class ListRow extends Row {
     return options.value ? rowHeight(kit, width, options.label, !!options.icon, listValueWidth(kit, options.value)) : SIZE.row;
   }
 
+  protected override describeContents() { return { ...super.describeContents(), description: this.value || undefined }; }
+
   constructor(surface: Surface, id: string, options: ListRowOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent, options.icon);
     this.#value = options.value ?? "";
@@ -196,6 +201,8 @@ export class Toggle extends Row {
   static heightFor(_kit: Kit, _width: number, _options: ToggleOptions) {
     return SIZE.row;
   }
+
+  protected override describeContents() { return { ...super.describeContents(), kind: "switch" as const, checked: this.value }; }
 
   constructor(surface: Surface, id: string, options: ToggleOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent);
@@ -266,7 +273,8 @@ export class Stepper extends Row {
   readonly #choice: Card;
   readonly #choiceClip = new Group();
   readonly #buttons: readonly { glass: Glass; icon: Sprite; target: Target }[];
-  readonly #valueWidth: number;
+  #typeScale = 0;
+  #valueWidth = 0;
   #index: number;
   onChange: ((index: number) => void) | null = null;
 
@@ -274,10 +282,11 @@ export class Stepper extends Row {
     return rowHeight(kit, width, options.label, false, stepperWidth(width, stepperValueWidth(kit, options.choices)));
   }
 
+  protected override describeContents() { return { ...super.describeContents(), kind: "choice" as const, value: this.index, options: this.#choices }; }
+
   constructor(surface: Surface, id: string, options: StepperOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent);
     this.#choices = options.choices;
-    this.#valueWidth = stepperValueWidth(this.kit, this.#choices);
     this.#index = this.#choices.length ? Math.max(0, Math.min(this.#choices.length - 1, Math.trunc(options.index))) : -1;
     this.#wrap = options.wrap ?? false;
     this.#choiceClip.clipChildren = true;
@@ -309,6 +318,10 @@ export class Stepper extends Row {
   }
 
   protected controlWidth(w: number) {
+    if (this.#typeScale !== uiPreferences.textScale) {
+      this.#typeScale = uiPreferences.textScale;
+      this.#valueWidth = stepperValueWidth(this.kit, this.#choices);
+    }
     return stepperWidth(w, this.#valueWidth);
   }
 
@@ -330,16 +343,21 @@ export class Stepper extends Row {
     }
   }
 
+  override accessValue(index: number) {
+    if (!Number.isInteger(index) || index < 0 || index >= this.#choices.length || index === this.#index) return;
+    const delta = index - this.#index;
+    this.#index = index;
+    this.#choice.invalidate();
+    slideIn(this.#choice, Math.sign(delta) * SPACE.sm, 0, MOTION.spring.response);
+    this.onChange?.(index);
+  }
+
   #step(delta: number, wrap: boolean) {
     const length = this.#choices.length;
     if (length < 2) return;
     const next = this.#index + delta;
     const index = wrap ? (next + length) % length : Math.max(0, Math.min(length - 1, next));
-    if (index === this.#index) return;
-    this.#index = index;
-    this.#choice.invalidate();
-    slideIn(this.#choice, delta * SPACE.sm, 0, MOTION.spring.response);
-    this.onChange?.(index);
+    this.accessValue(index);
   }
 }
 
@@ -361,6 +379,8 @@ export class Slider extends Row {
   static heightFor(kit: Kit, width: number, options: SliderOptions) {
     return rowHeight(kit, width, options.label, false, SLIDER_WIDTH);
   }
+
+  protected override describeContents() { return { ...super.describeContents(), kind: "slider" as const, value: this.value, min: this.#min, max: this.#max, step: this.#step || 1 }; }
 
   constructor(surface: Surface, id: string, options: SliderOptions, parent: Quad | null = null) {
     super(surface, id, options.label, parent);
@@ -400,6 +420,10 @@ export class Slider extends Row {
       this.value = before + delta * this.#step;
     }
     return this.#value !== before;
+  }
+
+  override accessValue(value: number) {
+    if (Number.isFinite(value)) this.value = value;
   }
 
   override pointDrag(hit: Hit, p: KitPoint) {
