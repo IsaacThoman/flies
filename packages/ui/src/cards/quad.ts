@@ -13,13 +13,21 @@ import type { AtlasImage } from "./atlas.ts";
 export const QuadKind = { image: 0, ring: 1, scrim: 2, glass: 3, group: 4 } as const;
 export type QuadKind = (typeof QuadKind)[keyof typeof QuadKind];
 
-/** The springs behind a quad's transition channels: offset, scale, turn and opacity. */
+/** The springs behind a quad's transition channels: offset, scale, turn and opacity, each starting where the quad is. */
 export class QuadMotion {
-  readonly dx = new Spring(0);
-  readonly dy = new Spring(0);
-  readonly scale = new Spring(1);
-  readonly rotation = new Spring(0);
-  readonly opacity = new Spring(1);
+  readonly dx: Spring;
+  readonly dy: Spring;
+  readonly scale: Spring;
+  readonly rotation: Spring;
+  readonly opacity: Spring;
+
+  constructor(q: Quad) {
+    this.dx = new Spring(q.dx);
+    this.dy = new Spring(q.dy);
+    this.scale = new Spring(q.scale);
+    this.rotation = new Spring(q.rotation);
+    this.opacity = new Spring(q.opacity);
+  }
 }
 
 export class Quad {
@@ -89,7 +97,7 @@ export class Quad {
 
   /** Its transition springs, made the first time they're asked for. */
   motion(): QuadMotion {
-    return (this.springs ??= new QuadMotion());
+    return (this.springs ??= new QuadMotion(this));
   }
 
   /** Steps whatever animates it. True while anything moved. */

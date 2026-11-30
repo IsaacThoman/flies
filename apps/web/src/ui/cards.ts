@@ -102,10 +102,8 @@ export class UiRenderer {
       this.#geometry.dispose();
       this.#buffer = this.#bind(layer.instances);
     }
-    const buffer = this.#buffer;
-    buffer.clearUpdateRanges();
-    buffer.addUpdateRange(0, layer.count * QUAD_FLOATS);
-    buffer.needsUpdate = true;
+    // The whole block goes up, a few kilobytes: an update range would be an object a frame.
+    this.#buffer.needsUpdate = true;
     this.#geometry.instanceCount = layer.count;
     this.mesh.visible = layer.count > 0;
     const u = this.#material.uniforms;

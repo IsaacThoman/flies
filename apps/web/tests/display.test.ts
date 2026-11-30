@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PIXEL_BUDGET, TV_FRAME, frameFor, keyboardInset, pixelsPerUnit, sameFrame, worldSize } from "../src/display.ts";
+import { PIXEL_BUDGET, TV_FRAME, UI_MAX_PIXELS, frameFor, keyboardInset, pixelsPerUnit, sameFrame, uiPageSize, uiPixelsFor, worldSize } from "../src/display.ts";
 import { SHAPES } from "./shapes.ts";
 
 test("the Apple TV's frame is what it always was: 640×480, shown at 16:9, laid out 854×480", () => {
@@ -69,4 +69,24 @@ test("a screen of the same shape is the same frame; any change is a new one", ()
   assert.ok(!sameFrame(frameFor(1280, 720), frameFor(1280, 721)));
   assert.ok(!sameFrame(frameFor(393, 852), frameFor(393, 852, { top: 59, right: 0, bottom: 0, left: 0 })));
   assert.deepEqual(pixelsPerUnit(TV_FRAME), { x: 640 / 854, y: 1 });
+});
+
+test("the UI is composited at the screen's own pixels, within limits, and never below the frame's", () => {
+  const window = frameFor(1280, 720);
+  assert.deepEqual(uiPixelsFor(window, 1280, 720, 1), { width: 1280, height: 720 });
+  assert.deepEqual(uiPixelsFor(window, 1280, 720, 2), { width: 2560, height: 1440 });
+  const phone = frameFor(390, 844, undefined, true);
+  assert.deepEqual(uiPixelsFor(phone, 390, 844, 3), { width: 780, height: 1688 }, "at most 2 to a CSS pixel");
+  const big = uiPixelsFor(frameFor(3840, 2160), 3840, 2160, 2);
+  assert.ok(big.width * big.height <= UI_MAX_PIXELS * 1.001, "a 4K window is held to the pixel cap");
+  const tiny = frameFor(500, 300);
+  assert.deepEqual(uiPixelsFor(tiny, 500, 300, 1), { width: tiny.width, height: tiny.height }, "a small window is the frame's own");
+  assert.deepEqual(uiPixelsFor(window, 1280, 720, Number.NaN), { width: 1280, height: 720 });
+});
+
+test("atlas pages hold a card the screen's size, from the TV's 2048×1024 up to 4096", () => {
+  assert.deepEqual(uiPageSize({ width: 1280, height: 720 }), { width: 2048, height: 1024 });
+  assert.deepEqual(uiPageSize({ width: 780, height: 1688 }), { width: 2048, height: 2048 });
+  assert.deepEqual(uiPageSize({ width: 2560, height: 1440 }), { width: 4096, height: 2048 });
+  assert.deepEqual(uiPageSize({ width: 9000, height: 9000 }), { width: 4096, height: 4096 });
 });

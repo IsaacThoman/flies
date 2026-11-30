@@ -279,8 +279,10 @@ export class UiLayer {
   /**
    * The card target under a point (design units) as the cards are on the
    * screen now: the topmost card's target there, or else the nearest within
-   * `slop`, among the cards `owner` has (all of them if not given). The
-   * legacy overlay keeps its own hit map. The result is reused.
+   * `slop`, among the cards `owner` has (all of them if not given). A card
+   * the point is on hides those under it, targets or not: a tap on a
+   * dialog's blank glass doesn't press the button behind it. The legacy
+   * overlay keeps its own hit map. The result is reused.
    */
   hitAt(x: number, y: number, slop = 0, owner?: string): CardHit | null {
     let best: Hit | null = null;
@@ -302,8 +304,12 @@ export class UiLayer {
       const k = Math.sqrt(Math.abs(det));
       const local = bestD / k;
       if (lx < -local || ly < -local || lx > q.w + local || ly > q.h + local) continue;
+      const on = lx >= 0 && ly >= 0 && lx <= q.w && ly <= q.h && x >= q.cx0 && x < q.cx1 && y >= q.cy0 && y < q.cy1;
       const hit = q.hits.at(lx, ly, local);
-      if (!hit) continue;
+      if (!hit) {
+        if (on) break;
+        continue;
+      }
       const dx = Math.max(hit.x - lx, 0, lx - (hit.x + hit.w));
       const dy = Math.max(hit.y - ly, 0, ly - (hit.y + hit.h));
       const d = Math.hypot(dx, dy) * k;
@@ -315,6 +321,7 @@ export class UiLayer {
         by = ly;
         if (d === 0) break;
       }
+      if (on) break;
     }
     if (!best || !bestCard) return null;
     const out = this.#found;

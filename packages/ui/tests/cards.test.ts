@@ -535,3 +535,26 @@ test("disabling hits keeps existing and new cards from recording targets on draw
   for (const card of [existing, added]) assert.equal(card.hits.count, 0);
   assert.equal(layer.hitAt(10, 10), null);
 });
+
+test("a card a pointer is on hides the targets of cards under it, even where it has none", () => {
+  const layer = new UiLayer(makeCanvas);
+  const menu = layer.card("menu", 100, 100, (_g, w, h, hits) => hits.add("row", 0, 0, w, h));
+  const dialog = layer.card("dialog", 60, 60, (_g, _w, _h, hits) => hits.add("ok", 40, 40, 20, 20)).place(20, 20, 60, 60);
+  layer.update(0);
+  assert.equal(layer.hitAt(30, 30), null, "the dialog's blank glass is over the menu's row");
+  assert.equal(layer.hitAt(70, 70)?.card, dialog);
+  assert.equal(layer.hitAt(90, 90)?.card, menu, "past the dialog, the menu is reachable");
+  dialog.hittable = false;
+  assert.equal(layer.hitAt(30, 30)?.card, menu);
+});
+
+test("transition springs start where the quad already is", () => {
+  const layer = new UiLayer(makeCanvas);
+  const card = layer.card("card", 20, 20, noPaint);
+  card.opacity = 0;
+  card.scale = 1.08;
+  fadeTo(card, 1);
+  layer.update(DT);
+  assert.ok(card.opacity > 0 && card.opacity < 0.5, `fades up from 0, not from 1: ${card.opacity}`);
+  close(card.scale, 1.08);
+});

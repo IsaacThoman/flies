@@ -249,6 +249,10 @@ void Executor::beginOverlay() {
     glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, hasStencil_ ? 2 : 1, discard);
   }
   overlayPass_ = true;
+  // WebGL's own bindings again, with its default framebuffer now the drawable. Viewports set during
+  // this pass aren't kept as the world's: present() restores the world's, and three.js sets its own
+  // for the UI pass after begin().
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(drawFB_));
   glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(readFB_));
   glViewport(0, 0, drawableWidth_, drawableHeight_);
   if (scissorTest_) glEnable(GL_SCISSOR_TEST);
