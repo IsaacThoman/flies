@@ -7,7 +7,7 @@ import type { Chapter, NotebookEntry } from "../../notebook/catalog.ts";
 import { sightedToday } from "../../notebook/notebook.ts";
 import type { Grant, NotebookDocument, PictureRef } from "../../notebook/notebook.ts";
 import { PLACES } from "../../places/catalog.ts";
-import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
+import { phoneLayout, safeRect, sheetHeight, sheetWidth } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.notebook;
@@ -17,6 +17,7 @@ export const NOTEBOOK_TABS: readonly TabItem[] = [
   ...CHAPTERS.map(([id, label]): TabItem => ({
     id, label, icon: `chapter-${id}`, color: CHAPTER_COLOR[id],
     shortLabel: WORDS.shortChapters[id],
+    compactLabel: id === "places" ? WORDS.compactPlace : id === "memories" ? WORDS.compactScent : undefined,
   })),
 ];
 export const CHAPTER_ENTRIES = [[], ...CHAPTERS.map(([, name]) => CATALOG.filter((entry) => entry.chapter === name))];
@@ -30,13 +31,16 @@ export function notebookLayout(frame: Frame) {
   // The TV's safe area is its title-safe area, already well in from the edge.
   const margin = frame === TV_FRAME ? 8 : frame.coarse ? 8 : 28;
   const side = !portrait;
-  const w = side ? sheetWidth(safe.w, margin, 660) : Math.max(1, Math.min(740, safe.w - 2 * margin));
+  const phone = phoneLayout(frame);
+
+  const w = side && !phone ? sheetWidth(safe.w, margin, 660) : Math.max(1, Math.min(740, safe.w - 2 * margin));
   const wide = w >= 490;
-  const header = safe.h < 365 ? 38 : 48;
-  const h = portrait ? Math.max(1, sheetHeight(safe.h, margin, 520 + header) - header) : Math.max(1, Math.min(408, safe.h - 2 * margin - header));
+  const header = safe.h < 365 ? 36 : 44;
+  const capped = phone && safe.w < 270 ? safe.h - 2 * margin : sheetHeight(safe.h, margin, 520 + header);
+  const h = portrait ? Math.max(1, capped - header) : Math.max(1, Math.min(408, safe.h - 2 * margin - header));
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - header - margin : (safe.h - h - header) / 2);
-  return { x, y, w, h, header, wide, side };
+  return { x, y, w, h, header, phone, wide, side };
 }
 
 const MEAL_ICONS: Readonly<Record<string, IconId>> = {

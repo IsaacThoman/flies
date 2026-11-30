@@ -24,7 +24,7 @@ test("the spread fits the safe area at the TV, phone and tablet sizes", () => {
   const portrait = frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true);
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
   const tablet = frameFor(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, true);
-  for (const [frame, wide, side] of [[TV_FRAME, true, true], [portrait, false, false], [landscape, false, true], [tablet, true, true]] as const) {
+  for (const [frame, wide, side] of [[TV_FRAME, true, true], [portrait, false, false], [landscape, true, true], [tablet, true, true]] as const) {
     const { x, y, w, h, header, wide: spread, side: atSide } = notebookLayout(frame);
     assert.equal(spread, wide);
     assert.equal(atSide, side);
