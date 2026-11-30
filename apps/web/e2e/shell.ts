@@ -39,7 +39,7 @@ export async function seedHomeSightings(page: Page) {
 }
 
 export async function focusRingSlot(page: Page, slot: SlotId) {
-  const { focus } = await waitFor(page, "screen=play,ringOpen=true,ring=true", 8_000);
+  const { focus } = await waitWithin(page, "screen=play,ringOpen=true,ring=true", 8);
   const from = SLOTS.findIndex(({ id }) => id === focus);
   const to = SLOTS.findIndex(({ id }) => id === slot);
   if (from < 0) throw new Error(`Tool ring focus ${focus}`);
@@ -48,7 +48,7 @@ export async function focusRingSlot(page: Page, slot: SlotId) {
   for (let i = from; i !== to;) {
     i = (i + dir + SLOTS.length) % SLOTS.length;
     await page.keyboard.press(dir === 1 ? "ArrowRight" : "ArrowLeft");
-    await waitFor(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8_000);
+    await waitWithin(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8);
   }
 }
 
