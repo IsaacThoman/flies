@@ -83,10 +83,12 @@ export class NotebookRewards {
 
   watch(notebook: Notebook) {
     this.#unsubscribe?.();
+    if (this.#notebook?.state.seed !== notebook.state.seed) {
+      this.#queue.length = 0;
+      this.#active = null;
+      if (this.#root) this.#root.visible = false;
+    }
     this.#notebook = notebook;
-    this.#queue.length = 0;
-    this.#active = null;
-    if (this.#root) this.#root.visible = false;
     this.#unsubscribe = notebook.onReward((reward) => this.#queue.push(reward));
   }
 

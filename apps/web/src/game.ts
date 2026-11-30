@@ -16,19 +16,21 @@ import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttr
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { Kit, Navigator, UiLayer, sameTarget } from "@fly/ui";
-import type { GlyphSet, Hit, HitMap } from "@fly/ui";
+import type { GlyphSet, Hit, HitMap, KitPoint } from "@fly/ui";
 import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, WORLDS, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
-import { Company, companionSpot } from "./company.ts";
+import { Company, companyFly, companionSpot, poseCompanyFly, followedFly } from "./company.ts";
+import type { Companion } from "./company.ts";
 import { Remembered, flyPayload, flySlotKey, liveAway } from "./fly-record.ts";
 import { FlyHandoff } from "./fly-handoff.ts";
 import { icloudOptedIn, saveStore, savedReplica } from "./save-store.ts";
 import { SaveProgress } from "./save-progress.ts";
 import { TRANSFER_CODE_LIMIT, decodeTransfer, encodeTransfer, readTransferFile } from "./transfer.ts";
 import type { Transfer } from "./transfer.ts";
+import { smellLinks } from "./smell-memory-map.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
 import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
@@ -42,7 +44,7 @@ import { COLOURS, MAX_OWN, PROTOCOL, everyoneSeries, seriesFor, seriesPlace } fr
 import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
-import { Life } from "./life.ts";
+import { Life, flyNeeds } from "./life.ts";
 import { canHandOn, handOn } from "./journal/hand-on.ts";
 import type { HandedOn } from "./journal/hand-on.ts";
 import { photoSight, scoreFraming } from "./journal/framing.ts";
@@ -109,6 +111,8 @@ import type { HudLayout, LoadingLayout } from "./ui/layout.ts";
 import { LOADING_HITS, arrival, drawLoading } from "./ui/loading.ts";
 import { Overlay } from "./ui/overlay.ts";
 import { UiRenderer, pageCanvas } from "./ui/cards.ts";
+import { FlyBook, flyBookRoom } from "./ui/fly-book.ts";
+import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { Settle } from "./ui/settle.ts";
 import { AboutScreen } from "./ui/screens/about.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
@@ -156,7 +160,6 @@ const KEY_UP = 0.8;
 const KEY_ZOOM = 1.4;
 const PAD_ZOOM = 1.6;
 
-type MenuScreenId = Exclude<ScreenId, "play">;
 
 const FIXED_AT_TABLE: ReadonlySet<ToolId> = new Set(["sky", "place", "build"]);
 /** Away from home building is off: every fly at a table meets the place as it is made (docs/online.md). */
@@ -205,7 +208,14 @@ export class Game implements Shell {
   readonly stage: Stage;
   readonly director: CameraDirector;
   /** The fly the player follows: the camera, the pointer, the pictures in the corners and the stats are its. */
-  readonly life: Life;
+  get life(): Life { return this.#followed.life; }
+  readonly #primary: Companion;
+  #primaryActive = true;
+  #liveMask = 1;
+  #followed: Companion;
+  readonly #roster: Companion[] = [];
+  readonly #roomCompany: Companion[] = [];
+  readonly #otherLocals: Companion[] = [];
   readonly fly: FlyView;
   /** The other flies this device lives, each with a brain of its own (Settings → Flies). */
   readonly company: Company;
@@ -215,7 +225,7 @@ export class Game implements Shell {
   readonly maxFlies: number;
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
   readonly prints: Footprints;
-  readonly meter = new BrainMeter();
+  meter = new BrainMeter();
   readonly overlay = new Overlay();
   /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
   readonly ui = new UiLayer(pageCanvas);
@@ -251,7 +261,16 @@ export class Game implements Shell {
   readonly corners = new CornerDeck();
   /** Its stats in a corner, and the day they count. */
   readonly statsPanel = new StatsPanel();
-  readonly tally: Tally;
+  get tally(): Tally { return this.#tallies.get(this.life)!; }
+  readonly #tallies = new WeakMap<Life, Tally>();
+  #flyBook: FlyBook | null = null;
+  #bookTyped = false;
+  #bookRefresh = 0;
+  #bookSlot = -1;
+  readonly #bookSnapshot: FlyBookSnapshot = {
+    flies: [], home: "", maxFlies: 1, adding: false, needs: null, today: null, met: [], readings: null, links: [],
+  };
+  readonly #bookPoint: KitPoint = { type: "leave", x: 0, y: 0, tap: false, dx: 0, dy: 0, hit: null };
   /** Each of its flies from launch to launch: who it is, and the body it had. */
   readonly remembered = new Remembered(newDeviceKey, saveStore.legacy);
   #progress = new SaveProgress(saveStore);
@@ -274,7 +293,7 @@ export class Game implements Shell {
   readonly glow: NerveGlow;
   readonly xray = new Xray();
   /** The followed fly's last few seconds, kept for Why? (View), and Why? playing them back. */
-  readonly recorder = new Recorder();
+  recorder = new Recorder();
   readonly why: ReplayView;
   #recorded: Recorded;
   readonly fireflies: Fireflies;
@@ -364,6 +383,7 @@ export class Game implements Shell {
   #ndc = new THREE.Vector3();
   /** The journal's changes last published. */
   #journalSeen = -1;
+  readonly #finishingPhotos: Photos[] = [];
   readonly #framed = (target: Life | null) => this.#framedWell(target);
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
@@ -466,9 +486,10 @@ export class Game implements Shell {
     this.outside.update(Date.now(), true);
     const time = this.hands.timeOfDay;
     this.stage = new Stage(canvas, time === "clock" ? timeAt(this.outside.lightHours(clockHours(new Date()))) : time, scene);
+    this.#primary = this.#followed = companyFly(new Life(world, brains.first), 0);
+    this.#roster.push(this.#primary);
     this.#followLight(true);
     this.fireflies = new Fireflies(this.stage.scene);
-    this.life = new Life(world, brains.first);
     // Its clock keeps the real time of day, whatever light is chosen; its body is as it was last time, the time since lived out (fly-record.ts).
     this.life.rhythm = this.#rhythm();
     this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, true);
@@ -482,15 +503,17 @@ export class Game implements Shell {
       (c) => {
         c.life.rhythm = this.#rhythm();
         this.remembered.arrive(c.slot, c.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+        this.#startTally(c);
         if (this.#witnesses.has(this.life)) this.#watchCompanion(c.life, c.slot, Date.now());
       },
       (c) => {
+        this.#tallies.get(c.life)?.save();
         this.#witnesses.delete(c.life);
         this.remembered.leave(c.slot, c.life, this.#here, Date.now());
       },
     );
     this.others = new OtherFlies(this.stage.scene, world);
-    this.others.company = this.company.list;
+    this.others.company = this.#otherLocals;
     this.prints = new Footprints(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     this.bubbles = new Bubbles(this.stage.scene, world);
@@ -520,7 +543,7 @@ export class Game implements Shell {
     this.touchLoupe = inputs.pointers ? new TouchLoupe() : null;
     if (this.touchLoupe) this.overlay.scene.add(this.touchLoupe.mesh);
     this.#pictures = [this.inset, this.nerves, this.statsPanel];
-    this.tally = new Tally(this.life, Date.now(), (date) => loadDay(date, saveStore.legacy), (day) => saveDay(day, saveStore.legacy));
+    this.#startTally(this.#primary);
     // The followed fly's journal: its firsts are its own, by its record's id.
     const fly = this.remembered.get(0)!;
     this.notebook = this.#progress.notebook(fly.id);
@@ -571,14 +594,15 @@ export class Game implements Shell {
     this.applySettings(false);
     this.director.startWallpaper();
     this.director.title = true;
+    const roster = this.#roster;
     this.#tableHost = {
       scene: this.stage.scene,
       stage: this.stage,
-      life: this.life,
-      company: this.company,
+      get life() { return roster[0].life; },
+      company: { list: this.#roomCompany },
       others: this.others,
       hands: this.hands,
-      fly: this.fly,
+      fly: { get pose() { return roster[0].pose; } },
       eyes: this.eyes,
       bubbles: this.bubbles,
       flies: () => this.#fliesWanted(),
@@ -595,7 +619,7 @@ export class Game implements Shell {
     // The Apple TV's host types with its own keyboard screen, not a page's <input>.
     const keyboard = nativeKeyboard();
     const native = !!(globalThis as { __native?: unknown }).__native;
-    this.typing = !this.canPlayOnline && !this.canTransfer ? null : keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
+    this.typing = keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
     // Invited to a room, or still at one of its own it was at when it last closed: it sits down there.
     // Otherwise at home, or, on a visit, once the brain is awake, in the room open to everyone it is visiting (AutoJoin), unless opened `?alone` (for checks and scripts).
     if (this.canPlayOnline) {
@@ -737,7 +761,12 @@ export class Game implements Shell {
   #typeOnTap(x: number, y: number) {
     const hit = this.#hitAt(x, y);
     const current = this.nav.current;
-    if (hit?.kind !== MENU_HITS.row || !sameTarget(this.#typingHit, hit) || current === "play") return;
+    if (!sameTarget(this.#typingHit, hit)) return;
+    if (current === "fly-book") {
+      if (hit?.id && this.#flyBook?.typeNow(hit.id)) this.#bookTyped = true;
+      return;
+    }
+    if (hit?.kind !== MENU_HITS.row || current === "play") return;
     const id = hit.id ?? "";
     if (current === "title" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
       this.titleAction(id);
@@ -757,8 +786,7 @@ export class Game implements Shell {
     for (let i = 0; i < MAX_OWN; i++) {
       const fly = this.remembered.get(i);
       if (fly?.id !== id) continue;
-      const name = fly.others.name;
-      return typeof name === "string" && name.trim() ? name : STRINGS.notebook.fly(i + 1);
+      return fly.name;
     }
     return STRINGS.notebook.otherFly(id);
   }
@@ -849,90 +877,160 @@ export class Game implements Shell {
     return new Rhythm(clockHours(new Date()), this.outside.sunTimes ?? SUMMER, undefined, this.settings.pace);
   }
 
-  /** How many flies this device lives now, the followed one among them. */
-  get flies() {
-    return 1 + this.company.list.length;
+  /** How many flies live here now, including the one the player follows. */
+  get flies() { return this.#roster.length; }
+
+  #startTally({ life, slot }: Companion) {
+    const id = this.remembered.get(slot)?.id;
+    this.#tallies.set(life, new Tally(life, Date.now(), (date) => loadDay(date, saveStore.legacy, slot, id), (day) => saveDay(day, saveStore.legacy, slot, id)));
   }
 
-  /** How many the player keeps, as many as this device can live (less any whose brains wouldn't run). */
+  #wantedSlots() {
+    const resting = (this.settings.restingFlies ?? 0) & ((1 << this.maxFlies) - 1);
+    let slots = 0;
+    let remaining = this.settings.flies;
+    for (let slot = 0; slot < this.maxFlies && remaining > 0; slot++) {
+      if (resting & (1 << slot)) continue;
+      slots |= 1 << slot;
+      remaining--;
+    }
+    return slots || 1;
+  }
+
+  #availableSlots() {
+    let slots = this.#wantedSlots() & ~this.company.failedSlots;
+    const sync = this.#handoff;
+    if (sync) {
+      for (let slot = 1; slot < this.maxFlies; slot++) {
+        if (sync.epoch(slot) === null) slots &= ~(1 << slot);
+      }
+    }
+    return slots || 1;
+  }
+
   #fliesWanted() {
-    const wanted = Math.max(1, Math.min(this.maxFlies - this.company.lost, this.settings.flies));
-    return this.#handoff ? Math.max(1, Math.min(wanted, this.#handoff.livingCount)) : wanted;
+    let count = 0;
+    for (let slots = this.#availableSlots(); slots; slots &= slots - 1) count++;
+    return count;
   }
 
-  /**
-   * As many flies as there should be: alone, as many as the player keeps
-   * (once the first fly's brain is awake, so that every brain after it finds
-   * the connectome already here); at a table, as many as the table seated,
-   * asking it again when the player changes how many.
-   */
   #flock() {
     if (this.settings.flies !== this.#fliesChosen) {
       this.#fliesChosen = this.settings.flies;
-      this.company.lost = 0;
+      this.company.lost = this.company.failedSlots = 0;
     }
-    // A companion whose brain wouldn't run, even given new ones, is taken off: alone the rest move up in line, at a table it asks for one fewer.
-    if (this.company.tend(this.time)) {
-      if (!this.online) this.#colourAlone();
-      this.#companyChanged();
-    }
+    const lost = this.company.tend(this.time);
     const online = this.online;
     if (online) {
-      if (online.joined) online.recount(this.#fliesWanted());
-      return;
+      if (online.joined) {
+        online.recount(this.#fliesWanted());
+        // Returning to an already granted seat need not wait for another reply.
+        this.#seated(online.mine);
+      } else if (lost) this.#liveSlots(this.#availableSlots(), this.flies);
+    } else if (lost || this.#primary.life.brain.status === "running" || this.company.list.length) {
+      if (this.#liveSlots(this.#availableSlots(), this.maxFlies)) this.#colourAlone();
     }
-    const wanted = this.#fliesWanted() - 1;
-    const company = this.company.list;
-    if (wanted === company.length || (wanted > company.length && this.brain.status !== "running")) return;
-    this.company.resize(wanted, this.life.pantry);
-    this.#colourAlone();
-    this.#companyChanged();
   }
 
-  /** Alone, each of the company wears the colour of its place in line. */
+  #liveSlots(slots: number, limit: number) {
+    let selected = 0;
+    for (let slot = 0; slots >> slot && limit > 0; slot++) {
+      if (!(slots & (1 << slot))) continue;
+      selected |= 1 << slot;
+      limit--;
+    }
+    if (!selected || selected === this.#liveMask) return false;
+    const pantry = this.life.pantry;
+    this.company.select(selected, pantry);
+    const primaryActive = !!(selected & 1);
+    if (primaryActive !== this.#primaryActive) {
+      const life = this.#primary.life;
+      const now = Date.now();
+      if (primaryActive) {
+        life.rhythm = this.#rhythm();
+        const { x, z, yaw, y } = life.world.place.start;
+        life.setDown(x, z, yaw, y);
+        this.remembered.arrive(0, life, this.#handoff?.time() ?? now, this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+        if (this.#witnesses.has(this.life)) this.#watchCompanion(life, 0, now);
+      } else {
+        this.#witnesses.delete(life);
+        this.#tallies.get(life)?.save();
+        this.remembered.leave(0, life, this.#here, now);
+      }
+      this.#primaryActive = primaryActive;
+    }
+    this.#companyChanged();
+    return true;
+  }
+
   #colourAlone() {
-    const list = this.company.list;
-    for (let i = 0; i < list.length; i++) {
-      list[i].id = 0;
-      list[i].colour = COLOURS[(i + 1) % COLOURS.length];
+    for (const c of this.#roster) {
+      c.id = 0;
+      c.colour = COLOURS[c.slot % COLOURS.length];
     }
+    this.#markFollowed(this.#followed.colour);
   }
 
-  /** The table seats these of this device's flies, in line: as many as it lives, each in its colour. */
   #seated(flies: readonly SeatedFly[]) {
-    this.company.resize(Math.min(this.#fliesWanted(), flies.length) - 1, this.life.pantry);
-    for (const [i, c] of this.company.list.entries()) {
-      c.id = flies[i + 1].id;
-      c.colour = flies[i + 1].colour;
+    if (!flies.length) return;
+    this.#liveSlots(this.#availableSlots(), flies.length);
+    for (let i = 0; i < this.#roster.length; i++) {
+      this.#roster[i].id = flies[i].id;
+      this.#roster[i].colour = flies[i].colour;
     }
-    this.#markFollowed(flies[0].colour);
-    this.#companyChanged();
+    this.#markFollowed(this.#followed.colour);
   }
 
-  /** The followed fly's enamel: its colour at a table; alone, the first colour when there are others to tell it from. */
   #markFollowed(colour: string | null) {
     if (colour === this.#mark) return;
     this.#mark = colour;
     this.fly.model.mark(colour);
   }
 
-  /** The company has changed: their eyes, and their middles for the bubbles. */
   #companyChanged() {
-    const list = this.company.list;
-    this.eyes.company(list.map((c) => c.life));
+    const roster = this.#roster;
+    this.#liveMask = 0;
+    roster.length = 0;
+    if (this.#primaryActive || !this.company.list.length) roster.push(this.#primary);
+    for (const c of this.company.list) roster.push(c);
+    this.#roomCompany.length = 0;
+    for (let i = 1; i < roster.length; i++) this.#roomCompany.push(roster[i]);
+    const chosen = followedFly(roster, this.settings.followedFly ?? 0, this.#followed);
+    if (chosen !== this.#followed) {
+      this.#followed = chosen;
+      this.meter = new BrainMeter();
+      this.recorder = new Recorder();
+      this.#statsState.history = this.meter.history;
+      this.#visits.length = 0;
+      this.#witnesses.clear();
+      const id = this.remembered.get(chosen.slot)?.id;
+      if (id) {
+        this.#switchJournal(id);
+        this.#notebookArrival(this.#here);
+      }
+    }
+    this.#bookRefresh = 0;
+    const list = this.#otherLocals;
+    list.length = 0;
+    for (const c of roster) {
+      this.#liveMask |= 1 << c.slot;
+      c.life.tendsPantry = c === this.#followed;
+      if (c !== this.#followed) list.push(c);
+    }
+    this.eyes.company(list.map((c) => c.life), this.life);
     while (this.#middles.length < list.length) this.#middles.push(new THREE.Vector3());
     this.#middles.length = list.length;
     this.#companyAt.length = 0;
     for (const c of list) this.#companyAt.push(c.life.body.position);
-    this.#fliesAt.length = 1;
-    for (const c of list) this.#fliesAt.push(c.life.body.position);
-    if (!this.online) this.#markFollowed(list.length > 0 ? COLOURS[0] : null);
+    this.#around.fly = this.life.body.position;
+    this.#fliesAt.length = 0;
+    for (const c of roster) this.#fliesAt.push(c.life.body.position);
+    this.#markFollowed(this.#followed.colour);
     this.overlay.dirty = true;
   }
 
-  /** Every fly this device lives eats from `pantry` from now on. */
   #share(pantry: Pantry) {
-    this.life.share(pantry);
+    this.#primary.life.share(pantry);
     this.company.share(pantry);
   }
 
@@ -1017,7 +1115,7 @@ export class Game implements Shell {
   /** What is built has changed: each fly stands on what is under it now, and food lies on it, or falls to it. */
   #rebuilt(restored?: Readonly<Piece>) {
     const world = this.life.world;
-    const bodies = this.company.list;
+    const bodies = this.#otherLocals;
     const solid = restored && pieceSolid(restored);
     const bottom = restored?.y ?? 0;
     for (let i = -1; i < bodies.length; i++) {
@@ -1197,7 +1295,8 @@ export class Game implements Shell {
   /** Where the camera leaves the fly on the title and the loading screen, clear of what is drawn there. */
   #frameRoom() {
     const room = this.director.room;
-    const fly = this.#loading ? this.#loadingLayout.fly : titleLayout(this.shape, this.#titleItems).fly;
+    const book = this.nav.current === "fly-book" ? flyBookRoom(this.shape) : null;
+    const fly = this.#loading ? this.#loadingLayout.fly : book ?? titleLayout(this.shape, this.#titleItems).fly;
     room.across = fly.across;
     room.low = fly.low;
     if (!this.#loading && this.nav.current === "notebook") {
@@ -1218,7 +1317,7 @@ export class Game implements Shell {
   }
 
   /** What the last saved memory says for the local fly in this place in line. */
-  smellMemory(slot = 0) {
+  smellMemory(slot = this.#followed.slot) {
     return this.remembered.smellMemory(slot);
   }
 
@@ -1268,7 +1367,7 @@ export class Game implements Shell {
       Date.now, newDeviceKey, (id) => saveStore.snapshot.replica === replica ? saveStore.snapshot.recovery?.[`Fly:${id}`] : undefined);
     this.remembered.sync = this.#handoff;
     this.#handoff.onCheckpoint = (slot) => {
-      const life = slot === 0 ? this.life : this.company.list.find((c) => c.slot === slot)?.life;
+      const life = this.#roster.find((c) => c.slot === slot)?.life;
       if (life) this.remembered.save(slot, life, this.#here, Date.now());
     };
   }
@@ -1276,7 +1375,7 @@ export class Game implements Shell {
   #cloudFrame() {
     const sync = this.#handoff;
     if (sync) {
-      sync.setCount(this.#cloudBlocked ? 1 : Math.max(1, Math.min(this.maxFlies - this.company.lost, this.settings.flies)));
+      sync.setSlots(this.#cloudBlocked ? 1 : this.#wantedSlots() & ~this.company.failedSlots);
       void sync.update();
     }
     const epoch = sync?.epoch(0) ?? null;
@@ -1300,14 +1399,18 @@ export class Game implements Shell {
         this.online.leave();
         this.#stand("left", true);
       }
-      if (this.company.list.length) {
+      if (this.company.list.length || !this.#primaryActive) {
+        this.#primaryActive = true;
         this.company.resize(0, this.life.pantry);
         this.#companyChanged();
       }
       if (this.wallpaper) this.#stopWallpaper();
       if (this.nav.current !== "title" && !this.#transferPanel) this.#toMenu();
     }
-    if (sync && this.company.restrict(sync.livingCount)) this.#companyChanged();
+    if (sync && !blocked && this.#roster.some((c) => sync.epoch(c.slot) === null)) {
+      if (this.online?.mine.length) this.#seated(this.online.mine);
+      else this.#liveSlots(this.#availableSlots(), this.maxFlies);
+    }
     const view = this.cloudStatus;
     const where = (blocked ? sync?.where : sync?.companionAway) ?? "";
     const issue = saveStore.snapshot.status ?? "";
@@ -1317,6 +1420,14 @@ export class Game implements Shell {
       this.#cloudIssue = issue;
       this.#titleChanged();
     }
+  }
+
+  #switchJournal(id: string) {
+    if (this.photos.finish()) this.#finishingPhotos.push(this.photos);
+    this.notebook = this.#progress.notebook(id);
+    this.#notebookRewards.watch(this.notebook);
+    this.photos = this.#photosFor(id);
+    this.#journalSeen = -1;
   }
 
   #photosFor(id: string) {
@@ -1338,10 +1449,11 @@ export class Game implements Shell {
 
   #restoreFlyProfile(resetProgress = false) {
     const previous = this.remembered.get(0)?.id;
+    this.#primaryActive = true;
     this.company.resize(0, this.life.pantry);
     this.#companyChanged();
     if (this.#restartBrain) {
-      this.life.restart(this.#restartBrain());
+      this.#primary.life.restart(this.#restartBrain());
       this.#loading = !this.#cloudBlocked;
       this.#awakeAt = -1;
     }
@@ -1350,12 +1462,11 @@ export class Game implements Shell {
     if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
     this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
     const id = this.remembered.get(0)!.id;
+    if (id !== previous) this.#startTally(this.#primary);
     if (resetProgress || id !== previous || !this.#witnesses.size) {
       this.#witnesses.clear();
       this.#visits.length = 0;
-      this.notebook = this.#progress.notebook(id);
-      this.#notebookRewards.watch(this.notebook);
-      this.photos = this.#photosFor(id);
+      this.#switchJournal(id);
       this.#notebookArrival(this.#here);
     }
     this.#lastNow = -1;
@@ -1374,7 +1485,7 @@ export class Game implements Shell {
     if (this.#transferPanel) {
       if (this.#transferPending) {
         return [
-          row("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace followed fly", "Notebook entries are kept"),
+          row("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace first fly", "Notebook entries are kept"),
           row("transfer-add", "Add to empty slot", "Keep the followed fly"),
           row("transfer-close", "Back"),
         ].filter((item) => !this.#cloudWanted || item.id !== "transfer-add");
@@ -1546,7 +1657,7 @@ export class Game implements Shell {
   }
 
   async #exportFly() {
-    const fly = this.remembered.get(0);
+    const fly = this.remembered.get(this.#followed.slot);
     if (!fly || this.#cloudBlocked || this.#transferBusy) return;
     this.#transferBusy = true;
     this.#keepFlies();
@@ -1634,7 +1745,66 @@ export class Game implements Shell {
 
   // The Shell, for the screens.
 
+  /** Opens a fly’s profile from its badge or the shell’s Fly tile. */
+  openFlyBook(slot = this.#followed.slot) {
+    if (this.#cloudBlocked || this.#loading) return;
+    const book = this.#flyBook ??= new FlyBook(this.#uiKit, this.typing, {
+      close: () => this.back(),
+      rename: (slot, name) => {
+        const fly = this.#roster.find((c) => c.slot === slot);
+        if (fly) this.remembered.rename(slot, name, fly.life, this.#here, Date.now());
+        this.#bookRefresh = 0;
+      },
+      follow: (slot) => this.#follow(slot),
+      add: () => this.#addBookFly(),
+      rest: (slot) => this.#restBookFly(slot),
+    });
+    this.#bookRefresh = 0;
+    book.open(this.#roster.some((c) => c.slot === slot) ? slot : this.#followed.slot);
+    if (this.nav.current !== "fly-book") {
+      this.nav.push("fly-book");
+      this.#entered();
+    }
+  }
+
+  #follow(slot: number) {
+    if (!this.#roster.some((c) => c.slot === slot && c.life.brain.status === "running")) return;
+    this.settings.followedFly = slot;
+    this.#progress.saveSettings(this.settings);
+    this.#companyChanged();
+    this.#frameRoom();
+  }
+
+  #addBookFly() {
+    if (this.settings.flies >= this.maxFlies) {
+      // Give a failed brain another chance when the player asks for an empty seat.
+      this.company.lost = this.company.failedSlots = 0;
+      return;
+    }
+    const wanted = this.#wantedSlots();
+    for (let slot = 0; slot < this.maxFlies; slot++) {
+      if (wanted & (1 << slot)) continue;
+      this.settings.restingFlies = (this.settings.restingFlies ?? 0) & ~(1 << slot);
+      break;
+    }
+    this.settings.flies++;
+    this.#progress.saveSettings(this.settings);
+    this.#bookRefresh = 0;
+  }
+
+  #restBookFly(slot: number) {
+    if (this.flies <= 1 || !this.#roster.some((c) => c.slot === slot)) return;
+    this.settings.restingFlies = (this.settings.restingFlies ?? 0) | (1 << slot);
+    this.settings.flies = Math.max(1, this.settings.flies - 1);
+    if (this.#followed.slot === slot) this.settings.followedFly = this.#roster.find((c) => c.slot !== slot)!.slot;
+    this.#progress.saveSettings(this.settings);
+  }
+
   open(screen: ScreenId) {
+    if (screen === "fly-book") {
+      this.openFlyBook();
+      return;
+    }
     this.nav.push(screen);
     this.#entered();
   }
@@ -1710,7 +1880,7 @@ export class Game implements Shell {
 
   /** Tries the brain again after it failed: on the player's say-so, or (`network`) when the network comes back. */
   retryBrain(network = false) {
-    const brain = arrival(this.brain);
+    const brain = arrival(this.#primary.life.brain);
     if (!brain || brain.status !== "failed") return;
     if (network && brain.failure !== "offline" && brain.failure !== "download") return;
     brain.retry();
@@ -1721,7 +1891,7 @@ export class Game implements Shell {
   /** The page is hidden: the fly's life stops with the frames; at a table, its fly rests there. */
   sleep() {
     this.online?.away(this.#playerNow());
-    this.tally.save();
+    for (const c of this.#roster) this.#tallies.get(c.life)?.save();
     this.#keepFlies();
     void this.#handoff?.sleep();
   }
@@ -1729,8 +1899,7 @@ export class Game implements Shell {
   /** Saves each fly as it is now. */
   #keepFlies() {
     const now = Date.now();
-    this.remembered.save(0, this.life, this.#here, now);
-    for (const c of this.company.list) this.remembered.save(c.slot, c.life, this.#here, now);
+    for (const c of this.#roster) this.remembered.save(c.slot, c.life, this.#here, now);
   }
 
   /** The page is back after `awayMs`: everything carries on from where it was, under the sky of the hour it is now. */
@@ -1742,8 +1911,7 @@ export class Game implements Shell {
       this.#handoff?.wake();
       void saveStore.refresh();
     } else {
-      liveAway(this.life, awayMs / 1000, this.life.rhythm?.hours ?? 0, sun);
-      for (const c of this.company.list) liveAway(c.life, awayMs / 1000, c.life.rhythm?.hours ?? 0, sun);
+      for (const { life } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun);
     }
     this.#clockAt = 0;
     this.online?.wake();
@@ -1821,7 +1989,7 @@ export class Game implements Shell {
     this.stage.load(scene);
     this.life.move(scene.place);
     this.builder.enter(id, scene.place);
-    for (const [i, c] of this.company.list.entries()) {
+    for (const [i, c] of this.#otherLocals.entries()) {
       const [x, z, yaw, y] = companionSpot(this.life.world, i);
       c.life.setDown(x, z, yaw, y);
     }
@@ -1847,7 +2015,12 @@ export class Game implements Shell {
 
   #entered() {
     const current = this.nav.current;
-    if (current !== "online" && !this.#transferPanel) this.typing?.end();
+    if (current !== "fly-book") {
+      this.#flyBook?.close();
+      this.#bookTyped = false;
+    }
+    if (this.#flyBook) this.ui.legacy.visible = current !== "fly-book";
+    if (current !== "online" && current !== "fly-book" && !this.#transferPanel) this.typing?.end();
     if (current === "notebook") {
       this.#notebookScreen ??= new NotebookScreen(this.#uiKit, this);
       this.#notebookScreen.enter();
@@ -1857,7 +2030,7 @@ export class Game implements Shell {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
       }
-      if (current !== "play") this.screens[current].enter();
+      if (current !== "play" && current !== "fly-book") this.screens[current].enter();
     }
     this.#frameRoom();
     this.#syncCamera();
@@ -1905,12 +2078,12 @@ export class Game implements Shell {
     if (this.#transferPanel) this.#finishTransferTyping();
     const living = !this.#cloudBlocked;
     this.time += dt;
-    const { life, stage, director, remote } = this;
+    const { stage, director, remote } = this;
     if (this.display.update()) this.#applyFrame();
 
     // The brain waking: the loading screen until it has, then the title. A brain
     // that can be tried again (in a browser) keeps its failure on screen until it is.
-    const brain = this.brain;
+    const brain = this.#primary.life.brain;
     const arriving = arrival(brain);
     if (living && !this.#loading && brain.status === "failed" && arriving) {
       this.#loading = true;
@@ -1947,6 +2120,7 @@ export class Game implements Shell {
       if (next) this.moveTo(next);
     }
 
+    const { life } = this;
     const playing = this.nav.current === "play" && !this.wallpaper;
     this.#copyEye();
     const holding = remote.held.has("select") || (this.#controls.holding && this.#aim.onWorld);
@@ -1962,10 +2136,13 @@ export class Game implements Shell {
       this.#record(dt);
       this.#liveCompany(dt, now);
       const at = Date.now();
-      this.tally.update(life, at, dt);
+      for (const c of this.#roster) this.#tallies.get(c.life)?.update(c.life, at, dt);
       if (this.remembered.due(dt)) this.#keepFlies();
       this.#watchNotebook(dt, at);
       this.photos.update(dt);
+      for (let i = this.#finishingPhotos.length - 1; i >= 0; i--) {
+        if (!this.#finishingPhotos[i].finish()) this.#finishingPhotos.splice(i, 1);
+      }
       this.#reactions();
       this.#paddle(dt);
     }
@@ -2010,7 +2187,7 @@ export class Game implements Shell {
     this.bubbles.rain = stage.weather.rain;
     const middle = this.#middle.set(life.body.position.x, life.body.position.y + 0.75, life.body.position.z);
     this.bubbles.lightBy(stage.light);
-    const company = this.company.list;
+    const company = this.#otherLocals;
     for (let i = 0; i < company.length; i++) {
       const p = company[i].life.body.position;
       this.#middles[i].set(p.x, p.y + 0.75, p.z);
@@ -2029,7 +2206,8 @@ export class Game implements Shell {
       if (show) {
         const camera = director.camera;
         camera.updateMatrixWorld();
-        const pos = this.fly.root.position;
+        const body = this.life.body.position;
+        const pos = this.#photoAt.set(body.x, body.y + FLY_LENGTH / 4, body.z);
         const ndc = this.#ndc.set(pos.x, pos.y, pos.z).project(camera);
         const design = this.shape.design;
         this.#rewardFly.x = (ndc.x + 1) * design.width / 2;
@@ -2039,6 +2217,7 @@ export class Game implements Shell {
       this.#notebookRewards.update(dt, show, this.shape, this.#rewardFly);
     }
     this.#overlay(dt);
+    this.#drawBook(dt);
     this.cards?.update(dt, this.time);
     this.ui.update(dt);
 
@@ -2155,7 +2334,7 @@ export class Game implements Shell {
     this.#witnesses.set(this.life, witness);
     for (const visit of this.#visits) witness.arrived(visit.place, visit.at, visit.time);
     this.#visits.length = 0;
-    for (const c of this.company.list) this.#watchCompanion(c.life, c.slot, now);
+    for (const c of this.#otherLocals) this.#watchCompanion(c.life, c.slot, now);
   }
 
   #watchCompanion(life: Life, slot: number, at: number) {
@@ -2181,7 +2360,7 @@ export class Game implements Shell {
     else frame.kit = EMPTY_KIT;
     const open = place === "picnic";
     frame.snow = open && this.stage.weather.snow > 0.3;
-    const list = this.company.list;
+    const list = this.#otherLocals;
     const peers = this.#notebookPeers;
     peers[0] = this.life;
     for (let i = 0; i < list.length; i++) peers[i + 1] = list[i].life;
@@ -2263,7 +2442,7 @@ export class Game implements Shell {
     const body = this.life.body;
     this.others.update(this.online?.now ?? 0, dt, camera.position, pixels, body);
     this.others.crowd(this.life.crowd, body, body);
-    const company = this.company.list;
+    const company = this.#otherLocals;
     for (let i = 0; i < company.length; i++) this.others.crowd(company[i].life.crowd, company[i].life.body, body);
   }
 
@@ -2274,9 +2453,8 @@ export class Game implements Shell {
    * followed fly has lived its frame already.
    */
   #liveCompany(dt: number, now: number) {
-    const list = this.company.list;
+    const list = this.#otherLocals;
     this.#companyStroke = 0;
-    if (list.length === 0) return;
     const hands = this.hands;
     const online = this.online;
     const set = this.#moving ? null : this.stage.set;
@@ -2322,7 +2500,7 @@ export class Game implements Shell {
       if (online) pushAll(stimuli.looming, online.looming);
       life.step(dt, now);
     }
-    this.company.pose();
+    for (const c of this.#roster) poseCompanyFly(c);
   }
 
   /** What the hands and the world do to the fly this frame, for its senses. */
@@ -2370,7 +2548,7 @@ export class Game implements Shell {
     const bodies = this.#bodies;
     bodies.length = 0;
     bodies.push(this.life.body);
-    for (const c of this.company.list) bodies.push(c.life.body);
+    for (const c of this.#otherLocals) bodies.push(c.life.body);
     this.finger.update(dt, playing && this.hands.current.id === "finger" && !this.#moving, this.hands.pointer, this.life.body.position, bodies);
   }
 
@@ -2407,7 +2585,7 @@ export class Game implements Shell {
     const pace = this.settings.pace;
     this.life?.rhythm?.setTime(hours, sun, pace);
     // Before the company is made, the first time.
-    if (this.company) for (const c of this.company.list) c.life.rhythm?.setTime(hours, sun, pace);
+    for (const c of this.#otherLocals) c.life.rhythm?.setTime(hours, sun, pace);
     // At a table its clock is the starter's, and its weather the forecast's from that clock: the same for everyone there.
     const tableHours = this.online?.hours() ?? null;
     if (tableHours !== null) {
@@ -2518,6 +2696,7 @@ export class Game implements Shell {
     for (const press of remote.presses) {
       const screen = this.nav.current;
       if (screen === "play") this.#playPress(press.button, press.repeat);
+      else if (screen === "fly-book") this.#flyBook?.press(press.button, press.repeat);
       else if (screen === "notebook" && press.button !== "playPause") this.#notebookScreen?.press(press.button, press.repeat);
       else if (isArrow(press.button) && !this.#ringShown) {
         // After a mouse or a finger the menus show no focus: the first arrow shows where it is, on what was last pressed.
@@ -2688,7 +2867,7 @@ export class Game implements Shell {
     if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
       const visible = photoSight(camera, life.world);
       matches = witness.photoMatches(this.#notebookFrame, (position, peer) => {
-        const p = peer ? this.others.companyPosition(this.company.list.findIndex((c) => c.life === peer)) : position;
+        const p = peer ? this.others.companyPosition(this.#otherLocals.findIndex((c) => c.life === peer)) : position;
         return !!p && visible({ x: p.x, y: p.y + FLY_LENGTH * 0.3, z: p.z });
       });
     }
@@ -2751,7 +2930,8 @@ export class Game implements Shell {
     // Play targets already take a finger; padding them steals taps on the nearby world.
     const slop = this.nav.current === "play" ? 0 : touchSlop(this.shape);
     // Cards are over the legacy overlay: a screen's own cards first, mapped through where they are now.
-    const card = this.ui.hitAt(x * width, y * height, slop, owner);
+    const hitOwner = owner === "fly-book" ? this.#flyBook?.hitOwner ?? owner : owner;
+    const card = this.ui.hitAt(x * width, y * height, slop, hitOwner);
     if (card) return card.screen;
     const hits = this.overlay.hits;
     if (hits.owner !== owner) return null;
@@ -2834,9 +3014,10 @@ export class Game implements Shell {
 
   /** A pointer on a menu or the About page: told in design units, with what was drawn under it. A right click is Back, anywhere. */
   #screenGesture(g: Gesture) {
-    const current = this.nav.current as MenuScreenId;
-    const screen = current === "notebook" ? this.#notebookScreen : this.screens[current];
-    if (!screen) return;
+    const current = this.nav.current;
+    const showingBook = current === "fly-book";
+    const screen = current === "notebook" ? this.#notebookScreen
+      : current === "fly-book" || current === "play" ? null : this.screens[current];
     const { width, height } = this.shape.design;
     const p = this.#point;
     p.tap = false;
@@ -2851,12 +3032,14 @@ export class Game implements Shell {
         // Over nothing now.
         p.hit = null;
         p.type = "hover";
-        screen.point(p);
+        if (showingBook) this.#bookGesture(p);
+        else screen?.point(p);
         return;
       case "down":
         if (g.button === 2) {
           this.#grip = { kind: "spent" };
-          if (!this.#notebookScreen?.closeDetail()) this.back();
+          if (showingBook) this.#flyBook?.press("back");
+          else if (current !== "notebook" || !this.#notebookScreen?.closeDetail()) this.back();
           return;
         }
         p.hit = this.#hitAt(g.x, g.y);
@@ -2890,7 +3073,52 @@ export class Game implements Shell {
     p.type = g.type;
     p.x = ("x" in g ? g.x : 0) * width;
     p.y = ("y" in g ? g.y : 0) * height;
-    screen.point(p);
+    if (showingBook) this.#bookGesture(p);
+    else screen?.point(p);
+  }
+
+  #bookGesture(p: Point) {
+    const point = this.#bookPoint;
+    point.type = p.type;
+    point.x = p.x;
+    point.y = p.y;
+    point.dx = p.dx;
+    point.dy = p.dy;
+    point.hit = p.hit;
+    point.tap = p.tap && !this.#bookTyped;
+    if (p.type === "up" || p.type === "cancel") this.#bookTyped = false;
+    this.#flyBook?.point(point);
+  }
+
+  #drawBook(dt: number) {
+    const book = this.#flyBook;
+    if (!book) return;
+    const snapshot = this.#bookSnapshot;
+    this.#bookRefresh -= dt;
+    if (book.active && (this.#bookRefresh <= 0 || this.#bookSlot !== book.slot)) {
+      this.#bookRefresh = 0.25;
+      this.#bookSlot = book.slot;
+      const selected = this.#roster.find((c) => c.slot === book.slot) ?? this.#followed;
+      snapshot.home = placeInfo(this.settings.place).name;
+      snapshot.maxFlies = this.maxFlies;
+      snapshot.adding = this.settings.flies - this.company.lost > this.flies;
+      snapshot.flies = this.#roster.flatMap((fly) => {
+        const record = this.remembered.get(fly.slot);
+        return record ? [{
+          slot: fly.slot, name: record.name, born: record.born, mirrored: fly.life.mirrored,
+          colour: fly.colour, followed: fly === this.#followed, ready: fly.life.brain.status === "running",
+        }] : [];
+      });
+      snapshot.needs = flyNeeds(selected.life);
+      snapshot.today = this.#tallies.get(selected.life)?.day ?? null;
+      const met = this.remembered.metSmells(selected.slot);
+      if (snapshot.met !== met) {
+        snapshot.met = met;
+        snapshot.links = smellLinks(met);
+      }
+      snapshot.readings = this.smellMemory(selected.slot);
+    }
+    book.update(dt, this.shape, snapshot);
   }
 
   /**
@@ -3121,6 +3349,7 @@ export class Game implements Shell {
 
       return;
     }
+    if (current === "fly-book") return;
     const screen = current === "notebook" ? this.#notebookScreen : this.screens[current];
     if (!screen) return;
     if (screen.update(dt)) overlay.dirty = true;
@@ -3160,8 +3389,13 @@ export class Game implements Shell {
     d.screen = this.#loading ? "loading" : this.nav.current;
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;
-    const menu = shown === "play" || shown === "notebook" ? null : (this.screens[shown] as { menu?: { focused?: { id: string } } }).menu;
-    d.focus = menu?.focused?.id ?? "";
+    const menu = shown === "play" || shown === "fly-book" || shown === "notebook" ? null : (this.screens[shown] as { menu?: { focused?: { id: string } } }).menu;
+    d.focus = shown === "fly-book" ? this.#flyBook?.focusId ?? "" : menu?.focused?.id ?? "";
+    d.flyBookPage = shown === "fly-book" ? this.#flyBook?.page ?? "" : "";
+    d.flyBookSlot = shown === "fly-book" ? String(this.#flyBook?.slot ?? "") : "";
+    d.flyBookDialog = shown === "fly-book" ? this.#flyBook?.modal ?? "" : "";
+    d.followedFly = String(this.#followed.slot);
+    d.flyName = this.remembered.get(this.#followed.slot)?.name ?? "";
     // Whether the menus show their focus (the remote's, the keys', a pad's): hidden while a pointer is in use.
     const semanticRing = (shown === "title" || shown === "settings" || shown === "online") && this.screens[shown].semanticFocus;
     d.ring = String(shown !== "play" && (this.#ringShown || semanticRing));
@@ -3180,7 +3414,10 @@ export class Game implements Shell {
     d.notebookLatest = this.notebook.latest;
     d.notebookToday = this.notebook.todayText;
     const journal = this.photos.journal;
-    if (journal && journal.changes !== this.#journalSeen) {
+    if (!journal) {
+      d.journal = "";
+      d.pictures = "0";
+    } else if (journal.changes !== this.#journalSeen) {
       this.#journalSeen = journal.changes;
       d.journal = journal.entries.map((e) => `${e.key || "photo"}${e.size ? "+" : ""}`).join(" ");
       d.pictures = String(journal.entries.filter((e) => e.size).length);
@@ -3279,14 +3516,14 @@ export class Game implements Shell {
     d.flies = String(this.flies);
     // Where the followed fly stands; and who each is, by its place in line (the followed fly first), and when it first arrived (ms since 1970).
     d.at = `${life.body.position.x.toFixed(2)},${life.body.position.z.toFixed(2)}`;
-    d.kept = [0, ...this.company.list.map((c) => c.slot)]
+    d.kept = this.#roster.map((c) => c.slot)
       .map((slot) => {
         const fly = this.remembered.get(slot);
         return `${slot}:${fly?.id ?? ""}:${fly?.born ?? ""}`;
       })
       .join(";");
     d.crowd = String(life.crowd.count);
-    d.company = this.company.list
+    d.company = this.#otherLocals
       .map((c, i) => `${c.id}:${c.life.brain.status}:${c.life.activity}:${c.life.body.position.x.toFixed(2)},${c.life.body.position.z.toFixed(2)}:${this.eyes.companyUpdates(i)}:${c.life.crowd.count}:${c.colour}`)
       .join(";");
     d.view = this.hands.view;

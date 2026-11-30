@@ -1,0 +1,922 @@
+import type { TextEntry } from "@fly/contracts";
+import { COLOURS } from "@fly/net";
+import {
+  Button, CHAPTER_COLOR, COLOR, CounterChip, Dialog, DIM, Gauge, Glass, Group, MOTION, Panel,
+  RADIUS, Scrim, SIZE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, setType, write,
+} from "@fly/ui";
+import type { AtlasImage, Card, IconId, Kit, KitButton, KitPoint, Paint, Quad, Sprite, TabItem } from "@fly/ui";
+import { sameFrame } from "../display.ts";
+import type { Frame } from "../display.ts";
+import type { flyNeeds } from "../life.ts";
+import type { Day } from "../settings.ts";
+import type { SmellMemoryReading } from "../smell-memory.ts";
+import { paintFlyPortrait } from "./fly-portrait.ts";
+import { safeRect } from "./layout.ts";
+import { STRINGS } from "./strings.ts";
+
+const WORDS = STRINGS.flyBook;
+const TABS = [
+  { id: "profile", label: WORDS.profile, icon: "home-fly", color: CHAPTER_COLOR.places },
+  { id: "needs", label: WORDS.needs, icon: "need-crop", color: CHAPTER_COLOR.resting },
+  { id: "today", label: WORDS.today, icon: "clock-away", color: CHAPTER_COLOR.feet },
+  { id: "memories", label: WORDS.memories, icon: "chapter-memories", color: CHAPTER_COLOR.memories },
+  { id: "companions", label: WORDS.companions, icon: "entry-flies", color: CHAPTER_COLOR.together },
+] as const satisfies readonly TabItem[];
+const NEED = [
+  ["hunger", "need-hungry", COLOR.hunger],
+  ["thirst", "need-thirsty", COLOR.thirst],
+  ["fullness", "need-crop", COLOR.crop],
+  ["pressure", "need-sleepy", COLOR.sleep],
+] as const;
+const COUNTS = [
+  ["walked", "entry-steps"],
+  ["meals", "chapter-meals"],
+  ["takeOffs", "entry-takeoff"],
+  ["flown", "entry-wings"],
+  ["groomed", "entry-groom"],
+] as const;
+const SCENTS = [
+  ["fruit", "food-berry"],
+  ["banana", "food-banana"],
+  ["ketchup", "food-ketchup"],
+  ["soda", "food-soda"],
+  ["fly food", "food-scent-drops"],
+] as const;
+const MEMORY_H = 44;
+const MEMORY_GAP = 5;
+const ROSTER_H = 106;
+const ROSTER_SIZE = 4;
+
+export type FlyBookFly = {
+  slot: number;
+  name: string;
+  born: number;
+  mirrored: boolean;
+  colour: string;
+  followed: boolean;
+  ready?: boolean;
+  removable?: boolean;
+};
+
+export type FlyBookSnapshot = {
+  flies: readonly FlyBookFly[];
+  home: string;
+  maxFlies: number;
+  adding?: boolean;
+  needs: ReturnType<typeof flyNeeds> | null;
+  today: Day | null;
+  met: readonly string[];
+  readings: readonly SmellMemoryReading[] | null;
+  links: readonly { from: string; to: string }[];
+};
+
+type BookActions = {
+  close(): void;
+  rename(slot: number, name: string): void;
+  follow(slot: number): void;
+  rest(slot: number): void;
+  add(): void;
+};
+
+function paneBounds(frame: Frame) {
+  const safe = safeRect(frame);
+  const margin = frame.coarse ? 9 : Math.min(44, safe.w * 0.055);
+  const short = safe.h < 370;
+  const narrow = safe.w < 445;
+  const w = Math.max(1, Math.min(short ? 522 : 494, safe.w - 2 * margin));
+  const h = Math.max(1, Math.min(narrow ? 548 : 408, safe.h - 2 * margin));
+  const x = narrow || short ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
+  const y = narrow ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
+  return { safe, margin, x, y, w, h, narrow, short };
+}
+
+/** Leave the fly in the space alongside the sheet on screens wide enough to show both. */
+export function flyBookRoom(frame: Frame) {
+  const { safe, x, narrow, short } = paneBounds(frame);
+  if (narrow || short || x - safe.x < 140) return null;
+  return { across: (safe.x + x) / frame.design.width - 1, low: 0.1 };
+}
+
+function put(kit: Kit, card: Card, x: number, y: number, w: number, h: number) {
+  w = Math.max(1, Math.round(w));
+  h = Math.max(1, Math.round(h));
+  kit.layer.resizeCard(card, w, h);
+  card.place(Math.round(x), Math.round(y), w, h);
+}
+
+function tintDot(g: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string) {
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fillStyle = colour;
+  g.fill();
+  g.strokeStyle = "rgba(20,58,79,0.36)";
+  g.lineWidth = 1;
+  g.stroke();
+  g.beginPath();
+  g.ellipse(x - r * 0.24, y - r * 0.36, r * 0.45, r * 0.23, -0.36, 0, Math.PI * 2);
+  g.fillStyle = "rgba(255,255,255,0.78)";
+  g.fill();
+}
+
+function dateLabel(date: number) {
+  // The device's local calendar works on hosts without Intl.
+  const born = new Date(date);
+  return WORDS.date(born.getMonth(), born.getDate(), born.getFullYear());
+}
+
+function ageLabel(seconds: number) {
+  const days = Math.floor(seconds / 86400);
+  if (days) return WORDS.days(days);
+  if (seconds >= 3600) return WORDS.hours(Math.floor(seconds / 3600));
+  return seconds >= 60 ? WORDS.minutes(Math.floor(seconds / 60)) : WORDS.underMinute;
+}
+
+function duration(seconds: number) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (hours) return `${WORDS.hours(hours)} ${WORDS.minutes(minutes)}`;
+  if (minutes) return `${WORDS.minutes(minutes)} ${WORDS.seconds(Math.floor(seconds) % 60)}`;
+  return WORDS.seconds(Math.floor(seconds));
+}
+
+function walked(mm: number) {
+  return mm >= 1000 ? WORDS.metres((mm / 1000).toFixed(1)) : WORDS.centimetres((mm / 10).toFixed(mm > 0 && mm < 100 ? 1 : 0));
+}
+
+function sameScents(a: FlyBookSnapshot["met"], b: FlyBookSnapshot["met"]) {
+  return a === b || (a.length === b.length && a.every((key, i) => key === b[i]));
+}
+
+function sameWires(a: FlyBookSnapshot["links"], b: FlyBookSnapshot["links"]) {
+  return a === b || (a.length === b.length && a.every((wire, i) => wire.from === b[i].from && wire.to === b[i].to));
+}
+
+type Portraits = readonly [AtlasImage, AtlasImage];
+
+function portraits(kit: Kit): Portraits {
+  const draw = (mirror: boolean) => kit.layer.icon(`fly-book:portrait:${mirror}`, 192, 192, (g, w, h) => paintFlyPortrait(g, w, h, mirror));
+  return [draw(false), draw(true)];
+}
+
+class RosterTile extends Widget {
+  readonly #selected = new Scrim(0.17, 0.30, 0.44, 0.76);
+  readonly #glass = new Glass();
+  readonly #art: readonly [Sprite, Sprite];
+  readonly #following: Sprite;
+  readonly #card: Card;
+  readonly #hit = new Target();
+  #name = "";
+  #colour = COLOURS[0] as string;
+
+  constructor(surface: Surface, id: string, parent: Quad, art: Portraits) {
+    super(surface, id, parent);
+    this.group = "fly-book-roster";
+    this.layer.add(this.#selected, this.root);
+    this.#selected.radius = RADIUS.tile + 1.5;
+    this.layer.add(this.#glass, this.root);
+    this.#glass.radius = RADIUS.tile;
+    this.#art = [this.layer.sprite(art[0], this.root), this.layer.sprite(art[1], this.root)];
+    this.#following = this.layer.sprite(this.kit.icon("frame-follow"), this.root);
+    this.#card = this.card("name", 1, 1, (g, w, h) => {
+      g.save();
+      g.globalAlpha = 0.28;
+      g.fillStyle = this.#colour;
+      g.beginPath();
+      g.roundRect(0, 0, w, h, [6, 6, 11, 11]);
+      g.fill();
+      g.restore();
+      write(g, this.#name, w / 2, h / 2, { size: TYPE.caption, width: w - 8, align: "center" });
+    });
+    this.#card.hittable = false;
+    this.#hit.owner = surface.owner;
+    this.layer.add(this.#hit, this.root).is(KIT_HIT, 0, 0, id);
+  }
+
+  show(fly: FlyBookFly | undefined, selected: boolean) {
+    this.root.visible = fly !== undefined;
+    if (!fly) return;
+    if (this.#name !== fly.name || this.#colour !== fly.colour) {
+      this.#name = fly.name;
+      this.#colour = fly.colour;
+      this.#card.invalidate();
+    }
+    this.#art[0].visible = !fly.mirrored;
+    this.#art[1].visible = fly.mirrored;
+    this.#following.visible = fly.followed;
+    this.#selected.visible = selected;
+    this.#glass.shadow = selected ? 1.22 : 0.52;
+  }
+
+  protected layout(w: number, h: number) {
+    this.#glass.place(0, 0, w, h);
+    this.#selected.place(-1.5, -1.5, w + 3, h + 3);
+    this.#hit.place(0, 0, w, h);
+    const size = Math.min(w - 8, h - 26);
+    for (const art of this.#art) art.place((w - size) / 2, (h - 23 - size) / 2, size, size);
+    this.#following.place(w - 29, 3, 27, 27);
+    put(this.kit, this.#card, 5, h - 26, w - 10, 20);
+  }
+}
+
+export class FlyBook {
+  readonly #kit: Kit;
+  readonly #typing: TextEntry | null;
+  readonly #actions: BookActions;
+  readonly #surface: Surface;
+  readonly #dialog: Dialog;
+  readonly #scrim = new Scrim(...DIM.color, 0.22);
+  readonly #pane = new Group();
+  readonly #tabs: Tabs;
+  readonly #panel: Panel;
+  readonly #pages: readonly Group[];
+  readonly #heading: Card;
+  readonly #back: Button;
+  readonly #portrait: readonly [Sprite, Sprite];
+  readonly #profileName: Card;
+  readonly #profileDetails: Card;
+  readonly #rename: Button;
+  readonly #gauges: Gauge[];
+  readonly #needLabels: Card[];
+  readonly #awake: CounterChip;
+  readonly #asleep: CounterChip;
+  readonly #counts: Card[];
+  readonly #countTrays: Panel[] = [];
+  readonly #countIcons: Sprite[];
+  readonly #countValues = ["", "", "", "", ""];
+  readonly #memoryNote: Card;
+  readonly #memoryEmpty: Card;
+  readonly #memoryEmptyIcon: Sprite;
+  readonly #memoryLegend: Card;
+  readonly #memoryWires: Card;
+  readonly #memories: { root: Group; glass: Glass; icon: Sprite; title: Card; sugar: Gauge; fright: Gauge; sugarUnknown: Card; frightUnknown: Card }[] = [];
+  readonly #memoryY = new Float32Array(SCENTS.length).fill(-1);
+  readonly #roster: RosterTile[];
+  readonly #rosterName: Button;
+  readonly #rosterFollow: Button;
+  readonly #rosterRest: Button;
+  readonly #rosterAdd: Button;
+  readonly #rosterStatus: Card;
+  readonly #namePad: Group;
+  readonly #nameEntry: Card;
+  readonly #nameScrim = new Scrim(...DIM.color, DIM.opacity);
+  readonly #entryGlass = new Glass();
+  #frame: Frame | null = null;
+  #snapshot: FlyBookSnapshot | null = null;
+  #slot = 0;
+  #closing = 0;
+  #entrySlot: number | null = null;
+  #entryValue = "";
+  #entryCaret = 0;
+  #profile: FlyBookFly | undefined;
+  #headingFly: FlyBookFly | undefined;
+  #born = "";
+  #age = "";
+  #home = "";
+  #unavailableSleep = false;
+  #wires: FlyBookSnapshot["links"] = [];
+  #confirming: (() => void) | null = null;
+  #narrow = false;
+  #w = 0;
+  #h = 0;
+  #body = 0;
+  #pad = 0;
+  #met: FlyBookSnapshot["met"] = [];
+  #rosterCount = -1;
+  #adding = false;
+  #rosterFooter = false;
+
+  constructor(kit: Kit, typing: TextEntry | null, actions: BookActions) {
+    this.#kit = kit;
+    this.#typing = typing;
+    this.#actions = actions;
+    const surface = this.#surface = new Surface(kit, "fly-book");
+    const layer = kit.layer;
+    layer.add(this.#scrim, surface.content);
+    layer.add(this.#pane, surface.content);
+    this.#pane.motion();
+    this.#panel = new Panel(surface, "fly-book-panel", { radius: RADIUS.sheet }, this.#pane);
+    const pages = this.#pages = TABS.map(() => layer.add(new Group(), this.#pane));
+    const [profile, needs, today, memories, roster] = pages;
+    this.#heading = this.#card("heading", this.#pane, (g, w, h) => {
+      const section = this.#tabs.selected;
+      const size = w < 275 ? TYPE.title : TYPE.heading;
+      const title = section === 0 ? WORDS.title : TABS[section].label;
+      // The title is never cut for the name: the name gets what is left, and is left out when that is too little to read.
+      const left = w - measure(g, title, size) - 18;
+      const fly = section > 0 && section < 4 && left >= 48 ? this.#headingFly : undefined;
+      write(g, title, 0, h / 2, { size, width: w });
+      if (fly) {
+        const nameWidth = Math.min(left - 10, measure(g, fly.name, TYPE.caption));
+        tintDot(g, w - nameWidth - 10, h / 2, 4, fly.colour);
+        write(g, fly.name, w, h / 2, { size: TYPE.caption, ink: "soft", align: "right", width: nameWidth });
+      }
+    });
+    this.#back = new Button(surface, "fly-book-back", { icon: "back" }, this.#pane);
+    this.#back.onActivate = () => this.#actions.close();
+    this.#tabs = new Tabs(surface, "fly-book-tab", { tabs: TABS, selected: 0, followFocus: true, labelsAbove: true, hideSelectedLabel: true }, this.#pane);
+    this.#tabs.onChange = () => this.#showPage(true);
+    const art = portraits(kit);
+    this.#portrait = [layer.sprite(art[0], profile), layer.sprite(art[1], profile)];
+    this.#profileName = this.#card("profile-name", profile, (g, w, h) => {
+      const name = this.#profile?.name ?? "";
+      write(g, name, w / 2, h / 2, { size: TYPE.title, width: w, align: "center" });
+    });
+    this.#profileDetails = this.#card("profile-details", profile, (g, w, h) => this.#paintDetails(g, w, h));
+    this.#rename = new Button(surface, "fly-book-rename", { label: WORDS.editName, icon: "pencil" }, profile);
+    this.#rename.onActivate = () => this.#name();
+    this.#rename.enabled = typing !== null;
+    this.#needLabels = NEED.map(([key]) => this.#card(`need:${key}`, needs, (g, w, h) => {
+      write(g, WORDS[key], 6, h / 2, { size: TYPE.label, width: w - 12 });
+      if (key === "pressure" && this.#unavailableSleep) write(g, WORDS.unavailable, w - 6, h / 2, { size: TYPE.label, ink: "soft", align: "right" });
+    }));
+    this.#gauges = NEED.map(([key, icon, color]) => new Gauge(surface, `fly-book-${key}`, { icon, color, value: 0 }, needs));
+    this.#awake = new CounterChip(surface, "fly-book-awake", { icon: "need-awake", text: "" }, needs);
+    this.#asleep = new CounterChip(surface, "fly-book-asleep", { icon: "act-sleeping", text: "" }, needs);
+    this.#counts = COUNTS.map(([key], i) => {
+      this.#countTrays.push(new Panel(surface, `fly-book-count-tray-${i}`, { radius: RADIUS.tile, shadow: 0.44 }, today));
+      return this.#card(`count-${key}`, today, (g, w, h) => {
+        write(g, this.#countValues[i], w / 2, h * 0.43, { size: TYPE.heading, width: w - 12, align: "center" });
+        write(g, WORDS[key], w / 2, h * 0.82, { size: TYPE.caption, ink: "soft", width: w - 12, align: "center" });
+      });
+    });
+    this.#countIcons = COUNTS.map(([, icon]) => layer.sprite(kit.icon(icon), today));
+    this.#memoryNote = this.#card("memory-note", memories, (g, w, h) => {
+      write(g, WORDS.memoryExplanation, w / 2, h / 2, { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" });
+    });
+    this.#memoryEmptyIcon = layer.sprite(kit.icon("chapter-memories"), memories);
+    this.#memoryEmpty = this.#card("memory-empty", memories, (g, w, h) => {
+      write(g, WORDS.memoryEmpty, w / 2, h / 2, { size: TYPE.body, width: w, align: "center" });
+    });
+    this.#memoryLegend = this.#card("memory-legend", memories, (g, w, h) => {
+      write(g, WORDS.sweet, w / 4, h / 2, { size: TYPE.min, ink: "soft", width: w / 2, align: "center" });
+      write(g, WORDS.fright, 3 * w / 4, h / 2, { size: TYPE.min, ink: "soft", width: w / 2, align: "center" });
+    });
+    this.#memoryWires = this.#card("memory-wires", memories, (g, w) => this.#paintWires(g, w));
+    for (const [key, icon] of SCENTS) {
+      const root = layer.add(new Group(), memories);
+      const glass = layer.add(new Glass(), root);
+      glass.radius = RADIUS.control;
+      glass.shadow = 0.4;
+      const picture = layer.sprite(kit.icon(icon), root);
+      const title = this.#card(`memory-${key}`, root, (g, w, h) => {
+        write(g, WORDS.smells[key], 0, h / 2, { size: TYPE.caption, width: w });
+      });
+      const sugar = new Gauge(surface, `fly-book-sugar-${key}`, { color: COLOR.hunger, value: 0 }, root);
+      const fright = new Gauge(surface, `fly-book-fright-${key}`, { color: COLOR.sleep, value: 0 }, root);
+      const unknown = (g: CanvasRenderingContext2D, w: number, h: number) => {
+        write(g, WORDS.unavailable, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center" });
+      };
+      const sugarUnknown = this.#card(`sugar-unknown-${key}`, root, unknown);
+      const frightUnknown = this.#card(`fright-unknown-${key}`, root, unknown);
+      this.#memories.push({ root, glass, icon: picture, title, sugar, fright, sugarUnknown, frightUnknown });
+    }
+    this.#roster = Array.from({ length: ROSTER_SIZE }, (_, i) => {
+      const tile = new RosterTile(surface, `fly-book-fly-${i}`, roster, art);
+      tile.onActivate = () => {
+        const fly = this.#snapshot?.flies[i];
+        if (fly) this.#slot = fly.slot;
+      };
+      return tile;
+    });
+    this.#rosterAdd = new Button(surface, "fly-book-add", { icon: "plus", label: WORDS.add, primary: true }, roster);
+    this.#rosterAdd.onActivate = () => this.#confirm(WORDS.confirmAdd, "entry-flies", "plus", () => this.#actions.add());
+    this.#rosterName = new Button(surface, "fly-book-companion-name", { label: WORDS.editName, labelSize: TYPE.caption }, roster);
+    this.#rosterName.enabled = typing !== null;
+    this.#rosterName.onActivate = () => this.#name();
+    this.#rosterFollow = new Button(surface, "fly-book-follow", { label: WORDS.follow, labelSize: TYPE.caption }, roster);
+    this.#rosterFollow.onActivate = () => {
+      const fly = this.#profile;
+      if (fly) this.#confirm(WORDS.confirmFollow(fly.name), "frame-follow", "check", () => this.#actions.follow(fly.slot));
+    };
+    this.#rosterRest = new Button(surface, "fly-book-rest", { label: WORDS.rest, labelSize: TYPE.caption }, roster);
+    this.#rosterRest.onActivate = () => {
+      const fly = this.#profile;
+      if (fly) this.#confirm(WORDS.confirmRest(fly.name), "act-sleeping", "check", () => this.#actions.rest(fly.slot));
+    };
+    this.#rosterStatus = this.#card("roster-status", roster, (g, w, h) => {
+      if (this.#snapshot?.adding) write(g, WORDS.adding, w / 2, h / 2, { size: TYPE.body, ink: "soft", width: w, align: "center" });
+    });
+    this.#rosterStatus.visible = false;
+    this.#namePad = layer.add(new Group(), surface.content);
+    this.#namePad.visible = false;
+    layer.add(this.#nameScrim, this.#namePad);
+    layer.add(this.#entryGlass, this.#namePad);
+    this.#entryGlass.radius = RADIUS.panel;
+    this.#entryGlass.solid = true;
+    this.#nameEntry = this.#card("name-entry", this.#namePad, (g, w, h) => this.#paintEntry(g, w, h));
+    this.#dialog = new Dialog(kit, "fly-book-dialog", surface.content);
+    this.#dialog.action.onActivate = () => {
+      const action = this.#confirming;
+      this.#confirming = null;
+      this.#dialog.close();
+      action?.();
+    };
+    this.#dialog.onClose = () => { this.#confirming = null; };
+    surface.root.visible = false;
+    this.#showPage(false);
+  }
+
+  get active() { return this.#surface.root.visible && this.#closing === 0; }
+  get slot() { return this.#slot; }
+  get page() { return TABS[this.#tabs.selected].id; }
+  get focusId() {
+    const surface = this.#dialog.isOpen ? this.#dialog.action.surface : this.#surface;
+    return surface.focus.current?.id ?? "";
+  }
+  get hitOwner() { return this.#dialog.isOpen ? "fly-book-dialog" : this.#surface.owner; }
+  get modal() { return this.#entrySlot !== null ? "name" : this.#dialog.isOpen ? "confirm" : ""; }
+
+  open(slot: number) {
+    this.#slot = slot;
+    this.#closing = 0;
+    this.#surface.root.visible = true;
+    this.#kit.layer.raise(this.#surface.root);
+    this.#tabs.selected = 0;
+    this.#surface.focusOn(this.#tabs.widgets[0]);
+    this.#surface.showFocus(false);
+    const m = this.#pane.motion();
+    m.dy.snap(30).tune(MOTION.rise, 0.92).to(0);
+    m.opacity.snap(0).tune(MOTION.fade).to(1);
+    m.scale.snap(0.97).tune(MOTION.grow, 0.9).to(1);
+    this.#scrim.motion().opacity.snap(0).tune(MOTION.fade).to(0.22);
+  }
+
+  close() {
+    if (!this.active) return;
+    if (this.#entrySlot !== null) this.#typing?.end();
+    this.#entrySlot = null;
+    this.#namePad.visible = false;
+    this.#dialog.close();
+    this.#surface.showFocus(false);
+    this.#closing = MOTION.rise;
+    this.#pane.motion().dy.to(20);
+    this.#pane.motion().opacity.to(0);
+    this.#scrim.motion().opacity.to(0);
+  }
+
+  press(button: KitButton, repeat = false) {
+    if (!this.active) return false;
+    if (this.#entrySlot !== null) {
+      if (button === "back" && !repeat) {
+        this.#typing?.end();
+        this.#entrySlot = null;
+        this.#namePad.visible = false;
+      }
+    } else if (this.#dialog.isOpen) {
+      this.#dialog.press(button, repeat);
+    } else if (this.#surface.press(button, repeat) === "back") {
+      this.#actions.close();
+    }
+    return true;
+  }
+
+  /** A browser keyboard is opened directly from the platform's tap event. */
+  typeNow(id: string) {
+    if (!this.active || this.modal || !this.#typing || !this.#profile) return false;
+    if (id !== "fly-book-rename" && id !== "fly-book-companion-name") return false;
+    this.#surface.point({ type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null });
+    this.#name();
+    return true;
+  }
+
+  point(p: KitPoint) {
+    if (!this.active) return false;
+    if (this.#entrySlot === null) {
+      if (this.#dialog.isOpen) this.#dialog.point(p);
+      else this.#surface.point(p);
+    }
+    return true;
+  }
+
+  update(dt: number, frame: Frame, snapshot: FlyBookSnapshot) {
+    if (!this.#surface.root.visible) return;
+    this.#dialog.update(dt);
+    if (this.#closing > 0) {
+      this.#closing = Math.max(0, this.#closing - dt);
+      if (this.#closing === 0) this.#surface.root.visible = false;
+      return;
+    }
+    this.#snapshot = snapshot;
+    if (!this.#frame || !sameFrame(this.#frame, frame)) {
+      this.#frame = frame;
+      this.#layout(frame);
+    }
+    const fly = snapshot.flies.find((f) => f.slot === this.#slot) ?? snapshot.flies.find((f) => f.followed);
+    this.#slot = fly?.slot ?? this.#slot;
+    if (this.#headingFly?.name !== fly?.name || this.#headingFly?.colour !== fly?.colour) {
+      this.#headingFly = fly;
+      this.#heading.invalidate();
+    }
+    this.#updateName();
+    switch (this.page) {
+      case "profile":
+        this.#updateProfile(fly, snapshot.home);
+        break;
+      case "needs":
+        this.#updateNeeds(snapshot.needs);
+        break;
+      case "today":
+        this.#updateToday(snapshot.today);
+        break;
+      case "memories":
+        this.#updateMemories(snapshot);
+        break;
+      case "companions":
+        this.#updateRoster(snapshot);
+        break;
+    }
+    // A roster action also needs the current record, even when its Profile is hidden.
+    if (this.page !== "profile") this.#profile = fly;
+    this.#surface.update(dt);
+  }
+
+  #card(id: string, parent: Group, paint: Paint) {
+    const card = this.#kit.layer.card(`fly-book:${id}`, 1, 1, paint, parent);
+    card.hittable = false;
+    return card;
+  }
+
+  #showPage(animate: boolean) {
+    const selected = this.#tabs.selected;
+    for (let i = 0; i < this.#pages.length; i++) this.#pages[i].visible = i === selected;
+    const m = this.#pages[selected].motion();
+    if (animate) {
+      m.opacity.snap(0).tune(MOTION.fade).to(1);
+      m.dy.snap(7).tune(MOTION.rise, 0.85).to(0);
+    }
+    this.#heading.invalidate();
+  }
+
+  #confirm(text: string, icon: IconId, action: IconId, onConfirm: () => void) {
+    this.#confirming = onConfirm;
+    this.#dialog.open({ text, icon, action, cancel: true });
+  }
+
+  #name() {
+    if (!this.#typing || !this.#profile) return;
+    this.#entrySlot = this.#profile.slot;
+    this.#entryValue = this.#profile.name;
+    this.#entryCaret = this.#entryValue.length;
+    this.#nameEntry.invalidate();
+    this.#namePad.visible = true;
+    this.#typing.begin({ id: "fly-book-name", value: this.#entryValue, kind: "name", label: WORDS.name, max: 24 });
+  }
+
+  #updateName() {
+    const typing = this.#typing;
+    const slot = this.#entrySlot;
+    if (!typing || slot === null) return;
+    if (this.#entryValue !== typing.value || this.#entryCaret !== typing.caret) {
+      this.#entryValue = typing.value;
+      this.#entryCaret = typing.caret;
+      this.#nameEntry.invalidate();
+    }
+    const ended = typing.take();
+    if (!ended) return;
+    const name = typing.value.trim();
+    this.#entrySlot = null;
+    this.#namePad.visible = false;
+    if (ended === "done" && name && name !== this.#profile?.name) {
+      this.#confirm(WORDS.confirmName(name), "pencil", "check", () => this.#actions.rename(slot, name));
+    }
+  }
+
+  #paintEntry(g: CanvasRenderingContext2D, w: number, h: number) {
+    write(g, WORDS.name, 0, 17, { size: TYPE.label, ink: "soft", width: w });
+    const size = TYPE.heading;
+    const shift = Math.max(0, measure(g, this.#entryValue.slice(0, this.#entryCaret), size) - w + 8);
+    g.save();
+    g.beginPath();
+    g.rect(0, 26, w, h - 26);
+    g.clip();
+    write(g, this.#entryValue, -shift, h - 23, { size });
+    setType(g, size);
+    g.fillStyle = COLOR.aquaDeep;
+    g.fillRect(g.measureText(this.#entryValue.slice(0, this.#entryCaret)).width - shift, h - 36, 2, 26);
+    g.restore();
+  }
+
+  #paintDetails(g: CanvasRenderingContext2D, w: number, h: number) {
+    const rows = 5;
+    const row = h / rows;
+    const fly = this.#profile;
+    if (!fly) return;
+    const colour = WORDS.colourNames[COLOURS.indexOf(fly.colour as (typeof COLOURS)[number])] ?? "";
+    const values = [
+      [WORDS.born, this.#born],
+      [WORDS.age, this.#age],
+      [WORDS.lean, fly.mirrored ? WORDS.right : WORDS.left],
+      [WORDS.home, this.#home],
+      [WORDS.enamel, colour],
+    ];
+    for (let i = 0; i < rows; i++) {
+      const y = row * (i + 0.5);
+      write(g, values[i][0], 1, y, { size: TYPE.caption, ink: "soft" });
+      const value = values[i][1];
+      write(g, value, w - 1, y, { size: TYPE.label, width: w - 76, align: "right" });
+      if (i === 4) tintDot(g, w - Math.min(w - 76, measure(g, value, TYPE.label)) - 13, y, 5.5, fly.colour);
+      if (i < rows - 1) {
+        g.fillStyle = COLOR.hairline;
+        g.fillRect(0, Math.round(row * (i + 1)), w, 1);
+      }
+    }
+  }
+
+  #updateProfile(fly: FlyBookFly | undefined, home: string) {
+    if (!fly) return;
+    if (this.#profileNameText !== fly.name) {
+      this.#profileNameText = fly.name;
+      this.#profileName.invalidate();
+    }
+    const now = Date.now();
+    const age = Math.floor(Math.max(0, now - fly.born) / 60000);
+    if (this.#bornAt !== fly.born || this.#ageMinutes !== age || this.#home !== home || this.#profileMirror !== fly.mirrored || this.#profileColour !== fly.colour) {
+      this.#bornAt = fly.born;
+      this.#born = dateLabel(fly.born);
+      this.#ageMinutes = age;
+      this.#age = ageLabel(age * 60);
+      this.#home = home;
+      this.#profileMirror = fly.mirrored;
+      this.#profileColour = fly.colour;
+      this.#profileDetails.invalidate();
+    }
+    this.#profile = fly;
+    this.#portrait[0].visible = !fly.mirrored;
+    this.#portrait[1].visible = fly.mirrored;
+  }
+
+  #profileNameText = "";
+  #bornAt = -1;
+  #ageMinutes = -1;
+  #profileMirror = false;
+  #profileColour = "";
+
+  #updateNeeds(needs: FlyBookSnapshot["needs"]) {
+    for (let i = 0; i < NEED.length; i++) this.#gauges[i].value = needs?.[NEED[i][0]] ?? 0;
+    const asleep = needs?.asleep ?? null;
+    this.#awake.root.visible = asleep === false;
+    this.#asleep.root.visible = asleep === true;
+    if (needs && asleep !== null) {
+      const chip = asleep ? this.#asleep : this.#awake;
+      chip.text = WORDS.elapsed(asleep ? STRINGS.needs.asleep : STRINGS.needs.awake, duration(needs.sleepStateSeconds));
+    }
+    const unavailable = needs?.pressure == null;
+    if (unavailable !== this.#unavailableSleep) {
+      this.#unavailableSleep = unavailable;
+      this.#needLabels[3].invalidate();
+    }
+  }
+
+  #updateToday(day: Day | null) {
+    for (let i = 0; i < COUNTS.length; i++) {
+      const [key] = COUNTS[i];
+      const value = !day ? WORDS.unavailable : key === "walked" ? walked(day[key]) : key === "flown" || key === "groomed" ? duration(day[key]) : String(day[key]);
+      if (value === this.#countValues[i]) continue;
+      this.#countValues[i] = value;
+      this.#counts[i].invalidate();
+    }
+  }
+
+  #paintWires(g: CanvasRenderingContext2D, w: number) {
+    let rail = 0;
+    g.strokeStyle = "#a092c7";
+    g.lineWidth = 1.15;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    const offsets = SCENTS.map(([key]) => -this.#wires.filter((wire) => wire.from === key || wire.to === key).length);
+    for (const { from, to } of this.#wires) {
+      const left = SCENTS.findIndex(([key]) => key === from);
+      const right = SCENTS.findIndex(([key]) => key === to);
+      if (!(this.#memoryY[left] >= 0 && this.#memoryY[right] >= 0)) continue;
+      // Separate sockets make two paths to the same scent distinguishable.
+      const a = this.#memoryY[left] + (offsets[left] += 2.4);
+      const b = this.#memoryY[right] + (offsets[right] += 2.4);
+      const x = w - 4 - 2.6 * rail++;
+      g.beginPath();
+      g.moveTo(w, a);
+      g.lineTo(x + 3, a);
+      g.quadraticCurveTo(x, a, x, a + Math.sign(b - a) * 3);
+      g.lineTo(x, b - Math.sign(b - a) * 3);
+      g.quadraticCurveTo(x, b, x + 3, b);
+      g.lineTo(w, b);
+      g.stroke();
+    }
+  }
+
+  #updateMemories(snapshot: FlyBookSnapshot) {
+    if (!sameScents(this.#met, snapshot.met) || !sameWires(this.#wires, snapshot.links)) {
+      this.#met = snapshot.met;
+      this.#wires = snapshot.links;
+      this.#layoutMemories();
+    }
+    for (let i = 0; i < SCENTS.length; i++) {
+      const memory = this.#memories[i];
+      if (!memory.root.visible) continue;
+      const key = SCENTS[i][0];
+      const reading = snapshot.readings?.find((r) => r.smell === key);
+      memory.sugar.value = reading?.sweet ?? 0;
+      memory.fright.value = reading?.fright ?? 0;
+      memory.sugarUnknown.visible = reading?.sweet == null;
+      memory.frightUnknown.visible = reading?.fright == null;
+    }
+  }
+
+  #updateRoster(snapshot: FlyBookSnapshot) {
+    let selected: FlyBookFly | undefined;
+    for (let i = 0; i < this.#roster.length; i++) {
+      const fly = snapshot.flies[i];
+      const isSelected = fly?.slot === this.#slot;
+      if (isSelected) selected = fly;
+      this.#roster[i].show(fly, isSelected);
+    }
+    const removing = selected?.removable ?? snapshot.flies.length > 1;
+    const canAdd = snapshot.flies.length < snapshot.maxFlies && !snapshot.adding;
+    this.#rosterAdd.root.visible = canAdd;
+    if (this.#adding !== !!snapshot.adding) {
+      this.#adding = !!snapshot.adding;
+      this.#rosterStatus.visible = this.#adding;
+      this.#rosterStatus.invalidate();
+    }
+    this.#rosterFollow.label = selected?.followed ? WORDS.following : WORDS.follow;
+    this.#rosterFollow.enabled = selected !== undefined && !selected.followed && selected.ready !== false;
+    this.#rosterRest.enabled = selected !== undefined && removing;
+    const footer = canAdd || this.#adding;
+    if (this.#rosterCount !== snapshot.flies.length || this.#rosterFooter !== footer) {
+      this.#rosterCount = snapshot.flies.length;
+      this.#rosterFooter = footer;
+      this.#layoutRoster();
+    }
+  }
+
+  #layout(frame: Frame) {
+    const { safe, margin, x, y, w, h, narrow, short } = paneBounds(frame);
+    this.#w = w;
+    this.#h = h;
+    this.#narrow = narrow;
+    this.#pad = narrow ? 12 : 20;
+    const { width, height } = frame.design;
+    this.#scrim.place(0, 0, width, height);
+    this.#pane.place(Math.round(x), Math.round(y), this.#w, this.#h);
+    this.#panel.glass.solid = !this.#narrow && !short;
+    this.#panel.place(0, 0, this.#w, this.#h);
+    const start = short ? 52 : 65;
+    const tabH = short ? 38 : 44;
+    const tabY = this.#h - tabH - (short ? 8 : 14);
+    this.#body = Math.max(1, tabY - start - (short ? 10 : 16));
+    for (const page of this.#pages) page.place(this.#pad, start, this.#w - 2 * this.#pad, this.#body);
+    this.#back.place(this.#pad, short ? 8 : 14, SIZE.target, SIZE.target);
+    put(this.#kit, this.#heading, this.#pad + 47, short ? 8 : 14, this.#w - 2 * this.#pad - 47, SIZE.target);
+    this.#tabs.place(this.#pad + 5, tabY, this.#w - 2 * this.#pad - 10, tabH);
+    this.#layoutProfile();
+    this.#layoutNeeds();
+    this.#layoutToday();
+    this.#layoutMemories();
+    this.#layoutRoster();
+    this.#dialog.layout(width, height, frame.safe);
+    const editWidth = Math.min(420, safe.w - 2 * margin);
+    const editX = safe.x + (safe.w - editWidth) / 2;
+    const editY = safe.y + (this.#narrow ? Math.min(100, this.#body * 0.16) : Math.max(18, (safe.h - 130) / 3));
+    this.#nameScrim.place(0, 0, width, height);
+    this.#entryGlass.place(editX, editY, editWidth, 100);
+    put(this.#kit, this.#nameEntry, editX + 16, editY + 8, editWidth - 32, 86);
+  }
+
+  #layoutProfile() {
+    const w = this.#w - 2 * this.#pad;
+    const h = this.#body;
+    if (this.#narrow) {
+      const art = Math.max(64, Math.min(w * 0.67, h - 243));
+      for (const image of this.#portrait) image.place((w - art) / 2, 0, art, art);
+      put(this.#kit, this.#profileName, 0, art + 3, w, 38);
+      put(this.#kit, this.#profileDetails, 9, art + 48, w - 18, Math.min(h - art - 104, 150));
+      this.#rename.place((w - 178) / 2, h - SIZE.pill, 178, SIZE.pill);
+      return;
+    }
+    const split = Math.round(w * 0.48);
+    const gap = 12;
+    const art = Math.min(204, split - 10, h - 46);
+    const y = (h - art - 44) / 2;
+    for (const image of this.#portrait) image.place((split - art) / 2, y, art, art);
+    put(this.#kit, this.#profileName, 0, y + art, split, 44);
+    const rows = Math.min(h - 58, 165);
+    const open = (h - rows - SIZE.pill - 12) / 2;
+    put(this.#kit, this.#profileDetails, split + gap, open, w - split - gap, rows);
+    const buttonWidth = Math.min(w - split - gap, 167);
+    this.#rename.place(w - buttonWidth, open + rows + 12, buttonWidth, SIZE.pill);
+  }
+
+  #layoutNeeds() {
+    const w = this.#w - 2 * this.#pad;
+    const cols = this.#narrow ? 1 : 2;
+    const gap = 18;
+    const width = (w - gap * (cols - 1)) / cols;
+    const rows = 4 / cols;
+    const height = Math.min(this.#narrow ? 69 : 76, (this.#body - SIZE.pill) / rows);
+    const start = Math.max(0, (this.#body - rows * height - SIZE.pill) / 2);
+    for (let i = 0; i < NEED.length; i++) {
+      const x = i % cols * (width + gap);
+      const y = start + Math.floor(i / cols) * height;
+      put(this.#kit, this.#needLabels[i], x, y, width, 24);
+      this.#gauges[i].place(x, y + 23, width, Math.min(44, height - 23));
+    }
+    const chipW = Math.min(252, w);
+    const chipY = start + rows * height;
+    this.#awake.place((w - chipW) / 2, chipY, chipW, SIZE.pill);
+    this.#asleep.place((w - chipW) / 2, chipY, chipW, SIZE.pill);
+  }
+
+  #layoutToday() {
+    const w = this.#w - 2 * this.#pad;
+    const cols = this.#narrow ? 2 : 3;
+    const gap = 10;
+    const rows = Math.ceil(COUNTS.length / cols);
+    const height = Math.min(this.#narrow ? 104 : 112, (this.#body - gap * (rows - 1)) / rows);
+    const width = (w - gap * (cols - 1)) / cols;
+    const start = (this.#body - rows * height - (rows - 1) * gap) / 2;
+    for (let i = 0; i < COUNTS.length; i++) {
+      const row = Math.floor(i / cols);
+      const rowCount = Math.min(cols, COUNTS.length - row * cols);
+      const x = (w - width * rowCount - (rowCount - 1) * gap) / 2 + i % cols * (width + gap);
+      const y = start + row * (height + gap);
+      const portraitHeight = Math.min(44, height * 0.4);
+      this.#countTrays[i].place(x, y, width, height);
+      this.#countIcons[i].place(x + (width - portraitHeight) / 2, y + 4, portraitHeight, portraitHeight);
+      put(this.#kit, this.#counts[i], x, y + portraitHeight - 1, width, height - portraitHeight - 2);
+    }
+  }
+
+  #layoutMemories() {
+    const w = this.#w - 2 * this.#pad;
+    const met = this.#snapshot?.met ?? [];
+    const count = SCENTS.reduce((n, [key]) => n + Number(met.includes(key)), 0);
+    const compact = this.#body < 185;
+    const legend = compact ? 16 : 17;
+    const note = compact ? 18 : 23;
+    const gap = compact ? 3 : MEMORY_GAP;
+    const rails = this.#wires.length ? Math.min(35, this.#wires.length * 3 + 7) : 0;
+    const height = Math.min(MEMORY_H, Math.max(14, (this.#body - legend - note - (count - 1) * gap) / Math.max(1, count)));
+    const rows = count * height + Math.max(0, count - 1) * gap;
+    const start = count ? Math.min(30, Math.max(0, (this.#body - rows - note - legend) / 2)) : this.#body / 2 - 64;
+    const panelW = w - rails;
+    const titleW = panelW < 260 ? 107 : 125;
+    const gaugeW = Math.max(21, (panelW - titleW - 10) / 2);
+    const bubble = Math.min(height - 6, 24);
+    const track = Math.min(height - 6, 14);
+    const marginY = (height - bubble) / 2;
+    this.#memoryEmpty.visible = this.#memoryEmptyIcon.visible = count === 0;
+    this.#memoryEmptyIcon.place((w - 68) / 2, start, 68, 68);
+    this.#memoryLegend.visible = count !== 0;
+    put(this.#kit, this.#memoryEmpty, 0, start + 72, w, note + 8);
+    put(this.#kit, this.#memoryLegend, rails + titleW, start, 2 * gaugeW, legend);
+    put(this.#kit, this.#memoryNote, 0, start + (count ? legend + rows : 104), w, note);
+    put(this.#kit, this.#memoryWires, 0, 0, rails + 1, this.#body);
+    this.#memoryWires.visible = rails > 0;
+    this.#memoryY.fill(-1);
+    let row = 0;
+    for (let i = 0; i < SCENTS.length; i++) {
+      const memory = this.#memories[i];
+      memory.root.visible = met.includes(SCENTS[i][0]);
+      if (!memory.root.visible) continue;
+      const y = start + legend + row++ * (height + gap);
+      this.#memoryY[i] = y + height / 2;
+      memory.root.place(rails, y, panelW, height);
+      memory.glass.place(0, 0, panelW, height);
+      memory.icon.place(6, marginY, bubble, bubble);
+      put(this.#kit, memory.title, bubble + 9, 0, titleW - bubble - 10, height);
+      memory.sugar.place(titleW + 3, (height - track) / 2, gaugeW - 8, track);
+      memory.fright.place(titleW + gaugeW + 3, (height - track) / 2, gaugeW - 8, track);
+      put(this.#kit, memory.sugarUnknown, titleW, 0, gaugeW, height);
+      put(this.#kit, memory.frightUnknown, titleW + gaugeW, 0, gaugeW, height);
+    }
+    this.#memoryWires.invalidate();
+  }
+
+  #layoutRoster() {
+    const w = this.#w - 2 * this.#pad;
+    const count = Math.max(1, this.#rosterCount);
+    const cols = this.#narrow ? 2 : 4;
+    const gap = 10;
+    const rows = Math.ceil(count / cols);
+    const width = (w - gap * (cols - 1)) / cols;
+    const toolbar = (this.#rosterFooter ? 2 : 1) * (SIZE.pill + gap);
+    const height = Math.min(ROSTER_H, (this.#body - toolbar - (rows - 1) * gap) / rows);
+    const artHeight = rows * height + (rows - 1) * gap;
+    const y = Math.max(0, (this.#body - artHeight - toolbar) / 2);
+    for (let i = 0; i < this.#roster.length; i++) {
+      const row = Math.floor(i / cols);
+      const rowCount = Math.max(1, Math.min(cols, count - row * cols));
+      const left = (w - rowCount * width - (rowCount - 1) * gap) / 2;
+      this.#roster[i].place(left + i % cols * (width + gap), y + row * (height + gap), width, height);
+    }
+    const barY = y + artHeight + gap;
+    const buttonGap = 6;
+    const buttonWidth = (w - buttonGap * 2) / 3;
+    this.#rosterName.place(0, barY, buttonWidth, SIZE.pill);
+    this.#rosterFollow.place(buttonWidth + buttonGap, barY, buttonWidth, SIZE.pill);
+    this.#rosterRest.place(2 * (buttonWidth + buttonGap), barY, buttonWidth, SIZE.pill);
+    const addWidth = Math.min(186, w);
+    const addY = barY + SIZE.pill + gap;
+    this.#rosterAdd.place((w - addWidth) / 2, addY, addWidth, SIZE.pill);
+    put(this.#kit, this.#rosterStatus, 0, addY, w, SIZE.pill);
+  }
+}

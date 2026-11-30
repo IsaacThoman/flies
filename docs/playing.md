@@ -6,20 +6,18 @@ The fly lives at home: alone, in the place it lives, where every launch
 finds it. Rooms with others are somewhere you take it, from Online, on the
 browser and Apple hosts; see [visiting and hosting rooms](online.md#playing).
 
-**Settings → Screensaver → Flies** chooses one to four (up to three on Apple TV), shown as enamel
-dots in the table colours, kept between launches. Each is a whole fly, with
-its own brain, body, senses and eyes, and the same fly from launch to launch,
-as hungry and as sleepy as it left and, alone, where it stood
-([From launch to launch](simulation.md#from-launch-to-launch)); a fly taken
-off by a lower count comes back when the count is raised again; they see and meet one another, eat
-from the same pantry, feel the place's wind and goings-on where they are,
-and the tools and bubbles reach any of them. Movement and activity commands come from their brains; body reflexes and
-procedural posing still apply (`apps/web/src/company.ts`). The camera follows the first:
-the pointer drifts back to it, and the eyes' picture, nervous system,
-stats, X-ray, activity and day's tally are its. Alone with several, it
-wears yellow enamel and the others the next colours; a lone fly wears none.
-At a table the device gets as many flies as there is room for. An older
-Apple TV host that can run only one brain shows no Flies row.
+Open **Fly book** from the menu for the fly's portrait, name and profile.
+**Needs** shows hunger, thirst, crop fullness and sleep pressure from its
+body, along with how long it has been awake or asleep. **Today** counts what
+it has done since midnight. **Memories** shows wiring changes for smells
+that reached its antennae. A line joins smells whose readings share wiring.
+
+In **Companions**, add, name, follow or let a fly rest. Up to four flies live
+here together, or three on Apple TV. Each keeps its own record, even while
+resting off the table. The camera, pointer, eyes, nervous system, stats and
+journal follow the fly you choose. All living flies see and meet each other,
+share a pantry and feel the world and the tools where they are. At an online
+table the room seats as many as it has room for.
 
 ## Controls
 

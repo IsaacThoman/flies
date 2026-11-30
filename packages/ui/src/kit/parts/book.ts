@@ -121,7 +121,7 @@ export class EntryCell extends Widget {
     }
     const star = Math.min(this.#mounted ? TYPE.min : TYPE.body, labelHeight, w / 4);
     for (let i = 0; i < this.#starCount; i++) {
-      const y = this.#entry.metadata ? tileH - star * 0.67 : tileH + (labelHeight - star) / 2;
+      const y = this.#entry.metadata ? tileH - star - 3 : tileH + (labelHeight - star) / 2;
       this.#stars[i].place((w - this.#starCount * star) / 2 + i * star, y, star, star);
     }
     this.#target.place(0, 0, w, h);
@@ -219,7 +219,7 @@ export class BookSpread extends Widget {
     this.#left.hittable = this.#right.hittable = false;
     this.layer.add(this.#entriesLayer, this.root);
     this.layer.add(this.paper, this.root);
-    this.tabs = new Tabs(surface, `${id}:chapters`, { tabs: options.chapters, selected: 0, labelAbove: options.paperHeading }, this.root);
+    this.tabs = new Tabs(surface, `${id}:chapters`, { tabs: options.chapters, selected: 0, labelsAbove: options.paperHeading, hideSelectedLabel: options.paperHeading, quiet: options.paperHeading, followFocus: options.paperHeading }, this.root);
     this.#heading = options.paperHeading ? this.card("heading", 1, 1, (g, w, h) => {
       const chapter = this.#chapters[this.tabs.selected];
       write(g, (this.tabs.selected === 0 && options.firstHeading) || chapter.label, SPACE.lg, h / 2,

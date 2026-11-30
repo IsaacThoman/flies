@@ -40,7 +40,7 @@ const MEAL_ICONS: Readonly<Record<string, IconId>> = {
   "strawberry-juice": "food-strawberry", lemonade: "food-lemonade", orange: "food-orange", banana: "food-banana",
   "peach-juice": "food-jam", "grape-juice": "food-berry", "orange-juice": "food-jam", crumbs: "piece-crumb",
   "plum-juice": "food-berry", "fig-flesh": "food-jam", "tomato-juice": "food-jam", "grape-agar": "piece-dish-blue",
-  "fly-food": "food-sugar", ketchup: "food-jam", bar: "food-coffee", dessert: "piece-crumb",
+  "fly-food": "food-sugar", ketchup: "food-ketchup", bar: "food-coffee", dessert: "piece-crumb",
   syrup: "food-honey", mints: "food-sugar", floor: "piece-crumb",
 };
 const ENTRY_ICONS: Readonly<Record<string, IconId>> = {

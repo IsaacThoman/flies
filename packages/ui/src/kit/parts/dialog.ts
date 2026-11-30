@@ -8,7 +8,7 @@ import { Surface } from "../widget.ts";
 import type { Kit, KitButton, KitOutcome, KitPoint } from "../widget.ts";
 import { Button } from "./button.ts";
 
-export type DialogOptions = { text: string; icon?: IconId; action?: IconId };
+export type DialogOptions = { text: string; icon?: IconId; action?: IconId; cancel?: boolean };
 
 const NO_INSETS: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 };
 const CANCEL: KitPoint = { type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
@@ -28,6 +28,7 @@ export class Dialog {
   readonly #glass = new Glass();
   readonly #icon: Sprite;
   readonly #card: Card;
+  readonly #cancel: Button;
   #text = "";
   #width = 0;
   #height = 0;
@@ -57,6 +58,9 @@ export class Dialog {
     this.#card.hittable = false;
     this.action = new Button(this.#surface, "dialog-action", { icon: "chevron-right", primary: true }, this.#panel);
     this.action.onActivate = () => this.close();
+    this.#cancel = new Button(this.#surface, "dialog-cancel", { icon: "close" }, this.#panel);
+    this.#cancel.onActivate = () => this.close();
+    this.#cancel.root.visible = false;
     this.layout(layer.width, layer.height, NO_INSETS);
   }
 
@@ -65,7 +69,7 @@ export class Dialog {
     return this.root.visible;
   }
 
-  open({ text, icon, action = "chevron-right" }: DialogOptions) {
+  open({ text, icon, action = "chevron-right", cancel = false }: DialogOptions) {
     if (this.#text !== text) {
       this.#text = text;
       this.#card.invalidate();
@@ -73,6 +77,7 @@ export class Dialog {
     this.#icon.visible = icon !== undefined;
     if (icon) this.#icon.image = this.#surface.kit.icon(icon);
     this.action.icon = action;
+    this.#cancel.root.visible = cancel;
     this.#layoutPanel();
     const m = this.#panel.motion();
     if (!this.isOpen) {
@@ -139,7 +144,8 @@ export class Dialog {
     const { top, right, bottom, left } = this.#safe;
     const safeWidth = Math.max(0, this.#width - left - right);
     const sentence = Math.ceil(measure(this.#surface.kit.g, this.#text, TYPE.body));
-    const w = Math.min(424, Math.round(safeWidth * 0.9), Math.max(ACTION_WIDTH, sentence) + 2 * SPACE.lg);
+    const pictureRoom = this.#cancel.root.visible && this.#icon.visible ? PICTURE + 2 * (SIZE.target + SPACE.xs) : 0;
+    const w = Math.min(424, Math.round(safeWidth * 0.9), Math.max(pictureRoom, ACTION_WIDTH, sentence) + 2 * SPACE.lg);
     const padding = Math.min(SPACE.lg, Math.floor(w / 6));
     const textWidth = Math.max(1, w - 2 * padding);
     const rows = lines(this.#surface.kit.g, this.#text, textWidth, TYPE.body, 3).length;
@@ -153,6 +159,7 @@ export class Dialog {
     this.#panel.place(Math.round(left + (safeWidth - w) / 2), Math.round(Math.max(top, y)), w, h);
     this.#glass.place(0, 0, w, h);
     this.#icon.place((w - PICTURE) / 2, padding, PICTURE, PICTURE);
+    this.#cancel.place(w - padding - SIZE.target, padding, SIZE.target, SIZE.target);
     this.#surface.kit.layer.resizeCard(this.#card, textWidth, textHeight);
     this.#card.place(padding, textY, textWidth, textHeight);
     const actionWidth = Math.min(ACTION_WIDTH, textWidth);

@@ -6,7 +6,7 @@ import { COLOR, MOTION, SIZE, SPACE } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 
-export type GaugeOptions = { icon: IconId; color: string; value: number; focusable?: boolean };
+export type GaugeOptions = { icon?: IconId; color: string; value: number; focusable?: boolean };
 
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -14,8 +14,8 @@ export class Gauge extends Widget {
   readonly #track = new Glass();
   readonly #fill: Scrim;
   readonly #gloss = new Scrim(1, 1, 1, 0.32);
-  readonly #bubble = new Glass();
-  readonly #icon: Sprite;
+  readonly #bubble: Glass | null;
+  readonly #icon: Sprite | null;
   readonly #target: Target | null;
   readonly #amount: Spring;
   #fillWidth = 0;
@@ -28,14 +28,14 @@ export class Gauge extends Widget {
     const rgb = Number.parseInt(rgba.slice(0, 6), 16);
     const opacity = rgba.length === 8 ? Number.parseInt(rgba.slice(6), 16) / 255 : 1;
     this.#fill = new Scrim((rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, opacity);
-    this.#track.shadow = 0.55;
-    this.#bubble.shadow = 0.35;
+    this.#track.shadow = icon ? 0.55 : 0.15;
     this.layer.add(this.#track, this.root);
     this.layer.add(this.#fill, this.root);
     this.#gloss.feather = 2;
     this.layer.add(this.#gloss, this.root);
-    this.layer.add(this.#bubble, this.root);
-    this.#icon = this.layer.sprite(this.kit.icon(icon), this.root);
+    this.#bubble = icon ? this.layer.add(new Glass(), this.root) : null;
+    this.#icon = icon ? this.layer.sprite(this.kit.icon(icon), this.root) : null;
+    if (this.#bubble) this.#bubble.shadow = 0.35;
     this.#target = focusable ? this.layer.add(new Target(), this.root) : null;
     if (this.#target) {
       this.#target.owner = surface.owner;
@@ -61,19 +61,19 @@ export class Gauge extends Widget {
   }
 
   protected layout(w: number, h: number) {
-    const d = Math.min(w, h, SIZE.pill);
+    const d = this.#bubble ? Math.min(w, h, SIZE.pill) : 0;
+    const inset = this.#bubble ? SPACE.xs : 2;
     const trackHeight = Math.min(h, SPACE.xl);
     const trackY = (h - trackHeight) / 2;
     this.ringRadius = Math.min(h, w) / 2;
     this.#track.place(d / 2, trackY, w - d / 2, trackHeight);
     this.#track.radius = trackHeight / 2;
-    this.#fill.place(d + SPACE.xs, trackY + SPACE.xs, 0, Math.max(0, trackHeight - 2 * SPACE.xs));
-    this.#fillWidth = Math.max(0, w - d - 2 * SPACE.xs);
+    this.#fill.place(d + inset, trackY + inset, 0, Math.max(0, trackHeight - 2 * inset));
+    this.#fillWidth = Math.max(0, w - d - 2 * inset);
     this.#sizeFill();
-    this.#bubble.place(0, (h - d) / 2, d, d);
-    this.#bubble.radius = d / 2;
+    if (this.#bubble) this.#bubble.place(0, (h - d) / 2, d, d).radius = d / 2;
     const picture = Math.round(d * 1.5 * SIZE.bubbleIcon / SIZE.bubble);
-    this.#icon.place((d - picture) / 2, (h - picture) / 2, picture, picture);
+    this.#icon?.place((d - picture) / 2, (h - picture) / 2, picture, picture);
     this.#target?.place(0, 0, w, h);
   }
 

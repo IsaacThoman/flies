@@ -49,7 +49,7 @@ export class MenuAccess {
     const status = id === "online" && atDoor ? `${g.knock?.name ?? "Room"}. ${g.screens.online.note ? g.screens.online.heading : "Password required"}` : id === "online" ? [g.screens.online.heading, table ? table.joined ? `Joined ${table.name ?? "room"}. Code ${table.code}` : "Joining room" : g.tableEnded === "left" ? "Left the room" : "", rooms, context].filter(Boolean).join(". ") : id === "title" ? g.brain.status === "running" ? "Brain awake" : g.brain.status === "failed" ? "Its brain could not wake" : "Its brain is waking" : "";
     const items = screen ? screen.menu.items.map(projectItem) : [];
     if (id !== "title") items.push({ id: "back", name: id === "play" ? "Open menu" : "Back", kind: "action" });
-    return { key: id === "online" ? `online:${g.screens.online.view}` : id, name: id === "title" ? "Flies" : id === "online" && atDoor ? `Join ${g.knock?.name ?? "room"}` : screen?.heading ?? (id === "play" ? "Playing" : "About"), status, focus: screen?.menu.focused?.id ?? "back", items, body: id === "about" ? ABOUT.map((b) => `${b.heading ?? ""}. ${b.body}`).join("\n\n") : context || undefined };
+    return { key: id === "online" ? `online:${g.screens.online.view}` : id, name: id === "title" ? "Flies" : id === "online" && atDoor ? `Join ${g.knock?.name ?? "room"}` : screen?.heading ?? (id === "play" ? "Playing" : id === "fly-book" ? "Fly book" : "About"), status, focus: screen?.menu.focused?.id ?? "back", items, body: id === "about" ? ABOUT.map((b) => `${b.heading ?? ""}. ${b.body}`).join("\n\n") : context || undefined };
   }
 
   send(command: AccessCommand) {

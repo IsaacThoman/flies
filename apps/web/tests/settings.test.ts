@@ -13,7 +13,7 @@ import { DEFAULT_SETTINGS, KEPT, loadDay, loadLearned, loadSettings, loadShelf, 
 import type { Settings } from "../src/settings.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
 import type { MenuScreen } from "../src/ui/screens/menu-screen.ts";
-import { settingsScreen, settingsTab } from "../src/ui/screens/menus.ts";
+import { settingsScreen, settingsTab, titleScreen } from "../src/ui/screens/menus.ts";
 import type { ScreenId, Shell } from "../src/ui/screens/types.ts";
 
 /** localStorage, in memory. */
@@ -34,7 +34,7 @@ const NOW = Date.UTC(2026, 10, 16, 20);
 
 test("settings come back as they were saved", () => {
   const store = memory();
-  const settings: Settings = { flies: 3, pixels: "chunkier", wallpaperAfter: 300, wallpaperCamera: "whole", pace: "natural", eyes: "high", eyesInset: "always", nerves: "off", xray: "always", statsPanel: "wallpaper", statsKind: "day", overlaySize: "large", overlayOpacity: "faint", hints: false, rumble: false, stats: true, realWeather: false, place: "lab", wallpaperPlaces: "turns", visit: 3 };
+  const settings: Settings = { flies: 3, restingFlies: 1, followedFly: 2, pixels: "chunkier", wallpaperAfter: 300, wallpaperCamera: "whole", pace: "natural", eyes: "high", eyesInset: "always", nerves: "off", xray: "always", statsPanel: "wallpaper", statsKind: "day", overlaySize: "large", overlayOpacity: "faint", hints: false, rumble: false, stats: true, realWeather: false, place: "lab", wallpaperPlaces: "turns", visit: 3 };
   saveSettings(settings, store);
   assert.deepEqual(loadSettings(store), settings);
 });
@@ -127,6 +127,8 @@ test("a broken save, or none, is the defaults; nothing throws", () => {
 test("each setting keeps only a value the game can use", () => {
   const bad: Record<keyof Settings, unknown[]> = {
     flies: [0, 5, 1.5, "2", null],
+    restingFlies: [-1, 16, 0.5, "2", null],
+    followedFly: [-1, 4, 0.5, "2", null],
     rumble: [0, 1, "off", null],
     pixels: ["huge", "toString", "__proto__", 2],
     wallpaperAfter: [-30, "60"],
@@ -332,7 +334,7 @@ test("every setting the player chooses is on exactly one tab, and every tab fits
     assert.deepEqual(
       [...ids].sort(),
       Object.keys(DEFAULT_SETTINGS)
-        .filter((key) => key !== "visit" && (weatherOutside || key !== "realWeather"))
+        .filter((key) => !["visit", "flies", "restingFlies", "followedFly"].includes(key) && (weatherOutside || key !== "realWeather"))
         .sort(),
     );
   }
@@ -407,27 +409,15 @@ test("the Rumble row applies Off and On like the other on/off settings", () => {
 });
 
 
-test("Flies is offered only where several brains can run, with counts up to the device's limit", () => {
-  for (const maxFlies of [1, 2, 3, 4]) {
-    const shell = fakeShell();
-    shell.maxFlies = maxFlies;
-    const screen = settingsScreen(shell);
-    screen.enter();
-    const row = screen.menu.item("flies");
-    if (maxFlies === 1) {
-      assert.equal(row, undefined);
-      continue;
-    }
-    assert.ok(row?.kind === "choice");
-    assert.equal(row.label, "Flies");
-    assert.deepEqual(row.options.map((o) => o.value), Array.from({ length: maxFlies }, (_, i) => i + 1));
-    screen.menu.focusOn("flies");
-    for (let n = 2; n <= maxFlies; n++) {
-      press(screen, "right");
-      assert.equal(shell.settings.flies, n);
-    }
-    assert.deepEqual(shell.asked, Array(maxFlies - 1).fill("apply"));
-  }
+test("the roster is opened from the title and absent from Settings", () => {
+  const shell = fakeShell();
+  shell.openFlyBook = () => { shell.asked.push("book"); };
+  const title = titleScreen(shell);
+  title.enter();
+  title.menu.focusOn("fly-book");
+  press(title, "select");
+  assert.deepEqual(shell.asked, ["book"]);
+  assert.equal(settingsScreen(shell).menu.item("flies"), undefined);
 });
 
 test("a kept weather expires exactly six hours after the choice, while a view is kept", () => {

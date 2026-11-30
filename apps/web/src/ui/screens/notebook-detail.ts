@@ -165,10 +165,24 @@ export class NotebookDetail {
     g.clip();
     const sheen = g.createLinearGradient(0, 0, 0, h);
     sheen.addColorStop(0, "#ffffff");
-    sheen.addColorStop(0.46, COLOR.paper);
-    sheen.addColorStop(1, "#f2f8fb");
+    sheen.addColorStop(0.46, detail.stamp !== undefined ? "#fffaf1" : COLOR.paper);
+    sheen.addColorStop(1, detail.stamp !== undefined ? "#f7edda" : "#f2f8fb");
     g.fillStyle = sheen;
     g.fillRect(0, 0, w, h);
+    if (detail.stamp !== undefined) {
+      g.strokeStyle = "rgba(142, 112, 61, 0.26)";
+      g.beginPath();
+      g.roundRect(8, 8, w - 16, h - 16, RADIUS.control);
+      g.stroke();
+    } else if (detail.silhouette) {
+      g.beginPath();
+      g.moveTo(w - 26, 0);
+      g.lineTo(w - 26, 24);
+      g.lineTo(w, 24);
+      g.closePath();
+      g.fillStyle = "#e2edf1";
+      g.fill();
+    }
     const wide = this.#frame.design.width - this.#frame.safe.left - this.#frame.safe.right >= 510;
     const x = wide ? w * 0.73 : w / 2;
     const y = wide ? (detail.facts ? 65 : h * 0.28) : h * 0.46;

@@ -6,7 +6,7 @@
 // default) and walk round the TV's fly for as long as the soak lasts, while the TV plays, throws
 // the ball among them and watches them as the wallpaper (docs/apple-tv.md, "Eight flies on a TV").
 //
-// --flies N (1 to NATIVE_MOST, the most an Apple TV lives) first sets Settings' Flies, how many
+// --flies N (1 to NATIVE_MOST, the most an Apple TV lives) sets how many
 // flies the TV lives, each with a brain thread of its own; at a table it then brings N and the
 // fakes take the other seats. The count stays set after the soak.
 import { spawnSync } from "node:child_process";
@@ -18,7 +18,7 @@ import { APP_ROOMS } from "../apps/web/src/online/invite.ts";
 import { NATIVE_MOST } from "../apps/web/src/brain/create.ts";
 import type { FakeFly } from "./tables.ts";
 
-type Step = ["wait", Record<string, string>, number?] | ["press", string] | ["sleep", number] | ["log", string];
+type Step = ["wait", Record<string, string>, number?] | ["press", string] | ["sleep", number] | ["log", string] | ["keepFlies", number];
 type OverlayResolution = "legacy" | "720p";
 
 function pageSoakConfig(minutes: number, query: string) {
@@ -36,34 +36,14 @@ function pageSoakConfig(minutes: number, query: string) {
 const SKY_WEATHERS = TOOLS.find((t) => t.id === "sky")!.second!.length;
 
 /**
- * From the title, focused on Play: Settings' Flies set to `flies`, waiting until that many live,
- * and back to Play with Settings left on its tabs, where the soaks expect to find it.
+ * Set up the requested roster before sampling frames, without changing the menu's focus.
  */
 function chooseFlies(flies: number): Step[] {
   if (!Number.isInteger(flies) || flies < 1 || flies > NATIVE_MOST) throw Error(`--flies must be 1 to ${NATIVE_MOST}`);
-  const press = (key: string, times = 1): Step[] => Array.from({ length: times }, () => ["press", key]);
   return [
-    // The title may already be the wallpaper: the first press only wakes it, and Left does
-    // nothing on the title (its Up and Down wrap round).
-    ...press("ArrowLeft"),
-    ["wait", { wallpaper: "false", focus: "play" }],
-    ...press("ArrowDown", 2),
-    ["wait", { focus: "settings" }],
-    ...press("Enter"),
-    ["wait", { screen: "settings", tab: "wallpaper", focus: "page" }],
-    ...press("ArrowDown", 4),
-    ["wait", { focus: "flies" }],
-    ...press("ArrowLeft", NATIVE_MOST - 1),
-    ...press("ArrowRight", flies - 1),
-    // Each new fly's brain loads before it is there.
+    ["keepFlies", flies],
     ["wait", { flies: String(flies) }, 180000],
     ["log", `${flies} flies`],
-    ...press("ArrowUp", 4),
-    ["wait", { focus: "page" }],
-    ...press("Escape"),
-    ["wait", { screen: "title", focus: "settings" }],
-    ...press("ArrowUp", 2),
-    ["wait", { focus: "play" }],
   ];
 }
 

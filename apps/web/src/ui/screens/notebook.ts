@@ -132,7 +132,7 @@ export class NotebookScreen implements Screen {
     this.#sheet = kit.layer.add(new Group(), this.surface.content);
     this.#sheet.originX = 0.5;
     this.#title = kit.layer.card("notebook:title", 142, 36, (g, w, h) => {
-      const heading = { size: w < 118 ? TYPE.emphasis : TYPE.heading, width: w - 4 };
+      const heading = { size: w < 96 ? TYPE.label : w < 132 ? TYPE.emphasis : TYPE.heading, width: w - 4 };
       write(g, STRINGS.home.notebook, 1, h / 2 + 1.5, { ...heading, color: "#18334f" });
       write(g, STRINGS.home.notebook, 0, h / 2, { ...heading, color: "#fbfdff" });
     }, this.#sheet);
@@ -222,11 +222,13 @@ export class NotebookScreen implements Screen {
     this.#album.icon = "home-album";
     this.#album.label = w < 320 ? "" : STRINGS.home.album;
     this.#album.place(w - albumWidth, 0, albumWidth, SIZE.target);
-    const totalX = w - albumWidth - 107;
+    const totalWidth = w < 320 ? 74 : 96;
+    const totalX = w - albumWidth - totalWidth - 9;
     const titleWidth = Math.max(80, Math.min(142, totalX - 48));
     this.surface.kit.layer.resizeCard(this.#title, titleWidth, 36);
     this.#title.place(48, 0, titleWidth, 36);
-    this.#total.place(totalX, 0, 96, 36);
+    this.surface.kit.layer.resizeCard(this.#total, totalWidth, 36);
+    this.#total.place(totalX, 0, totalWidth, 36);
     this.#book.place(0, header, w, h);
     this.#layoutToday();
     this.#book.grid.onPage = () => this.#loadPage();
@@ -251,6 +253,7 @@ export class NotebookScreen implements Screen {
     }
     if (point.type === "hover") this.surface.showFocus(false);
     if (point.type === "down" && point.hit?.id) {
+      this.surface.showFocus(false);
       const widget = this.surface.widgets.get(point.hit.id);
       if (widget?.focusable && this.surface.focus.items.includes(widget)) this.surface.focusOn(widget);
     }

@@ -28,10 +28,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { HEAD_AHEAD, HEAD_UP, Rhythm } from '@fly/body';
-import { ODORANTS, TASTES, WORLDS, World } from '@fly/world';
+import { ODORANTS, WORLDS, World } from '@fly/world';
 import type { Food, Odor } from '@fly/world';
 import { loadConnectome } from '@fly/brain';
 import { Life } from '../apps/web/src/life.ts';
+import { SMELL_PROFILES as ODOURS } from '../apps/web/src/smell-memory-map.ts';
 import { readMemory } from '../apps/web/src/smell-memory.ts';
 import type { SmellMemoryMap } from '../apps/web/src/smell-memory.ts';
 import { FlyBrain } from '../packages/brain/src/runtime.ts';
@@ -41,14 +42,6 @@ import { ARENA } from './ethogram.ts';
 import { InProcessBrain, brainData } from './fuzz/brain.ts';
 
 const DT = 0.01;
-/** The world's odours at source strength. Add any named scent drops here at their own source strength. */
-const ODOURS: Record<string, Odor> = {
-  fruit: TASTES.strawberry.odor,
-  banana: TASTES.banana.odor,
-  ketchup: TASTES.ketchup.odor,
-  soda: TASTES.cola.odor,
-  'fly food': TASTES.flyFood.odor,
-};
 const SELECT = { rest: 1, odour: 2, hunger: 1, least: 0.01 } as const;
 const PANEL = Array.from({ length: 12 }, (_, i) => i + 1);
 const TRAIN = { trainSeconds: 300, testSeconds: 180, x: 10, r: 3, near: 5, start: { x: 0, z: -12, yaw: 0 }, swoopEvery: 10, hour: 6, grey: 0.5 } as const;

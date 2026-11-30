@@ -1,14 +1,14 @@
 import { Glass, Scrim, Target } from "../../cards/quad.ts";
 import type { Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { COLOR, GLASS, MOTION, RADIUS, SPACE } from "../tokens.ts";
+import { COLOR, GLASS, MOTION, RADIUS, SIZE, SPACE } from "../tokens.ts";
 import type { Rgb } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 import { LabelPill } from "./pill.ts";
 
 export type TabItem = { id: string; icon: IconId; label: string; color?: Rgb | `#${string}` };
-export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelAbove?: boolean };
+export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelsAbove?: boolean; hideSelectedLabel?: boolean; quiet?: boolean };
 
 function colorOf(color: TabItem["color"]): Rgb {
   if (typeof color !== "string") return color ?? GLASS.chosen;
@@ -25,14 +25,18 @@ class Tab extends Widget {
   readonly #label: LabelPill;
   readonly #target = new Target();
   readonly color: Rgb;
+  readonly #labelsAbove: boolean;
+  readonly #quiet: boolean;
+  readonly #hideSelectedLabel: boolean;
   #chosen = false;
-  readonly #labelAbove: boolean;
   onFocusStyle: (() => void) | null = null;
 
-  constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad, labelAbove = false) {
+  constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad, options: TabsOptions) {
     super(surface, id, parent);
     this.group = group;
-    this.#labelAbove = labelAbove;
+    this.#labelsAbove = options.labelsAbove ?? false;
+    this.#quiet = options.quiet ?? false;
+    this.#hideSelectedLabel = options.hideSelectedLabel ?? false;
     this.color = colorOf(item.color);
     const accent = item.color ? this.color : colorOf(COLOR.inkSoft);
     this.#rim = this.layer.add(new Scrim(...accent, 0.5), this.root);
@@ -41,8 +45,8 @@ class Tab extends Widget {
     this.#icon = this.layer.sprite(this.kit.icon(item.icon), this.root);
     this.#underline = this.layer.add(new Scrim(...accent), this.root);
     this.#underline.visible = false;
-    this.#glass.shadow = labelAbove ? 0.32 : 0.55;
-    this.#glass.opacity = labelAbove ? 0.24 : 1;
+    this.#glass.shadow = this.#quiet ? 0.32 : 0.55;
+    this.#glass.opacity = this.#quiet ? 0.24 : 1;
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
@@ -52,9 +56,9 @@ class Tab extends Widget {
   choose(on: boolean) {
     this.#chosen = on;
     this.#showLabel();
-    this.#rim.visible = on && !this.#labelAbove;
+    this.#rim.visible = on && !this.#quiet;
     this.#underline.visible = on;
-    this.#glass.shadow = this.#labelAbove ? 0.32 : on ? 1.2 : 0.55;
+    this.#glass.shadow = this.#quiet ? 0.32 : on ? 1.2 : 0.55;
     this.root.motion().dy.to(on ? -SPACE.xs : 0);
   }
 
@@ -66,11 +70,16 @@ class Tab extends Widget {
     this.#glass.place(0, 0, w, h).radius = r;
     const icon = Math.min(38, w * 0.8, h * 0.72);
     this.#icon.place((w - icon) / 2, (h - icon) / 2 - SPACE.xs / 2, icon, icon);
-    const mark = Math.min(this.#labelAbove ? 34 : 2 * SPACE.sm, w * (this.#labelAbove ? 0.58 : 1 / 3));
-    const thickness = this.#labelAbove ? 3 : 2;
+    const mark = Math.min(this.#quiet ? 34 : 2 * SPACE.sm, w * (this.#quiet ? 0.58 : 1 / 3));
+    const thickness = this.#quiet ? 3 : 2;
     this.#underline.place((w - mark) / 2, h - SPACE.xs - thickness, mark, thickness).radius = thickness / 2;
     this.#target.place(0, 0, w, h);
-    this.#label.placeAt(w / 2, this.#labelAbove ? -32 : h + SPACE.sm);
+    if (this.#labelsAbove && this.root.parent) {
+      const rowWidth = this.root.parent.w;
+      const edge = Math.min(rowWidth / 2, this.#label.width / 2 + SPACE.xs);
+      const middle = Math.max(edge, Math.min(rowWidth - edge, this.root.x + w / 2));
+      this.#label.placeAt(middle - this.root.x, -SIZE.labelPill - SPACE.sm);
+    } else this.#label.placeAt(w / 2, h + SPACE.sm);
   }
 
   protected override restyle() {
@@ -79,8 +88,8 @@ class Tab extends Widget {
   }
   #showLabel() {
     const pointed = this.focused || this.hovered;
-    if (this.#labelAbove) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.96 : 0.24;
-    this.#label.show(this.enabled && pointed && (!this.#labelAbove || !this.#chosen));
+    if (this.#quiet) this.#glass.opacity = pointed ? 1 : this.#chosen ? 0.96 : 0.24;
+    this.#label.show(this.enabled && pointed && (!this.#hideSelectedLabel || !this.#chosen));
   }
 }
 
@@ -93,7 +102,7 @@ export class Tabs extends Widget {
 
   constructor(surface: Surface, id: string, options: TabsOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
-    this.#tabs = options.tabs.map((item, index) => new Tab(surface, `${id}:${item.id}`, id, item, index, this.root, options.labelAbove));
+    this.#tabs = options.tabs.map((item, index) => new Tab(surface, `${id}:${item.id}`, id, item, index, this.root, options));
     this.widgets = this.#tabs;
     this.#selected = this.#index(options.selected);
     for (let index = 0; index < this.#tabs.length; index++) {
