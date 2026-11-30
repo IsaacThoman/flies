@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LESSON, Objective } from "../src/lessons/objective.ts";
 import type { LessonSample } from "../src/lessons/objective.ts";
-import { LESSONS_SIGHTINGS, LESSON_SMELLS } from "../src/lessons/catalog.ts";
+import { LESSON_SMELLS, LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
+import { UNLOCKS } from "../src/notebook/notebook.ts";
 
 const quiet: LessonSample = { dt: 0.05, smell: 0, kc: 0, dan: 0, sugar: 0, ball: false };
 const run = (o: Objective, seconds: number, s: Partial<LessonSample>) => {
@@ -11,7 +12,8 @@ const run = (o: Objective, seconds: number, s: Partial<LessonSample>) => {
 
 test("every scent drop is a lesson, opened with the scent drops", () => {
   assert.deepEqual(LESSON_SMELLS.map((s) => s.smell).sort(), ["banana", "fly food", "fruit", "ketchup", "soda"]);
-  assert.equal(LESSONS_SIGHTINGS, 8);
+  const rule = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!;
+  assert.deepEqual(rule.after, ["place:kitchen"]);
 });
 
 test("sweet: dopamine counts only while the smell's cells are eligible", () => {

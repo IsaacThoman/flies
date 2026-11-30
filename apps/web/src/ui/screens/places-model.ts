@@ -1,6 +1,7 @@
 import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
-import { UNLOCKS } from "../../notebook/notebook.ts";
+import { UNLOCKS, sealOf } from "../../notebook/notebook.ts";
+import type { NotebookDocument } from "../../notebook/notebook.ts";
 import { PLACES } from "../../places/catalog.ts";
 import type { PlaceId } from "../../places/catalog.ts";
 import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
@@ -11,12 +12,12 @@ const placeThreshold = (id: PlaceId) => thresholds.get(id) ?? 0;
 
 export const POSTCARD_ORDER = [...PLACES].sort((a, b) => placeThreshold(a.id) - placeThreshold(b.id));
 
-export function placeCards(notebook: { isUnlocked(id: string): boolean }, home: PlaceId, here: PlaceId) {
+export function placeCards(doc: NotebookDocument, home: PlaceId, here: PlaceId) {
   return POSTCARD_ORDER.map((place) => ({
     ...place,
     home: place.id === home,
     here: place.id === here,
-    locked: place.id === home || notebook.isUnlocked(place.id) ? 0 : placeThreshold(place.id),
+    seal: place.id === home ? undefined : sealOf(doc, place.id),
   }));
 }
 

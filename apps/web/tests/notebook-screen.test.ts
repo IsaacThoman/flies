@@ -5,13 +5,13 @@ import { frameFor, TV_FRAME } from "../src/display.ts";
 import { insetLayout } from "../src/eyes/inset.ts";
 import { nervesLayout } from "../src/nerves/panel.ts";
 import { CATALOG, ENTRY_BY_ID } from "../src/notebook/catalog.ts";
-import { Notebook } from "../src/notebook/notebook.ts";
+import { Notebook, UNLOCKS } from "../src/notebook/notebook.ts";
 import { statsLayout } from "../src/stats/panel.ts";
 import { CornerPlacement } from "../src/ui/corners.ts";
 import { hudLayout } from "../src/ui/layout.ts";
 import { NotebookRewards } from "../src/ui/notebook-rewards.ts";
 import { PRINT_H, PRINT_W, RARE_SCALE, RewardPrint } from "../src/ui/rewards/print.ts";
-import { bookEntry, dailyRows, entryIcon, entryPictures, notebookLayout, notebookStamps } from "../src/ui/screens/notebook-model.ts";
+import { bookEntry, dailyRows, entryIcon, entryPictures, momentLabel, notebookLayout, notebookStamps, roadRows } from "../src/ui/screens/notebook-model.ts";
 import { NotebookScreen } from "../src/ui/screens/notebook.ts";
 import { PlayHud } from "../src/ui/shell/hud.ts";
 import { blankCanvas } from "./canvas.ts";
@@ -25,7 +25,7 @@ test("the spread fits the safe area at the TV, phone and tablet sizes", () => {
   const portrait = frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true);
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
   const tablet = frameFor(1194, 834, { top: 24, bottom: 20, left: 0, right: 0 }, true);
-  for (const [frame, wide, side] of [[TV_FRAME, true, true], [portrait, false, false], [landscape, false, true], [tablet, true, true]] as const) {
+  for (const [frame, wide, side] of [[TV_FRAME, true, true], [portrait, false, false], [landscape, true, true], [tablet, true, true]] as const) {
     const { x, y, w, h, header, wide: spread, side: atSide } = notebookLayout(frame);
     assert.equal(spread, wide);
     assert.equal(atSide, side);
@@ -113,10 +113,13 @@ test("the strip and stamp list fit on the paper and the week card fits the safe 
       !q.culled && q.wOpacity > 0.05 && "image" in q && (q.image as { name?: string }).name === name);
     const paper = visibleCard("notebook:book:left");
     assert.ok(paper);
-    for (const name of ["notebook:notebook:week:days", "notebook:stamp:first:name"]) {
+    // Only a phone browser's page, short under its toolbars, gives the strip's room to the road; the day's stamp still opens the week.
+    const strip = frame.design.height >= 700 || frame.width > frame.height || !frame.coarse || frame.safe.top > 0;
+    for (const name of [...strip ? ["notebook:notebook:week:days"] : [], "notebook:stamp:first:name", "notebook:next:0:paper"]) {
       const card = visibleCard(name);
       assert.ok(card && card.wy >= paper.wy && card.wy + card.h <= paper.wy + paper.h, `${name} fits on the paper at ${frame.width}×${frame.height}`);
     }
+    if (!strip) continue;
     assert.equal(screen.accessSurface.access({ id: "notebook:week", action: "activate" }), true);
     settle();
     assert.equal(state.notebookDetail, "week");
@@ -131,6 +134,70 @@ test("the strip and stamp list fit on the paper and the week card fits the safe 
     assert.equal(state.notebookWeek, current);
     assert.equal(screen.closeDetail(), true);
     screen.dispose();
+  }
+});
+
+test("seal moments describe the action that opens them", () => {
+  const labels = {
+    "meal:honey": "Eats honey", "meal:grape juice": "Eats grape juice", "meal:fig flesh": "Eats fig",
+    "place:kitchen": "At the kitchen counter", "spot:kitchen": "On the peach", "spot:windowsill": "On the sea glass",
+    "spot:greenhouse": "On the trowel", "spot:picnic": "On the saucer", "spot:lab": "On the forceps", "spot:restaurant": "On the menu",
+    "kit:dish": "In a dish", "kit:leaf": "On a leaf", "walk:metre": "A metre on foot", "kit:ramp": "Onto a ramp", "kit:wall": "Wall top",
+  };
+  for (const [id, label] of Object.entries(labels)) assert.equal(momentLabel(ENTRY_BY_ID[id]!), label, id);
+});
+
+test("the road shows the next three rules and reuses the sighting's Try action", () => {
+  const notebook = new Notebook(null, "seed");
+  notebook.grant("walk", 1, "fly", "picnic"); // The quiet sighting does not advance the count.
+  const initial = roadRows(notebook.state);
+  assert.deepEqual(initial.map(({ name, icon }) => [name, icon]), [
+    ["Jam", "food-jam"], ["Blue dish", "piece-dish-blue"], ["Kitchen counter", "place-kitchen"],
+  ]);
+  assert.deepEqual(initial.map(({ seal }) => [seal.count, seal.have, seal.moment?.id]),
+    UNLOCKS.slice(0, 3).map(({ count, after }) => [count, 0, after?.[0]]));
+
+  const layer = new UiLayer(notebookCanvas);
+  layer.resize(854, 480, 1280, 720);
+  const tried: string[] = [];
+  const screen = new NotebookScreen(new Kit(layer, notebookCanvas), {
+    shape: TV_FRAME, notebook, notebookAlbum: "fly", notebookAlbumChanges: 0, glyphs: "keys",
+    notebookFlyName: () => "Fly 1", notebookPicture: async () => null, openAlbum: () => {}, back: () => {},
+    notebookTry: (entry) => ({ label: "Try", run: () => tried.push(entry.id) }),
+  });
+  screen.enter();
+  const update = () => { screen.update(1 / 60); layer.update(1 / 60); };
+  update();
+  const rows = () => screen.surface.describe().filter(({ id }) => id.startsWith("next:"));
+  assert.deepEqual(rows().map(({ name }) => name), initial.map(({ name }) => name));
+  assert.equal(screen.surface.access({ id: "next:0", action: "activate" }), true);
+  assert.match(screen.accessBody, /Locked[.] Opens when: Eats honey/);
+  assert.equal(screen.accessSurface.access({ id: "detail:try", action: "activate" }), true);
+  assert.deepEqual(tried, ["meal:honey"]);
+  screen.surface.focusOn(screen.surface.widgets.get("next:2")!);
+  notebook.grant("meal:honey", 2, "fly", "picnic");
+  update();
+  assert.match(screen.accessBody, /Today/);
+  assert.deepEqual(rows().map(({ name }) => name), ["Blue dish", "Kitchen counter", "Lessons"]);
+  assert.equal(screen.surface.focus.current?.id, "next:1", "focus stays on the kitchen seal");
+  assert.equal(rows()[0].value, `1 of ${UNLOCKS[1].count} sightings`);
+  const now = new Date(2026, 10, 30, 12).getTime();
+  notebook.watchDay("2026-11-30", { place: "picnic", period: "day" }, now);
+  update();
+  assert.equal(rows().length, 3);
+  screen.surface.focusOn(screen.surface.widgets.get("next:2")!);
+  const mobileLayouts = [
+    [frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true), 1],
+    [frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true), 1],
+    [frameFor(393, 659, undefined, true), 1],
+    [frameFor(320, 568, undefined, true), 1],
+  ] as const;
+  for (const [shape, visibleRows] of mobileLayouts) {
+    screen.layout(shape);
+    update();
+    assert.equal(rows().length, visibleRows, `${shape.design.width} × ${shape.design.height}`);
+    assert.equal(screen.surface.focus.current?.id, "next:0");
+    assert.equal(screen.surface.describe().filter(({ id }) => id.startsWith("today:compact:")).length, 3);
   }
 });
 
@@ -211,6 +278,7 @@ test("a moment's print, then its unlock; quiet pages and stale ones only count a
   const fly = { x: 680, y: 100, radius: 40 };
   const hud = hudLayout(TV_FRAME);
   notebook.importGrant("rest", 1, "fly", "picnic");
+  notebook.importGrant("meal:peach juice", 1, "fly", "kitchen");
   assert.equal(rewards.pending, false);
   // Every fly walks by itself: kept, counted as new, never printed.
   notebook.grant("walk", 1, "fly", "picnic");
@@ -224,7 +292,7 @@ test("a moment's print, then its unlock; quiet pages and stale ones only count a
   rewards.update(1 / 60, stage(fly, hud, { now: 52 }));
   assert.equal(rewards.showing, "");
   assert.equal(rewards.news, 2);
-  // Seen in Play: its print (with the first stamp pressed onto it), then the jam it unlocked.
+  // Seen in Play: its print, then the jam it unlocked.
   notebook.grant("meal:honey", 3, "fly", "picnic");
   rewards.picture("meal:honey", null);
   const seen: string[] = [];

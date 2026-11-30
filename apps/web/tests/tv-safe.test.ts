@@ -7,7 +7,7 @@ import { PICNIC, World } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
 import { insetLayout } from "../src/eyes/inset.ts";
 import { Journal, SMALL, memoryShelf } from "../src/journal/store.ts";
-import { LESSON_SMELLS } from "../src/lessons/catalog.ts";
+import { LESSON_SMELLS, LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
 import type { LessonRun } from "../src/lessons/run.ts";
 import { lensLayout } from "../src/nerves/lens.ts";
 import { nervesLayout } from "../src/nerves/panel.ts";
@@ -178,6 +178,9 @@ test("TV Notebook chapters and entry detail keep their quads inside title safe",
   const update = (dt: number) => screen.update(dt);
   screen.enter();
   settle("Notebook / Today", update);
+  assert.equal(screen.accessSurface.access({ id: "next:0", action: "activate" }), true);
+  settle("Notebook / seal", update);
+  screen.closeDetail();
   assert.equal(screen.accessSurface.access({ id: "book:chapters:meals", action: "activate" }), true);
   settle("Notebook / Meals", update);
   assert.equal(screen.accessSurface.access({ id: "book:entry:0", action: "activate" }), true);
@@ -217,17 +220,22 @@ test("TV Places and its postcard detail keep their quads inside title safe", () 
   screen.press("right", false);
   screen.press("select", false);
   settle("Places / postcard", (dt) => screen.update(dt));
+  screen.closeDetail();
+  settle("Places / list again", (dt) => screen.update(dt));
+  assert.equal(screen.accessSurface.access({ id: "places:windowsill", action: "activate" }), true);
+  settle("Places / sealed postcard", (dt) => screen.update(dt));
 });
 
 test("TV Lessons and lesson result keep their quads inside title safe", () => {
   const { kit, shell, start, settle } = rig();
-  let unlocked = false;
+  const notebook = new Notebook(null, "seed");
   const lessons = new LessonsScreen(shell, kit, {
-    notebook: { isUnlocked: () => unlocked, count: 5, revision: 3 },
+    notebook,
     smellMemory: () => null, metSmells: () => [], lessonReady: () => "ready", startLesson: noop, showToday: noop,
   });
   start(lessons);
-  unlocked = true;
+  assert.match(lessons.accessBody, /At the kitchen counter/);
+  notebook.unlock(LESSONS_UNLOCK);
   settle("Lessons unlocked", (dt) => lessons.update(dt));
   lessons.hide();
   const result = lessonResultLayout(frame);
@@ -281,7 +289,11 @@ test("TV Build palette keeps its quads inside title safe", () => {
   builder.enter("picnic", PICNIC);
   const palette = new BuildPalette(kit);
   palette.layout(frame, false);
+  const notebook = new Notebook(null, "seed");
+  builder.isUnlocked = (id) => notebook.isUnlocked(id);
   palette.offer(builder);
+  palette.updateBlueprintSeal(notebook);
+  assert.match(palette.surface.widgets.get("group-blueprints")?.semantic?.description ?? "", /A metre on foot/);
   palette.show();
   settle("Build palette", (dt) => palette.update(dt, false, builder, false, false));
 });

@@ -4854,6 +4854,7 @@ export class Game implements Shell {
   }
 
   #offerBuild() {
+    this.buildPalette.updateBlueprintSeal(this.notebook);
     const unlocks = this.notebook.state.unlocks.length;
     if (unlocks === this.#buildUnlocks) return;
     this.#buildUnlocks = unlocks;

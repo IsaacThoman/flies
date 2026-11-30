@@ -7,13 +7,13 @@
 
 import { Sparkle } from "@fly/ui";
 import type { IconId, Kit } from "@fly/ui";
-import { LESSONS_UNLOCK } from "../lessons/catalog.ts";
 import type { Frame } from "../display.ts";
 import type { Picture } from "../journal/capture.ts";
 import { ENTRY_BY_ID } from "../notebook/catalog.ts";
 import type { Notebook } from "../notebook/notebook.ts";
 import type { PlaceId } from "../places/catalog.ts";
-import { isPlaceId, placeInfo } from "../places/catalog.ts";
+import { isPlaceId } from "../places/catalog.ts";
+import { unlock } from "./unlock.ts";
 import { read, write as keep } from "../settings.ts";
 import type { Storage } from "../settings.ts";
 import type { CornerPicture } from "./corners.ts";
@@ -36,23 +36,8 @@ const SHORT_SCALE = 0.875;
 // The caption remains over 14 CSS pixels on a touch display at the compact size.
 const COMPACT_SCALE = 0.6;
 
-const UNLOCK_ICONS: Readonly<Record<string, IconId>> = {
-  "dish-blue": "piece-dish-blue", "dish-yellow": "piece-dish-yellow", "tile-red": "piece-tile-red",
-  leaf: "piece-leaf", twig: "piece-twig", ramp: "piece-ramp", wall: "piece-wall",
-  "blueprint-path": "blueprint-path", "blueprint-feeding-station": "blueprint-feeding-station",
-  "blueprint-garden": "blueprint-garden", "blueprint-maze": "blueprint-maze",
-  jam: "food-jam", berry: "food-berry", banana: "food-banana", "scent-drops": "food-scent-drops",
-};
 /** What is handed over to the hand (a food, a piece for Build): the rest goes to the notebook's stack, to be found from Home. */
 const IN_HAND = new Set(["jam", "berry", "banana", "dish-blue", "dish-yellow", "tile-red", "leaf", "twig", "ramp", "wall", "blueprint-path", "blueprint-feeding-station", "blueprint-garden", "blueprint-maze"]);
-
-function unlock(id: string) {
-  if (id === LESSONS_UNLOCK) return { name: STRINGS.home.lessons, icon: "home-lessons" as IconId };
-  if (isPlaceId(id)) return { name: placeInfo(id).name, icon: `place-${id}` as IconId };
-  const foods = STRINGS.food as Readonly<Record<string, string>>;
-  const pieces = WORDS.kit as Readonly<Record<string, string>>;
-  return { name: foods[id] ?? pieces[id] ?? id, icon: UNLOCK_ICONS[id] ?? "slot-build" };
-}
 
 /** The fly on screen this frame (design units): `x` is not finite when it is behind the camera. */
 type RewardView = { x: number; y: number; radius: number };

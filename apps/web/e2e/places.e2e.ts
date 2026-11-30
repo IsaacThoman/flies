@@ -18,6 +18,7 @@ const url = new URL(values.url ?? served!.url);
 url.searchParams.set("alone", "");
 const tied = new Set(UNLOCKS.flatMap((rule) => rule.after ?? []));
 /** Meals that open nothing by themselves. */
+const threshold = (id: string) => UNLOCKS.find(({ ids }) => ids.includes(id))!.count;
 const ordinary = CATALOG.filter(({ id, rarity, chapter }) => rarity !== "rare" && chapter === "Meals" && !tied.has(id)).map(({ id }) => id);
 const errors: string[] = [];
 
@@ -73,18 +74,19 @@ try {
   console.log("Opening Places and checking the locked kitchen");
   if (values.shots) await tvLayout(page);
   await openPlacesWithKeys(page);
-  await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:6");
+  await waitFor(page, `placesFocus=places:picnic,placesLocked~kitchen:${threshold("kitchen")}`);
   await shot(page, "tv-locked");
   const { uiDraws } = await readState(page);
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "placesFocus=places:kitchen");
-  await page.keyboard.press("Enter");
-  await waitForGameTime(page, 0.15);
-  await waitFor(page, "screen=places,placesDetail=,place=picnic,home=picnic,moving=");
   if (values.shots) {
     await waitForGameTime(page, 0.3);
     assert.equal((await readState(page)).uiDraws, uiDraws, "focus springs reuse the postcard atlas");
   }
+  await page.keyboard.press("Enter");
+  await waitFor(page, "screen=places,placesDetail=kitchen,placesFocus=places:close,place=picnic,home=picnic,moving=");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "placesDetail=,placesFocus=places:kitchen");
 
   // Supply prior sightings, then the moment that opens the kitchen (jam it ate), at the notebook boundary.
   // Observer tests cover how the actual world earns those witnesses.
@@ -96,9 +98,9 @@ try {
     const before = { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") };
     notebook.grant("meal:jam", at + 1, "placesfly", "picnic");
     return [before, { count: notebook.count, unlocked: notebook.isUnlocked("kitchen") }];
-  }, ordinary.slice(0, 4));
-  assert.deepEqual(counts, [{ count: 4, unlocked: false }, { count: 5, unlocked: true }]);
-  await waitFor(page, "placesLocked~^windowsill:13");
+  }, ordinary.slice(0, threshold("kitchen") - 2));
+  assert.deepEqual(counts, [{ count: threshold("kitchen") - 2, unlocked: false }, { count: threshold("kitchen") - 1, unlocked: true }]);
+  await waitFor(page, `placesLocked~^windowsill:${threshold("windowsill")}`);
   if (values.shots) {
     await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.ui.quads.some(
       (q) => (q as Card).image?.name === "places:places:kitchen:pocket",

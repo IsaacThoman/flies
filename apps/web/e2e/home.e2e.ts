@@ -14,9 +14,13 @@ import type { Page } from "playwright";
 import { canvasPoint, contextFor, Fingers, holdSteady, mouseDrag, openGame, readState, startServer, stopServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { clickKit, pickSlot, tapNextKind } from "./shell.ts";
 import { LABEL_SWIPE } from "../src/controls.ts";
+import { LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
+import { UNLOCKS } from "../src/notebook/notebook.ts";
 import type { Game } from "../src/game.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import { TOOLS } from "../src/tools/hands.ts";
+
+const lessonCount = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
 let url = values.url;
@@ -68,7 +72,7 @@ try {
   })()`);
   await openHome();
   await clickKit(page, "lessons");
-  await waitFor(page, "screen=lessons,lessonsLocked=8,lessonsFocus=today");
+  await waitFor(page, `screen=lessons,lessonsLocked=${lessonCount},lessonsFocus=today`);
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=home,focus=try-0");
   await page.keyboard.press("Enter");

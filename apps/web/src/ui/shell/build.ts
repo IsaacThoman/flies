@@ -1,10 +1,13 @@
-import { Button, Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, Sprite, Surface, Target, TYPE, popIn, uiPreferences } from "@fly/ui";
+import { Button, Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, Sprite, Surface, Target, TYPE, measure, popIn, uiPreferences } from "@fly/ui";
 import type { GlyphSet, IconId, Kit } from "@fly/ui";
 import { MAX_PIECES, PIECE_KINDS, PlacementReason } from "@fly/world";
+import { sealOf, UNLOCKS } from "../../notebook/notebook.ts";
+import type { Notebook, Seal } from "../../notebook/notebook.ts";
 import type { BuildLesson } from "../../settings.ts";
 import type { Frame } from "../../display.ts";
 import type { Aim, Builder, BuildItem } from "../../tools/build.ts";
 import { BLUEPRINT_IDS } from "../../tools/blueprints.ts";
+import { sealCount, sealDescription, sealMomentIcon } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.build;
@@ -49,6 +52,8 @@ function groupOf(id: BuildItem) {
   return 0;
 }
 
+const FIRST_BLUEPRINT = UNLOCKS.flatMap(({ ids }) => ids).find((id) => id.startsWith("blueprint-"));
+
 const GROUP_TOTALS = GROUPS.map((_, group) => [...PIECE_KINDS, ...BLUEPRINT_IDS].filter((id) => groupOf(id) === group).length);
 
 export class BuildPalette {
@@ -80,6 +85,10 @@ export class BuildPalette {
   #hintLesson: BuildLesson | null = null;
   #hintWidth = 0;
   #shortTabs = false;
+  #tabWidth = 0;
+  #notebook: Notebook | null = null;
+  #notebookRevision = -1;
+  #blueprintSeal?: Seal;
   #headingSpace = 0;
   readonly #occupied = { x: 0, y: 0, w: 0, h: 0 };
   #nameX = 0;
@@ -173,6 +182,15 @@ export class BuildPalette {
     this.#label();
   }
 
+  updateBlueprintSeal(notebook: Notebook) {
+    if (this.#notebook === notebook && this.#notebookRevision === notebook.revision) return;
+    this.#notebook = notebook;
+    this.#notebookRevision = notebook.revision;
+    const previous = this.#blueprintSeal;
+    this.#blueprintSeal = FIRST_BLUEPRINT ? sealOf(notebook.state, FIRST_BLUEPRINT) : undefined;
+    if (previous?.have !== this.#blueprintSeal?.have || previous?.moment !== this.#blueprintSeal?.moment) this.#label();
+  }
+
   choose(index: number) {
     this.palette.choose(index);
   }
@@ -243,12 +261,21 @@ export class BuildPalette {
       const count = GROUP_TOTALS[group] - this.#groupCounts[group];
       const sealed = this.#groupCounts[group] === 0;
       const name = this.#shortTabs || (sealed && spec.id === "walls") ? spec.short : WORDS[spec.id];
-      tab.label = sealed ? `${name} ${count}` : name;
-      tab.icon = sealed ? "lock" : undefined;
+      const seal = sealed && spec.id === "blueprints" ? this.#blueprintSeal : undefined;
+      const progress = seal ? `${spec.short} ${sealCount(seal)}` : sealed ? `${name} ${count}` : "";
+      // The button reserves 13 units for its icon, plus 4 for the gap and 8 for text padding.
+      const fits = !!progress && measure(this.surface.kit.g, progress, TYPE.min) + 25 <= this.#tabWidth;
+      const label = fits ? progress : name;
+      const icon = seal && fits ? sealMomentIcon(seal) : sealed ? "lock" : undefined;
+      const recenter = tab.label !== label && tab.icon === icon && !!icon;
+      tab.label = label;
+      tab.icon = icon;
+      const box = tab.root;
+      if (recenter && box.w > 0) tab.place(box.x, box.y, box.w, box.h);
       tab.enabled = !sealed;
       tab.glass.jelly = group === selectedGroup && !this.#targetKind;
       tab.semantic!.selected = group === selectedGroup;
-      tab.semantic!.description = count > 0 ? `${count} locked` : undefined;
+      tab.semantic!.description = seal ? sealDescription(seal) : count > 0 ? `${count} locked` : undefined;
     }
   }
 
@@ -284,12 +311,13 @@ export class BuildPalette {
     this.#next.place(band - browse - 4, (rail - browse) / 2, browse, browse);
     const tabHeight = pointing ? 36 : 30;
     const tabWidth = (band - 3 * 4) / 4;
+    this.#tabWidth = tabWidth;
     this.#shortTabs = tabWidth < 102;
-    this.#tabs.forEach((tab, i) => tab.place(i * (tabWidth + 4), -tabHeight - 4, tabWidth, tabHeight));
     this.#headingSpace = tabHeight + SIZE.labelPill + 10;
     this.#nameX = portrait ? (band + chip + gap) / 2 : band / 2;
     this.#name.maxWidth = portrait ? band - chip - gap : band;
     this.#label();
+    this.#tabs.forEach((tab, i) => tab.place(i * (tabWidth + 4), -tabHeight - 4, tabWidth, tabHeight));
     const controlsY = portrait ? foot - d : y + (rail - d) / 2;
     const rightEdge = width - right - margin;
     const exitX = compactLandscape ? rightEdge - d : alongside ? x - d - chip - 22 : x;
