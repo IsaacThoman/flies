@@ -31,7 +31,7 @@ since the launch, and then the way Home glows once: the Home button for a
 pointer, or Back's glyph where it would be. The next time Home opens, the
 Notebook's tile glows once. Taking anything else from the Ring, or closing
 it, is fine: the hand holds sugar, and its button shows at the hand until
-the fly has food, and again if a while passes without a meal.
+the fly has food, and again if ten seconds pass without a meal.
 
 A fly that is more than a day old, or has eaten in the notebook, has
 arrived: existing players never see this. A fly met before names were

@@ -2,7 +2,9 @@
 // looking at: from black to the first meal and a moment after. Real time, not
 // game time sped up: the clip is the pace a player sees.
 //
-//   node scripts/arrivalClip.ts --out /tmp/arrival [--url http://…/] [--device "iPhone 15"] [--landscape] [--size 1280x720] [--input keys|mouse|touch|remote] [--name Bean]
+//   node scripts/arrivalClip.ts --out /tmp/arrival [--url http://…/] [--device "iPhone 15"] [--landscape] [--size 1280x720] [--input keys|mouse|touch|remote] [--name Bean] [--throttle <bytes/s>]
+//
+// --throttle downloads at that speed (the brain then takes a while: the arrival waits for it after the name).
 
 import { spawnSync } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -12,7 +14,7 @@ import { chromium } from "playwright";
 import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, stopServer, swipe, targetOf, waitFor } from "./play.ts";
 import type { Pt } from "./play.ts";
 
-const { values } = parseArgs({ options: { url: { type: "string" }, out: { type: "string" }, device: { type: "string" }, landscape: { type: "boolean" }, size: { type: "string" }, input: { type: "string" }, name: { type: "string" } } });
+const { values } = parseArgs({ options: { url: { type: "string" }, out: { type: "string" }, device: { type: "string" }, landscape: { type: "boolean" }, size: { type: "string" }, input: { type: "string" }, name: { type: "string" }, throttle: { type: "string" } } });
 if (!values.out) throw new Error("Pass --out");
 const out = path.resolve(values.out);
 await mkdir(out, { recursive: true });
@@ -34,6 +36,10 @@ try {
     frames.push({ at: f.metadata.timestamp ?? Date.now() / 1000, data: Buffer.from(f.data, "base64") });
     void cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
   });
+  if (values.throttle) {
+    await cdp.send("Network.enable");
+    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: Number(values.throttle), uploadThroughput: Number(values.throttle) });
+  }
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: viewport.width * (options.deviceScaleFactor ?? 1), maxHeight: viewport.height * (options.deviceScaleFactor ?? 1), everyNthFrame: 1 });
   const began = Date.now();
   page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) console.error(`${((Date.now() - began) / 1000).toFixed(1)}s navigated ${frame.url()}`); });

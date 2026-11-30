@@ -33,7 +33,7 @@ const SKIP_TO = 0.5;
 /** After the brain is awake, a moment for the camera to come down to the fly before the Ring opens. */
 export const OFFER_AFTER = 0.9;
 /** Food in hand and nothing eaten this long after the last drop: the button shows at the hand again. */
-export const REMIND_AFTER = 14;
+export const REMIND_AFTER = 10;
 
 export class Arrival {
   step: ArrivalStep = "dawn";
