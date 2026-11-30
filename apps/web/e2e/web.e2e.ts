@@ -105,8 +105,7 @@ try {
   await shot("1-downloading");
   const awake = await waitFor(page, "brain=running,screen=play", 120_000);
   const seen = await page.evaluate(() => [...(globalThis as unknown as { __downloadProgress: Set<number> }).__downloadProgress]);
-  // The same download may be published in fewer frames on a software GPU.
-  assert.ok(seen.length >= 2 && seen.every((bytes, i) => i === 0 || bytes > seen[i - 1]), `the bytes counted up (${seen.join(", ")})`);
+  assert.ok(seen.length >= 5 && seen.every((bytes, i) => i === 0 || bytes > seen[i - 1]), `the bytes counted up (${seen.join(", ")})`);
   const total = Number(awake.total);
   console.log(`  ${(total / 1e6).toFixed(1)} MB, awake after ${((Date.now() - started) / 1000).toFixed(1)} s`);
   assert.equal(awake.from, "network");
