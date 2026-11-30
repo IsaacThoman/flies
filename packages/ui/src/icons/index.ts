@@ -9,6 +9,7 @@ import { places } from "./places.ts";
 import { breezes, framing, ring } from "./ring.ts";
 import type { Ctx, Painter } from "./shapes.ts";
 import { times, weather } from "./sky.ts";
+import { views } from "./views.ts";
 
 const groups = {
   Ring: ring,
@@ -17,6 +18,7 @@ const groups = {
   Time: times,
   Weather: weather,
   Framing: framing,
+  Views: views,
   Pieces: pieces,
   Blueprints: blueprints,
   "Build refusals": blockReasons,
@@ -47,6 +49,8 @@ export const ICON_IDS = Object.freeze([
   "weather-heavy-rain", "weather-storm", "weather-snow", "weather-sleet",
 
   "frame-close", "frame-follow", "frame-wide", "frame-whole",
+
+  "view-eyes", "view-inside", "view-why",
 
   "piece-dish-blue", "piece-dish-yellow", "piece-tile-blue", "piece-tile-yellow",
   "piece-tile-red", "piece-crumb", "piece-twig", "piece-leaf", "piece-ramp", "piece-wall",
