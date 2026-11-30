@@ -52,8 +52,9 @@ if (args[0] === "--matrix") {
     console.log(`\n· ${suite}`);
     const started = performance.now();
     const result = spawnSync(process.execPath, [`${directory}/${suite}${suffix}`], { stdio: "inherit" });
-    console.log(`${suite}: ${((performance.now() - started) / 1_000).toFixed(1)} s`);
     if (result.error) throw result.error;
-    if (result.status !== 0) process.exitCode = result.status ?? 1;
+    const status = result.status ?? 1;
+    console.log(`${suite}: ${((performance.now() - started) / 1_000).toFixed(1)} s (${status === 0 ? "passed" : "failed"})`);
+    if (status !== 0) process.exitCode = status;
   }
 }
