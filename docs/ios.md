@@ -535,7 +535,7 @@ use local saves. Both Apple targets use the shipping App ID
 
 App Review can use the same Apple Account on both devices and choose **Use
 iCloud**. To check handoff, open the same fly on the second device, then
-choose **Bring it back** on the first. Take a photo with the Photo tool and
+choose **Bring it back** on the first. Take a photo in Photo mode and
 open the fly's Journal on the other device. **Play locally** returns to
 device-only saves. Web transfer codes omit album pictures and room data.
 

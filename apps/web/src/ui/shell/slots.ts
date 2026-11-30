@@ -13,7 +13,7 @@ import { STRINGS } from "../strings.ts";
 export type SlotId = keyof typeof STRINGS.ring;
 
 /** A kind in a slot: a tool, and which of its kinds (its variant). */
-export type Kind = { readonly tool: number; readonly variant: number; readonly icon: IconId; readonly label: string };
+export type Kind = { readonly tool: number; readonly variant: number; readonly icon: IconId; readonly label: string; readonly photo?: true };
 
 export type Slot = {
   readonly id: SlotId;
@@ -32,7 +32,7 @@ export const SLOTS: readonly Slot[] = [
   { id: "breeze", icon: "slot-breeze", tools: ["blow"] },
   { id: "ball", icon: "slot-ball", tools: ["swoop"] },
   // A picture, and the other ways of looking that aren't a framing: through its eyes, inside it, its last seconds again.
-  { id: "camera", icon: "slot-camera", tools: ["photo", "view"], only: { view: ["eyes", "inside", "why"] } },
+  { id: "camera", icon: "slot-camera", tools: ["view"], only: { view: ["follow", "eyes", "inside", "why"] } },
   { id: "build", icon: "slot-build", tools: [] },
   { id: "sky", icon: "slot-sky", tools: ["sky"] },
 ];
@@ -64,7 +64,6 @@ const ICONS: Readonly<Record<string, IconId>> = {
   "sky:golden": "time-golden",
   "sky:dusk": "time-dusk",
   "sky:night": "time-night",
-  "photo:picture": "slot-camera",
   "view:eyes": "view-eyes",
   "view:inside": "view-inside",
   "view:why": "view-why",
@@ -104,13 +103,14 @@ export function kindsOf(slot: Slot, unlocked: (id: string) => boolean): Kind[] {
       // A kind is unlocked by its own id, or by a family's (the scent drops all come at once).
       const key = (v as { unlock?: string }).unlock ?? v.id;
       if (GATED.has(key) && !unlocked(key)) return;
-      kinds.push({ tool, variant, icon: kindIcon(id, v.id), label: v.label });
+      if (slot.id === "camera" && v.id === "follow") kinds.push({ tool, variant, icon: "slot-camera", label: STRINGS.photo.mode, photo: true });
+      else kinds.push({ tool, variant, icon: kindIcon(id, v.id), label: v.label });
     });
   }
   return kinds;
 }
 
-/** The slot a tool is held in, or -1 (the View tool's framings, Place, which aren't in the Ring). */
-export function slotOf(tool: ToolId, variant = ""): number {
-  return SLOTS.findIndex((s) => s.tools.includes(tool) && (!s.only?.[tool] || s.only[tool]!.includes(variant)));
+/** The slot a tool is held in, or -1 for Place. Camera keeps its carousel at every framing. */
+export function slotOf(tool: ToolId): number {
+  return SLOTS.findIndex((s) => s.tools.includes(tool));
 }

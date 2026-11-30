@@ -11,7 +11,7 @@ import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, mouse
 import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { SLOTS } from "../src/ui/shell/slots.ts";
-import { pickKind, tapSlot } from "./shell.ts";
+import { pickCameraKind, tapSlot } from "./shell.ts";
 import { startServer as startRooms } from "../../server/src/server.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
@@ -211,6 +211,22 @@ try {
           if (device === "remote") await lesson("build-place");
           continue;
         }
+        if (slot.id === "camera") {
+          await waitFor(page, "screen=photo");
+          await shot("photo-gesture");
+          if (device === "remote") await page.keyboard.press("Enter");
+          else await press("kit:photo-shutter");
+          await waitFor(page, "photoReady=true,photoPrint~.");
+          await shot("photo-used");
+          if (device === "remote") await page.keyboard.press("Escape");
+          else await press("kit:photo-back");
+          await waitFor(page, "screen=play");
+          await pickCameraKind(page, "eyes");
+          await lesson("view");
+          await page.keyboard.press("ArrowDown");
+          await waitFor(page, "screen=play,view=follow");
+          continue;
+        }
         await shot(`${id}-gesture`);
         if (id === "sky") {
           if (device === "remote") await page.keyboard.press("Enter");
@@ -238,12 +254,6 @@ try {
           }
         }
         await lesson(id);
-        if (id === "photo") {
-          await pickKind(page, "eyes");
-          await lesson("view");
-          await page.keyboard.press("ArrowDown");
-          await waitFor(page, "view=follow,tool=photo");
-        }
         await shot(`${id}-used`);
       }
       // Exercise gestures before the brain arrives so a spontaneous takeoff

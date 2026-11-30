@@ -212,6 +212,7 @@ export class PlayControls {
       case "pinch":
         // Two fingers: spread or pinched, nearer or farther; moved together, round.
         if (grip?.kind === "turn") target.holdCamera(false);
+        if (grip?.kind === "hud") target.hud("cancel", 0, 0, null, false);
         this.#grip = null;
         target.zoom(1 / Math.max(0.2, g.scale));
         target.turn(-g.dx * DRAG_ROUND, g.dy * DRAG_UP);

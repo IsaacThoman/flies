@@ -26,7 +26,7 @@ test("Ring slots expose the kinds they hold and each kind has artwork", () => {
   assert.deepEqual(SLOTS.map((_, i) => ids(i)), [
     ["sugar", "honey", "water", "coffee", "laced", "clear"],
     ["feather"], ["fingertip"], ["gentle", "strong"], ["ball"],
-    ["picture", "eyes", "inside", "why"], [],
+    ["follow", "eyes", "inside", "why"], [],
     ["clock", "morning", "noon", "golden", "dusk", "night"],
   ]);
   const scents = TOOLS.find(({ id }) => id === "feed")!.variants.filter((v) => "unlock" in v && v.unlock === "scent-drops");
@@ -40,12 +40,12 @@ test("Ring slots expose the kinds they hold and each kind has artwork", () => {
     assert.ok(ICON_IDS.includes(slot.icon));
     for (const kind of kinds(i)) {
       assert.ok(ICON_IDS.includes(kind.icon) && kind.icon !== "sparkle", kind.label);
-      assert.equal(slotOf(TOOLS[kind.tool].id, TOOLS[kind.tool].variants[kind.variant].id), i);
+      assert.equal(slotOf(TOOLS[kind.tool].id), i);
     }
   }
   for (const food of ["jam", "banana", "berry"]) assert.ok(ids(0).includes(food));
-  assert.equal(slotOf("place", "picnic"), -1);
-  assert.equal(slotOf("view", "follow"), -1);
+  assert.equal(slotOf("place"), -1);
+  assert.equal(kinds(slotOf("view"))[0].photo, true);
 });
 
 test("Ring arrows and compass aim take slots by Select or tap, and Back and the outside close it", () => {

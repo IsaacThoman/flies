@@ -70,7 +70,7 @@ clockwise from the top. Number keys **1–8** take these slots in order.
 | Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
-| Camera | Picture, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
+| Camera | Photo mode, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
 | Build | | Arrange pieces and blueprints at home. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
@@ -89,11 +89,11 @@ without changing what's in hand.
 
 | Remote | Pad | Keyboard | Does |
 | --- | --- | --- | --- |
-| Swipe | Left stick | | Move the hand. Turn the camera in Picture or Inside it. In Why?, move through the replay. |
+| Swipe | Left stick | | Move the hand. Turn the camera with Camera in hand. In Why?, move through the replay. |
 | Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. Fly's eyes, Inside it and Why? have no Select action. |
 | Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
-| Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. In Picture, Up zooms in. Play/Pause, Y, Start, Space and Tab still open the Ring. |
-| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. In Picture, zoom out. |
+| Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. |
+| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. |
 | Back | B | Escape | Open Home. |
 | | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
 | | | R or Home | Return to Follow's distance and height. |
@@ -139,16 +139,22 @@ between launches. Away from home, the Build slot offers to go home.
 The fly can stand on the pieces, see them, and walk into them. Food dropped
 into a dish lies in its well. [What you build](world.md#what-you-build)
 
-### Picture and views
+### Photo mode and views
 
-The Camera slot opens on Picture the first time. Swipe or drag to frame a
-shot, use Up and Down to zoom, and press Select or tap the world to take it.
-The screen flashes after the picture is taken. The flash, hints and
-controls stay out of the picture, which goes to the [Album](#album).
+Take Camera from the Ring to enter Photo mode. Swipe or drag to frame a
+shot. Up and Down, the triggers, a pinch or the wheel zoom. The ring on the
+fly warms as it comes into frame, fills more of it, and faces the camera
+with a clear view. Press Select or tap the world to take the picture.
 
-Use Left or Right, or the carousel, to look through the fly's eyes, see its
-nervous system inside its glass body, or replay its last seconds in
-[Why?](#why).
+The flash comes after the shutter. The picture goes to the [Album](#album)
+and appears in the viewfinder as a print with its stars. When it can improve
+a notebook entry, choose **Add to notebook**. **New** marks an entry that
+has no photo yet. Use Right to reach the offer and print, or tap either.
+Opening the print takes you to that picture in the Album.
+
+Back returns to Play with Camera in the carousel. Use Left or Right or tap
+a neighbour to look through the fly's eyes, see its nervous system inside
+its glass body, or replay its last seconds in [Why?](#why).
 
 A launch starts with Food and sugar. The last framing is kept. A chosen
 time of day or weather is kept for six hours, then it returns to Now so
@@ -406,7 +412,7 @@ framing, size, the direction the fly was facing, visibility and steadiness.
 Open a linked notebook entry from the print. **Attach** offers the sightings
 this photo could illustrate when it can improve their existing photo.
 
-Two kinds of picture are in it. The player's own, taken with the Photo tool,
+Two kinds of picture are in it. The player's own, taken in Photo mode,
 and the fly's firsts, each kept once in its life and pictured as it happens:
 its first flight (a second of its wings beating in the air), its first meal of
 each food, its first groom (half a second of it), the first time it walks

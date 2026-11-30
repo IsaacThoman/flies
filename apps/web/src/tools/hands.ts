@@ -15,7 +15,7 @@ import type { PlaceId } from "../places/catalog.ts";
 import type { TimeOfDay } from "../scene/light.ts";
 import type { WeatherKind } from "../scene/weather.ts";
 
-export type ToolId = "feed" | "finger" | "feather" | "blow" | "swoop" | "build" | "sky" | "view" | "place" | "photo";
+export type ToolId = "feed" | "finger" | "feather" | "blow" | "swoop" | "build" | "sky" | "view" | "place";
 
 export type Variant = { id: string; label: string; unlock?: string };
 
@@ -67,8 +67,6 @@ export const TOOLS: readonly Tool[] = [
   ...(PLACES.length > 1 ? [{ id: "place", name: "Place", verb: "Go", hold: false, world: true, variants: PLACES.map((p) => ({ id: p.id, label: p.name })) } satisfies Tool] : []),
   // Nearest first, so Up brings the camera in and Down takes it out; then through its eyes, inside it (close up, its body as glass), and its last seconds played back.
   { id: "view", name: "View", verb: "", hold: false, world: true, initial: 1, variants: [{ id: "close", label: "Close up" }, { id: "follow", label: "Follow" }, { id: "wide", label: "Wide" }, { id: "table", label: "Whole table" }, { id: "above", label: "From above" }, { id: "eyes", label: "Fly's eyes" }, { id: "inside", label: "Inside it" }, { id: "why", label: "Why?" }] },
-  // A picture of the world as the camera sees it, for the fly's journal: framed with the camera (swipes turn it, Up and Down bring it in and out), Select takes it.
-  { id: "photo", name: "Photo", verb: "Take", hold: false, world: true, variants: [{ id: "picture", label: "Picture" }] },
 ];
 
 /**
@@ -79,7 +77,7 @@ export const TOOLS: readonly Tool[] = [
  * doesn't know a newer tool reads its code as past its own last tool, which
  * acts on no fly.
  */
-const WIRE: readonly ToolId[] = ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger", "build", "photo"];
+const WIRE: readonly ToolId[] = ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger", "build"];
 
 /** A tool's code on the wire, from its place on the shelf. */
 export const toolToWire = (index: number) => WIRE.indexOf(TOOLS[index].id);

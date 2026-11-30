@@ -27,12 +27,13 @@ try {
   const fingers = await Fingers.on(page);
   await homeTile(page, "visit", "online", (point) => fingers.tap(point));
   await waitFor(page, "onlineView=rooms,rooms~Input");
-  // Past New room, to Code.
-  await fingers.tap(await targetOf(page, "row", 1));
+  await fingers.tap(await targetOf(page, "kit:code"));
+  await waitFor(page, "onlineView=code");
+  await fingers.tap(await targetOf(page, "kit:code"));
   await waitFor(page, "typing=code");
   await page.keyboard.type(code.toUpperCase());
   await waitForGameTime(page, 0.2);
-  await fingers.tap(await targetOf(page, "submit"));
+  await fingers.tap(await targetOf(page, "kit:join"));
   await waitFor(page, "online=joined,onlineView=room,roomName=Input table,ring=false");
   assert.deepEqual(errors, [], "no page errors while typing and joining");
   console.log("✓ touch code entry joins through the in-engine submit control");

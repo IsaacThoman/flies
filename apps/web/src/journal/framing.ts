@@ -18,10 +18,12 @@ export type FramingScore = Readonly<{
 
 export type PhotoAssessment = Readonly<{ score: FramingScore; matches: readonly string[] }>;
 
+export type PhotoOcclusion = (eye: THREE.Vector3, ray: THREE.Vector3, distance: number) => boolean;
+
 const unit = (n: number) => Math.max(0, Math.min(1, n));
 
 /** Checks another subject's position in the same view as the followed fly. */
-export function photoSight(camera: THREE.Camera, world: Pick<World, "raycast">) {
+export function photoSight(camera: THREE.Camera, world: Pick<World, "raycast">, occluded?: PhotoOcclusion) {
   const projection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   const ndc = new THREE.Vector4();
   const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
@@ -31,7 +33,9 @@ export function photoSight(camera: THREE.Camera, world: Pick<World, "raycast">) 
     ndc.set(p.x, p.y, p.z, 1).applyMatrix4(projection);
     if (ndc.w <= 0 || Math.max(Math.abs(ndc.x), Math.abs(ndc.y), Math.abs(ndc.z)) > ndc.w) return false;
     const distance = ray.set(p.x - eye.x, p.y - eye.y, p.z - eye.z).length();
-    return distance > 0 && !world.raycast(eye, ray.multiplyScalar(1 / distance), hit, distance);
+    if (distance <= 0) return false;
+    ray.multiplyScalar(1 / distance);
+    return !world.raycast(eye, ray, hit, distance) && !occluded?.(eye, ray, distance);
   };
 }
 
@@ -44,6 +48,7 @@ export function scoreFraming(
   speed: number,
   turn: number,
   veil = 0,
+  occluded?: PhotoOcclusion,
 ): FramingScore {
   const projection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   const ndc = new THREE.Vector4();
@@ -68,7 +73,7 @@ export function scoreFraming(
   const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
   const ray = new THREE.Vector3().subVectors(eye, fly.head).normalize();
   const facing = unit(0.5 + 0.5 * ray.dot(fly.forward));
-  const visible = photoSight(camera, world);
+  const visible = photoSight(camera, world, occluded);
   let clear = 0;
   for (const p of fly.samples) if (visible(p)) clear++;
   const visibility = clear / Math.max(1, fly.samples.length) * (1 - unit(veil));
@@ -78,4 +83,29 @@ export function scoreFraming(
   const stars = inFrame && visibility >= 0.99 && size >= 0.65 && quality >= 0.84 ? 3
     : visibility >= 0.6 && size >= 0.15 && quality >= 0.52 ? 2 : 1;
   return { stars, inFrame, fill, size, facing, visibility, sharpness };
+}
+
+/** Live framing only needs a silhouette estimate. The shutter still uses
+ * every articulated joint, including moving wings and limbs. */
+export class FramingPreview {
+  readonly #bounds = Array.from({ length: 8 }, () => new THREE.Vector3());
+  readonly #head = new THREE.Vector3();
+  readonly #back = new THREE.Vector3();
+  readonly #abdomen = new THREE.Vector3();
+  readonly #forward = new THREE.Vector3();
+  readonly #pose = { bounds: this.#bounds, head: this.#head, forward: this.#forward, samples: [this.#head, this.#back, this.#abdomen] };
+
+  score(camera: THREE.Camera, fly: FlyModelWithRig, world: Pick<World, "raycast">, airborne: boolean, veil: number, occluded?: PhotoOcclusion) {
+    fly.anchor("head", this.#head);
+    fly.anchor("back", this.#back);
+    const matrix = fly.object.matrixWorld;
+    this.#abdomen.set(0, 0.26, -0.38).applyMatrix4(matrix);
+    this.#forward.set(0, 0, 1).transformDirection(matrix);
+    // In body lengths, with room for the feet and wings when spread.
+    const halfWidth = airborne ? 0.85 : 0.42;
+    for (let i = 0; i < this.#bounds.length; i++) {
+      this.#bounds[i].set(i & 1 ? halfWidth : -halfWidth, i & 2 ? 0.58 : 0.03, i & 4 ? 0.55 : -0.63).applyMatrix4(matrix);
+    }
+    return scoreFraming(camera, this.#pose, world, 0, 0, veil, occluded);
+  }
 }

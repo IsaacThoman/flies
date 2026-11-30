@@ -16,7 +16,7 @@ import type { SmellMemoryReading } from "../../smell-memory.ts";
 /** The settings' groups. */
 export type SettingsPage = "screensaver" | "display" | "controls" | "about";
 /** Play, Home (the tiles over the world), what Home opens, and a placeholder for what doesn't exist yet. */
-export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "album" | "notebook" | "fly-book" | "places" | "sync" | "soon";
+export type ScreenId = "play" | "photo" | "home" | "settings" | "about" | "online" | "album" | "notebook" | "fly-book" | "places" | "sync" | "soon";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {
@@ -26,6 +26,9 @@ export type TableNow = {
   readonly starting: boolean;
   readonly joined: boolean;
   readonly everyone: boolean;
+  readonly place: PlaceId;
+  readonly flies: number;
+  readonly disconnect: "offline" | "";
   /** The other devices at the table, each by its player's id, with its flies' colours. */
   readonly others: readonly { readonly id: number; readonly colours: readonly string[] }[];
 };
@@ -81,7 +84,7 @@ export interface Shell {
   readonly canPlayOnline: boolean;
   readonly table: TableNow | null;
   /** How the last room this device was at, or tried to sit at, ended: it left, or was turned away (full, gone, removed, too many tries). */
-  readonly tableEnded: Ended | null;
+  readonly tableEnded: Ended | "offline" | null;
   /** A locked room's door, waiting for its password, or null; `door` comes to one (from the list), or goes away from it. */
   readonly knock: Knock | null;
   door(room: { code: string; name: string } | null): void;

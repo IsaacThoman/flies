@@ -4,10 +4,10 @@
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
-import { roundedRect } from "@fly/ui";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, isDropped, isScentDrop } from "@fly/world";
 import type { FoodKind, Pantry, ScentDropKind, Vec3 } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
+import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH, TOOLS } from "./hands.ts";
 import type { Hands, ToolId } from "./hands.ts";
 
@@ -273,23 +273,6 @@ export function drawToolIcon(g: CanvasRenderingContext2D, tool: ToolIcon, x: num
       g.fill();
       break;
     }
-    case "photo": {
-      // A still camera: its body, the shutter button, and a big glass lens.
-      g.fillStyle = "#3a4a6a";
-      roundedRect(g, -r * 0.8, -r * 0.42, r * 1.6, r * 1.02, r * 0.18);
-      g.fill();
-      g.fillRect(-r * 0.3, -r * 0.6, r * 0.6, r * 0.24);
-      g.fillStyle = "#ffb11c";
-      g.fillRect(r * 0.42, -r * 0.6, r * 0.24, r * 0.14);
-      g.fillStyle = "#9fe0ff";
-      g.strokeStyle = "#e8f6ff";
-      g.lineWidth = r * 0.1;
-      g.beginPath();
-      g.arc(0, r * 0.08, r * 0.34, 0, Math.PI * 2);
-      g.fill();
-      g.stroke();
-      break;
-    }
   }
   g.restore();
 }
@@ -521,6 +504,27 @@ export class HandsView {
     for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
     this.group.removeFromParent();
+  }
+
+  /** The largest dropped foods can hide the fly but aren't world solids. Use
+   * the cubes' rendered positions, spin and size as they shrink. */
+  photoOcclusion(): PhotoOcclusion {
+    const cubes = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
+    for (const cube of cubes) cube.geometry.computeBoundingBox();
+    const ray = new THREE.Ray();
+    const instance = new THREE.Matrix4();
+    const hit = new THREE.Vector3();
+    return (eye, direction, distance) => {
+      for (const cube of cubes) {
+        for (let i = 0; i < cube.count; i++) {
+          cube.getMatrixAt(i, instance);
+          ray.set(eye, direction).applyMatrix4(instance.invert());
+          if (!ray.intersectBox(cube.geometry.boundingBox!, hit)) continue;
+          if (hit.applyMatrix4(instance.invert()).distanceToSquared(eye) < distance * distance) return true;
+        }
+      }
+      return false;
+    };
   }
 
   /** For this frame only, the pointer and the tool over it aren't drawn (a photo is being taken of it); the next update shows them again. */

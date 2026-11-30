@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mouseDrag, openGame, readState, startServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { pickKind, pickSlot } from "./shell.ts";
+import { pickCameraKind, pickSlot } from "./shell.ts";
 
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
@@ -65,8 +65,7 @@ try {
     assert.fail("the fly never took off");
   };
   const ask = async () => {
-    await pickSlot(page, "camera");
-    await pickKind(page, "why");
+    await pickCameraKind(page, "why");
     return waitFor(page, "view=why,why~.");
   };
 

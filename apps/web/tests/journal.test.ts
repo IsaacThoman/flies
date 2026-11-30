@@ -332,7 +332,7 @@ test("a first waiting for a frame that shows the fly costs the GPU nothing; it i
   const good = () => (asked++, shows);
   const frame = (time: number) => {
     if (photos.wants(time, "picnic", good)) photos.shoot(renderer, 640, 480, 16 / 9, "picnic");
-    photos.update(1 / 60);
+    photos.update();
   };
   photos.record(arrival, 5, 0, "picnic", null, (id) => { pictureId = id; });
   // Before it is due, nothing is even asked of the frame.
@@ -361,9 +361,12 @@ test("the player's photo is taken from the next frame, whatever it shows; a firs
   assert.ok(photos.journal);
   assert.equal(photos.wants(0, "picnic", no), null);
   assert.ok(photos.snap());
+  assert.equal(photos.snap(), false, "a second press waits for another frame");
   assert.equal(photos.wants(0, "picnic", no), "own");
   photos.record(arrival, 1, 0, "picnic", null);
   assert.equal(photos.wants(4, "picnic", yes), "own", "the player's photo first");
+  photos.shoot(countingRenderer().renderer, 640, 480, 16 / 9, "picnic");
+  assert.equal(photos.snap(), false, "a press during encoding cannot queue a later picture");
   // Arriving, its picture waits for the place to be seen.
   const fresh = new Photos(Promise.resolve({ shelf: memoryShelf(), keeping: SMALL }), "fly");
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -402,7 +405,7 @@ test("a saved shutter result offers only its matches, uses its own stars and emi
   photos.shoot(renderer, 16, 16, 1, "picnic", result);
   for (let i = 0; i < 30 && !taken; i++) {
     await Promise.resolve();
-    photos.update(1 / 60);
+    photos.update();
   }
   assert.ok(taken && taken.size);
   unsubscribe();
