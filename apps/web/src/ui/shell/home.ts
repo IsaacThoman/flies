@@ -82,21 +82,25 @@ export class HomeScreen extends KitScreen {
     const top = safe.top + SPACE.xl;
     const w = W - safe.left - safe.right - 2 * SPACE.xl;
     const h = H - safe.top - safe.bottom - 2 * SPACE.xl;
-    // Four across, two down, wherever there's room for it; two across on a phone held upright.
-    const columns = w >= h ? 4 : 2;
-    const rows = TILES.length / columns;
-    const gap = Math.max(SPACE.lg, Math.min(SPACE.xxl, w * 0.03));
+    // Four across, two down, wherever there's room for it; on a phone held upright, three across, low, in reach of a thumb, with the fly in view above.
+    const upright = w < h;
+    const columns = upright ? 3 : 4;
+    const rows = Math.ceil(TILES.length / columns);
+    // Wide enough apart for two names side by side (a touch screen names every tile).
+    const gap = upright ? SPACE.xl : Math.max(SPACE.lg, Math.min(SPACE.xxl, w * 0.03));
     // Room under each tile for its label pill.
     const below = 30 + SPACE.sm;
-    const side = Math.floor(Math.min(MOST, (w - gap * (columns - 1)) / columns, (h - (gap + below) * (rows - 1) - below) / rows));
-    const gridW = columns * side + (columns - 1) * gap;
-    const gridH = rows * side + (rows - 1) * (gap + below);
-    const x0 = left + (w - gridW) / 2;
-    const y0 = top + (h - gridH - below) / 2;
+    const rowGap = upright ? SPACE.md : gap;
+    const side = Math.floor(Math.min(MOST, (w - gap * (columns - 1)) / columns, (h - (rowGap + below) * (rows - 1) - below) / rows));
+    const gridH = rows * side + (rows - 1) * (rowGap + below);
+    const y0 = upright ? top + h - gridH - below : top + (h - gridH - below) / 2;
     this.tiles.forEach((tile, i) => {
-      const c = i % columns;
       const r = Math.floor(i / columns);
-      tile.place(Math.round(x0 + c * (side + gap)), Math.round(y0 + r * (side + gap + below)), side, side);
+      // A short last row is centred under the others.
+      const inRow = Math.min(columns, TILES.length - r * columns);
+      const rowW = inRow * side + (inRow - 1) * gap;
+      const c = i % columns;
+      tile.place(Math.round(left + (w - rowW) / 2 + c * (side + gap)), Math.round(y0 + r * (side + rowGap + below)), side, side);
     });
     this.#whole.x = safe.left + SPACE.lg;
     this.#whole.y = safe.top + SPACE.lg;
@@ -125,6 +129,11 @@ export class HomeScreen extends KitScreen {
   /** Play took over from a screen Home opened: nothing to close back into. */
   forget() {
     this.#from = -1;
+  }
+
+  /** A touch screen has no hover to name a tile: there they're all named. */
+  labelAll(on: boolean) {
+    for (const t of this.tiles) t.labelled = on;
   }
 
   override show() {

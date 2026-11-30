@@ -1838,6 +1838,7 @@ export class Game implements Shell {
     if (current !== "play") {
       const screen = this.screens[current];
       if (screen instanceof KitScreen) {
+        if (screen === this.screens.home) this.screens.home.labelAll(this.devices.current === "touch");
         screen.show();
         // As on the legacy screens: focus shows unless a pointer was last in hand.
         screen.surface.showFocus(!this.devices.pointing);

@@ -276,7 +276,8 @@ export class Stepper extends Row {
     this.layer.add(this.#choiceClip, this.root);
     this.#choice = this.card("choice", 1, 1, (g, w, h) => {
       const text = this.#choices[this.#index];
-      if (text) write(g, text, w / 2, h / 2, { size: TYPE.label, ink: "soft", align: "center", width: w });
+      // The value is what a stepper changes: in the primary ink, not the secondary.
+      if (text) write(g, text, w / 2, h / 2, { size: TYPE.label, align: "center", width: w });
     }, this.#choiceClip);
     this.#choice.hittable = false;
     this.#buttons = ([-1, 1] as const).map((direction) => {

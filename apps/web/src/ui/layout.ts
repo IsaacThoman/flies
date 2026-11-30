@@ -68,10 +68,13 @@ const PICTURE = { width: 0.84, top: 0.11, foot: 0.73, sides: 0.04, heading: 57.6
 export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const a = safeRect(frame);
   const cx = a.x + a.w / 2;
-  const left = a.x + EDGE;
-  const top = a.y + EDGE;
-  const right = a.x + a.w - EDGE;
-  const bottom = a.y + a.h - EDGE;
+  // A television's picture may be cut at its edges: there everything keeps inside the title-safe area (about 5% in).
+  const ex = frame.coarse ? EDGE : Math.max(EDGE, a.w * 0.045);
+  const ey = frame.coarse ? EDGE : Math.max(EDGE, a.h * 0.05);
+  const left = a.x + ex;
+  const top = a.y + ey;
+  const right = a.x + a.w - ex;
+  const bottom = a.y + a.h - ey;
   const badge = { x: left, y: top, w: Math.min(240, a.w - 2 * EDGE - HOME - EDGE), h: BADGE_H };
   const home = { x: right - HOME, y: top - 2, w: HOME, h: HOME };
   // The bubble and one kind either side, a little apart (the carousel shrinks the neighbours to about three quarters).

@@ -151,13 +151,14 @@ test("the room form keeps its focused field above a phone or Split View keyboard
 });
 
 
-test("the TV HUD anchors the badge and Home to the top and the hand to the centre", () => {
+test("the TV HUD keeps to the title-safe area: the badge and Home at the top, the hand in the middle", () => {
   const hud = hudLayout(TV_FRAME, true);
-  assert.deepEqual(hud.badge, { x: 16, y: 16, w: 240, h: 48 });
-  assert.deepEqual(hud.home, { x: 786, y: 14, w: 52, h: 52 });
+  // About 5% in from each edge, where a television may cut the picture.
+  assert.deepEqual(hud.badge, { x: 854 * 0.045, y: 24, w: 240, h: 48 });
+  assert.deepEqual(hud.home, { x: 854 - 854 * 0.045 - 52, y: 22, w: 52, h: 52 });
   assert.equal(hud.hand.x + hud.hand.w / 2, 427);
-  assert.equal(hud.hand.y + hud.hand.h, 426);
-  assert.equal(hud.nameY, 434);
+  assert.equal(hud.hand.y + hud.hand.h, 418);
+  assert.equal(hud.nameY, 426);
   assert.ok(hud.topRight > hud.home.y + hud.home.h);
   assert.ok(hudLayout(TV_FRAME).topRight < hud.home.y, "a remote leaves room at the top right");
 });
