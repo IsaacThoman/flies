@@ -22,11 +22,12 @@ const SHOWN: readonly Option<Settings["eyesInset"]>[] = [
   { value: "wallpaper", label: groups.screensaver },
   { value: "always", label: values.always },
 ];
-const ROW_STEP = SIZE.row + SPACE.sm;
+const ROW_GAP = SPACE.sm;
 const ROW_TOP = SPACE.md;
 
 type Row = {
-  widget: Widget;
+  /** A kit row: one line, or its label over its control where the panel is narrow (a phone held upright). */
+  widget: Widget & { heightFor(width: number): number };
   read: () => AccessibleItem;
   set: (index?: number) => void;
   reload?: () => void;
@@ -162,8 +163,12 @@ export class SettingsScreen extends KitScreen {
 
     for (const { id } of TABS) {
       const rows = this.#pages[id];
-      for (let i = 0; i < rows.length; i++) {
-        rows[i].widget.place(pad + SPACE.sm, ROW_TOP + i * ROW_STEP, Math.max(1, w - 2 * (pad + SPACE.sm)), SIZE.row);
+      const rowW = Math.max(1, w - 2 * (pad + SPACE.sm));
+      let top = ROW_TOP;
+      for (const { widget } of rows) {
+        const h = widget.heightFor(rowW);
+        widget.place(pad + SPACE.sm, top, rowW, h);
+        top += h + ROW_GAP;
       }
     }
     this.#scrollTo(-this.#column.dy, true);
@@ -308,11 +313,13 @@ export class SettingsScreen extends KitScreen {
     if (!focus || focus.group !== this.tab) return;
     const height = this.#clip.h;
     const offset = -this.#column.motion().dy.target;
-    this.#scrollTo(Math.max(focus.root.y + SIZE.row + ROW_TOP - height, Math.min(offset, focus.root.y - ROW_TOP)));
+    this.#scrollTo(Math.max(focus.root.y + focus.root.h + ROW_TOP - height, Math.min(offset, focus.root.y - ROW_TOP)));
   }
 
   #scrollTo(offset: number, snap = false) {
-    const content = this.#pages[this.tab].length * ROW_STEP - SPACE.sm + 2 * ROW_TOP;
+    const rows = this.#pages[this.tab];
+    const last = rows[rows.length - 1]?.widget.root;
+    const content = (last ? last.y + last.h : 0) + ROW_TOP;
     const dy = -Math.max(0, Math.min(offset, content - this.#clip.h));
     const spring = this.#column.motion().dy;
     if (snap) this.#column.dy = spring.snap(dy).value;
