@@ -17,6 +17,7 @@ export class RoadRow extends Widget {
     super(surface, `next:${index}`, parent);
     this.#glass = this.layer.add(new Glass(), this.root);
     this.#glass.radius = this.ringRadius = RADIUS.control;
+    this.ringInset = 4;
     this.#glass.shadow = 0.32;
     this.restyle();
     this.#face = this.card("paper", 1, 1, (g, w, h) => {
@@ -64,6 +65,9 @@ export class RoadRow extends Widget {
   protected override restyle() {
     this.#glass.visible = this.hovered || this.focused;
   }
+
+  // Close-set paper rows leave no room for a focus lift over their neighbours.
+  protected override lift() {}
 
   protected layout(w: number, h: number) {
     this.#glass.place(0, 0, w, h);
