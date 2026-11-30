@@ -65,6 +65,10 @@ export class MenuAccess {
     const context = id === "online" && table?.joined
       ? `${placeInfo(table.place).name}. ${table.flies} of ${MAX_FLIES} flies. ${g.online?.room?.locked ? "Password required" : "No password"}.` : undefined;
     const items = surface?.describe() ?? [];
+    if (id === "photo") {
+      const print = g.photoMode?.accessPrint;
+      if (print && !items.some((item) => item.id === print.id)) items.push(print);
+    }
     if (id === "sync") {
       for (const item of g.screens.sync.menu.items) {
         if (item.kind === "action") items.push({ id: item.id, name: item.label, description: item.description, kind: "action", disabled: item.disabled });
@@ -74,6 +78,14 @@ export class MenuAccess {
       for (const companion of g.accessCompanions()) {
         items.push({ ...companion, kind: "action", group: "Companions" });
       }
+      const eyes = g.accessEyes;
+      if (eyes) items.push({ id: "eyes-lens", kind: "text", name: "Fly’s eyes", description: eyes });
+      if (g.nerves.state !== "hidden") items.push({
+        id: "nerves-lens", kind: "text", name: "Nervous system",
+        description: g.accessNerves,
+      });
+      if (g.statsPanel.state !== "hidden") items.push({ id: "stats-lens", kind: "text", name: "Fly stats", description: g.accessStats });
+      items.push(...g.why.accessItems());
       items.push({ id: "open-ring", name: "Open tool ring", kind: "action", expanded: false });
       if (table?.joined && g.online) {
         const visit = items.find((item) => item.id === "visit-table");
@@ -122,9 +134,12 @@ export class MenuAccess {
       }
     } else if (g.screen === "online") g.screens.online.access(command);
     else if (g.screen === "settings") g.screens.settings.access(command);
+    else if (g.screen === "photo" && command.id === g.photoMode?.accessPrint?.id && activate) g.photoMode.openPrint();
     else if (g.screen === "sync") {
       if (activate) g.screens.sync.access(command.id);
       else if (command.action === "focus") g.screens.sync.focus(command.id);
+    } else if (surface?.owner === "play" && command.id.startsWith("why-")) {
+      g.why.access(command);
     } else if (surface?.owner === "play" && command.id.startsWith("follow:")) {
       if (activate) g.accessFollow(Number(command.id.slice("follow:".length)));
     } else if (surface?.owner === "play" && command.id === "open-ring") {

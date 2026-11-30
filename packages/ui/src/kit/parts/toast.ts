@@ -168,7 +168,7 @@ export class Sparkle {
 }
 
 export type PrintCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left";
-export type PrintDropOptions = { corner?: PrintCorner };
+export type PrintDropOptions = { corner?: PrintCorner; captionSize?: number };
 export type PrintContents = { icon?: IconId; picture?: AtlasImage | Card; color?: string; caption?: string };
 
 const PRINT_WIDTH = 152;
@@ -192,7 +192,7 @@ export class PrintDrop {
   corner: PrintCorner;
   onLanded: (() => void) | null = null;
 
-  constructor(kit: Kit, owner: string, { corner = "bottom-right" }: PrintDropOptions = {}, parent: Quad | null = null) {
+  constructor(kit: Kit, owner: string, { corner = "bottom-right", captionSize = TYPE.caption }: PrintDropOptions = {}, parent: Quad | null = null) {
     this.#kit = kit;
     this.corner = corner;
     this.#height = kit.layer.height;
@@ -212,7 +212,7 @@ export class PrintDrop {
       g.fillStyle = this.#color;
       g.fillRect(SPACE.sm, SPACE.sm, w - 2 * SPACE.sm, PHOTO_HEIGHT);
       g.globalAlpha = 1;
-      if (this.#caption) write(g, this.#caption, w / 2, (SPACE.sm + PHOTO_HEIGHT + h) / 2, { size: TYPE.caption, align: "center", width: w - 2 * SPACE.md });
+      if (this.#caption) write(g, this.#caption, w / 2, (SPACE.sm + PHOTO_HEIGHT + h) / 2, { size: captionSize, align: "center", width: w - 2 * SPACE.md });
     }, this.root);
     this.#card.hittable = false;
     this.#picture = kit.layer.sprite(kit.icon("sparkle"), this.root);
@@ -242,13 +242,18 @@ export class PrintDrop {
 
   /** Applies the selected corner inside the current safe area. */
   layout(width: number, height: number, safe: SafeArea) {
-    this.#height = height;
     const left = this.corner.endsWith("left");
     const top = this.corner.startsWith("top");
-    this.#exitDirection = top ? -1 : 1;
-    this.#tilt = left ? -0.065 : 0.065;
     const x = left ? safe.left + SPACE.xl : width - safe.right - SPACE.xl - PRINT_WIDTH;
     const y = top ? safe.top + SPACE.xl : height - safe.bottom - SPACE.xl - PRINT_HEIGHT;
+    this.place(x, y, height);
+  }
+
+  /** Positions the landing inside a parent that reserves room for the drop. */
+  place(x: number, y: number, travelHeight: number) {
+    this.#height = travelHeight;
+    this.#exitDirection = this.corner.startsWith("top") ? -1 : 1;
+    this.#tilt = this.corner.endsWith("left") ? -0.065 : 0.065;
     this.root.place(x, y, PRINT_WIDTH, PRINT_HEIGHT);
     if (this.root.visible && this.#elapsed < DROP_TIME) this.#fall(this.#elapsed / DROP_TIME);
   }

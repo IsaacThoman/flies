@@ -11,6 +11,7 @@ import { startServer } from "../../server/src/server.ts";
 import { serveSite } from "../../../scripts/serve.ts";
 import { chromiumPath, gpuFlags, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { PROTOCOL, tableCode } from "@fly/net";
+import type { Game } from "../src/game.ts";
 
 const arg = (name: string) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "flies-access-"));
@@ -34,6 +35,7 @@ const transcript: string[] = [];
 const errors: string[] = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.setDefaultTimeout(20_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => localStorage.setItem("flies.settings", JSON.stringify({ wallpaperAfter: 0 })));
   await page.goto(`${site.url}?rooms=${encodeURIComponent(`ws://127.0.0.1:${rooms.port}/rooms`)}`);
@@ -52,7 +54,7 @@ try {
     }
   }
   // Only inspect the accessibility name/role and move the keyboard focus with Tab.
-  async function tab(role: "button" | "textbox" | "listbox" | "tab" | "switch", name: string | RegExp) {
+  async function tab(role: "button" | "textbox" | "listbox" | "tab" | "switch" | "slider", name: string | RegExp) {
     const target = page.getByRole(role, { name, exact: typeof name === "string" });
     await target.waitFor();
     for (let n = 0; n < 40; n++) {
@@ -209,6 +211,26 @@ try {
   await activate("Back");
   await waitFor(page, "screen=photo");
   await activate("Back");
+  await waitFor(page, "screen=play");
+  await page.evaluate(() => {
+    const { settings } = (window as unknown as { __fly: Game }).__fly;
+    settings.eyesInset = settings.nerves = settings.statsPanel = "always";
+  });
+  await page.getByText(/Light sampled by .* facets/).waitFor();
+  await page.getByText(/Brain and nerve cord. Brightness/).waitFor();
+  await page.getByText(/Fly stats.*spikes per second/).waitFor();
+  await audit("corner-lenses");
+  const camera = await tab("listbox", "In hand");
+  await camera.selectOption({ label: "Why?" });
+  await waitFor(page, "view=why,why~.+");
+  await page.getByText(/Why\? Recorded replay/).waitFor();
+  await activate("Pause replay");
+  await tab("slider", "Replay timeline");
+  await page.keyboard.press("End");
+  const lastSample = await page.getByRole("slider", { name: "Replay timeline" }).inputValue();
+  await page.keyboard.press("Home");
+  assert.notEqual(await page.getByRole("slider", { name: "Replay timeline" }).inputValue(), lastSample);
+  await audit("why");
   await activate("Home");
   await waitFor(page, "screen=home");
 

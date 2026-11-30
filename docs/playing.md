@@ -170,8 +170,8 @@ fly's last six seconds all the time, 30 times a second: each region's firing
 rate as the nervous-system display gets it, the rate of each group of neurons
 a command is read from, the commands, every sense as its body sent it, and
 what the body did with them. Choosing Why? takes a copy of that and plays it
-back at a quarter of the speed, over and over, in a large glass card where
-what it sees would be: its nervous system from above, glowing as it did (the
+back at a quarter of the speed, over and over, in a large glass card centered on small screens and
+on TV, and docked to the side where there is room: its nervous system from above, glowing as it did (the
 same drawing and glow as the corner panel, [rendering.md](rendering.md#its-nervous-system)),
 the In and out bars (as Stats content → In and out has them) as they were, and under
 them a timeline with a line where the body acted.
@@ -203,7 +203,13 @@ It pauses nothing: the fly lives on behind the card, and its brain keeps
 running. Going through it is the camera's gesture: a swipe on the remote with
 Why? in hand, Q and E, a pad's right stick across, or a drag with a mouse
 or finger. A drag to the right goes later, and the screen's width covers
-the whole replay. It holds for a moment and plays on. Change kinds or slots,
+the whole replay. You can also tap or click the timeline to jump to a
+recorded moment. It holds for a moment and plays on. The accessibility mirror
+reads the highlighted activity and recorded signals. Its Replay timeline
+pauses at the selected sample, and Play replay resumes from there. Reduce
+Motion opens the replay paused.
+
+Change kinds or slots,
 or press Down to return to the camera. Coming back to Why? takes a fresh copy.
 The replay is never kept between launches. It is this device's own: nobody else at a table
 sees it, and it sends nothing.
@@ -353,7 +359,8 @@ words the sharpest, brightest things on screen, which is how an OLED screen
 is marked, so the overlays move periodically. Corner size (small,
 medium, the default, or large) and Corner opacity (solid, the default, soft or
 faint, which also dims them for the screen) set how much of the screensaver
-they take.
+they take. Reward prints use an open lane along the edge, clear of the
+corner pictures, the fly badge and the fly.
 
 ## Stats
 

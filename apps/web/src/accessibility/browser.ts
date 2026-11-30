@@ -206,6 +206,7 @@ export function browserAccessibility(game: Game) {
           attribute(node, "min", String(item.min));
           attribute(node, "max", String(item.max));
           attribute(node, "step", String(item.step));
+          attribute(node, "aria-valuetext", item.valueText);
         }
         if (!composing.has(node) && node.value !== String(item.value ?? "")) node.value = String(item.value ?? "");
       }

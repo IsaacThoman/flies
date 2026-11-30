@@ -16,14 +16,14 @@
 import * as THREE from "three";
 import { createNervesPanelMaterial } from "@fly/fly";
 import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
-import { glassPanel, roundedRect } from "@fly/ui";
+import { drawIcon, frostedPane, roundedRect } from "@fly/ui";
 import { TV_FRAME, pixelsPerUnit } from "../display.ts";
-import type { Frame } from "../display.ts";
+import type { Frame, Pixels } from "../display.ts";
 import { INSET_PANEL, cornerScale, insetLayout } from "../eyes/inset.ts";
 import type { ShowWhen } from "../settings.ts";
-import { CORNERS, CornerPlacement } from "../ui/corners.ts";
+import { CORNERS, CornerPlacement, cornerBounds } from "../ui/corners.ts";
 import type { Corner, CornerDeck, CornerWanted } from "../ui/corners.ts";
-import { hudLayout, safeRect } from "../ui/layout.ts";
+import { hudLayout } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
 
 /**
@@ -63,8 +63,8 @@ export type NervesLayout = {
  * label, and, while playing, of the hint at the bottom right), as big as
  * what it sees would be at its width, and smaller if it must be to fit.
  */
-export function nervesLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1): NervesLayout {
-  const a = safeRect(frame);
+export function nervesLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1, pixels: Pixels = frame): NervesLayout {
+  const a = cornerBounds(frame);
   const eyes = insetLayout(frame, hud, size);
   const { margin } = INSET_PANEL;
   const { width: W, height: H } = NERVES_PANEL;
@@ -73,13 +73,15 @@ export function nervesLayout(frame: Frame, hud: HudLayout = hudLayout(frame), si
   const foot = Math.min(eyes.rects["bottom-right"].y + eyes.rects["bottom-right"].height, hud.handZone.y - 8);
   const eyesHeight = eyes.rects["top-right"].height, eyesWidth = eyes.rects["top-right"].width;
   const full = cornerScale(a, W, size);
-  const under = Math.min(full, Math.min(foot - (top + eyesHeight + GAP), eyes.rects["bottom-right"].y - GAP - top) / H);
+  // In portrait the fly can walk behind a stack that reaches down to the middle.
+  const stack = a.w < a.h ? a.h * 0.36 - eyesHeight - GAP : Infinity;
+  const under = Math.min(full, stack / H, Math.min(foot - (top + eyesHeight + GAP), eyes.rects["bottom-right"].y - GAP - top) / H);
   // Beside it, toward the middle, level with it.
   const beside = Math.min(full, (foot - top) / H, (a.w / 2 - margin - eyesWidth - GAP) / W);
   const across = under < SMALLEST_UNDER && beside > under;
   const scale = Math.max(0.05, across ? beside : under);
   const width = W * scale, height = H * scale;
-  const ppu = pixelsPerUnit(frame);
+  const ppu = pixelsPerUnit(frame, pixels);
   const rects = {} as NervesLayout["rects"];
   const origins = {} as NervesLayout["origins"];
   const at = (r: Rect): Point => ({ x: Math.round(r.x * ppu.x), y: Math.round(r.y * ppu.y) });
@@ -138,8 +140,8 @@ export class NervesPanel {
   }
 
   /** The screen changed shape, or the pictures' size: its size and corners follow, and its glass is drawn again. */
-  layout(frame: Frame, hud: HudLayout, size: number) {
-    const layout = nervesLayout(frame, hud, size);
+  layout(frame: Frame, hud: HudLayout, size: number, pixels: Pixels = frame) {
+    const layout = nervesLayout(frame, hud, size, pixels);
     this.#layout = layout;
     const { width, height } = layout.panel;
     if (this.#canvas.width !== width || this.#canvas.height !== height) {
@@ -151,7 +153,7 @@ export class NervesPanel {
       this.#uniforms.uBackdrop.value = this.#texture;
     }
     const k = layout.scale, { x: px, y: py } = layout.ppu, p = NERVES_PICTURE;
-    this.#uniforms.uFrame.value.set(frame.width, frame.height);
+    this.#uniforms.uFrame.value.set(pixels.width, pixels.height);
     this.#uniforms.uPanel.value.set(0, 0, width, height);
     this.#uniforms.uView.value.set((p.x + p.width / 2) * k * px, (p.y + NERVES_VIEW.top * SCALE) * k * py, SCALE * k * px, SCALE * k * py);
     this.#uniforms.uPicture.value.set(p.x * k * px, p.y * k * py, (p.x + p.width) * k * px, (p.y + p.height) * k * py);
@@ -198,11 +200,16 @@ export class NervesPanel {
     g.clearRect(0, 0, panel.width, panel.height);
     g.setTransform(ppu.x * k, 0, 0, ppu.y * k, 0, 0);
     const { width, height, radius } = NERVES_PANEL;
-    glassPanel(g, 1, 1, width - 2, height - 2, radius, { tint: "night", shadow: false });
+    frostedPane(g, 1, 1, width - 2, height - 2, radius);
     const p = NERVES_PICTURE;
     roundedRect(g, p.x - 2, p.y - 2, p.width + 4, p.height + 4, 6);
     g.fillStyle = "#bac9db";
     g.fill();
+
+    g.save();
+    g.translate(p.x + 1, p.y + 1);
+    drawIcon(g, "view-inside", 24);
+    g.restore();
 
     this.#texture.needsUpdate = true;
   }

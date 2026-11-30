@@ -261,16 +261,16 @@ test("at every shape and size, corners fit and the Play corner stays clear of th
   }
 });
 
-test("at the TV's medium size the stats are at their full size, across the screen from the others", () => {
+test("at the TV's medium size the stats stay legible across from the other pictures and inside title safe", () => {
   for (const kind of ["brain", "day", "both", "signals"] as const) {
     const stats = statsLayout(TV_FRAME, hudLayout(TV_FRAME), 1, kind);
-    assert.equal(stats.scale, 1, kind);
+    assert.ok(stats.scale >= (kind === "signals" ? 0.94 : 1), kind);
     assert.equal(stats.across, true, kind);
-    assert.equal(stats.rects["top-right"][0].x, 16, "with the others at the top right, at the top left");
+    assert.equal(stats.rects["top-right"][0].x, 42, "with the others at the top right, at the top left");
   }
 });
 
-test("the pictures' own size is the corners' medium: what it sees and its nervous system are where they always were", () => {
+test("the pictures use the medium setting by default", () => {
   for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) {
     const hud = hudLayout(frame);
     assert.deepEqual(insetLayout(frame, hud, OVERLAY_SIZES.medium), insetLayout(frame, hud), name);
@@ -284,7 +284,7 @@ test("on the TV it is at full size under what it sees", () => {
   const nerves = nervesLayout(TV_FRAME);
   assert.equal(nerves.scale, 1);
   assert.equal(nerves.across, false);
-  assert.deepEqual(nerves.rects["top-right"][1], { x: 838 - NERVES_PANEL.width, y: 116, width: NERVES_PANEL.width, height: NERVES_PANEL.height });
+  assert.deepEqual(nerves.rects["top-right"][1], { x: 812 - NERVES_PANEL.width, y: 124, width: NERVES_PANEL.width, height: NERVES_PANEL.height });
 });
 
 test("the nervous system shows only in play, never over the loading screen, Home, a menu or the full picture", () => {
@@ -297,4 +297,20 @@ test("the nervous system shows only in play, never over the loading screen, Home
   assert.equal(nervesWanted("always", "play", false, false), "show");
   assert.equal(nervesWanted("wallpaper", "play", true, false), "show");
   assert.equal(nervesWanted("wallpaper", "play", false, false), "fade", "the controls are back: it fades with them");
+});
+
+test("the 720p composite adds pixels without moving or enlarging the corner deck", () => {
+  const hud = hudLayout(TV_FRAME);
+  const pixels = { width: 1280, height: 720 };
+  const nerves = nervesLayout(TV_FRAME, hud);
+  const compositeNerves = nervesLayout(TV_FRAME, hud, 1, pixels);
+  assert.deepEqual(compositeNerves.rects, nerves.rects);
+  assert.equal(compositeNerves.panel.width, Math.round(NERVES_PANEL.width * 1280 / TV_FRAME.design.width));
+  assert.equal(compositeNerves.panel.height, Math.round(NERVES_PANEL.height * 1.5));
+
+  const stats = statsLayout(TV_FRAME, hud, 1, "signals");
+  const compositeStats = statsLayout(TV_FRAME, hud, 1, "signals", pixels);
+  assert.deepEqual(compositeStats.rects, stats.rects);
+  assert.equal(compositeStats.panel.width, Math.round(stats.shape.width * stats.scale * 1280 / TV_FRAME.design.width));
+  assert.equal(compositeStats.panel.height, Math.round(stats.shape.height * stats.scale * 1.5));
 });

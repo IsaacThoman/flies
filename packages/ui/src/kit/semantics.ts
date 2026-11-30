@@ -9,6 +9,7 @@ export type WidgetSemantics = {
   expanded?: boolean;
   checked?: boolean;
   value?: string | number;
+  valueText?: string;
   options?: readonly string[];
   min?: number;
   max?: number;

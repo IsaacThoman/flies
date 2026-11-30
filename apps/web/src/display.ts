@@ -96,7 +96,7 @@ export function frameFor(width: number, height: number, insets: Insets = NO_INSE
 }
 
 /** Frame pixels per design unit, across and down. */
-export const pixelsPerUnit = (frame: Frame) => ({ x: frame.width / frame.design.width, y: frame.height / frame.design.height });
+export const pixelsPerUnit = (frame: Frame, pixels: Pixels = frame) => ({ x: pixels.width / frame.design.width, y: pixels.height / frame.design.height });
 
 /** How chunky the world's pixels are: its render size is the frame's over this (the menus stay crisp at the frame's). */
 export const PIXEL_SIZES = { classic: 1, chunky: 2, chunkier: 3 } as const;

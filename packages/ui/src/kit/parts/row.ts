@@ -1,4 +1,4 @@
-import { Glass, Group, Scrim, Target } from "../../cards/quad.ts";
+import { Glass, Group, Target } from "../../cards/quad.ts";
 import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import { slideIn } from "../../cards/transitions.ts";
 import type { Hit } from "../../hits.ts";
@@ -9,6 +9,7 @@ import { GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { measure, write } from "../type.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Kit, KitPoint, Surface } from "../widget.ts";
+import { SlideTrack } from "./slide-track.ts";
 
 const ROW_ICON = 28;
 const ROW_CHEVRON = 24;
@@ -366,9 +367,7 @@ export type SliderOptions = { label: string; min: number; max: number; step: num
 const TRACK = 1;
 
 export class Slider extends Row {
-  readonly #track = new Glass();
-  readonly #fill = new Scrim(...GLASS.chosen, 0.9);
-  readonly #thumb = new Glass();
+  readonly #slider: SlideTrack;
   readonly #trackTarget: Target;
   readonly #min: number;
   readonly #max: number;
@@ -388,12 +387,7 @@ export class Slider extends Row {
     this.#max = Math.max(options.min, options.max);
     this.#step = options.step > 0 ? options.step : this.#max - this.#min;
     this.#value = this.#snap(options.value);
-    this.#track.shadow = 0.4;
-    this.layer.add(this.#track, this.root);
-    this.layer.add(this.#fill, this.root);
-    this.#thumb.tint(...GLASS.body);
-    this.#thumb.shadow = 0.65;
-    this.layer.add(this.#thumb, this.root);
+    this.#slider = new SlideTrack(this.layer, this.root);
     this.#trackTarget = this.part(TRACK);
   }
 
@@ -427,8 +421,9 @@ export class Slider extends Row {
   }
 
   override pointDrag(hit: Hit, p: KitPoint) {
-    if (this.enabled && hit.index === TRACK && hit.w > 0 && this.#track.w > this.#thumb.w) {
-      const inset = hit.w * this.#thumb.w / (2 * this.#track.w);
+    const { track, thumb } = this.#slider;
+    if (this.enabled && hit.index === TRACK && hit.w > 0 && track.w > thumb.w) {
+      const inset = hit.w * thumb.w / (2 * track.w);
       const fraction = Math.max(0, Math.min(1, (p.x - hit.x - inset) / (hit.w - 2 * inset)));
       this.value = this.#min + fraction * (this.#max - this.#min);
     }
@@ -444,19 +439,14 @@ export class Slider extends Row {
   protected layoutControl(x: number, y: number, width: number, h: number) {
     const diameter = Math.min(24, h, width);
     const height = Math.min(12, h);
-    this.#track.place(x, y + (h - height) / 2, width, height).radius = height / 2;
-    this.#thumb.place(x, y + (h - diameter) / 2, diameter, diameter).radius = diameter / 2;
+    this.#slider.place(x, y + h / 2, width, height, diameter);
     this.#trackTarget.place(x, y, width, h);
     this.#position();
   }
 
   #position() {
     const range = this.#max - this.#min;
-    const width = range > 0 ? (this.#track.w - this.#thumb.w) * ((this.#value - this.#min) / range) : 0;
-    const h = this.#track.h;
-    this.#fill.place(this.#track.x, this.#track.y, width + this.#thumb.w / 2, h).radius = h / 2;
-    this.#fill.visible = width > 0;
-    this.#thumb.dx = width;
+    this.#slider.move(range > 0 ? (this.#value - this.#min) / range : 0);
   }
 
   #snap(value: number) {
