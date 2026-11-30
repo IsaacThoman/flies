@@ -100,7 +100,8 @@ try {
 
   step("an idle Home wakes into Play, with the wake press spent")
   await openHome();
-  await game(page, "g.settings.wallpaperAfter = 1");
+  // Put the fly on a clear part of the table so a meal can't postpone Watch.
+  await game(page, "(g.life.setDown(-40, -190, 0), g.settings.wallpaperAfter = 1)");
   await waitFor(page, "wallpaper=true,screen=play");
   await game(page, "g.settings.wallpaperAfter = 0");
   await page.keyboard.press("Escape");

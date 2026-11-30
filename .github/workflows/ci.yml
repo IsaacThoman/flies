@@ -99,6 +99,7 @@ jobs:
           npm run e2e -- "${suites[@]}"
         env:
           SUITES: ${{ matrix.suites }}
+          FLIES_ATLAS_PROFILE: ${{ matrix.atlasProfile }}
 
   release:
     # A push to main with something new since the last v* tag (release.config.mjs) tags it and
