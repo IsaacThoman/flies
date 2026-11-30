@@ -17,7 +17,7 @@ import type { LessonRun } from "../../lessons/run.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 import { KitScreen } from "../shell/screen.ts";
 import { safeRect } from "../layout.ts";
-import { SmellRow, smellRowGauges } from "../smell-row.ts";
+import { SmellRow, smellPercent, smellRowGauges } from "../smell-row.ts";
 import { STRINGS } from "../strings.ts";
 import type { Shell } from "./types.ts";
 
@@ -206,6 +206,28 @@ export class LessonResultScreen extends KitScreen {
   override update(dt: number): boolean {
     if (this.shown) this.#sync();
     return super.update(dt);
+  }
+
+  /** What assistive technology reads: the lesson, and its smell's readings as the card shows them. */
+  get accessName() {
+    const run = this.#run;
+    if (!run) return STRINGS.home.lessons;
+    const name = STRINGS.flyBook.smells[run.smell.smell as keyof typeof STRINGS.flyBook.smells] ?? run.smell.smell;
+    return run.kind === "sweet" ? STRINGS.lessons.sweet(name) : STRINGS.lessons.fright(name);
+  }
+
+  get accessBody() {
+    const run = this.#run;
+    if (!run) return undefined;
+    if (this.#shown !== "after") return WORDS.reading;
+    const line = (smell: string) => {
+      const find = (all: readonly SmellMemoryReading[] | null | undefined) => all?.find((r) => r.smell === smell) ?? null;
+      const before = find(run.before), after = find(run.after);
+      const name = STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell;
+      return `${name}. ${STRINGS.flyBook.sweet} ${smellPercent(before?.sweet ?? null)} to ${smellPercent(after?.sweet ?? null)}. ${STRINGS.flyBook.fright} ${smellPercent(before?.fright ?? null)} to ${smellPercent(after?.fright ?? null)}.`;
+    };
+    const status = changeWords(taughtChange(run));
+    return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.flyBook.memoryExplanation].filter(Boolean).join(" ");
   }
 
   /** What tests read. */

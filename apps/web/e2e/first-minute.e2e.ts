@@ -7,10 +7,11 @@ import path from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, mouseDrag, readState, screenOf, startServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { SLOTS } from "../src/ui/shell/slots.ts";
-import { pickKind, tapSlot } from "./shell.ts";
+import { pickCameraKind, tapSlot } from "./shell.ts";
 import { startServer as startRooms } from "../../server/src/server.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
@@ -152,6 +153,12 @@ try {
       }
       for (const [i, slot] of SLOTS.entries()) {
         const [id] = slot.tools;
+        const building = slot.id === "build";
+        if (building) await page.evaluate(() => {
+          const { life, hands } = (globalThis as unknown as { __fly: Game }).__fly;
+          life.setDown(-40, -199, 0);
+          hands.movePointer({ x: -40, y: 0, z: -175 }, { x: 0, y: 1, z: 0 });
+        });
         if (device === "remote") {
           await page.keyboard.press("Tab");
           await waitFor(page, "ringOpen=true");
@@ -160,7 +167,11 @@ try {
           await swipe(page, [0, 0], [Math.sin(angle), Math.cos(angle)]);
           await waitFor(page, `focus=${slot.id}`);
           await page.keyboard.press("Enter");
-          await waitFor(page, `slot=${slot.id},ringOpen=false`);
+          await waitFor(page, `${building ? "buildMode=on" : `slot=${slot.id}`},ringOpen=false`);
+        } else if (building) {
+          await press("kit:in-hand");
+          await waitFor(page, "ringOpen=true");
+          await press("kit:slot-build");
         } else {
           await tapSlot(page, slot.id, async (point) => {
             if (device === "touch") await fingers.tap(point);
@@ -170,12 +181,53 @@ try {
             }
           });
         }
-        await shot(`${id}-gesture`);
-        if (id === "build") {
-          // The first Select has to land after the builder's camera and its preview are ready.
-          await waitForGameTime(page, 0.8);
-          await waitFor(page, "buildAim~^tile-blue ok");
+        if (building) {
+          const state = await waitFor(page, "buildMode=on,ringOpen=false");
+          await waitForGameTime(page, 1.5);
+          await shot("build-gesture");
+          if (device === "remote") {
+            await page.evaluate(() => {
+              const { hands } = (globalThis as unknown as { __fly: Game }).__fly;
+              hands.movePointer({ x: -40, y: 0, z: -165 }, { x: 0, y: 1, z: 0 });
+            });
+            await waitFor(page, "buildAim~^tile-blue ok");
+            await page.keyboard.press("Enter");
+          } else {
+            const targets: Pt[] = [[0.5, 0.5], [0.43, 0.45], [0.57, 0.45]];
+            for (const to of targets) {
+              const from = await targetOf(page, "kit:palette", state.buildItems.split(" ").indexOf("tile-blue"));
+              if (device === "touch") await fingers.drag(from, to);
+              else await mouseDrag(page, from, to);
+              await waitForGameTime(page, 0.15);
+              // Earlier tools can leave food in a cell on this same table.
+              if ((await readState(page)).built === "1") break;
+            }
+          }
+          await waitFor(page, "built=1");
+          await shot("build-used");
+          if (device === "remote") await page.keyboard.press("Escape");
+          else await press("kit:exit");
+          await waitFor(page, "buildMode=off");
+          if (device === "remote") await lesson("build-place");
+          continue;
         }
+        if (slot.id === "camera") {
+          await waitFor(page, "screen=photo");
+          await shot("photo-gesture");
+          if (device === "remote") await page.keyboard.press("Enter");
+          else await press("kit:photo-shutter");
+          await waitFor(page, "photoReady=true,photoPrint~.");
+          await shot("photo-used");
+          if (device === "remote") await page.keyboard.press("Escape");
+          else await press("kit:photo-back");
+          await waitFor(page, "screen=play");
+          await pickCameraKind(page, "eyes");
+          await lesson("view");
+          await page.keyboard.press("ArrowDown");
+          await waitFor(page, "screen=play,view=follow");
+          continue;
+        }
+        await shot(`${id}-gesture`);
         if (id === "sky") {
           if (device === "remote") await page.keyboard.press("Enter");
           else await press("kit:weather");
@@ -186,17 +238,7 @@ try {
             else await waitForGameTime(page, 0.1);
           } finally { await page.keyboard.up("Enter"); }
         } else {
-          let point = await screenOf(page, "hand");
-          if (id === "build") {
-            // Tap the valid preview on the table once the builder's camera has arrived.
-            point = await page.evaluate(() => {
-              const g = (globalThis as unknown as { __fly: Game }).__fly;
-              const { x, y, z } = g.builder.aim.piece;
-              const camera = g.director.camera;
-              const projected = camera.position.clone().set(x, y, z).project(camera);
-              return [(projected.x + 1) / 2, (1 - projected.y) / 2];
-            });
-          }
+          const point = await screenOf(page, "hand");
           if (device === "touch") await fingers.hold(point, async () => {
             if (id === "feather" || id === "blow") await lesson(id);
             else await waitForGameTime(page, 0.1);
@@ -212,12 +254,6 @@ try {
           }
         }
         await lesson(id);
-        if (id === "photo") {
-          await pickKind(page, "eyes");
-          await lesson("view");
-          await page.keyboard.press("ArrowDown");
-          await waitFor(page, "view=follow,tool=photo");
-        }
         await shot(`${id}-used`);
       }
       // Exercise gestures before the brain arrives so a spontaneous takeoff
@@ -248,7 +284,8 @@ try {
         } finally { overlay.redraw = original; }
       });
       assert.equal(redrawProbe.distinctCallbacks, 1, "play reuses its draw callback on every frame");
-      for (const id of ["tools", "ring", "view", ...SLOTS.map(({ tools }) => tools[0])]) assert.equal(completed[id], true, `${device}: ${id}`);
+      for (const id of ["tools", "ring", "view", ...SLOTS.filter(({ id }) => id !== "build").map(({ tools }) => tools[0])]) assert.equal(completed[id], true, `${device}: ${id}`);
+      assert.equal(completed["build-place"], true, `${device}: Build remembers the first placement`);
       // Switching hints off and on must not erase a player's history.
       await page.evaluate(() => {
         const game = (globalThis as unknown as { __fly: Game }).__fly;
@@ -267,7 +304,7 @@ try {
     } catch (error) {
       const page = context.pages()[0];
       console.error(await readState(page));
-      console.error(await page?.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.brain.error));
+      console.error(await page.evaluate(() => (globalThis as unknown as { __fly?: Game }).__fly?.brain.error));
       throw error;
     } finally {
       release();

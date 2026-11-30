@@ -18,9 +18,9 @@ import * as THREE from "three";
 import { KENYON_CELLS_RATE, PAM_SWEET_RATE, PPL1_FRIGHT_RATE } from "@fly/brain";
 import { NERVE_PARTS, SOMA_GROUPS, createNervesPanelMaterial, somaPlaces } from "@fly/fly";
 import type { FlyNervesModel, NervesPanelUniforms } from "@fly/fly";
-import { glassPanel, roundedRect, text } from "@fly/ui";
+import { COLOR, frostedPane, roundedRect, text } from "@fly/ui";
 import { TV_FRAME, pixelsPerUnit } from "../display.ts";
-import type { Frame } from "../display.ts";
+import type { Frame, Pixels } from "../display.ts";
 import { hudLayout, safeRect } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
 
@@ -154,9 +154,10 @@ export class BrainLens {
     return this.#alpha;
   }
 
-  layout(frame: Frame, hud: HudLayout) {
+  /** `pixels`: the size the interface is composited at, which the overlay draws into. */
+  layout(frame: Frame, hud: HudLayout, pixels: Pixels = frame) {
     const layout = (this.#layout = lensLayout(frame, hud));
-    const ppu = pixelsPerUnit(frame), k = layout.scale, shape = layout.shape;
+    const ppu = pixelsPerUnit(frame, pixels), k = layout.scale, shape = layout.shape;
     const width = Math.round(shape.w * k * ppu.x), height = Math.round(shape.h * k * ppu.y);
     if (this.#canvas.width !== width || this.#canvas.height !== height) {
       this.#canvas.width = width;
@@ -166,7 +167,7 @@ export class BrainLens {
       this.#uniforms.uBackdrop.value = this.#texture;
     }
     const p = shape.picture, scale = p.w / (2 * VIEW.half);
-    this.#uniforms.uFrame.value.set(frame.width, frame.height);
+    this.#uniforms.uFrame.value.set(pixels.width, pixels.height);
     this.#uniforms.uPanel.value.set(Math.round(layout.x * ppu.x), Math.round(layout.y * ppu.y), width, height);
     this.#uniforms.uView.value.set((p.x + p.w / 2) * k * ppu.x, (p.y + VIEW.top * scale) * k * ppu.y, scale * k * ppu.x, scale * k * ppu.y);
     this.#uniforms.uPicture.value.set(p.x * k * ppu.x, p.y * k * ppu.y, (p.x + p.w) * k * ppu.x, (p.y + p.h) * k * ppu.y);
@@ -215,19 +216,19 @@ export class BrainLens {
     g.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
     g.setTransform(ppu.x * k, 0, 0, ppu.y * k, 0, 0);
     const { w, h } = shape;
-    glassPanel(g, 1, 1, w - 2, h - 2, 16, { tint: "night", shadow: false });
+    // The corner lenses' frosted glass, round a dark well as the X-ray's, so that what fires shines.
+    frostedPane(g, 1, 1, w - 2, h - 2, 16);
     const p = shape.picture, scale = p.w / (2 * VIEW.half);
-    // A dark well, as the X-ray's, so that what fires shines.
     roundedRect(g, p.x - 2, p.y - 2, p.w + 4, p.h + 4, 8);
     g.fillStyle = "#0b1730";
     g.fill();
-    text(g, "Mushroom body", p.x + p.w / 2, 16, { size: 14, color: "#e4eefb", align: "center", baseline: "middle" });
+    text(g, "Mushroom body", p.x + p.w / 2, 16, { size: 14, color: COLOR.ink, align: "center", baseline: "middle" });
     // Each group's name at the picture's edge by its somata, with a tick toward them: PAM's in front of the lobes (the top), PPL1's behind the calyces (the bottom).
     for (const n of this.#names) {
       const x = p.x + p.w / 2 - n.x * scale;
       const front = n.name === "PAM";
       const y = front ? p.y - 9 : p.y + p.h + 9;
-      text(g, n.name, x, y, { size: 14, color: "#ffc7aa", align: "center", baseline: "middle" });
+      text(g, n.name, x, y, { size: 14, color: "#c8553a", align: "center", baseline: "middle" });
       g.beginPath();
       g.moveTo(x - 3, front ? p.y - 1 : p.y + p.h + 1);
       g.lineTo(x + 3, front ? p.y - 1 : p.y + p.h + 1);
@@ -238,8 +239,8 @@ export class BrainLens {
     const labels = ["Kenyon cells", "PAM", "PPL1"];
     const b = shape.bars;
     labels.forEach((label, i) => {
-      if (b.names === "before") text(g, label, b.x - 8, b.y + i * b.row + b.row / 2, { size: 14, color: "#e4eefb", align: "right", baseline: "middle" });
-      else text(g, label, b.x, b.y + i * b.row + 9, { size: 14, color: "#e4eefb", baseline: "middle" });
+      if (b.names === "before") text(g, label, b.x - 8, b.y + i * b.row + b.row / 2, { size: 14, color: COLOR.ink, align: "right", baseline: "middle" });
+      else text(g, label, b.x, b.y + i * b.row + 9, { size: 14, color: COLOR.ink, baseline: "middle" });
     });
     this.#texture.needsUpdate = true;
   }

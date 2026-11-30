@@ -254,7 +254,8 @@ test("a tool travels to a table by a code of its own, not its place on the shelf
   assert.equal(new Set(codes).size, TOOLS.length, "each its own");
   for (let i = 0; i < TOOLS.length; i++) assert.equal(toolFromWire(codes[i]), i);
   // The codes released builds send keep their meaning (the Sky taking Light's and Weather's): an older device reads them as it always has.
-  for (const [code, id] of ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger", "build", "photo"].entries()) assert.equal(TOOLS[toolFromWire(code)].id, id);
+  for (const [code, id] of ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger", "build"].entries()) assert.equal(TOOLS[toolFromWire(code)].id, id);
+  assert.equal(toolFromWire(10), -1, "the retired camera tool has no world action");
   assert.equal(toolFromWire(200), -1);
 });
 

@@ -25,6 +25,8 @@ export type GridOptions = {
   pagingAtFoot?: boolean;
   /** A short list can use the chevrons without drawing page dots. */
   showDots?: boolean;
+  /** A fixed paging target when side gutters already reserve its space. */
+  pagingTarget?: number;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
@@ -220,7 +222,7 @@ export class Grid extends Widget {
       this.#cells[i].place(x, y, width, height);
     }
     const foot = this.#options.pagingAtFoot;
-    const d = Math.min(SIZE.target, w / 5, bodyHeight / 3);
+    const d = this.#options.pagingTarget ?? Math.min(SIZE.target, w / 5, bodyHeight / 3);
     const y = foot ? bodyHeight + (dotsBelow ?? 0) + (dotsHeight - d) / 2 : (bodyHeight - d) / 2;
     // Just outside its sides, clear of the cells (a pointer's way to turn the page; the remote turns it at the edge).
     this.#previous.bubble.place(foot ? 0 : -d - SPACE.xs, y, d, d);
@@ -235,6 +237,8 @@ export class Grid extends Widget {
   #chevron(delta: number) {
     const name = delta < 0 ? "previous" : "next";
     const bubble = new IconBubble(this.surface, `${this.id}:${name}`, { icon: delta < 0 ? "chevron-left" : "chevron-right" }, this.root);
+    bubble.semantic = { name: delta < 0 ? "Previous page" : "Next page" };
+    bubble.onActivate = () => this.turn(delta);
     this.surface.focus.remove(bubble);
     const target = new Target();
     target.owner = this.surface.owner;
@@ -272,6 +276,11 @@ export class Grid extends Widget {
     }
     this.#previous.bubble.root.visible = this.#page > 0;
     this.#next.bubble.root.visible = this.#page + 1 < this.pages;
+    if (this.pages > 1) {
+      const position = `Page ${this.#page + 1} of ${this.pages}`;
+      this.#previous.bubble.semantic!.description = position;
+      this.#next.bubble.semantic!.description = position;
+    }
   }
 
   #nearest(slot: number): Widget | null {
@@ -302,6 +311,8 @@ export class Grid extends Widget {
 
   #wire(cell: Widget, page: number) {
     cell.group = this.#options.rememberFocus ? `${this.id}:${page}` : this.id;
+    const visible = cell.semanticVisible;
+    cell.semanticVisible = () => page === this.#page && visible?.() !== false;
     const prototype: object = Object.getPrototypeOf(cell);
     Object.defineProperty(cell, "focusable", {
       get: () => page === this.#page && Reflect.get(prototype, "focusable", cell) === true,

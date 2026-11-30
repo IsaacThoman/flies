@@ -20,7 +20,7 @@ import { TIMES } from "../apps/web/src/scene/light.ts";
 import { WEATHERS } from "@fly/world";
 import { settingsRow } from "../apps/web/e2e/settings.ts";
 import { travelToPlace } from "../apps/web/e2e/places.ts";
-import { clickKit, framing, homeTile, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
+import { clickKit, framing, homeTile, pickCameraKind, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { SLOTS } from "../apps/web/src/ui/shell/slots.ts";
 import { TOOLS } from "../apps/web/src/tools/hands.ts";
 import { chromiumPath, fullChromiumPath, gameUp, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
@@ -441,12 +441,9 @@ export async function run(args = process.argv.slice(2)) {
               g.settings.eyes = eyes; g.settings.eyesInset = inset;
               g.settings.nerves = inset; g.settings.xray = inset; g.applySettings();
             }, { eyes, inset });
-            for (const view of ["eyes", "inside", "follow"]) {
+            for (const view of ["eyes", "inside", "follow"] as const) {
               if (view === "follow") await framing(page, view);
-              else {
-                await pickSlot(page, "camera");
-                await pickKind(page, view);
-              }
+              else await pickCameraKind(page, view);
               await page.waitForTimeout(view === "inside" ? 1500 : 500);
               await sample();
             }

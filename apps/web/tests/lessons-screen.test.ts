@@ -79,14 +79,17 @@ test("the lessons sheet preserves readings through gates and activates the selec
   screen.enter();
   tick();
   const access = new MenuAccess({
-    screen: "lessons", screens: { lessons: screen }, accessInput() {}, menuChanged() {},
+    screen: "lessons", screens: { lessons: screen, online: { view: "" } }, brain: { status: "running" }, accessInput() {}, menuChanged() {},
   } as unknown as Game);
   assert.equal(d.lessonsFocus, "back");
   assert.equal(d.lessonsLocked, "29");
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:—/—,`));
   assert.equal(access.read().name, "Lessons");
-  assert.match(access.read().status, /Opens at 29 sightings\. 12\/29/);
-  assert.deepEqual(access.read().items.map(({ id }) => id), ["back"]);
+  assert.match(access.read().body ?? "", /Opens at 29 sightings\. 12\/29/);
+  const locked = access.read().items.map(({ id }) => id);
+  assert.ok(locked.includes("back"));
+  const lessonIds = LESSON_SMELLS.flatMap(({ smell }) => [`${smell}:sweet`, `${smell}:fright`]);
+  assert.ok(!locked.some((id) => lessonIds.includes(id)), `no lesson can be chosen while locked: ${locked}`);
 
   readings = [{ smell: first.smell, kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.004, fright: 0.31 }];
   unlocked = true;
@@ -98,7 +101,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.equal(button.enabled, false);
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:0.40%/31%,`));
   assert.match(access.read().body ?? "", /Sugar 0\.40%\. Fright 31%/);
-  assert.equal(access.read().items[0].disabled, true);
+  assert.equal(access.read().items.find(({ id }) => id === `${first.smell}:sweet`)?.disabled, true);
   button.select();
   assert.deepEqual(calls, []);
 

@@ -114,8 +114,8 @@ export class CameraDirector {
   }
 
   /** Gives Build a turnable three-quarter view. Leaving eases back to the player's orbit. */
-  enterBuild() {
-    this.#rig.enterBuild();
+  enterBuild(at?: Readonly<THREE.Vector3Like>) {
+    this.#rig.enterBuild(at);
   }
 
   leaveBuild() {
@@ -129,6 +129,10 @@ export class CameraDirector {
 
   turnBy(yaw: number, pitch: number) {
     this.#rig.turnBy(yaw, pitch);
+  }
+
+  get zoomFraction() {
+    return this.#rig.zoomFraction;
   }
 
   zoomBy(factor: number) {

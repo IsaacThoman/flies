@@ -22,6 +22,8 @@ export class Gauge extends Widget {
   #markedValue: number | null = null;
   #fillWidth = 0;
 
+  protected override describeContents() { return { kind: "meter" as const, min: 0, max: 100, value: Math.round(this.value * 100) }; }
+
   constructor(surface: Surface, id: string, { icon, color, value, focusable = false }: GaugeOptions, parent: Quad | null = null) {
     super(surface, id, parent, focusable);
     this.#amount = new Spring(unit(value), MOTION.settle.response, MOTION.settle.damping);

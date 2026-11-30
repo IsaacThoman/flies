@@ -12,18 +12,22 @@ import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 
 /** `label`: its name, in a pill under it while it has focus or a pointer. */
-export type BubbleOptions = { icon: IconId; tint?: Rgb; jelly?: boolean; label?: string };
+export type BubbleOptions = { icon: IconId; tint?: Rgb; jelly?: boolean; label?: string; labelAbove?: boolean };
 
 export class IconBubble extends Widget {
   readonly glass = new Glass();
   readonly sprite: Sprite;
   readonly #target = new Target();
   #label: LabelPill | null = null;
+  readonly #labelAbove: boolean;
   #icon: IconId;
+
+  protected override describeContents() { return { name: this.label }; }
 
   constructor(surface: Surface, id: string, options: BubbleOptions, parent: Quad | null = null) {
     super(surface, id, parent);
     this.#icon = options.icon;
+    this.#labelAbove = options.labelAbove ?? false;
     this.glass.jelly = options.jelly ?? false;
     if (options.tint) this.glass.tint(...options.tint);
     this.layer.add(this.glass, this.root);
@@ -69,6 +73,6 @@ export class IconBubble extends Widget {
 
   #placeLabel() {
     const r = this.root;
-    if (this.#label && r.w > 0) this.#label.placeAt(r.w / 2, r.h + SPACE.sm);
+    if (this.#label && r.w > 0) this.#label.placeAt(r.w / 2, this.#labelAbove ? -SIZE.labelPill - SPACE.sm : r.h + SPACE.sm);
   }
 }

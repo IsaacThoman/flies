@@ -2,7 +2,7 @@ import type { TextEntry } from "@fly/contracts";
 import { COLOURS } from "@fly/net";
 import {
   Button, CHAPTER_COLOR, COLOR, CounterChip, Dialog, DIM, Gauge, Glass, Group, MOTION, Panel,
-  RADIUS, Scrim, SIZE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, setType, write,
+  RADIUS, Scrim, SHORT_FADE, SIZE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, setType, uiPreferences, write,
 } from "@fly/ui";
 import type { AtlasImage, Card, IconId, Kit, KitButton, KitPoint, Paint, Quad, Sprite, TabItem } from "@fly/ui";
 import { sameFrame } from "../display.ts";
@@ -143,6 +143,21 @@ function walked(mm: number) {
   return mm >= 1000 ? WORDS.metres((mm / 1000).toFixed(1)) : WORDS.centimetres((mm / 10).toFixed(mm > 0 && mm < 100 ? 1 : 0));
 }
 
+function scentName(key: string) {
+  return WORDS.smells[key as keyof typeof WORDS.smells] ?? key;
+}
+
+function readGauge(gauge: Gauge, value: number | null | undefined) {
+  gauge.value = value ?? 0;
+  // A blank reading has its own state apart from a measured zero.
+  const semantics = gauge.semantic!;
+  const kind = value == null ? "text" : "meter";
+  if (semantics.kind === kind) return;
+  semantics.kind = kind;
+  if (value == null) semantics.value = "Unavailable";
+  else delete semantics.value;
+}
+
 function sameScents(a: FlyBookSnapshot["met"], b: FlyBookSnapshot["met"]) {
   return a === b || (a.length === b.length && a.every((key, i) => key === b[i]));
 }
@@ -167,6 +182,8 @@ class RosterTile extends Widget {
   readonly #hit = new Target();
   #name = "";
   #colour = COLOURS[0] as string;
+  #fly?: FlyBookFly;
+  #chosen = false;
 
   constructor(surface: Surface, id: string, parent: Quad, art: Portraits) {
     super(surface, id, parent);
@@ -193,6 +210,8 @@ class RosterTile extends Widget {
   }
 
   show(fly: FlyBookFly | undefined, selected: boolean) {
+    this.#fly = fly;
+    this.#chosen = selected;
     this.root.visible = fly !== undefined;
     if (!fly) return;
     if (this.#name !== fly.name || this.#colour !== fly.colour) {
@@ -205,6 +224,14 @@ class RosterTile extends Widget {
     this.#following.visible = fly.followed;
     this.#selected.visible = selected;
     this.#glass.shadow = selected ? 1.22 : 0.52;
+  }
+
+  protected override describeContents() {
+    return {
+      name: this.#name,
+      selected: this.#chosen,
+      value: this.#fly?.followed ? WORDS.following : this.#fly?.ready === false ? WORDS.adding : undefined,
+    };
   }
 
   protected layout(w: number, h: number) {
@@ -261,6 +288,7 @@ export class FlyBook {
   readonly #nameScrim = new Scrim(...DIM.color, DIM.opacity);
   readonly #entryGlass = new Glass();
   #frame: Frame | null = null;
+  #typeScale = 1;
   #snapshot: FlyBookSnapshot | null = null;
   #slot = 0;
   #closing = 0;
@@ -312,6 +340,7 @@ export class FlyBook {
       }
     });
     this.#back = new Button(surface, "fly-book-back", { icon: "back" }, this.#pane);
+    this.#back.semantic = { name: "Back" };
     this.#back.onActivate = () => this.#actions.close();
     this.#tabs = new Tabs(surface, "fly-book-tab", { tabs: TABS, selected: 0, followFocus: true, labelsAbove: true, hideSelectedLabel: true }, this.#pane);
     this.#tabs.onChange = () => this.#showPage(true);
@@ -329,7 +358,11 @@ export class FlyBook {
       write(g, WORDS[key], 6, h / 2, { size: TYPE.label, width: w - 12 });
       if (key === "pressure" && this.#unavailableSleep) write(g, WORDS.unavailable, w - 6, h / 2, { size: TYPE.label, ink: "soft", align: "right" });
     }));
-    this.#gauges = NEED.map(([key, icon, color]) => new Gauge(surface, `fly-book-${key}`, { icon, color, value: 0 }, needs));
+    this.#gauges = NEED.map(([key, icon, color]) => {
+      const gauge = new Gauge(surface, `fly-book-${key}`, { icon, color, value: 0 }, needs);
+      gauge.semantic = { name: WORDS[key], group: WORDS.needs };
+      return gauge;
+    });
     this.#awake = new CounterChip(surface, "fly-book-awake", { icon: "need-awake", text: "" }, needs);
     this.#asleep = new CounterChip(surface, "fly-book-asleep", { icon: "act-sleeping", text: "" }, needs);
     this.#counts = COUNTS.map(([key], i) => {
@@ -363,6 +396,9 @@ export class FlyBook {
       });
       const sugar = new Gauge(surface, `fly-book-sugar-${key}`, { color: COLOR.hunger, value: 0 }, root);
       const fright = new Gauge(surface, `fly-book-fright-${key}`, { color: COLOR.sleep, value: 0 }, root);
+      const name = WORDS.smells[key];
+      sugar.semantic = { name: `${name}, ${WORDS.sweet}`, group: name };
+      fright.semantic = { name: `${name}, ${WORDS.fright}`, group: name };
       const unknown = (g: CanvasRenderingContext2D, w: number, h: number) => {
         write(g, WORDS.unavailable, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center" });
       };
@@ -426,6 +462,33 @@ export class FlyBook {
   get hitOwner() { return this.#dialog.isOpen ? "fly-book-dialog" : this.#surface.owner; }
   get modal() { return this.#entrySlot !== null ? "name" : this.#dialog.isOpen ? "confirm" : ""; }
 
+  get accessSurface() {
+    if (this.#entrySlot !== null) return null;
+    return this.#dialog.isOpen ? this.#dialog.accessSurface : this.#surface;
+  }
+
+  get accessBody() {
+    if (this.#entrySlot !== null) return "";
+    if (this.#dialog.isOpen) return this.#dialog.accessBody;
+    const fly = this.#profile;
+    switch (this.page) {
+      case "profile": return fly ? [
+        fly.name,
+        ...this.#profileFacts(fly).map(([label, value]) => `${label} ${value}`),
+      ].join(". ") : "";
+      case "needs": return fly?.name;
+      case "today": return [fly?.name, ...COUNTS.map(([key], i) =>
+        `${WORDS[key]} ${this.#countValues[i] === WORDS.unavailable ? "unavailable" : this.#countValues[i]}`),
+      ].filter(Boolean).join(". ");
+      case "memories": return [
+        fly?.name,
+        this.#memoryEmpty.visible ? WORDS.memoryEmpty : WORDS.memoryExplanation,
+        ...this.#wires.map(({ from, to }) => `${scentName(from)} and ${scentName(to)} linked`),
+      ].filter(Boolean).join(". ");
+      case "companions": return this.#adding ? WORDS.adding : undefined;
+    }
+  }
+
   open(slot: number) {
     this.#slot = slot;
     this.#closing = 0;
@@ -448,8 +511,8 @@ export class FlyBook {
     this.#namePad.visible = false;
     this.#dialog.close();
     this.#surface.showFocus(false);
-    this.#closing = MOTION.rise;
-    this.#pane.motion().dy.to(20);
+    this.#closing = uiPreferences.reduceMotion ? SHORT_FADE : MOTION.rise;
+    this.#pane.motion().dy.to(uiPreferences.reduceMotion ? 0 : 20);
     this.#pane.motion().opacity.to(0);
     this.#scrim.motion().opacity.to(0);
   }
@@ -497,8 +560,9 @@ export class FlyBook {
       return;
     }
     this.#snapshot = snapshot;
-    if (!this.#frame || !sameFrame(this.#frame, frame)) {
+    if (!this.#frame || this.#typeScale !== uiPreferences.textScale || !sameFrame(this.#frame, frame)) {
       this.#frame = frame;
+      this.#typeScale = uiPreferences.textScale;
       this.#layout(frame);
     }
     const fly = snapshot.flies.find((f) => f.slot === this.#slot) ?? snapshot.flies.find((f) => f.followed);
@@ -601,14 +665,7 @@ export class FlyBook {
     const row = h / rows;
     const fly = this.#profile;
     if (!fly) return;
-    const colour = WORDS.colourNames[COLOURS.indexOf(fly.colour as (typeof COLOURS)[number])] ?? "";
-    const values = [
-      [WORDS.born, this.#born],
-      [WORDS.age, this.#age],
-      [WORDS.lean, fly.mirrored ? WORDS.right : WORDS.left],
-      [WORDS.home, this.#home],
-      [WORDS.enamel, colour],
-    ];
+    const values = this.#profileFacts(fly);
     for (let i = 0; i < rows; i++) {
       const y = row * (i + 0.5);
       write(g, values[i][0], 1, y, { size: TYPE.caption, ink: "soft" });
@@ -620,6 +677,17 @@ export class FlyBook {
         g.fillRect(0, Math.round(row * (i + 1)), w, 1);
       }
     }
+  }
+
+  #profileFacts(fly: FlyBookFly) {
+    const colour = WORDS.colourNames[COLOURS.indexOf(fly.colour as (typeof COLOURS)[number])] ?? "";
+    return [
+      [WORDS.born, this.#born],
+      [WORDS.age, this.#age],
+      [WORDS.lean, fly.mirrored ? WORDS.right : WORDS.left],
+      [WORDS.home, this.#home],
+      [WORDS.enamel, colour],
+    ];
   }
 
   #updateProfile(fly: FlyBookFly | undefined, home: string) {
@@ -652,7 +720,7 @@ export class FlyBook {
   #profileColour = "";
 
   #updateNeeds(needs: FlyBookSnapshot["needs"]) {
-    for (let i = 0; i < NEED.length; i++) this.#gauges[i].value = needs?.[NEED[i][0]] ?? 0;
+    for (let i = 0; i < NEED.length; i++) readGauge(this.#gauges[i], needs?.[NEED[i][0]]);
     const asleep = needs?.asleep ?? null;
     this.#awake.root.visible = asleep === false;
     this.#asleep.root.visible = asleep === true;
@@ -714,8 +782,8 @@ export class FlyBook {
       if (!memory.root.visible) continue;
       const key = SCENTS[i][0];
       const reading = snapshot.readings?.find((r) => r.smell === key);
-      memory.sugar.value = reading?.sweet ?? 0;
-      memory.fright.value = reading?.fright ?? 0;
+      readGauge(memory.sugar, reading?.sweet);
+      readGauge(memory.fright, reading?.fright);
       memory.sugarUnknown.visible = reading?.sweet == null;
       memory.frightUnknown.visible = reading?.fright == null;
     }

@@ -2,7 +2,7 @@
 // it uses an indeterminate bead. The player may explore the world during both.
 
 import type { BrainDriver } from "@fly/contracts";
-import { INK, INK_SOFT, font, glassPanel, pill, roundedRect, text, wrap } from "@fly/ui";
+import { INK, INK_SOFT, font, glassPanel, pill, roundedRect, text, uiPreferences, wrap } from "@fly/ui";
 import type { HitMap } from "@fly/ui";
 import { unmirrored } from "../brain/mirror.ts";
 import type { BrainFailure, BrainSource } from "../brain/worker-driver.ts";
@@ -63,7 +63,7 @@ export function drawLoading(g: CanvasRenderingContext2D, t: number, brain: Brain
     }
   } else {
     // A moving bead means work, without promising how much is left.
-    const at = (0.5 + 0.5 * Math.sin(t * 2)) * (bw - 18);
+    const at = (0.5 + (uiPreferences.reduceMotion ? 0 : 0.5 * Math.sin(t * 2))) * (bw - 18);
     roundedRect(g, bx + at, by, 18, 8, 4);
     g.fillStyle = "#9ee8ff";
     g.fill();

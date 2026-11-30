@@ -6,9 +6,9 @@ import type { Rgb } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 import { LabelPill } from "./pill.ts";
-import { write } from "../type.ts";
+import { measure, write } from "../type.ts";
 
-export type TabItem = { id: string; icon: IconId; label: string; shortLabel?: string; color?: Rgb | `#${string}` };
+export type TabItem = { id: string; icon: IconId; label: string; shortLabel?: string; compactLabel?: string; color?: Rgb | `#${string}` };
 export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelsAbove?: boolean; hideSelectedLabel?: boolean; quiet?: boolean };
 
 function colorOf(color: TabItem["color"]): Rgb {
@@ -33,6 +33,8 @@ class Tab extends Widget {
   #chosen = false;
   onFocusStyle: (() => void) | null = null;
 
+  protected override describeContents() { return { name: this.#label.text, kind: "tab" as const, selected: this.#chosen }; }
+
   constructor(surface: Surface, id: string, group: string, item: TabItem, index: number, parent: Quad, options: TabsOptions) {
     super(surface, id, parent);
     this.group = group;
@@ -54,7 +56,7 @@ class Tab extends Widget {
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
     const short = item.shortLabel;
     this.#shortLabel = short ? this.card("short", 1, 1, (g, w, h) =>
-      write(g, short, w / 2, h / 2, { size: TYPE.min, width: w, align: "center" })) : null;
+      write(g, item.compactLabel && measure(g, short, TYPE.min) > w ? item.compactLabel : short, w / 2, h / 2, { size: TYPE.min, width: w, align: "center" })) : null;
     if (this.#shortLabel) {
       this.#shortLabel.hittable = false;
       this.#shortLabel.visible = !this.#quiet;

@@ -1,6 +1,5 @@
 import { CounterChip, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, slideIn, write } from "@fly/ui";
 import type { Card, Kit, KitPoint, Sprite } from "@fly/ui";
-import type { AccessibleItem } from "../../accessibility/model.ts";
 import type { Frame } from "../../display.ts";
 import { LESSON_KINDS, LESSON_SMELLS, LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
 import type { LessonKind } from "../../lessons/catalog.ts";
@@ -177,37 +176,13 @@ export class LessonsScreen extends KitScreen {
     data.lessonsReadings = this.#percentList;
   }
 
-  get accessStatus() {
-    if (this.#state.locked) return `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}`;
-    if (this.#state.ready === "brain") return WORDS.waking;
-    return this.#state.ready === "table" ? WORDS.atHome : "";
-  }
-
+  /** What assistive technology reads: why the lessons can't start yet, if they can't, then each smell's reading. */
   get accessBody() {
-    return LESSON_SMELLS.map(({ smell }) => {
+    const status = this.#state.locked ? `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.` : this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
+    return [status, ...LESSON_SMELLS.map(({ smell }) => {
       const reading = this.#readings?.find((item) => item.smell === smell);
       return `${this.#smellName(smell)}. ${MEMORY.sweet} ${smellPercent(reading?.sweet ?? null)}. ${MEMORY.fright} ${smellPercent(reading?.fright ?? null)}.`;
-    }).concat(MEMORY.memoryExplanation).join(" ");
-  }
-
-  accessItems(): AccessibleItem[] {
-    if (this.#state.locked) return [];
-    return this.#rows.flatMap(({ buttons }, i) => buttons.map((button, j) => ({
-      id: button.id,
-      name: `${this.#smellName(LESSON_SMELLS[i].smell)}. ${LESSON_KINDS[j] === "sweet" ? MEMORY.sweet : MEMORY.fright}`,
-      kind: "action",
-      disabled: !button.enabled,
-    })));
-  }
-
-  access(id: string) {
-    const widget = this.surface.widgets.get(id);
-    if (widget?.focusable) widget.select();
-  }
-
-  focusItem(id: string) {
-    this.surface.showFocus(true);
-    this.surface.focusOn(id);
+    }), MEMORY.memoryExplanation].filter(Boolean).join(" ");
   }
 
   #smellName(smell: string) {

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>flies</title>
     <meta name="description" content="A fruit fly that lives on your screen. A simplified simulation of its nervous system, 166,700 neurons wired from the FlyEM male CNS connectome (Janelia Research Campus, CC-BY 4.0), chooses through its senses; the game supplies physics, hunger, thirst and sleep drives, and a flight reflex." />
     <meta name="theme-color" content="#04122b" />
@@ -20,7 +20,7 @@
     <meta property="og:image:alt" content="A fruit fly standing on a picnic table under the word flies" />
     <meta name="twitter:card" content="summary_large_image" />
     <style>
-      /* The game draws everything itself and fills the screen, under the notch too: the page must never scroll, zoom, select or offer its own menus. */
+      /* The game draws everything itself and fills the screen, under the notch too: the page stays fixed while the canvas handles world gestures. */
       html, body { margin: 0; height: 100%; background: #04122b; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
       canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; outline: none; touch-action: none; }
     </style>

@@ -6,6 +6,7 @@ import { Card, Glass, Group, Scrim, Sprite } from "../src/cards/quad.ts";
 import { BookSpread } from "../src/kit/parts/book.ts";
 import type { BookEntry } from "../src/kit/parts/book.ts";
 import { Carousel } from "../src/kit/parts/carousel.ts";
+import { Dialog } from "../src/kit/parts/dialog.ts";
 import { Grid } from "../src/kit/parts/grid.ts";
 import { ListRow, Slider, Stepper, Toggle } from "../src/kit/parts/row.ts";
 import { Tabs } from "../src/kit/parts/tabs.ts";
@@ -467,4 +468,62 @@ test("book lays out two ruled pages or one portrait page and updates entry conte
   assert.equal(book.grid.cells.length, 2);
   assert.equal(surface.widgets.has("book:entry:6"), false);
   assert.equal(surface.focus.current, first);
+});
+
+test("semantics read the same tab, stepper, slider and switch state their actions change", () => {
+  const { surface } = screen();
+  const tabs = new Tabs(surface, "chapter", { tabs: chapters, selected: 0 });
+  const pages = new Group();
+  surface.kit.layer.add(pages, surface.content);
+  const stepper = new Stepper(surface, "pace", { label: "Pace", choices: ["Slow", "Fast", "Lively"], index: 0 }, pages);
+  const slider = new Slider(surface, "size", { label: "Size", min: 0, max: 100, step: 5, value: 45 }, pages);
+  const toggle = new Toggle(surface, "detail", { label: "Details", value: false }, pages);
+  const find = (id: string) => surface.describe().find((item) => item.id === id);
+
+  const meal = find("chapter:meals");
+  assert.equal(meal?.kind, "tab");
+  assert.equal(meal?.selected, true);
+  assert.equal(meal?.position, 1);
+  assert.equal(meal?.size, 3);
+  assert.equal(surface.access({ id: "chapter:air", action: "activate" }), true);
+  assert.equal(surface.focus.current, tabs.widgets[2]);
+  assert.equal(tabs.selected, 2);
+  assert.equal(find("chapter:air")?.selected, true);
+  assert.equal(find("chapter:meals")?.selected, false);
+
+  const values: number[] = [];
+  stepper.onChange = (value) => values.push(value);
+  surface.access({ id: stepper.id, action: "value", value: 2 });
+  assert.deepEqual(values, [2]);
+  assert.deepEqual(find(stepper.id)?.options, ["Slow", "Fast", "Lively"]);
+  assert.equal(find(stepper.id)?.value, 2);
+  surface.access({ id: slider.id, action: "value", value: 73 });
+  assert.equal(find(slider.id)?.value, 75);
+  surface.access({ id: toggle.id, action: "activate" });
+  assert.equal(find(toggle.id)?.checked, true);
+  toggle.enabled = false;
+  assert.equal(find(toggle.id)?.disabled, true);
+  assert.equal(surface.access({ id: toggle.id, action: "activate" }), false);
+  assert.equal(toggle.value, true);
+
+  pages.visible = false;
+  assert.equal(find(stepper.id), undefined);
+  assert.equal(surface.access({ id: slider.id, action: "value", value: 50 }), false);
+});
+
+test("dialog semantics describe a modal and reject its action once closing begins", () => {
+  const { surface } = screen();
+  const dialog = new Dialog(surface.kit, surface.owner);
+  dialog.open({ text: "Remove this print?", actionLabel: "Remove", cancel: "Cancel" });
+  const access = dialog.accessSurface;
+  assert.equal(access.semanticModal, true);
+  assert.equal(dialog.accessBody, "Remove this print?");
+  assert.equal(access.describe().find((item) => item.id === "dialog-action")?.name, "Remove");
+  let removed = false;
+  dialog.action.onActivate = () => { removed = true; };
+  access.access({ id: "dialog-cancel", action: "activate" });
+  assert.equal(dialog.isOpen, true);
+  assert.equal(access.describe().find((item) => item.id === "dialog-action")?.disabled, true);
+  assert.equal(access.access({ id: "dialog-action", action: "activate" }), false);
+  assert.equal(removed, false);
 });

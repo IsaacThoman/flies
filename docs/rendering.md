@@ -22,15 +22,15 @@ played back in a third:
 - **The panel** (Settings → Display → Nervous system: off, in the
   screensaver, the default, or always): the same model from above, head up,
   the fly's left on the left, standing at rest so that it holds still,
-  cropped to the brain and the cord, with no heading. It shares
+  cropped to the brain and the cord and marked with the Inside icon. It shares
   its corner with what it sees, under it (over it at the bottom; beside it,
   smaller, where the screen is too short, as a phone on its side), at the
   corner itself when that isn't shown, and moves round the corners with it;
   while playing it keeps to the top right. It never shows over a menu or
   Camera → Fly's eyes.
 - **Why?** (Camera → Why?, while playing; [playing.md](playing.md#why)): the
-  panel's drawing a quarter bigger, in a card in the middle of the screen
-  (where what it sees would be), glowing from the last seconds kept
+  panel's drawing in a glass card, centered or docked to the side when
+  the screen is wide enough, glowing from the last seconds kept
   (`apps/web/src/why/recorder.ts`) instead of the live brain, slowed to a
   quarter. Its glow is the same envelope run over the recorded rates from the
   start of what was kept (`glowSeries` in `apps/web/src/why/replay.ts`), so a

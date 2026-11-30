@@ -388,6 +388,9 @@ test("Build eases to a turnable three-quarter view and back to the player's exac
   settle(director, body, 7);
   assert.ok(Math.abs(wrap(director.yaw - before.yaw) - 1.5) < 1e-9);
   const inBuild = director.camera.position.clone();
+  const elsewhere = fakeBody(world, 20, 150, 1.2);
+  settle(director, elsewhere, 7);
+  assert.ok(director.camera.position.distanceTo(inBuild) < 1e-5, "the fly can leave the work area without pulling the camera along");
   director.leaveBuild();
   director.leaveBuild();
   assert.deepEqual(director.camera.position, inBuild, "leaving leaves the current frame alone");

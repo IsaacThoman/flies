@@ -49,6 +49,29 @@ export async function pickKind(page: Page, kind: string) {
   return waitFor(page, `variant=${kind}`);
 }
 
+/** Camera opens its viewfinder on first use. Its remaining kinds are in Play. */
+export async function pickCameraKind(page: Page, kind: "eyes" | "inside" | "why") {
+  let state = await pickSlot(page, "camera");
+  if (state.screen === "photo") {
+    await page.keyboard.press("Escape");
+    state = await waitFor(page, "screen=play");
+  }
+  const lenses = ["eyes", "inside", "why"];
+  let from = lenses.indexOf(state.view);
+  const to = lenses.indexOf(kind);
+  if (from < 0) {
+    from = kind === "why" ? 2 : 0;
+    await page.keyboard.press(from === 2 ? "ArrowLeft" : "ArrowRight");
+    await waitFor(page, `view=${lenses[from]}`);
+  }
+  while (from !== to) {
+    const dir = from < to ? 1 : -1;
+    await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
+    from += dir;
+    await waitFor(page, `view=${lenses[from]}`);
+  }
+}
+
 export async function pickWeather(page: Page, wanted: string) {
   const weather = TOOLS.find(({ id }) => id === "sky")!.second!.map(({ id }) => id);
   if (!weather.includes(wanted)) throw new Error(`No Sky weather ${wanted}`);

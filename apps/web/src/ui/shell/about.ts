@@ -82,14 +82,24 @@ export class AboutScreen extends KitScreen {
     this.#acknowledgements = new Button(this.surface, "acknowledgements", { label: COPY.notices }, parent);
     this.#acknowledgements.onActivate = () => this.#showNotice(0);
     this.#previous = new Button(this.surface, "previous-notice", { icon: "chevron-left" }, parent);
+    this.#previous.semantic = { name: "Previous acknowledgement" };
     this.#previous.onActivate = () => this.#turn(-1);
     this.#next = new Button(this.surface, "next-notice", { icon: "chevron-right" }, parent);
+    this.#next.semantic = { name: "Next acknowledgement" };
     this.#next.onActivate = () => this.#turn(1);
     this.#counter = layer.card("about:counter", 1, 1, (g, w, h) => {
       write(g, COPY.noticeCount(this.#notice + 1, NOTICES.length), w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w });
     }, parent);
     this.#title.hittable = this.#page.hittable = this.#counter.hittable = false;
     this.#showNotice(-1);
+  }
+
+  get accessName() { return this.#notice < 0 ? COPY.title : COPY.notices; }
+
+  get accessBody() {
+    return this.#blocks().map(({ heading, body }) =>
+      heading ? `${heading.replace(/^\uF8FF /, "Apple ")}. ${body}` : body,
+    ).join("\n\n");
   }
 
   override enter() {
@@ -185,12 +195,10 @@ export class AboutScreen extends KitScreen {
 
   #wrapPage() {
     if (this.#page.w <= 1) return;
-    const attribution = this.#notice < 0 ? this.shell.weatherAttribution() : null;
-    const blocks = this.#notice >= 0 ? [NOTICES[this.#notice]] : attribution ? [...ABOUT, weatherBlock(attribution)] : ABOUT;
     const g = this.kit.g;
     const w = this.#page.w;
     const lines: Line[] = [];
-    for (const block of blocks) {
+    for (const block of this.#blocks()) {
       if (block.heading) {
         for (const text of noticeWrap(g, block.heading, w, TYPE.label, 700)) lines.push({ text, heading: true });
       }
@@ -201,6 +209,11 @@ export class AboutScreen extends KitScreen {
     this.#lines = lines;
     this.#scroll(this.#offset);
     this.#page.invalidate();
+  }
+
+  #blocks(): readonly Block[] {
+    const attribution = this.#notice < 0 ? this.shell.weatherAttribution() : null;
+    return this.#notice >= 0 ? [NOTICES[this.#notice]] : attribution ? [...ABOUT, weatherBlock(attribution)] : ABOUT;
   }
 
   #scroll(offset: number) {

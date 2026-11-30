@@ -1,7 +1,7 @@
 // The fly's journal with the real brain: its first visit and first meal of
 // sugar (dropped at its mouth; whether it eats is its brain's choice, so the
 // drops are bounded), each kept in the notebook and with a picture taken as
-// it happened, and a photo taken with the Photo tool. The journal shows their
+// it happened, and a photo taken in Photo mode. The journal shows their
 // pictures, and after a reload they are all still there.
 //
 //   node apps/web/e2e/journal.e2e.ts [--url http://localhost:5173/] [--shots dir]
@@ -14,7 +14,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { Page } from "playwright";
-import { canvasPoint, gameUp, openGame, readState, startServer, stopServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { gameUp, openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { clickKit, homeTile, pickSlot } from "./shell.ts";
 import { dropFood } from "./feeding.ts";
@@ -48,15 +48,16 @@ async function journalHas(page: Page, entry: RegExp, seconds: number) {
 /** The fly can add other firsts between these pictures. Look for the wanted one in the viewer. */
 async function openPicture(page: Page, key: string) {
   const entries = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.journal?.entries.length ?? 0);
-  for (;;) {
+  for (let step = 0; step < entries; step++) {
     const state = await readState(page);
-    if (state.journalOpen === key) break;
-    const next = Number(state.journalFocus) + 1;
-    assert.ok(next < entries, `no ${key} in the picture viewer`);
+    if (state.journalOpen === key) {
+      await waitFor(page, `journalOpen=${key},journalShown=1`);
+      return;
+    }
     await page.keyboard.press("ArrowRight");
-    await waitFor(page, `journalFocus=${next}`);
+    await waitFor(page, `albumPhoto~^(?!${state.albumPhoto}$).+`);
   }
-  await waitFor(page, `journalOpen=${key},journalShown=1`);
+  assert.fail(`no ${key} in the picture viewer`);
 }
 
 const savedPictures = (page: Page) => page.evaluate(() =>
@@ -96,8 +97,8 @@ try {
       if (this.sweetBite?.name.toLowerCase() !== "sugar" || !photos.state.startsWith("idle") || !photos.snap()) return;
       this.step = stepLife;
       const { x, y, z } = this.body.position;
-      const yaw = this.body.yaw + 0.55;
-      director.pinned = { eye: { x: x + 9 * Math.sin(yaw), y: y + 4, z: z + 9 * Math.cos(yaw) }, target: { x, y: y + 0.8, z }, fov: 37 };
+      const yaw = this.body.yaw + 1.4;
+      director.pinned = { eye: { x: x + 9 * Math.sin(yaw), y: y + 4.8, z: z + 9 * Math.cos(yaw) }, target: { x, y: y + 0.8, z }, fov: 37 };
     };
   });
   const countBeforeMeal = Number((await readState(page)).notebookCount);
@@ -148,7 +149,7 @@ try {
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "notebookFocus=detail:album");
   await page.keyboard.press("Enter");
-  await waitFor(page, "screen=journal,journalOpen=meal:sugar,journalShown=1");
+  await waitFor(page, "screen=album,journalOpen=meal:sugar,journalShown=1");
   await page.keyboard.press("Escape");
   await waitFor(page, "journalOpen=");
   await page.keyboard.press("Escape");
@@ -164,13 +165,14 @@ try {
   assert.equal(scored.matches[0], "meal:sugar");
   assert.ok(scored.score.inFrame && scored.score.stars >= 2, JSON.stringify(scored.score));
   await clickKit(page, "notebook:album");
-  await waitFor(page, "screen=journal");
+  await waitFor(page, "screen=album");
   await waitFor(page, "journalShown>1");
   await page.keyboard.press("Enter");
-  await waitFor(page, "journalOpen~.,journalFocus=0");
+  await waitFor(page, "albumPhoto~.");
   await openPicture(page, "photo");
-  const attach = await canvasPoint(page, await targetOf(page, "attach"));
-  await page.mouse.click(attach.x, attach.y);
+  await clickKit(page, "album:attach");
+  await waitFor(page, "albumModal=attach");
+  await clickKit(page, "album:choice:0");
   await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]?.[4]);
   console.log(`  attached ${scored.matches[0]} with ${scored.score.stars} stars`);
   await page.keyboard.press("Escape");
@@ -183,26 +185,28 @@ try {
   await waitFor(page, "screen=play");
   await shot(page, "first-meal-play");
 
-  step("the Photo tool: Select takes the world as the camera shows it, without the HUD");
+  step("Photo mode: Select takes the world as the camera shows it, without the HUD");
   await pickSlot(page, "camera");
-  await waitFor(page, "tool=photo");
+  await waitFor(page, "screen=photo");
   await page.keyboard.press("ArrowUp");
   await waitForGameTime(page, 1);
   await page.keyboard.press("Enter");
   assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play");
 
   step("the Album from Home: newest first, the pictures drawn, one opened big");
-  await homeTile(page, "album", "journal");
-  await waitFor(page, "screen=journal,journalShown>2");
+  await homeTile(page, "album", "album");
+  await waitFor(page, "screen=album,journalShown>2");
   await shot(page, "journal");
   await page.keyboard.press("Enter");
-  await waitFor(page, "journalOpen~.,journalFocus=0");
+  await waitFor(page, "albumPhoto~.");
   await openPicture(page, "photo");
   await shot(page, "journal-photo");
   await openPicture(page, "meal:sugar");
   await shot(page, "journal-meal");
   await page.keyboard.press("Escape");
-  await waitFor(page, "screen=journal,journalOpen=");
+  await waitFor(page, "screen=album,journalOpen=");
 
   step("after a reload, everything is still there, pictures and all");
   // Each picture was one frame's copy: none taken again, none taken while a first waited for the fly to be in view.
@@ -217,8 +221,8 @@ try {
   const restoredMeal = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]);
   assert.deepEqual(restoredMeal, [...meal.grant.slice(0, 4), [scored.id, scored.score.stars]]);
   await waitFor(page, "screen=play", 240_000);
-  await homeTile(page, "album", "journal");
-  await waitFor(page, "screen=journal,journalShown>2");
+  await homeTile(page, "album", "album");
+  await waitFor(page, "screen=album,journalShown>2");
   // Nothing personal leaves the device: the journal is in this browser's IndexedDB, and no request carried a picture.
   assert.deepEqual(sent, []);
   const kept = await page.evaluate(() => new Promise<number>((resolve) => {
@@ -229,6 +233,35 @@ try {
     };
   }));
   assert.ok(kept >= 4, `${kept} kept in IndexedDB`);
+  step("filters and the remove dialog leave firsts intact and clear the photo's attachment");
+  await clickKit(page, "album:filter:photos");
+  await waitFor(page, "albumFilter=photos");
+  await clickKit(page, "album:cell:1");
+  await waitFor(page, `albumPhoto=${scored.id},journalShown=1`);
+  await clickKit(page, "album:link:0");
+  await waitFor(page, "screen=notebook,notebookDetail=meal:sugar,notebookDetailState=photographed");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "notebookDetail=");
+  await page.keyboard.press("Escape");
+  await waitFor(page, `screen=album,albumPhoto=${scored.id}`);
+  await clickKit(page, "album:remove");
+  await waitFor(page, "albumModal=remove");
+  await page.keyboard.press("Enter");
+  await waitFor(page, `albumModal=,albumPhoto=${scored.id}`);
+  await clickKit(page, "album:remove");
+  await waitFor(page, "albumModal=remove");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await waitFor(page, "albumModal=,journalOpen=");
+  const removed = await page.evaluate((id) => {
+    const { journal, notebook } = (globalThis as unknown as { __fly: Game }).__fly;
+    return !journal!.entries.some((entry) => entry.id === id) && !notebook.state.grants["meal:sugar"][4];
+  }, scored.id);
+  assert.ok(removed);
+  await clickKit(page, "album:filter:firsts");
+  await waitFor(page, "albumFilter=firsts");
+  await clickKit(page, "album:cell:0");
+  assert.notEqual((await waitFor(page, "journalOpen~.")).journalOpen, "photo");
   assert.deepEqual(errors, []);
   console.log("passed: the journal");
 } finally {

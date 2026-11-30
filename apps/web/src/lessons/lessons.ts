@@ -10,7 +10,7 @@ import { kcGlow } from "../nerves/lens.ts";
 import type { BrainLens } from "../nerves/lens.ts";
 import type { LensBars, LessonStrip } from "../ui/shell/lesson-strip.ts";
 import { LESSON_COLOR, LESSON_STRIP_H } from "../ui/shell/lesson-strip.ts";
-import type { Frame } from "../display.ts";
+import type { Frame, Pixels } from "../display.ts";
 import type { HudLayout } from "../ui/layout.ts";
 import type { LessonKind } from "./catalog.ts";
 import type { LessonMark } from "./mark.ts";
@@ -54,12 +54,12 @@ export class Lessons {
   }
 
   /** At the top in the middle, level with the badge where there's room beside it, else under it; the lens beside the fly. */
-  layout(frame: Frame, hud: HudLayout) {
+  layout(frame: Frame, hud: HudLayout, pixels: Pixels) {
     const half = this.#strip.widest / 2 || 160;
     const beside = hud.badge.x + hud.badge.w + 8 < hud.cx - half && hud.home.x - 8 > hud.cx + half;
     this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear, hud.width);
     // Under the strip and its hint, where the strip is under the badge.
-    this.#lens.layout(frame, { ...hud, topClear: beside ? hud.topClear : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm });
+    this.#lens.layout(frame, { ...hud, topClear: beside ? hud.topClear : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm }, pixels);
     this.#bars.place(this.#lens.layoutNow.bars);
   }
 

@@ -568,19 +568,19 @@ go as it comes up.
 The game types through a `TextEntry`, polled each frame, as it does a browser's hidden input:
 `NativeTextEntry` (`apps/web/src/ui/text-entry.ts`) asks the bridge when a field is begun, and
 when the keyboard answers the field takes the whole of what was typed at once (to its length),
-ending as Return (`done`) or Escape (`cancel`) would. So every field in Online works on the TV
-with no change to the screen: a new room's name and password, a locked room's password, and a
-room's code, which joins it.
+ending as Return (`done`) or Escape (`cancel`) would. Visit uses it for table
+names, passwords, and the code field above the invitation keypad.
 
 ### In a room, with the remote
 
-Home → Visit opens Online, which lists the rooms, makes one, and joins one by its code, typed into
-Code. In a room there is no share sheet or clipboard on tvOS, so no Share the link; beside the
-menu, as everywhere, is a card with the room's QR code for a phone to scan and its code (two
-groups of five, typed as one) for another TV (`apps/web/src/ui/room-card.ts`). The QR code
-(`packages/ui/src/qr.ts`, level M, versions 1 to 10) is drawn once per room into a small canvas, a
-module a pixel, and scaled up on whole pixels each time the menu is drawn: one `drawImage`, not a
-path of hundreds of squares.
+Open Visit from Home to browse the public directory, choose a postcard,
+make a table, or join one by its code. Enter the ten letters and digits
+with the keypad, or select the code field to bring up the tvOS keyboard.
+At a table, Visit shows its code in two groups of five and a QR code for
+a phone to scan. The invitation is drawn on a retained card
+(`apps/web/src/ui/screens/visit-art.ts`) using the QR encoder
+(`packages/ui/src/qr.ts`, level M, versions 1 to 10).
+tvOS shares the invitation through the code and QR.
 
 ### Eight flies on a TV
 
@@ -1031,6 +1031,24 @@ are not a claim that the app has never run on a TV:
   Back from it answers null, that a code typed there joins); `wss://` to the real room server
   through a TV's network; plain `ws://` to a room server on the local network by name (from a
   `--local-rooms` build); and the QR code scanned off a TV across a room by a phone's camera.
+
+## Accessibility
+
+The JavaScriptCore host's DOM is a shim. The game's OpenGL layer has no VoiceOver elements
+for the menus or the fly. The native keyboard and system sheets retain their own platform
+accessibility. The host forwards Reduce Motion and the preferred text size into the game.
+
+The shared kit projection can supply a native bridge. When VoiceOver turns on, the JavaScript
+thread should publish the active surface's ordered controls, focus, and design-space bounds on
+changes. On the main thread, cache `UIAccessibilityElement` instances by control ID, convert
+bounds through the display's stretch or letterbox transform, and expose the active elements
+from the game view. Preserve element identity as values change. Send activation, increment,
+decrement, and accessibility focus back to the JavaScript thread through the projection's
+commands. For scene text entry, activation should request the system keyboard. Post a screen or
+layout notification when the active surface changes, and pace announcements to notebook reward
+events. The native focus path needs a Siri Remote test with VoiceOver, including Back at the
+root, focus returning from system sheets, and avoiding duplicate activation by the remote
+handlers.
 
 ## Host components
 

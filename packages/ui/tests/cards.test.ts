@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { blankCanvas } from "../../../apps/web/tests/canvas.ts";
 import {
   Atlas, AtlasImage, Group, MAX_PAGES, Picture, QUAD_FLOATS, QuadKind, Scrim, ShelfPacker, Spring, Tween, UiLayer,
-  easeInOut, easeOut, easeOutBack, fadeTo, linear, popIn, popOut, press, sameTarget, slideIn, slideOut,
+  SHORT_FADE, easeInOut, easeOut, easeOutBack, fadeTo, linear, popIn, popOut, press, sameTarget, slideIn, slideOut, uiPreferences,
 } from "../src/index.ts";
 
 const DT = 1 / 60;
@@ -64,6 +64,31 @@ test("retargeting mid-flight preserves value and velocity until the spring steps
   assert.equal(spring.velocity, velocity);
   spring.step(0.001);
   assert.ok(spring.value > value, "it keeps moving before turning around");
+});
+
+test("reduced motion settles transforms in place and keeps a brief fade", () => {
+  const q = new Group();
+  uiPreferences.reduceMotion = true;
+  try {
+    popIn(q, 0.4);
+    slideIn(q, 0, 80);
+    q.step(SHORT_FADE / 2);
+    assert.equal(q.opacity, 0.5);
+    assert.equal(q.dy, 0);
+    assert.equal(q.scale, 1);
+    q.step(SHORT_FADE / 2);
+    assert.equal(q.opacity, 1);
+    slideOut(q, 0, -80);
+    popOut(q, 0.4);
+    q.step(SHORT_FADE / 2);
+    assert.equal(q.opacity, 0.5);
+    assert.equal(q.dy, 0);
+    assert.equal(q.scale, 1);
+    q.step(SHORT_FADE / 2);
+    assert.equal(q.opacity, 0);
+  } finally {
+    uiPreferences.reduceMotion = false;
+  }
 });
 
 test("the exact spring solution composes across frame boundaries", () => {

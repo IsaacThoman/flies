@@ -6,7 +6,7 @@
 // uploads nothing but its numbers.
 
 import * as THREE from "three";
-import { MAX_PAGES, QUAD_ATTRIBUTES, QUAD_FLOATS, UI_FRAGMENT, UI_VERTEX } from "@fly/ui";
+import { MAX_PAGES, QUAD_ATTRIBUTES, QUAD_FLOATS, UI_FRAGMENT, UI_VERTEX, uiPreferences } from "@fly/ui";
 import type { AtlasCanvas, AtlasPage, UiLayer } from "@fly/ui";
 
 /** The shimmer's clock wraps round, so the shader's floats keep their precision all evening. */
@@ -108,7 +108,7 @@ export class UiRenderer {
     this.mesh.visible = layer.count > 0;
     const u = this.#material.uniforms;
     (u.uView.value as THREE.Vector2).set(layer.width, layer.height);
-    u.uTime.value = time % CLOCK_WRAP;
+    u.uTime.value = uiPreferences.reduceMotion ? 0 : time % CLOCK_WRAP;
     const pages = layer.atlas.pages;
     for (let i = 0; i < MAX_PAGES; i++) {
       const page = pages[i] ?? null;

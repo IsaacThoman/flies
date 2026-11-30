@@ -15,22 +15,22 @@
 
 import * as THREE from "three";
 import type { EyeMap } from "@fly/brain";
-import { glassPanel, roundedRect, text } from "@fly/ui";
+import { TYPE, drawIcon, frostedPane, roundedRect, write } from "@fly/ui";
 import { TV_DESIGN_HEIGHT, TV_DESIGN_WIDTH, TV_FRAME, pixelsPerUnit } from "../display.ts";
-import type { Frame } from "../display.ts";
+import type { Frame, Pixels } from "../display.ts";
 import type { ShowWhen } from "../settings.ts";
-import { CORNERS, CornerPlacement } from "../ui/corners.ts";
+import { CORNERS, CornerPlacement, cornerBounds } from "../ui/corners.ts";
 import type { Corner, CornerDeck, CornerWanted } from "../ui/corners.ts";
-import { hudLayout, safeRect } from "../ui/layout.ts";
+import { hudLayout } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
 import { FACET_COLOR, PICTURE_LAYOUT } from "./eyes.ts";
 import type { Eyes } from "./eyes.ts";
 
 /** The panel, in design units (as the overlay), at its full size: about a fifth of the TV's width. */
 export const INSET_PANEL = { width: 176, height: 92, radius: 14, margin: 16 };
-/** Where the dots go in the panel, and the label over them (design units). */
+/** Where the dots go in the panel, in design units. */
 export const INSET_PICTURE = { x: 10, y: 27, width: 156, height: 56 };
-const LABEL = { x: 12, y: 19, size: 12, color: "#eaf6ff" };
+const PICTURE_ONLY = { size: TYPE.min, ink: "soft" } as const;
 /** A facet's dot, in frame pixels, and the widest it gets toward the poles. */
 const DOT = 3;
 const DOT_WIDEST = 8;
@@ -62,7 +62,7 @@ export const cornerScale = (a: { w: number }, width: number, size: number) => Ma
  * `size` is Settings' (OVERLAY_SIZES).
  */
 export function insetLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1): InsetLayout {
-  const a = safeRect(frame);
+  const a = cornerBounds(frame);
   const { margin } = INSET_PANEL;
   let scale = cornerScale(a, INSET_PANEL.width, size);
   // Larger, on a short screen it would reach down to what's in hand.
@@ -228,9 +228,8 @@ export class EyesInset {
     if (!g) throw new Error("No 2D canvas for the eyes' inset");
     this.#g = g;
     this.#texture = new THREE.CanvasTexture(this.#canvas);
-    // Texel for pixel: the panel is placed on whole pixels.
-    this.#texture.minFilter = THREE.NearestFilter;
-    this.#texture.magFilter = THREE.NearestFilter;
+    this.#texture.minFilter = THREE.LinearFilter;
+    this.#texture.magFilter = THREE.LinearFilter;
     this.#texture.generateMipmaps = false;
     this.#material = new THREE.ShaderMaterial({
       vertexShader: INSET_VS,
@@ -255,13 +254,15 @@ export class EyesInset {
   }
 
   /** The screen changed shape, or the pictures' size: its size and corners follow, its panel is drawn again and its dots laid out again. */
-  layout(frame: Frame, hud: HudLayout, size: number) {
+  layout(frame: Frame, hud: HudLayout, size: number, pixels: Pixels) {
     const layout = insetLayout(frame, hud, size);
     this.#layout = layout;
     const { width, height } = layout.panel;
-    if (this.#canvas.width !== width || this.#canvas.height !== height) {
-      this.#canvas.width = width;
-      this.#canvas.height = height;
+    const across = Math.max(1, Math.round(width * pixels.width / frame.width));
+    const down = Math.max(1, Math.round(height * pixels.height / frame.height));
+    if (this.#canvas.width !== across || this.#canvas.height !== down) {
+      this.#canvas.width = across;
+      this.#canvas.height = down;
       // A texture's storage is its first size: a new one for the new size.
       this.#texture.dispose();
     }
@@ -329,18 +330,20 @@ export class EyesInset {
   #drawPanel(sent: boolean) {
     const g = this.#g;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const { panel, ppu, scale: k } = this.#layout;
-    g.clearRect(0, 0, panel.width, panel.height);
-    // In the panel's own design units, at its size.
-    g.setTransform(ppu.x * k, 0, 0, ppu.y * k, 0, 0);
-    const { width, height, radius } = INSET_PANEL;
-    glassPanel(g, 1, 1, width - 2, height - 2, radius, { tint: "night", shadow: false });
+    const { width, height } = this.#canvas;
+    g.clearRect(0, 0, width, height);
+    g.setTransform(width / INSET_PANEL.width, 0, 0, height / INSET_PANEL.height, 0, 0);
+    frostedPane(g, 1, 1, INSET_PANEL.width - 2, INSET_PANEL.height - 2, INSET_PANEL.radius);
     const p = INSET_PICTURE;
-    // A dark well for the dots, as the stats set the brain's trace in one.
+    // The small facets need a quiet, even background.
     roundedRect(g, p.x - 2, p.y - 2, p.width + 4, p.height + 4, 6);
-    g.fillStyle = "rgba(0, 16, 50, 0.5)";
+    g.fillStyle = "#283f59";
     g.fill();
-    text(g, sent ? "Fly POV" : "A picture it doesn't see", LABEL.x, LABEL.y, { size: LABEL.size, color: LABEL.color });
+    g.save();
+    g.translate((sent ? INSET_PANEL.width - 25 : 64) / 2, 1);
+    drawIcon(g, "view-eyes", 25);
+    g.restore();
+    if (!sent) write(g, "Picture only", 58, 14, PICTURE_ONLY);
     this.#texture.needsUpdate = true;
     this.#sent = sent;
   }

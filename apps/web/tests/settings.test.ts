@@ -160,7 +160,7 @@ test("a saved wallpaper delay outside the menu's choices falls back to the defau
     const settings = loadSettings(settingsSaved({ wallpaperAfter }));
     assert.equal(settings.wallpaperAfter, DEFAULT_SETTINGS.wallpaperAfter);
     const screen = settingsScreen(fakeShell(settings));
-    const after = screen.accessItems().find(({ id }) => id === "wallpaperAfter");
+    const after = screen.surface.describe().find(({ id }) => id === "wallpaperAfter");
     assert.ok(after?.options && typeof after.value === "number");
     assert.equal(WALLPAPER_DELAYS[after.value].value, settings.wallpaperAfter);
     assert.equal(after.options[after.value], WALLPAPER_DELAYS[after.value].label);
@@ -299,21 +299,21 @@ test("Settings divides the saved choices across Screensaver, Display and Control
     const shell = fakeShell(undefined, weatherOutside);
     const screen = settingsScreen(shell);
     const ids: string[] = [];
-    for (const [index, group] of ["screensaver", "display", "controls", "about"].entries()) {
+    for (const group of ["screensaver", "display", "controls", "about"]) {
       assert.equal(screen.tab, group);
       assert.equal(screen.focusId, `page:${group}`);
-      const rows = screen.accessItems().slice(1);
+      const rows = screen.surface.describe().filter((item) => item.group === group);
       if (group === "about") {
         assert.deepEqual(rows.map(({ id }) => id), ["about"]);
-        screen.access("about");
+        screen.access({ id: "about", action: "activate" });
         break;
       }
       ids.push(...rows.map(({ id }) => id));
-      assert.ok(rows.every((row) => row.kind === "choice"));
+      assert.ok(rows.every((row) => row.kind === "choice" || row.kind === "switch"));
       press(screen, "down");
       assert.equal(screen.focusId, rows[0].id);
       press(screen, "up", "right");
-      assert.notEqual(screen.accessItems()[0].value, index);
+      assert.notEqual(screen.surface.describe().find((item) => item.kind === "tab" && item.selected)?.id, `page:${group}`);
     }
     assert.deepEqual(ids.sort(), Object.keys(DEFAULT_SETTINGS)
       .filter((key) => !["visit", "flies", "restingFlies", "followedFly", "place"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
@@ -325,13 +325,14 @@ test("Settings divides the saved choices across Screensaver, Display and Control
 test("every Settings choice round-trips through storage", () => {
   const shell = fakeShell(undefined, true);
   const screen = settingsScreen(shell);
-  for (let tab = 0; tab < 3; tab++) {
-    screen.access("page", tab);
-    for (const row of screen.accessItems().slice(1)) {
-      assert.ok(row.options?.length);
+  for (const tab of ["screensaver", "display", "controls"]) {
+    screen.access({ id: `page:${tab}`, action: "activate" });
+    for (const row of screen.surface.describe().filter((item) => item.group === tab)) {
+      const options = row.kind === "switch" ? 2 : row.options?.length;
+      assert.ok(options);
       const seen = new Set<unknown>();
-      for (let i = 0; i < row.options.length; i++) {
-        screen.access(row.id, i);
+      for (let i = 0; i < options; i++) {
+        screen.access(row.kind === "switch" ? { id: row.id, action: "activate" } : { id: row.id, action: "value", value: i });
         const key = row.id as keyof Settings;
         const value = shell.settings[key];
         const store = memory();
@@ -339,7 +340,7 @@ test("every Settings choice round-trips through storage", () => {
         assert.equal(loadSettings(store)[key], value, `${row.id}: ${i}`);
         seen.add(value);
       }
-      assert.equal(seen.size, row.options.length, row.id);
+      assert.equal(seen.size, options, row.id);
     }
   }
 });
@@ -350,29 +351,29 @@ test("Settings reloads outside changes, and remote steps apply Activity, pixels 
   shell.settings.pixels = "chunky";
   screen.enter();
   const row = (id: string) => {
-    const item = screen.accessItems().find((item) => item.id === id);
+    const item = screen.surface.describe().find((item) => item.id === id);
     assert.ok(item?.options && typeof item.value === "number");
     return item.options[item.value];
   };
-  assert.ok(screen.accessItems().every(({ id }) => id !== "place"));
+  assert.ok(screen.surface.describe().every(({ id }) => id !== "place"));
   assert.equal(row("pace"), "Lively");
-  screen.focusItem("pace");
+  screen.access({ id: "pace", action: "focus" });
   press(screen, "right");
   assert.equal(shell.settings.pace, "natural");
   assert.equal(row("pace"), "Natural");
-  screen.access("page", 1);
+  screen.access({ id: "page:display", action: "activate" });
   assert.equal(row("pixels"), "Chunky");
-  screen.focusItem("pixels");
+  screen.access({ id: "pixels", action: "focus" });
   press(screen, "right");
   assert.equal(shell.settings.pixels, "chunkier");
-  screen.access("page", 2);
-  screen.focusItem("rumble");
+  screen.access({ id: "page:controls", action: "activate" });
+  screen.access({ id: "rumble", action: "focus" });
   press(screen, "left");
   assert.equal(shell.settings.rumble, false);
-  assert.equal(row("rumble"), "Off");
+  assert.equal(screen.surface.describe().find((item) => item.id === "rumble")?.checked, false);
   press(screen, "right");
   assert.equal(shell.settings.rumble, true);
-  assert.equal(row("rumble"), "On");
+  assert.equal(screen.surface.describe().find((item) => item.id === "rumble")?.checked, true);
   assert.deepEqual(shell.asked, ["apply", "apply", "apply", "apply"]);
 });
 
@@ -381,7 +382,7 @@ test("the roster is managed outside Settings even on hosts with several brains",
     const shell = fakeShell();
     shell.maxFlies = maxFlies;
     const screen = settingsScreen(shell);
-    const row = screen.accessItems().find(({ id }) => id === "flies");
+    const row = screen.surface.describe().find(({ id }) => id === "flies");
     assert.equal(row, undefined);
   }
 });

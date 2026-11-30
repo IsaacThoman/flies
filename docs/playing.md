@@ -18,7 +18,7 @@ world. The fly keeps living behind them.
 | --- | --- |
 | Your fly | [Fly book](#your-flies) |
 | Notebook | [Notebook](#notebook) |
-| Album | [Journal](#journal) |
+| Album | [Album](#album) |
 | Places | [Postcards, travel and choosing a home](places.md) |
 | Lessons | [Lessons](#lessons) |
 | Visit | [Online](online.md#playing) where supported, or Coming soon |
@@ -169,8 +169,8 @@ clockwise from the top. Number keys **1–8** take these slots in order.
 | Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
-| Camera | Picture, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
-| Build | Blue and yellow dishes, blue, yellow and red tiles, crumb, twig, leaf, ramp, wall, Turn, Take away, Clear built | Set down pieces or work on what's already built. |
+| Camera | Photo mode, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
+| Build | | Arrange pieces and blueprints at home. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
 Each slot remembers its kind during play. Raspberry, jam, banana, scent
@@ -188,11 +188,11 @@ without changing what's in hand.
 
 | Remote | Pad | Keyboard | Does |
 | --- | --- | --- | --- |
-| Swipe | Left stick | | Move the hand. Turn the camera in Picture or Inside it. In Why?, move through the replay. |
+| Swipe | Left stick | | Move the hand. Turn the camera with Camera in hand. In Why?, move through the replay. |
 | Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. Fly's eyes, Inside it and Why? have no Select action. |
 | Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
-| Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. In Picture, Up zooms in. Play/Pause, Y, Start, Space and Tab still open the Ring. |
-| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. In Picture, zoom out. |
+| Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. |
+| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. |
 | Back | B | Escape | Open Home. |
 | | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
 | | | R or Home | Return to Follow's distance and height. |
@@ -218,30 +218,42 @@ actions. The iPhone and iPad app plays its own haptics. Settings → Controls
 
 ### Build
 
-Take Build from the Ring. The camera eases up for building and restores
-its earlier view when you take another slot. Use Left and Right or the
-In-hand carousel to pick a piece. Its ghost follows the hand on a grid and
-turns red where the piece would hit something, go off the edge, land on a
-slope or cover the fly or food. Use Select or tap the world to set it down.
-Food dropped into a dish lies in its well.
+Take Build from the Ring. The camera eases up over the work area, and
+Back returns to the earlier view. Use Left and Right to pick from the
+bottom palette. Pieces are grouped into dishes and tiles, nature, walls and
+ramps, and blueprints. The preview snaps to a grid. It turns red and shows a
+reason icon when the spot is blocked.
 
-The Build slot also holds Turn, Take away and Clear built. Use Turn to turn
-a piece an eighth of a turn, Take away to remove one under the hand, and
-Clear built to remove all the pieces there. Each place keeps up to 40 pieces
-between launches. You can build when the fly is home.
-The pieces are real to the fly. It stands on them, walks into them and sees
-them, and the camera keeps out of them. [What you build](world.md#what-you-build)
+On the remote, click to place a piece or pick one up. Up turns an eighth,
+Down toggles removal, and Play/Pause undoes. The pad uses A, B and Y for
+click, Back and undo, and the keyboard uses Enter, Escape and Space.
 
-### Picture and views
+With a pointer or a finger, drag out of the palette to place a piece or drag
+a built piece to move it. Use the curved arrow beside the preview to turn
+it. Drop a held piece on the bin to remove it. The two arrows beside the
+palette undo or redo an edit.
 
-The Camera slot opens on Picture the first time. Swipe or drag to frame a
-shot, use Up and Down to zoom, and press Select or tap the world to take it.
-The screen flashes after the picture is taken. The flash, hints and
-controls stay out of the picture, which goes to the [Journal](#journal).
+A blueprint goes down as one arrangement. Home keeps up to 40 pieces
+between launches. Away from home, the Build slot offers to go home.
+The fly can stand on the pieces, see them, and walk into them. Food dropped
+into a dish lies in its well. [What you build](world.md#what-you-build)
 
-Use Left or Right, or the carousel, to look through the fly's eyes, see its
-nervous system inside its glass body, or replay its last seconds in
-[Why?](#why).
+### Photo mode and views
+
+Take Camera from the Ring to enter Photo mode. Swipe or drag to frame a
+shot. Up and Down, the triggers, a pinch or the wheel zoom. The ring on the
+fly warms as it comes into frame, fills more of it, and faces the camera
+with a clear view. Press Select or tap the world to take the picture.
+
+The flash comes after the shutter. The picture goes to the [Album](#album)
+and appears in the viewfinder as a print with its stars. When it can improve
+a notebook entry, choose **Add to notebook**. **New** marks an entry that
+has no photo yet. Use Right to reach the offer and print, or tap either.
+Opening the print takes you to that picture in the Album.
+
+Back returns to Play with Camera in the carousel. Use Left or Right or tap
+a neighbour to look through the fly's eyes, see its nervous system inside
+its glass body, or replay its last seconds in [Why?](#why).
 
 A launch starts with Food and sugar. The last framing is kept. A chosen
 time of day or weather is kept for six hours, then it returns to Now so
@@ -257,8 +269,8 @@ fly's last six seconds all the time, 30 times a second: each region's firing
 rate as the nervous-system display gets it, the rate of each group of neurons
 a command is read from, the commands, every sense as its body sent it, and
 what the body did with them. Choosing Why? takes a copy of that and plays it
-back at a quarter of the speed, over and over, in a large glass card where
-what it sees would be: its nervous system from above, glowing as it did (the
+back at a quarter of the speed, over and over, in a large glass card centered on small screens and
+on TV, and docked to the side where there is room: its nervous system from above, glowing as it did (the
 same drawing and glow as the corner panel, [rendering.md](rendering.md#its-nervous-system)),
 the In and out bars (as Stats content → In and out has them) as they were, and under
 them a timeline with a line where the body acted.
@@ -290,7 +302,13 @@ It pauses nothing: the fly lives on behind the card, and its brain keeps
 running. Going through it is the camera's gesture: a swipe on the remote with
 Why? in hand, Q and E, a pad's right stick across, or a drag with a mouse
 or finger. A drag to the right goes later, and the screen's width covers
-the whole replay. It holds for a moment and plays on. Change kinds or slots,
+the whole replay. You can also tap or click the timeline to jump to a
+recorded moment. It holds for a moment and plays on. The accessibility mirror
+reads the highlighted activity and recorded signals. Its Replay timeline
+pauses at the selected sample, and Play replay resumes from there. Reduce
+Motion opens the replay paused.
+
+Change kinds or slots,
 or press Down to return to the camera. Coming back to Why? takes a fresh copy.
 The replay is never kept between launches. It is this device's own: nobody else at a table
 sees it, and it sends nothing.
@@ -440,7 +458,8 @@ words the sharpest, brightest things on screen, which is how an OLED screen
 is marked, so the overlays move periodically. Corner size (small,
 medium, the default, or large) and Corner opacity (solid, the default, soft or
 faint, which also dims them for the screen) set how much of the screensaver
-they take.
+they take. Reward prints use an open lane along the edge, clear of the
+corner pictures, the fly badge and the fly.
 
 ## Stats
 
@@ -476,7 +495,7 @@ of your flies does or encounters something, from taking a bite to landing
 on a high perch. Each entry records
 when it happened, which fly witnessed it and where. Each sighting comes from
 what actually happened in the fly's life or surroundings. A well-framed
-journal picture can become part of the entry. Browse chapters to find
+photo from the Album can become part of the entry. Browse chapters to find
 unseen, seen and photographed entries, and open a sighting to see its
 details or view its picture in the Album.
 Meal entries require a sweet bite attributable to one fly. Shared tables
@@ -486,18 +505,20 @@ Sightings earn stamps and unlock foods, building pieces and places. Each
 local day offers up to three unseen sightings suited to where and when you
 start watching. Rare sightings are optional for unlocks.
 
-## Journal
+## Album
 
-Open **Album** on Home or inside the Notebook to see the **Journal**
-(`apps/web/src/ui/screens/journal.ts`). It shows the fly's pictures,
-newest first, each with its date and, for a first, an icon and a word or two
-where an icon can't say it (the food, the place, what it walked onto). The
-arrows go along and down them, Select opens one big, and there Left and Right
-go through them; Down reaches its buttons. With a finger or a mouse, a tap
-opens one, a drag or the wheel scrolls, and the arrows either side go through
-them.
+Open **Album** on Home or inside the Notebook. It shows the fly’s prints, newest first. Filter them with **All**,
+**Your photos** or **Firsts**. Use the arrows to find a print and Select to
+open it. Left and Right browse the open prints. With a pointer or a finger,
+tap a print to open it and use the side arrows or swipe to browse. Swipe or
+use the wheel to turn the gallery pages.
 
-Two kinds of picture are in it. The player's own, taken with the Photo tool,
+A print shows its date, place and fly. The stars on your photos reflect
+framing, size, the direction the fly was facing, visibility and steadiness.
+Open a linked notebook entry from the print. **Attach** offers the sightings
+this photo could illustrate when it can improve their existing photo.
+
+Two kinds of picture are in it. The player's own, taken in Photo mode,
 and the fly's firsts, each kept once in its life and pictured as it happens:
 its first flight (a second of its wings beating in the air), its first meal of
 each food, its first groom (half a second of it), the first time it walks
@@ -517,21 +538,16 @@ into a JPEG a millisecond a frame (`apps/web/src/journal/capture.ts`). Your
 hand's ring is left out of the frame a picture is taken from, so it blinks
 out for that one frame.
 
-The journal is kept on this device and never sent anywhere: not to the room,
-not to the other players, who see nothing of it. In a browser and the iPhone
-and iPad app it is kept in IndexedDB, up to 240 pictures, the player's at
-the screen's own size (up to 960 pixels across); on the Apple TV, which has
-only `localStorage` (in `NSUserDefaults`, where tvOS gives an app little
-room), up to 16, small (`apps/web/src/journal/store.ts`). When there is no
-more room the player's photos go, oldest first; a first loses its picture
-only once there are no photos left to go, and never its place in the
-journal. A broken save is read for what can be read. Where the host can hand
-a picture on, a picture opened big has **Save** (a download) or, on a phone,
-**Share** (the system's share sheet, where Save Image is); the player's own
-photos also have **Remove**. On the Apple TV the journal is the only place
-they are kept. It is the followed fly's, kept by its record's id
-([From launch to launch](simulation.md#from-launch-to-launch)): a
-companion, or a new fly, has none.
+Other players at a shared table cannot see the Album. A browser or mobile
+album can keep up to 240 pictures, with player photos up to 960 pixels across.
+The Apple TV keeps up to 16 small pictures and shows the count in the Album.
+When space runs out, loose player photos go first, then pictures of firsts.
+A first keeps its row even if its image goes. Attached photos have the
+highest retention priority. A picture opened big offers **Save** on
+download-capable hosts or **Share** on phones that offer file sharing.
+**Remove** deletes a player photo and clears any notebook links to it after
+confirmation. Each album belongs to the followed fly
+([From launch to launch](simulation.md#from-launch-to-launch)).
 
 ## Settings
 

@@ -91,6 +91,12 @@ export const blueprints = {
   "blueprint-path": (g: Ctx) => blueprint(g, "path"),
   "blueprint-garden": (g: Ctx) => blueprint(g, "garden"),
   "blueprint-maze": (g: Ctx) => blueprint(g, "maze"),
+  "blueprint-feeding-station": (g: Ctx) => {
+    poly(g, SKY, [14, 17, 71, 17, 86, 32, 86, 84, 14, 84]);
+    poly(g, SUGAR, [71, 17, 71, 32, 86, 32]);
+    inset(g, 19, 29, 0.44, (ctx) => dish(ctx, AQUA));
+    inset(g, 39, 43, 0.44, (ctx) => dish(ctx, HONEY));
+  },
 } as const;
 
 function blocked(g: Ctx, draw: Painter) {
@@ -113,4 +119,5 @@ export const blockReasons = {
     inset(ctx, 41, 20, 0.62, cube);
     inset(ctx, 20, -7, 0.62, cube);
   }),
+  "blocked-overlap": (g: Ctx) => blocked(g, (ctx) => tile(ctx, SKY)),
 } as const;
