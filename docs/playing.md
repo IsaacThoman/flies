@@ -10,8 +10,12 @@ built, which can't be measured). The fly waits, doing nothing of its own,
 until its brain runs; the tools work meanwhile. If the brain can't wake, a
 panel says why with **Try again**. Take the fly to other places in solo play
 or join a shared room. After 20 minutes or more away, a small welcome-back
-card shows a clock, the time away and any current need icons when you enter
-Play. It appears once for that absence and slides away by itself.
+card tells what the away sums know when you enter Play: the time away, the
+hours it slept by its clock, a need that is now notable, the next envelope
+in reach and the day's three. The corner pictures step back while it shows.
+It appears once for that absence and slides away by itself. For the rest of
+that visit, the first time the fly walks onto each kind of piece you built,
+a small print says so ("On your ramp"); it adds nothing to the notebook.
 
 ## Arrival
 
@@ -102,7 +106,7 @@ has met it, and two lessons: **sweet** pairs the smell with sugar,
 **fright** with the ball. They need the scent drops, which the notebook
 unlocks when the fly first arrives at the kitchen, or at 8 sightings (not
 counting the quiet ones every fly gives by itself); until then the screen
-says so, with the count. A
+shows that moment and the count. A
 lesson needs the brain awake, and the fly at its own place rather than at a
 table with others.
 
@@ -582,7 +586,16 @@ grooming, a takeoff, flight, a changed connection) is kept quietly: no
 print, and it counts towards nothing. Rare sightings count like the rest
 and are never needed. Each local day offers up to three
 unseen sightings suited to where and when you start watching, from
-different chapters.
+different chapters. When all three are seen, the last one's print carries
+the three and the day's stamp is pressed onto it; Home's card then shows
+the stamp and tomorrow's three as silhouettes, which that day keeps. The
+Notebook's first page has the week's days over the stamps, each with its
+stamp when its three were seen, opening to a page of each week. Under
+Today's sightings, **Next** lists the next sealed things with the moment
+that opens each and the count (n/N); choose one to read both routes or
+Try the moment. Locked places and the Lessons tile show the same.
+
+A rare sighting's print is larger, framed in foil, and stays longer.
 
 A new sighting seen in Play shows as a print of its snapshot, coming out of
 the fly; a stamp it earned is pressed onto it; then it flies into the stack
