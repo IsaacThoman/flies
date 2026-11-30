@@ -26,11 +26,6 @@ export const STRINGS = {
     added: "Added to notebook",
     add: (name: string) => `Add to notebook: ${name}`,
     addShort: (name: string) => `Add ${name}`,
-    take: "Shutter",
-    attach: "Add",
-    album: "Album",
-    toOffer: "    → Add",
-    toPrint: "    → Print",
   },
   flyBook: {
     title: "Fly book",

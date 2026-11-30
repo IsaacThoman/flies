@@ -35,6 +35,121 @@ async function enterCamera(page: Page) {
   await waitFor(page, "screen=photo,photoFocus=shutter,ringOpen=false");
 }
 
+/** Measure the actual fly silhouette in the world pass and in the decoded JPEG. */
+async function compareCapture(page: Page) {
+  const measurement = await page.evaluate(async () => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const { stage, director, photos } = game;
+    const fly = game.fly.model;
+    const gl = stage.renderer.getContext();
+    const { width, height, aspect } = stage.frame;
+
+    function pixels() {
+      const rgba = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d")!;
+      const image = ctx.createImageData(width, height);
+      for (let y = 0; y < height; y++) {
+        const start = (height - y - 1) * width * 4;
+        image.data.set(rgba.subarray(start, start + width * 4), y * width * 4);
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas;
+    }
+
+    const original = photos.shoot;
+    const sampled = new Promise<{ world: HTMLCanvasElement; background: HTMLCanvasElement; projection: number }>((resolve) => {
+      photos.shoot = function (...args) {
+        if (!args[5]) return original.apply(this, args);
+        photos.shoot = original;
+        const camera = director.camera;
+        const projected = fly.photoPose().bounds.map((point) => point.project(camera));
+        const span = (axis: "x" | "y") => (Math.max(...projected.map((point) => point[axis])) - Math.min(...projected.map((point) => point[axis]))) / 2;
+        const world = pixels();
+        original.apply(this, args);
+        // Render the same instant without the fly to isolate its pixels from the table.
+        fly.object.visible = false;
+        stage.render(camera, 0);
+        const background = pixels();
+        fly.object.visible = true;
+        stage.render(camera, 0);
+        resolve({ world, background, projection: Math.max(span("x"), span("y")) });
+      };
+    });
+
+    const saved = new Promise<Parameters<Parameters<typeof photos.onPhoto>[0]>[0]>((resolve) => {
+      const stop = photos.onPhoto((entry) => { stop(); resolve(entry); });
+    });
+    let waiting = 0;
+    const deadline = new Promise<never>((_, reject) => {
+      const until = game.time + 8;
+      let pressed = false;
+      const tick = () => {
+        if (game.time >= until) return reject(new Error("No shutter frame and JPEG within eight game seconds"));
+        if (!pressed && photos.canSnap) {
+          pressed = true;
+          for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter" }));
+        }
+        waiting = requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    const [{ world, background, projection }, entry] = await Promise.race([Promise.all([sampled, saved] as const), deadline])
+      .finally(() => cancelAnimationFrame(waiting));
+    const url = await photos.journal!.picture(entry);
+    const jpeg = new Image();
+    jpeg.src = url!;
+    await jpeg.decode();
+
+    function mask(source: CanvasImageSource) {
+      const canvas = document.createElement("canvas");
+      canvas.width = jpeg.naturalWidth;
+      canvas.height = jpeg.naturalHeight;
+      const ctx = canvas.getContext("2d")!;
+      const { width: w, height: h } = canvas;
+      ctx.drawImage(background, 0, 0, w, h);
+      const bare = ctx.getImageData(0, 0, w, h).data;
+      ctx.drawImage(source, 0, 0, w, h);
+      const frame = ctx.getImageData(0, 0, w, h).data;
+      const columns = new Uint16Array(w);
+      const rows = new Uint16Array(h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = 4 * (y * w + x);
+        const difference = Math.abs(bare[i] - frame[i]) + Math.abs(bare[i + 1] - frame[i + 1]) + Math.abs(bare[i + 2] - frame[i + 2]);
+        if (difference >= 85) {
+          columns[x]++;
+          rows[y]++;
+        }
+      }
+      // Trim the thinnest edges and isolated compression artifacts.
+      const extent = (bins: Uint16Array) => {
+        const cutoff = bins.reduce((sum, n) => sum + n, 0) * 0.015;
+        let low = 0, high = bins.length - 1;
+        let left = 0, right = 0;
+        while (low < high && left + bins[low] < cutoff) left += bins[low++];
+        while (high > low && right + bins[high] < cutoff) right += bins[high--];
+        return [low / bins.length, (high + 1) / bins.length];
+      };
+      return [...extent(columns), ...extent(rows)];
+    }
+
+    return { view: mask(world), photo: mask(jpeg), aspect, jpegAspect: jpeg.naturalWidth / jpeg.naturalHeight, projection, score: entry.assessment?.score.fill };
+  });
+  assert.ok(Math.abs(measurement.jpegAspect - measurement.aspect) < 0.01, JSON.stringify(measurement));
+  const [left, right, top, bottom] = measurement.view;
+  assert.ok(left > 0 && right < 1 && top > 0 && bottom < 1 && right - left > 0.15, JSON.stringify(measurement));
+  const silhouette = Math.max(right - left, bottom - top);
+  assert.ok(Math.abs(silhouette - measurement.projection) < 0.17, JSON.stringify(measurement));
+  assert.ok(Math.abs(measurement.score! - measurement.projection) < 0.00001, JSON.stringify(measurement));
+  for (let i = 0; i < measurement.view.length; i++) {
+    assert.ok(Math.abs(measurement.view[i] - measurement.photo[i]) < 0.025, JSON.stringify(measurement));
+  }
+  console.log("  viewfinder and JPEG fly bounds", measurement.view.map((n) => n.toFixed(3)), measurement.photo.map((n) => n.toFixed(3)));
+}
+
 /** Time an ordinary shutter key to a real bite without making the fly eat. */
 function shutterOnBite(page: Page) {
   return page.evaluate(() => {
@@ -92,7 +207,11 @@ try {
   const nearer = await waitFor(page, `reach<${Number(dragged.reach) - 0.1}`);
   await page.mouse.wheel(0, 120);
   await waitFor(page, `reach>${Number(nearer.reach) + 0.1}`);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowUp");
+  await waitForGameTime(page, 0.8);
   await shot(page, "photo-tv-viewfinder");
+  await waitFor(page, "photos~^idle");
+  await compareCapture(page);
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=play");
 

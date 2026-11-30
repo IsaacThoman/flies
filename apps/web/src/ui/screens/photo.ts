@@ -1,5 +1,5 @@
 import { Button, Group, IconBubble, LabelPill, Scrim, Sparkle, Surface, TYPE, slideIn } from "@fly/ui";
-import type { GlyphSet, IconId, Kit, KitButton, KitPoint, Sprite, Widget } from "@fly/ui";
+import type { Kit, KitButton, KitPoint, Sprite, Widget } from "@fly/ui";
 import type { AccessibleItem } from "../../accessibility/model.ts";
 import type { Frame } from "../../display.ts";
 import { TV_FRAME } from "../../display.ts";
@@ -19,7 +19,6 @@ const HINT_COLORS = {
   ready: [1, 0.66, 0.19],
 } as const;
 
-const SELECT_ICON: Record<GlyphSet, IconId> = { keys: "key-enter", remote: "remote-click", pad: "pad-a" };
 
 type PhotoFocus = "shutter" | "offer" | "print";
 
@@ -48,8 +47,6 @@ export class PhotoMode {
   readonly #result: Group;
   readonly #print: AlbumPrint;
   readonly #new: LabelPill;
-  readonly #controls: LabelPill;
-  readonly #selectIcon: Sprite;
   readonly #zoomOut: Sprite;
   readonly #zoomIn: Sprite;
   readonly #offerButton: Button;
@@ -65,11 +62,6 @@ export class PhotoMode {
   #shutterReady = true;
   #focus: PhotoFocus = "shutter";
   #zoom = 0;
-  #glyphs: GlyphSet | null = null;
-  #controlsKey = -1;
-  #controlsX = 0;
-  #controlsY = 0;
-  #compactControls = false;
   #hint: ReturnType<typeof framingHint> = "hidden";
   #warmth = 0;
 
@@ -105,9 +97,8 @@ export class PhotoMode {
     this.#track = layer.add(new Scrim(0.05, 0.17, 0.25, 0.62), this.#finder);
     this.#fill = layer.add(new Scrim(0.52, 0.92, 0.95, 0.95), this.#finder);
     this.#knob = layer.add(new Scrim(0.92, 1, 1, 1), this.#finder);
-    this.#zoomOut = layer.sprite(kit.icon("remote-down"), this.#finder);
-    this.#zoomIn = layer.sprite(kit.icon("remote-up"), this.#finder);
-    this.#zoomOut.visible = this.#zoomIn.visible = false;
+    this.#zoomOut = layer.sprite(kit.icon("minus"), this.#finder);
+    this.#zoomIn = layer.sprite(kit.icon("plus"), this.#finder);
     this.#track.radius = this.#fill.radius = 2;
     this.#knob.radius = 4;
     this.#flash = layer.add(new Scrim(0.93, 1, 1, 0), surface.content);
@@ -116,10 +107,6 @@ export class PhotoMode {
     this.#back.onActivate = actions.back;
     this.#shutter = new IconBubble(surface, "photo-shutter", { icon: "slot-camera", jelly: true, tint: [0.26, 0.78, 0.89] });
     this.#shutter.onActivate = actions.snap;
-    this.#controls = new LabelPill(kit, "photo", "controls", surface.content);
-    this.#selectIcon = layer.sprite(kit.icon("remote-click"), surface.content);
-    this.#selectIcon.visible = false;
-    this.#selectIcon.opacity = 0.92;
 
     this.#result = layer.add(new Group(), surface.content);
     this.#result.originX = 0.5;
@@ -219,14 +206,10 @@ export class PhotoMode {
     const offerW = Math.min(offerMax, Button.widthFor(this.surface.kit, { label: this.#offerButton.label, labelSize: TYPE.label, icon: this.#offerButton.icon }));
     const offerX = right - offerW - 12;
     const stack = !portrait && showOffer && offerX < mid + shutter / 2 + 12;
-    const controlsY = bottom - shutter - (frame.coarse ? 10 : 24) - (portrait && showOffer ? 48 : 0);
+    const controlsY = bottom - shutter - 10 - (portrait && showOffer ? 48 : 0);
     const shutterX = mid - (portrait ? 13 : 0);
     this.#back.place(left + 12, controlsY + (shutter - 44) / 2, 44, 44);
     this.#shutter.place(shutterX - shutter / 2, controlsY, shutter, shutter);
-    this.#compactControls = portrait && showOffer;
-    this.#controlsX = shutterX - (this.#compactControls ? 20 : 0);
-    this.#controlsY = this.#compactControls ? controlsY - 33 : bottom - 20;
-    this.#placeControls();
 
     this.#track.place(mid - 45, top + 16, 90, 4);
     this.#zoomOut.place(mid - 71, top + 8, 20, 20);
@@ -238,10 +221,13 @@ export class PhotoMode {
     const print = this.#print.entry;
     const printRight = right - 12;
     const printMax = portrait ? printRight - shutterX - shutter / 2 - 11 : safe.w < 690 ? 132 : 182;
-    const printW = Math.max(1, Math.min(printMax, (right - left) * 0.54));
     const ratio = print?.w && print.h ? print.w / print.h : frame.aspect;
     const printBottom = portrait ? (showOffer ? offerY - 10 : bottom - 10) : (showOffer ? offerY : controlsY) - 10;
-    const printH = Math.max(1, Math.min(printBottom - top, 33 + Math.max(43, Math.min(printW * 0.86, (printW - 12) / ratio))));
+    const apertureW = Math.max(1, Math.min(printMax, (right - left) * 0.54) - 12);
+    const apertureH = Math.max(1, Math.min(portrait ? 112 : 130, printBottom - top - 33));
+    const imageW = Math.min(apertureW, apertureH * ratio);
+    const printW = imageW + 12;
+    const printH = imageW / ratio + 33;
     this.#result.place(printRight - printW, printBottom - printH, printW, printH);
     this.#print.place(0, 0, printW, printH);
     this.#new.placeAt(32, -8);
@@ -284,21 +270,9 @@ export class PhotoMode {
     this.#hint = hint;
   }
 
-  update(dt: number, zoom: number, x: number, y: number, glyphs: GlyphSet | null) {
+  update(dt: number, zoom: number, x: number, y: number) {
     this.#checkPrint();
     this.#buttonReady();
-    const key = (this.#print.entry ? 1 : 0) + (this.#offer ? 2 : 0) + (this.#focus === "offer" ? 4 : this.#focus === "print" ? 8 : 0) + (this.#compactControls ? 16 : 0);
-    if (this.#glyphs !== glyphs || this.#controlsKey !== key) {
-      this.#glyphs = glyphs;
-      this.#controlsKey = key;
-      const action = this.#focus === "shutter" ? WORDS.take : this.#focus === "offer" ? WORDS.attach : WORDS.album;
-      const next = this.#focus === "shutter" && this.#offer ? WORDS.toOffer : this.#focus !== "print" && this.#print.entry ? WORDS.toPrint : "";
-      this.#controls.text = this.#compactControls ? action : action + next;
-      this.#controls.show(!!glyphs);
-      this.#selectIcon.visible = this.#zoomOut.visible = this.#zoomIn.visible = !!glyphs;
-      if (glyphs) this.#selectIcon.image = this.surface.kit.icon(SELECT_ICON[glyphs]);
-      this.#placeControls();
-    }
     this.#zoom += (zoom - this.#zoom) * Math.min(1, dt * 12);
     this.#setZoom();
     const ring = this.#reticle;
@@ -360,11 +334,6 @@ export class PhotoMode {
     this.#shutterReady = ready;
     this.#shutter.root.motion().opacity.tune(0.14).to(ready ? 1 : 0.45);
     this.#actions.changed();
-  }
-
-  #placeControls() {
-    this.#controls.placeAt(this.#controlsX + 13, this.#controlsY);
-    this.#selectIcon.place(this.#controls.root.x - 27, this.#controlsY + 3, 23, 23);
   }
 
   #setZoom() {

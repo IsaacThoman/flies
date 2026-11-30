@@ -2374,9 +2374,11 @@ export class Game implements Shell {
       // A picture is of the world alone: the hand's ring is left out of the frame it is taken from.
       const shot = living && this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
-      stage.render(director.camera, dt);
+      const camera = director.camera;
+      stage.render(camera, dt);
       if (shot) {
-        const assessment = shot === "own" ? this.#assessPhoto() : undefined;
+        // Score the world pass's projection before the eyes or UI draw.
+        const assessment = shot === "own" ? this.#assessPhoto(camera) : undefined;
         this.photos.shoot(stage.renderer, stage.frame.width, stage.frame.height, stage.frame.aspect, this.#here, assessment);
         if (shot === "own" && this.nav.current === "photo") {
           this.#photoMode?.flash();
@@ -3116,19 +3118,17 @@ export class Game implements Shell {
     }
   }
 
-  #scorePhoto() {
-    const { life, director, stage } = this;
-    const camera = director.camera;
+  #scorePhoto(camera: THREE.Camera) {
+    const { life, stage } = this;
     const v = life.body.velocity;
     const carrySpeed = this.finger.carries(life.body) ? this.finger.speed : 0;
     const speed = Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
     return scoreFraming(camera, this.fly.model.photoPose(), life.world, speed, life.body.turnRate, stage.veil, this.#foodOcclusion);
   }
 
-  #assessPhoto() {
-    const { life, director } = this;
-    const camera = director.camera;
-    const score = this.#scorePhoto();
+  #assessPhoto(camera: THREE.Camera) {
+    const { life } = this;
+    const score = this.#scorePhoto(camera);
     const witness = this.#witnesses.get(life);
     let matches: string[] = [];
     if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
@@ -3595,7 +3595,7 @@ export class Game implements Shell {
     }
     const body = this.life.body.position;
     const aim = this.#ndc.set(body.x, body.y + FLY_LENGTH / 4, body.z).project(camera);
-    photo.update(dt, this.director.zoomFraction, Math.abs(aim.z) <= 1 ? aim.x : Infinity, aim.y, this.settings.hints ? this.glyphs : null);
+    photo.update(dt, this.director.zoomFraction, Math.abs(aim.z) <= 1 ? aim.x : Infinity, aim.y);
   }
 
   /** What the HUD shows, from the fly and the hand as they are this frame: only what changed is told to it. */
