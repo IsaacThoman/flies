@@ -50,10 +50,13 @@ export class LessonStrip extends Widget {
   readonly #sparkle: Sparkle;
   /** One bar for each kind, in its colour. */
   readonly #bars: Readonly<Record<LessonKind, Gauge>>;
+  readonly #ticks: readonly { track: Glass; check: Sprite }[];
   readonly #done: Sprite;
   readonly close: IconBubble;
   readonly #hint: LabelPill;
   #hintFor = 0;
+  #hintText = "";
+  #fright = false;
   #progressShown = 0;
   #closable = false;
   /** What the strip last said it was showing (bits: smelling, the sugar or ball, dopamine). */
@@ -81,6 +84,14 @@ export class LessonStrip extends Widget {
       fright: new Gauge(surface, "lesson-progress-fright", { color: LESSON_COLOR.fright, value: 0 }, this.root),
     };
     for (const bar of Object.values(this.#bars)) bar.semantic = { name: SPOKEN.progress };
+    this.#ticks = Array.from({ length: LESSON.fright.goal }, () => {
+      const track = layer.add(new Glass(), this.root);
+      track.jelly = true;
+      track.shadow = 0;
+      track.tint(...rgb(LESSON_COLOR.fright));
+      const check = layer.sprite(this.kit.icon("check"), this.root);
+      return { track, check };
+    });
     this.#done = layer.sprite(this.kit.icon("check"), this.root);
     this.close = new IconBubble(surface, "lesson-close", { icon: "close" }, this.root);
     this.close.semantic = { name: SPOKEN.end };
@@ -110,14 +121,21 @@ export class LessonStrip extends Widget {
     this.#smell.image = this.kit.icon(icon);
     this.#stimulus.image = this.kit.icon(kind === "sweet" ? "food-sugar" : "slot-ball");
     this.#stimulusGlow.tint(...rgb(LESSON_COLOR[kind]));
+    this.#fright = kind === "fright";
+    for (const { track, check } of this.#ticks) {
+      track.visible = this.#fright;
+      track.opacity = 0.27;
+      check.visible = false;
+    }
     for (const k of ["sweet", "fright"] as const) {
       this.#bars[k].root.visible = k === kind;
+      this.#bars[k].root.opacity = k === "fright" ? 0 : 1;
       this.#bars[k].value = 0;
     }
     this.#eligibility.value = 0;
     this.#progressShown = 0;
     this.#done.opacity = 0;
-    this.#hint.text = kind === "sweet" ? STRINGS.lesson.hintSweet : STRINGS.lesson.hintFright;
+    this.#hintText = kind === "sweet" ? STRINGS.lesson.hintSweet : STRINGS.lesson.hintFright;
     this.#hintFor = HINT_FOR;
     this.root.visible = true;
     this.root.opacity = 0;
@@ -146,12 +164,12 @@ export class LessonStrip extends Widget {
   }
 
   /** Once a frame, from the objective. */
-  sync(o: Objective, dt: number) {
+  sync(o: Objective, dt: number, wait: string) {
     // What is happening, for assistive technology, put in words only when it changes.
     const now = (o.smelling ? 1 : 0) | (o.stimulus ? 2 : 0) | (o.dopamine * LESSON.danFull > LESSON.danOn ? 4 : 0);
-    if (now !== this.#spoken) {
+    if (now !== this.#spoken || (this.#fright && o.share !== this.#progressShown)) {
       this.#spoken = now;
-      this.semantic!.description = [o.smelling && SPOKEN.smelling, o.stimulus && (o.kind === "sweet" ? SPOKEN.tasting : SPOKEN.swooping), now & 4 && SPOKEN.dopamine].filter(Boolean).join(". ");
+      this.semantic!.description = [o.smelling && SPOKEN.smelling, o.stimulus && (o.kind === "sweet" ? SPOKEN.tasting : SPOKEN.swooping), now & 4 && SPOKEN.dopamine, this.#fright && STRINGS.lesson.ballProgress(o.progress, o.goal)].filter(Boolean).join(". ");
     }
     this.#smellGlow.opacity = o.smelling ? 0.22 + 0.3 * o.eligibility : 0.3 * o.eligibility;
     this.#eligibility.value = o.eligibility;
@@ -161,7 +179,12 @@ export class LessonStrip extends Widget {
     // A swoop's pairing is one step; sugar's fills as it goes, popping at each third: a pairing is seen where it lands, by the sugar or the ball.
     const share = o.share;
     if (o.kind === "fright" ? share > this.#progressShown : Math.floor(share * 3) > Math.floor(this.#progressShown * 3)) {
-      press(this.#bars[o.kind].root, 2.5);
+      const tick = this.#fright ? this.#ticks[o.progress - 1] : null;
+      if (tick) {
+        tick.track.opacity = 0.85;
+        tick.check.visible = true;
+        press(tick.check, 3);
+      } else press(this.#bars.sweet.root, 2.5);
       press(this.#stimulus, 3);
       const s = this.#stimulus;
       this.#sparkle.burst(s.x + s.w / 2, s.y + s.h / 2, s.w / 2);
@@ -172,10 +195,13 @@ export class LessonStrip extends Widget {
       this.#done.opacity = 1;
       press(this.#done, 4);
     }
-    if (this.#hintFor > 0) {
-      this.#hintFor -= dt;
-      this.#hint.show(this.#hintFor > 0 && this.root.opacity > 0.5);
+    if (!wait && this.#hintFor > 0) this.#hintFor -= dt;
+    const hint = wait || this.#hintText;
+    if (this.#hint.text !== hint) {
+      this.#hint.text = hint;
+      this.#hint.placeAt(this.#width / 2, H + SPACE.sm);
     }
+    this.#hint.show(!!wait || (this.#hintFor > 0 && this.root.opacity > 0.5));
   }
 
   protected layout(_w: number, h: number) {
@@ -193,8 +219,15 @@ export class LessonStrip extends Widget {
     this.#stimulus.place(x + (BUBBLE - ICON) / 2, cy - ICON / 2, ICON, ICON);
     x += BUBBLE + SPACE.xs;
     x += this.#compact ? SPACE.xs : SPACE.md;
-    const bar = this.#compact ? BAR_COMPACT : BAR;
-    for (const b of Object.values(this.#bars)) b.place(x, cy - 7, bar, 14);
+    const bar = this.#fright ? (this.#compact ? 76 : 102) : this.#compact ? BAR_COMPACT : BAR;
+    this.#bars.sweet.place(x, cy - 7, bar, 14);
+    const step = bar / this.#ticks.length;
+    this.#ticks.forEach(({ track, check }, i) => {
+      const d = step - 3;
+      track.radius = d / 2;
+      track.place(x + i * step, cy - d / 2, d, d);
+      check.place(x + i * step, cy - d / 2, d, d);
+    });
     x += bar + SPACE.xs;
     this.#done.place(x, cy - 12, 24, 24);
     x += 24 + SPACE.sm;

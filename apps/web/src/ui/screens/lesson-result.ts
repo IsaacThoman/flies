@@ -119,11 +119,11 @@ export class LessonResultScreen extends KitScreen {
     this.#legend = layer.card("lesson:legend", 1, 1, (g, w, h) => {
       const { name, gauge } = smellRowGauges(w, ROW, true);
       write(g, STRINGS.flyBook.sweet, name + gauge / 2, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
-      write(g, STRINGS.flyBook.fright, name + gauge * 1.5, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
+      write(g, STRINGS.lessons.ball, name + gauge * 1.5, h / 2, { size: TYPE.min, ink: "soft", align: "center", width: gauge });
     }, pane);
     this.#plus.hittable = this.#legend.hittable = false;
     for (const smell of LESSON_SMELLS) {
-      const row = new SmellRow(this.surface, `lesson-row:${smell.smell}`, smell, pane);
+      const row = new SmellRow(this.surface, `lesson-row:${smell.smell}`, smell, pane, STRINGS.lessons.ball);
       row.root.visible = false;
       this.#rows.set(smell.smell, row);
     }
@@ -219,14 +219,15 @@ export class LessonResultScreen extends KitScreen {
   get accessBody() {
     const run = this.#run;
     if (!run) return undefined;
-    if (this.#shown !== "after") return WORDS.reading;
+    const timedOut = run.objective.ended === "time";
+    if (this.#shown !== "after") return timedOut ? `${WORDS.timeUp}. ${WORDS.reading}.` : WORDS.reading;
     const line = (smell: string) => {
       const find = (all: readonly SmellMemoryReading[] | null | undefined) => all?.find((r) => r.smell === smell) ?? null;
       const before = find(run.before), after = find(run.after);
       const name = STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell;
-      return `${name}. ${STRINGS.flyBook.sweet} ${smellPercent(before?.sweet ?? null)} to ${smellPercent(after?.sweet ?? null)}. ${STRINGS.flyBook.fright} ${smellPercent(before?.fright ?? null)} to ${smellPercent(after?.fright ?? null)}.`;
+      return `${name}. ${STRINGS.flyBook.sweet} ${smellPercent(before?.sweet ?? null)} to ${smellPercent(after?.sweet ?? null)}. ${STRINGS.lessons.ball} ${smellPercent(before?.fright ?? null)} to ${smellPercent(after?.fright ?? null)}.`;
     };
-    const status = changeWords(taughtChange(run));
+    const status = timedOut ? WORDS.timeUp : changeWords(taughtChange(run));
     return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.flyBook.memoryExplanation].filter(Boolean).join(" ");
   }
 
@@ -263,7 +264,7 @@ export class LessonResultScreen extends KitScreen {
     if (this.#shown === "none" && run.before !== undefined) {
       this.#shown = "before";
       row.set(run.reading("before"), true);
-      this.#status.text = WORDS.reading;
+      this.#status.text = run.objective.ended === "time" ? WORDS.timeUp : WORDS.reading;
       this.#status.show(true);
     }
     if (this.#shown !== "after" && run.after !== undefined && run.before !== undefined) {
@@ -277,7 +278,7 @@ export class LessonResultScreen extends KitScreen {
       this.#complete.visible = run.objective.ended === "done";
       this.#again.enabled = this.#done.enabled = true;
       const change = taughtChange(run);
-      const status = changeWords(change);
+      const status = run.objective.ended === "time" ? WORDS.timeUp : changeWords(change);
       this.#status.text = status ?? "";
       this.#status.show(status !== null);
       if (this.#frame) this.layout(this.#frame);

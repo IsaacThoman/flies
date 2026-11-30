@@ -103,7 +103,11 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.equal(button.root.visible, true);
   assert.equal(button.enabled, false);
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:0.40%/31%,`));
-  assert.match(access.read().body ?? "", /Sugar 0\.40%\. Fright 31%/);
+  assert.match(access.read().body ?? "", /Smell-linked wiring/);
+  assert.equal(access.read().items.find(({ id }) => id === `scent-${first.smell}:sugar`)?.valueText, "0.40%");
+  assert.equal(access.read().items.find(({ id }) => id === `scent-${first.smell}:fright`)?.valueText, "31%");
+  access.send({ id: "lesson-values", action: "activate" });
+  assert.equal(access.read().items.find(({ id }) => id === "lesson-values")?.expanded, true);
   assert.equal(access.read().items.find(({ id }) => id === `${first.smell}:sweet`)?.disabled, true);
   button.select();
   assert.deepEqual(calls, []);
@@ -133,7 +137,7 @@ test("the lesson strip and the smell rows say what they show to assistive techno
   strip.begin("food-banana", "sweet", "Banana");
   const o = new Objective("sweet");
   o.step({ dt: 0.1, smell: 0.5, kc: 0.4, dan: 20, sugar: 1, ball: false });
-  strip.sync(o, 0.1);
+  strip.sync(o, 0.1, "");
   const items = surface.describe();
   const lesson = items.find(({ id }) => id === "lesson");
   assert.equal(lesson?.name, "Banana + sugar");

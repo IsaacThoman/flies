@@ -81,6 +81,45 @@ try {
   await waitFor(page, "lessonResult=after", 60_000);
   assert.equal((await readState(page)).lessonEnd, "stopped");
   console.log("✓ Back ends a lesson early, and what it did is read all the same");
+
+  url.searchParams.set("accessibility", "1");
+  await page.goto(url.href);
+  await waitFor(page, "screen=play,brain=running", 180_000);
+  const activate = async (name: string) => {
+    const button = page.getByRole("button", { name, exact: true });
+    await button.focus();
+    await page.keyboard.press("Enter");
+  };
+  await activate("Home");
+  await activate("Lessons");
+  await activate("Banana + sugar");
+  const sugar = page.getByRole("button", { name: "Drop sugar at the mark" });
+  await sugar.waitFor();
+  let paired = false;
+  for (let attempt = 0; attempt < 12 && !paired; attempt++) {
+    const state = await readState(page);
+    if (/stimulus 0/.test(state.lessonState) && await sugar.isEnabled()) await activate("Drop sugar at the mark");
+    await waitForGameTime(page, 2);
+    paired = /Sugar pairing \d+ counted/.test(await page.getByRole("status").textContent() ?? "");
+  }
+  assert.ok(paired, "a real sugar pairing is announced in the mirror");
+  await activate("End lesson");
+  await waitFor(page, "lessonResult=after", 60_000);
+  await activate("Done");
+  await activate("Home");
+  await activate("Lessons");
+  await activate("Banana + ball");
+  const ball = page.getByRole("button", { name: "Send the ball at the mark" });
+  let sent = false;
+  for (let attempt = 0; attempt < 10 && !sent; attempt++) {
+    await ball.waitFor();
+    if (await ball.isEnabled()) await activate("Send the ball at the mark");
+    await waitForGameTime(page, 0.6);
+    sent = /swoops [1-9]/.test((await readState(page)).lessonState);
+  }
+  assert.ok(sent, "the named action sends the real ball through the world");
+  console.log("✓ The mirror drops sugar, announces a counted pairing, and sends the ball");
+
 } finally {
   await run?.browser.close();
   if (launched) await stopServer(launched.server);

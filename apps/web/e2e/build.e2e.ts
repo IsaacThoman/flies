@@ -159,15 +159,15 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   if (!fingers) {
     const p = await canvasPoint(page, landing);
     await page.mouse.move(p.x, p.y);
-    await tap("turn");
-    await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.turns === 1);
   }
+  await tap("turn");
+  await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.builder.turns === 1);
   const tile = await targetOf(page, "kit:palette", item);
   await drag(tile, landing);
   await waitFor(page, "built=1");
   const [before] = await pieces(page);
   assert.equal(before.kind, "tile-yellow");
-  assert.equal(before.turns, fingers ? 0 : 1);
+  assert.equal(before.turns, 1);
   const [startX, startY] = await worldPoint(page, before.x, before.z, before.y + 0.5);
   assert.ok(Math.hypot(startX - landing[0], startY - landing[1]) < 0.06, "the tile landed under the pointer");
 
@@ -337,7 +337,7 @@ try {
   await pointRingAtBuild(page);
   await page.keyboard.press("Enter");
   await clickKit(page, "dialog-action");
-  await waitFor(page, "place=picnic,home=picnic,moving=,built=2");
+  await waitFor(page, "place=picnic,home=picnic,moving=,built=2,buildMode=on");
 
   for (const options of [
     { url },

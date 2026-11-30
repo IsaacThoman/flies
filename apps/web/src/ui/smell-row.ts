@@ -40,8 +40,9 @@ export class SmellRow extends Widget {
   #sweetText: string = WORDS.unavailable;
   #frightText: string = WORDS.unavailable;
   #comparing = false;
+  #showValues = true;
 
-  constructor(surface: Surface, id: string, { smell, icon }: Pick<LessonSmell, "smell" | "icon">, parent?: Quad) {
+  constructor(surface: Surface, id: string, { smell, icon }: Pick<LessonSmell, "smell" | "icon">, parent?: Quad, frightName: string = WORDS.fright) {
     super(surface, id, parent, false);
     this.#glass.radius = 12;
     this.#glass.shadow = 0.35;
@@ -60,7 +61,7 @@ export class SmellRow extends Widget {
     this.#fright = new Gauge(surface, `${id}:fright`, { color: COLOR.sleep, value: 0 }, this.root);
     // Read out as the row shows them: the smell's two readings, in its words ("0% → 31%"), grouped under its name.
     this.#sweet.semantic = { name: `${title}, ${WORDS.sweet}`, group: title, valueText: WORDS.unavailable };
-    this.#fright.semantic = { name: `${title}, ${WORDS.fright}`, group: title, valueText: WORDS.unavailable };
+    this.#fright.semantic = { name: `${title}, ${frightName}`, group: title, valueText: WORDS.unavailable };
     this.#sweetLabel = this.card("sugar-label", 1, 1, (g, w, h) => this.#writeValue(g, w, h, this.#sweetText));
     this.#frightLabel = this.card("fright-label", 1, 1, (g, w, h) => this.#writeValue(g, w, h, this.#frightText));
     this.#title.hittable = this.#sweetLabel.hittable = this.#frightLabel.hittable = false;
@@ -82,6 +83,12 @@ export class SmellRow extends Widget {
     this.#compareLayout(true);
   }
 
+  showValues(visible: boolean) {
+    if (visible === this.#showValues) return;
+    this.#showValues = visible;
+    if (this.root.w > 0) this.layout(this.root.w, this.root.h);
+  }
+
   #show(reading: SmellMemoryReading | null, sweet: string, fright: string) {
     this.#sweet.value = reading?.sweet ?? 0;
     this.#fright.value = reading?.fright ?? 0;
@@ -95,6 +102,14 @@ export class SmellRow extends Widget {
       this.#frightLabel.invalidate();
       this.#fright.semantic!.valueText = fright;
     }
+    this.#showReadings();
+  }
+
+  #showReadings() {
+    this.#sweetLabel.visible = this.#showValues || this.#sweetText === WORDS.unavailable;
+    this.#frightLabel.visible = this.#showValues || this.#frightText === WORDS.unavailable;
+    this.#sweet.root.opacity = this.#sweetText === WORDS.unavailable ? 0 : 1;
+    this.#fright.root.opacity = this.#frightText === WORDS.unavailable ? 0 : 1;
   }
 
   #writeValue(g: CanvasRenderingContext2D, w: number, h: number, value: string) {
@@ -124,10 +139,12 @@ export class SmellRow extends Widget {
     const gaugeWidth = Math.max(1, gauge - 2 * padding);
     const gaugeY = stacked ? nameHeight : Math.max(0, (h - 28) / 2);
     const labelHeight = stacked ? 14 : 17;
-    const trackY = gaugeY + labelHeight + (stacked ? 0 : 2);
+    const trackY = this.#showValues ? gaugeY + labelHeight + (stacked ? 0 : 2) : (h - 9) / 2;
     const trackHeight = stacked ? Math.min(9, h - trackY) : 9;
-    this.#placeText(this.#sweetLabel, name + padding, gaugeY, gaugeWidth, labelHeight);
-    this.#placeText(this.#frightLabel, name + gauge + padding, gaugeY, gaugeWidth, labelHeight);
+    const labelY = this.#showValues ? gaugeY : (h - labelHeight) / 2;
+    this.#placeText(this.#sweetLabel, name + padding, labelY, gaugeWidth, labelHeight);
+    this.#placeText(this.#frightLabel, name + gauge + padding, labelY, gaugeWidth, labelHeight);
+    this.#showReadings();
     this.#sweet.place(name + padding, trackY, gaugeWidth, trackHeight);
     this.#fright.place(name + gauge + padding, trackY, gaugeWidth, trackHeight);
   }
