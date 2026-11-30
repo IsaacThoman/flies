@@ -4,6 +4,7 @@ import { MAX_FLIES } from "@fly/net";
 import { placeInfo } from "../places/catalog.ts";
 import type { Game } from "../game.ts";
 import { ABOUT } from "../ui/shell/about.ts";
+import { STRINGS } from "../ui/strings.ts";
 
 export type AccessibleItem = {
   id: string;
@@ -50,13 +51,19 @@ export class MenuAccess {
   #projected(): Projected | null {
     const g = this.game;
     const id = g.screen;
-    return id === "home" || id === "settings" ? g.screens[id] : null;
+    return id === "home" || id === "settings" || id === "lessons" ? g.screens[id] : null;
   }
 
   read(): AccessibleScreen {
     const g = this.game;
     if (g.loading) return { key: "loading", name: "Flies", status: g.brain.status === "failed" ? "The brain could not wake. Try again." : "The brain is waking", focus: "retry", items: g.brain.status === "failed" ? [{ id: "retry", kind: "action", name: "Try again" }] : [] };
     const id = g.screen;
+    if (id === "lessons") {
+      const screen = g.screens.lessons;
+      const items = screen.accessItems();
+      items.push({ id: "back", name: "Back", kind: "action" });
+      return { key: id, name: STRINGS.home.lessons, status: screen.accessStatus, focus: itemOf(items, screen.focusedId), items, body: screen.accessBody };
+    }
     const online = g.screens.online;
     const table = g.table;
     const rooms = online.view === "rooms" ? g.lobbyStatus === "lost" ? "Can't reach rooms" : g.lobbyStatus === "stale" ? "Reconnecting to rooms" : g.lobbyStatus === "version" ? "Update needed" : g.rooms === null ? "Looking for rooms" : g.rooms.length ? `${g.rooms.length} ${g.rooms.length === 1 ? "room" : "rooms"} available` : "No rooms open" : "";

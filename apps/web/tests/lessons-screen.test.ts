@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MenuAccess } from "../src/accessibility/model.ts";
 import { frameFor, TV_FRAME } from "../src/display.ts";
+import type { Game } from "../src/game.ts";
 import { LESSON_SMELLS } from "../src/lessons/catalog.ts";
 import type { SmellMemoryReading } from "../src/smell-memory.ts";
 import { lessonsLayout, lessonsState } from "../src/ui/screens/lessons-model.ts";
@@ -43,6 +45,12 @@ test("the lessons sheet centres on TV, leaves room on a tablet and respects phon
     assert.ok(bottom.y > phone.safe.top);
     assert.ok(bottom.y + bottom.h < phone.design.height - phone.safe.bottom);
   }
+  const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
+  const compact = lessonsLayout(landscape, true);
+  assert.equal(compact.columns, 2);
+  assert.ok(compact.row >= 36);
+  assert.ok(compact.y + compact.h < landscape.design.height - landscape.safe.bottom);
+  assert.equal(lessonsLayout(frameFor(320, 568, undefined, true), false).narrow, true);
 });
 
 test("the lessons sheet preserves readings through gates and activates the selected lesson", () => {
@@ -52,11 +60,12 @@ test("the lessons sheet preserves readings through gates and activates the selec
   let unlocked = false;
   let readiness: ReturnType<LessonsHost["lessonReady"]> = "brain";
   let readings: readonly SmellMemoryReading[] | null = null;
+  const met = [second.smell];
   const calls: string[] = [];
   const screen = new LessonsScreen(shell, kit, {
     notebook: { isUnlocked: () => unlocked, count: 12, revision: 3 },
     smellMemory: () => readings,
-    metSmells: () => [second.smell],
+    metSmells: () => met,
     lessonReady: () => readiness,
     startLesson: (smell, kind) => calls.push(`${smell}:${kind}`),
   });
@@ -68,9 +77,15 @@ test("the lessons sheet preserves readings through gates and activates the selec
   screen.show();
   screen.enter();
   tick();
+  const access = new MenuAccess({
+    screen: "lessons", screens: { lessons: screen }, accessInput() {}, menuChanged() {},
+  } as unknown as Game);
   assert.equal(d.lessonsFocus, "back");
   assert.equal(d.lessonsLocked, "29");
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:—/—,`));
+  assert.equal(access.read().name, "Lessons");
+  assert.match(access.read().status, /Opens at 29 sightings\. 12\/29/);
+  assert.deepEqual(access.read().items.map(({ id }) => id), ["back"]);
 
   readings = [{ smell: first.smell, kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.004, fright: 0.31 }];
   unlocked = true;
@@ -81,6 +96,8 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.equal(button.root.visible, true);
   assert.equal(button.enabled, false);
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:0.4%/31%,`));
+  assert.match(access.read().body ?? "", /Sugar 0\.4%\. Fright 31%/);
+  assert.equal(access.read().items[0].disabled, true);
   button.select();
   assert.deepEqual(calls, []);
 
@@ -97,4 +114,6 @@ test("the lessons sheet preserves readings through gates and activates the selec
   const { x, y, w, h } = button.bounds({ x: 0, y: 0, w: 0, h: 0 });
   assert.equal(tap("lessons", x + w / 2, y + h / 2, (point) => screen.point(point))?.id, `${first.smell}:sweet`);
   assert.deepEqual(calls, [`${second.smell}:fright`, `${first.smell}:sweet`]);
+  access.send({ id: `${first.smell}:fright`, action: "activate" });
+  assert.equal(calls.at(-1), `${first.smell}:fright`);
 });

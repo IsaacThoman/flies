@@ -1,5 +1,6 @@
 import { CounterChip, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, slideIn, write } from "@fly/ui";
 import type { Card, Kit, KitPoint, Sprite } from "@fly/ui";
+import type { AccessibleItem } from "../../accessibility/model.ts";
 import type { Frame } from "../../display.ts";
 import { LESSON_KINDS, LESSON_SMELLS, LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
 import type { LessonKind } from "../../lessons/catalog.ts";
@@ -39,8 +40,7 @@ export class LessonsScreen extends KitScreen {
   readonly #lockIcon: Sprite;
   readonly #lockText: Card;
   readonly #count: CounterChip;
-  readonly #sugar: Card;
-  readonly #fright: Card;
+  readonly #legends: readonly (readonly [Card, Card])[];
   readonly #note: Card;
   readonly #host: LessonsHost;
   readonly #rows: { row: SmellRow; buttons: IconBubble[] }[];
@@ -73,9 +73,11 @@ export class LessonsScreen extends KitScreen {
     }, parent);
     this.#lockText.hittable = false;
     this.#count = new CounterChip(surface, "sightings", { text: `0/${LESSONS_SIGHTINGS}` }, parent);
-    this.#sugar = this.#text("sugar-heading", MEMORY.sweet, TYPE.min, true);
-    this.#fright = this.#text("fright-heading", MEMORY.fright, TYPE.min, true);
-    this.#note = this.#text("note", MEMORY.memoryExplanation, TYPE.caption, true);
+    this.#legends = [0, 1].map((i) => [
+      this.#text(`sugar-heading-${i}`, MEMORY.sweet, TYPE.min, true),
+      this.#text(`fright-heading-${i}`, MEMORY.fright, TYPE.min, true),
+    ]);
+    this.#note = this.#text("note", MEMORY.memoryExplanation, TYPE.min, true);
     this.#rows = LESSON_SMELLS.map((scent) => ({
       row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent),
       buttons: LESSON_KINDS.map((kind) => {
@@ -123,12 +125,14 @@ export class LessonsScreen extends KitScreen {
 
   layout(frame: Frame) {
     const locked = !!this.#state.locked;
-    const { x, y, w, h, side, portrait, row, gap, header, banner, legend, footer } = lessonsLayout(frame, locked);
-    const inset = portrait ? 10 : 20;
+    const { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, footer } = lessonsLayout(frame, locked);
+    const inset = narrow ? 4 : portrait || short ? 10 : 20;
     const body = w - 2 * inset;
-    const target = portrait ? SIZE.target : 42;
-    const actionGap = portrait ? 6 : 10;
-    const rowWidth = Math.max(1, body - (locked ? 0 : 2 * (target + actionGap) + 2));
+    const target = portrait || short ? SIZE.target : 42;
+    const actionGap = narrow || short ? 4 : portrait ? 6 : 10;
+    const columnGap = 12;
+    const columnWidth = (body - (columns - 1) * columnGap) / columns;
+    const rowWidth = Math.max(1, columnWidth - (locked ? 0 : 2 * (target + actionGap) + 2));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     this.#scrim.opacity = side ? 0.14 : 0.23;
     this.#panel.place(x, y, w, h);
@@ -138,22 +142,29 @@ export class LessonsScreen extends KitScreen {
 
     if (locked) {
       this.#lockGlass.place(inset, header, body, banner - 4);
-      this.#lockIcon.place(inset + 8, header + 8, 22, 22);
-      this.#placeText(this.#lockText, inset + 36, header, Math.max(1, body - 120), banner - 4);
-      this.#count.place(w - inset - 76, header + 5, 70, 29);
+      const labelX = narrow ? 29 : 36;
+      this.#lockIcon.place(inset + 5, header + 8, 22, 22);
+      this.#placeText(this.#lockText, inset + labelX, header, Math.max(1, body - labelX - 86), banner - 4);
+      this.#count.place(w - inset - 82, header + 5, 78, 29);
     }
     const { name, gauge } = smellRowColumns(rowWidth);
-    this.#placeText(this.#sugar, inset + name, header + banner, gauge, legend);
-    this.#placeText(this.#fright, inset + name + gauge, header + banner, gauge, legend);
-    let top = header + banner + legend;
-    for (const { row: item, buttons } of this.#rows) {
-      item.place(inset, top, rowWidth, row);
+    for (const [i, [sugar, fright]] of this.#legends.entries()) {
+      sugar.visible = fright.visible = i < columns;
+      const left = inset + i * (columnWidth + columnGap) + name;
+      if (sugar.visible) {
+        this.#placeText(sugar, left, header + banner, gauge, legend);
+        this.#placeText(fright, left + gauge, header + banner, gauge, legend);
+      }
+    }
+    for (const [i, { row: item, buttons }] of this.#rows.entries()) {
+      const top = header + banner + legend + (i % rows) * (row + gap);
+      const left = inset + Math.floor(i / rows) * (columnWidth + columnGap);
+      item.place(left, top, rowWidth, row);
       const diameter = Math.min(target, row);
-      const actionX = w - inset - 2 * target - actionGap;
+      const actionX = left + columnWidth - 2 * target - actionGap;
       for (let i = 0; i < buttons.length; i++) {
         buttons[i].place(actionX + i * (target + actionGap), top + (row - diameter) / 2, target, diameter);
       }
-      top += row + gap;
     }
     this.#placeText(this.#note, inset, h - footer, body, footer);
   }
@@ -165,12 +176,50 @@ export class LessonsScreen extends KitScreen {
     data.lessonsReadings = this.#percentList;
   }
 
+  get accessStatus() {
+    if (this.#state.locked) return `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}`;
+    if (this.#state.ready === "brain") return WORDS.waking;
+    return this.#state.ready === "table" ? WORDS.atHome : "";
+  }
+
+  get accessBody() {
+    return LESSON_SMELLS.map(({ smell }) => {
+      const reading = this.#readings?.find((item) => item.smell === smell);
+      return `${this.#smellName(smell)}. ${MEMORY.sweet} ${smellPercent(reading?.sweet ?? null)}. ${MEMORY.fright} ${smellPercent(reading?.fright ?? null)}.`;
+    }).concat(MEMORY.memoryExplanation).join(" ");
+  }
+
+  accessItems(): AccessibleItem[] {
+    if (this.#state.locked) return [];
+    return this.#rows.flatMap(({ buttons }, i) => buttons.map((button, j) => ({
+      id: button.id,
+      name: `${this.#smellName(LESSON_SMELLS[i].smell)}. ${LESSON_KINDS[j] === "sweet" ? MEMORY.sweet : MEMORY.fright}`,
+      kind: "action",
+      disabled: !button.enabled,
+    })));
+  }
+
+  access(id: string) {
+    const widget = this.surface.widgets.get(id);
+    if (widget?.focusable) widget.select();
+  }
+
+  focusItem(id: string) {
+    this.surface.showFocus(true);
+    this.surface.focusOn(id);
+  }
+
+  #smellName(smell: string) {
+    return MEMORY.smells[smell as keyof typeof MEMORY.smells] ?? smell;
+  }
+
   #refresh() {
     const { notebook } = this.#host;
     // Restoring an unlock may leave the sightings revision unchanged.
     const locked = !notebook.isUnlocked(LESSONS_UNLOCK);
     const ready = this.#host.lessonReady();
-    if (locked !== !!this.#state.locked || ready !== this.#state.ready) {
+    const availabilityChanged = locked !== !!this.#state.locked || ready !== this.#state.ready;
+    if (availabilityChanged) {
       this.#state = lessonsState(!locked, ready);
       this.#syncState();
       this.layout(this.shell.shape);
@@ -179,7 +228,10 @@ export class LessonsScreen extends KitScreen {
 
     const readings = this.#host.smellMemory();
     const met = this.#host.metSmells();
-    if (notebook.revision === this.#revision && notebook.count === this.#countNow && readings === this.#readings && met === this.#met) return;
+    if (notebook.revision === this.#revision && notebook.count === this.#countNow && readings === this.#readings && met === this.#met) {
+      if (availabilityChanged && this.shown) this.shell.menuChanged?.();
+      return;
+    }
     this.#revision = notebook.revision;
     this.#countNow = notebook.count;
     this.#readings = readings;
@@ -192,6 +244,7 @@ export class LessonsScreen extends KitScreen {
       summary.push(`${smell}:${smellPercent(reading?.sweet ?? null)}/${smellPercent(reading?.fright ?? null)}`);
     }
     this.#percentList = summary.join(",");
+    if (this.shown) this.shell.menuChanged?.();
   }
 
   #syncState() {

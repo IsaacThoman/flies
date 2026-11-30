@@ -14,8 +14,9 @@ export function smellPercent(value: number | null) {
 }
 
 export function smellRowColumns(width: number) {
-  const name = Math.min(144, Math.max(87, width * 0.33));
-  return { name, gauge: Math.max(1, (width - name - INSET) / 2) };
+  const small = width < 180;
+  const name = Math.min(144, Math.max(small ? 76 : 87, width * 0.33));
+  return { name, gauge: Math.max(1, (width - name - (small ? 4 : INSET)) / 2) };
 }
 
 export class SmellRow extends Widget {
@@ -100,7 +101,7 @@ export class SmellRow extends Widget {
     const gauge = stacked ? (w - 2 * INSET) / 2 : columns.gauge;
     const nameHeight = stacked ? Math.min(25, h - 20) : h;
     const compact = stacked || name < 110;
-    const icon = stacked ? Math.min(21, nameHeight) : compact ? 23 : 30;
+    const icon = stacked ? Math.min(21, nameHeight) : w < 180 ? 17 : compact ? 23 : 30;
     const iconX = compact ? 4 : INSET;
     const iconY = (nameHeight - icon) / 2;
     const titleX = iconX + icon + (compact ? 1 : 6);
@@ -109,15 +110,16 @@ export class SmellRow extends Widget {
     this.#badge.place(iconX + icon - 10, iconY + icon - 9, 12, 12);
     this.#check.place(iconX + icon - 10, iconY + icon - 9, 12, 12);
     this.#placeText(this.#title, titleX, 0, (stacked ? w - INSET : name) - titleX, nameHeight);
-    const gaugeWidth = Math.max(1, gauge - 6);
+    const padding = w < 180 ? 1 : 3;
+    const gaugeWidth = Math.max(1, gauge - 2 * padding);
     const gaugeY = stacked ? nameHeight : Math.max(0, (h - 28) / 2);
     const labelHeight = stacked ? 14 : 17;
     const trackY = gaugeY + labelHeight + (stacked ? 0 : 2);
     const trackHeight = stacked ? Math.min(9, h - trackY) : 9;
-    this.#placeText(this.#sweetLabel, name + 3, gaugeY, gaugeWidth, labelHeight);
-    this.#placeText(this.#frightLabel, name + gauge + 3, gaugeY, gaugeWidth, labelHeight);
-    this.#sweet.place(name + 3, trackY, gaugeWidth, trackHeight);
-    this.#fright.place(name + gauge + 3, trackY, gaugeWidth, trackHeight);
+    this.#placeText(this.#sweetLabel, name + padding, gaugeY, gaugeWidth, labelHeight);
+    this.#placeText(this.#frightLabel, name + gauge + padding, gaugeY, gaugeWidth, labelHeight);
+    this.#sweet.place(name + padding, trackY, gaugeWidth, trackHeight);
+    this.#fright.place(name + gauge + padding, trackY, gaugeWidth, trackHeight);
   }
 
   #placeText(card: Card, x: number, y: number, w: number, h: number) {

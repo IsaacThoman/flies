@@ -12,20 +12,23 @@ export function lessonsState(unlocked: boolean, ready: LessonReadiness) {
 export function lessonsLayout(frame: Frame, locked: boolean) {
   const safe = safeRect(frame);
   const portrait = safe.w < safe.h * 0.9;
+  const short = !portrait && safe.h < 360 && safe.w >= 560;
+  const narrow = portrait && safe.w < 285;
   const side = frame !== TV_FRAME && !portrait && safe.h >= 360 && safe.w >= 640;
-  const margin = portrait ? 8 : Math.min(36, safe.h * 0.075);
-  const width = portrait ? 368 : side ? Math.min(568, safe.w - 224) : 568;
+  const margin = narrow ? 4 : portrait || short ? 8 : Math.min(36, safe.h * 0.075);
+  const width = short ? 680 : portrait ? 368 : side ? Math.min(568, safe.w - 224) : 568;
   const w = Math.max(1, Math.min(width, safe.w - 2 * margin));
   const gap = portrait ? 5 : 7;
-  const header = portrait ? 56 : 65;
+  const header = short ? 45 : portrait ? 49 : 65;
   const banner = locked ? 43 : 0;
   const legend = 24;
   const footer = 35;
-  const rows = LESSON_SMELLS.length;
+  const columns = short ? 2 : 1;
+  const rows = Math.ceil(LESSON_SMELLS.length / columns);
   const fixed = header + banner + legend + footer + (rows - 1) * gap;
-  const row = Math.max(1, Math.min(portrait ? 47 : 48, Math.floor((safe.h - 2 * margin - fixed) / rows)));
+  const row = Math.max(1, Math.min(portrait ? 42 : 48, Math.floor((safe.h - 2 * margin - fixed) / rows)));
   const h = fixed + rows * row;
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - margin : (safe.h - h) / 2);
-  return { x, y, w, h, side, portrait, row, gap, header, banner, legend, footer };
+  return { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, footer };
 }
