@@ -50,7 +50,7 @@ export const COLOR = {
 } as const;
 
 /** What dims the world behind a dialog or Home, which keeps moving underneath. */
-export const DIM = { color: [0.02, 0.07, 0.14] as Rgb, opacity: 0.42, ring: 0.18 } as const;
+export const DIM = { color: [0.02, 0.07, 0.14] as Rgb, opacity: 0.5, ring: 0.18 } as const;
 
 /** Chapters' colours: the notebook's tabs and the entries in them. */
 export const CHAPTER_COLOR = {

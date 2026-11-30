@@ -255,14 +255,14 @@ Apple TV a quarter of its frame rate at 720p, so motion never draws:
 ### The component kit
 
 Screens are built from the kit (`packages/ui/src/kit/`), on the layer. Its
-tokens (`tokens.ts`) are the design's look in numbers: one material (calm
+tokens (`packages/ui/src/kit/tokens.ts`) are the design's look in numbers: one material (calm
 frosted glass, aqua jelly for the primary action), aqua focus, the type
 scale (nothing under 14 design units), spacing, radii and motion. Text goes
-through `type.ts`, which cuts a label that doesn't fit with an ellipsis and
+through `packages/ui/src/kit/type.ts`, which cuts a label that doesn't fit with an ellipsis and
 wraps a sentence to a few lines; the words themselves are all in
 `apps/web/src/ui/strings.ts`. A `Surface` is one screen's widgets: it owns
 their focus, the soap-bubble ring that glides to it, and their pointer
-targets. Focus moves spatially (`focus.ts`): an arrow goes to what is
+targets. Focus moves spatially (`packages/ui/src/kit/focus.ts`): an arrow goes to what is
 nearest that way as things are drawn now, preferring the same row or column,
 a group is entered where it was left, and an edge can wrap. It shows only
 after an arrow; a pointer hides it. Each widget (panel, pill button, icon
