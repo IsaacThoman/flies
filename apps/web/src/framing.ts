@@ -28,10 +28,10 @@ export class Framing {
   }
 
   cover(bounds: Bounds | null | undefined) {
-    if (bounds) this.coverRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    if (bounds) this.block(bounds.x, bounds.y, bounds.w, bounds.h);
   }
 
-  coverRect(left: number, top: number, width: number, height: number) {
+  block(left: number, top: number, width: number, height: number) {
     if (width <= 0 || height <= 0) return;
     const x = Math.max(this.#left, left - GUTTER);
     const y = Math.max(this.#top, top - GUTTER);

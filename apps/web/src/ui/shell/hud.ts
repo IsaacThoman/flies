@@ -398,7 +398,7 @@ export class PlayHud {
     this.surface.update(dt);
   }
 
-  reserveRewardSpace(lane: RewardLane) {
+  reserveRewardSpace(lane: Pick<RewardLane, "block">) {
     const hand = this.inHand.root;
     for (const w of this.surface.widgets.values()) {
       const q = w.root;
@@ -410,7 +410,7 @@ export class PlayHud {
     this.#reserveRewardControl(lane, this.visit.root);
   }
 
-  #reserveRewardControl(lane: RewardLane, q: Quad, x = 0, y = 0) {
+  #reserveRewardControl(lane: Pick<RewardLane, "block">, q: Quad, x = 0, y = 0) {
     const m = q.springs;
     if (!q.visible || (q.opacity <= 0.01 && (m?.opacity.target ?? 0) <= 0.01)) return;
     const dx = m?.dx.target ?? q.dx;

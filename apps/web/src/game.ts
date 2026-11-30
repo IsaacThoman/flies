@@ -1715,20 +1715,20 @@ export class Game implements Shell {
           const hud = this.#hudLayout;
           const end = lens.layoutNow.y + lens.layoutNow.h;
           if (!lens.layoutNow.side && hud.handZone.y - end >= 64) {
-            framing.coverRect(0, 0, width, end);
-            framing.coverRect(0, hud.handZone.y, width, height - hud.handZone.y);
+            framing.block(0, 0, width, end);
+            framing.block(0, hud.handZone.y, width, height - hud.handZone.y);
           } else {
             // On a short screen the gap can be narrower than the fly, but the lens still has space alongside it.
             framing.cover(this.lessons.stripPane);
             framing.cover(hud.badge);
             if (this.devices.pointing) framing.cover(hud.home);
-            framing.cover(hud.handZone);
+            this.hud.reserveRewardSpace(framing);
           }
         }
       }
       if (this.#showWhy()) {
         const rect = this.why.area;
-        framing.coverRect(rect.x, rect.y, rect.width, rect.height);
+        framing.block(rect.x, rect.y, rect.width, rect.height);
         framing.cover(this.#hudLayout.handZone);
       }
     }

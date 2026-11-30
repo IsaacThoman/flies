@@ -78,7 +78,9 @@ export class Lessons {
     // The result has its own card. The lens can use the space the strip leaves.
     const topClear = beside ? hud.topClear : this.#settlingLens ? frame.safe.top
       : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm;
-    this.#lens.layout(frame, { ...hud, topClear }, pixels);
+    // On a narrow phone, the result and the lens share an upright stack.
+    const compact = this.#settlingLens && frame.aspect < 0.85 && frame.design.width < 380;
+    this.#lens.layout(frame, { ...hud, topClear }, pixels, compact ? 0.65 : undefined);
     this.#bars.place(this.#lens.layoutNow.bars);
   }
 
