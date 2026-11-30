@@ -10,6 +10,7 @@ import { Display } from "./display.ts";
 import { createBrains } from "./brain/create.ts";
 import { Game } from "./game.ts";
 import type { Inputs } from "./game.ts";
+import type { LessonKind } from "./lessons/catalog.ts";
 import { Devices, Gamepads, Keyboard, Pointers, Remote, initialDevice } from "./input.ts";
 import { saveStore } from "./save-store.ts";
 import { Page } from "./page.ts";
@@ -67,6 +68,15 @@ function start() {
         game.hands.setKind("light", sky);
         game.stage.setTime(sky);
       }
+    }
+    // For measuring a lesson on a device nothing can script (the Apple TV, docs/apple-tv.md): `?lesson=banana:sweet` starts one as soon as the brain wakes, unlocked or not.
+    const lesson = /^([a-z ]+):(sweet|fright)$/.exec(query.get("lesson") ?? "");
+    if (lesson) {
+      const wake = setInterval(() => {
+        if (game!.brain.status !== "running") return;
+        clearInterval(wake);
+        game!.lessons.start(lesson[1], lesson[2] as LessonKind);
+      }, 250);
     }
     let page: Page | null = null;
     // A host that says how hot the device is: the game holds to what it can sustain.
