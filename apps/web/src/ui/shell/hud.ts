@@ -217,10 +217,8 @@ export class PlayHud {
   readonly weather: IconBubble;
   readonly home: IconBubble;
   readonly toast: Toast;
-  /** Once, after the first entry: a halo round the Home button, or (for buttons) the glyph of Back where it would be. */
+  /** Once, after the first entry: a halo round the Home button. */
   readonly #halo = new Scrim(0.5, 0.92, 1, 0);
-  readonly #beckon: WorldHint;
-  #beckonFor = 0;
   /** The remote's button that opens the Ring, shown beside what's in hand until the Ring has been opened once. */
   readonly #hint: Sprite;
   readonly #name: LabelPill;
@@ -247,7 +245,6 @@ export class PlayHud {
     kit.layer.add(this.#halo, s.content);
     this.#halo.feather = 10;
     this.#halo.motion().opacity.tune(0.9, 1);
-    this.#beckon = new WorldHint(kit, s.content);
   }
 
   /** Where everything goes (ui/layout.ts, which the pictures in the corners keep clear of too). */
@@ -312,28 +309,19 @@ export class PlayHud {
   }
 
   /**
-   * Shows the way Home, once: the Home button glows (for a pointer), or the
-   * glyph of the button that goes there floats where the Home button would
-   * be (`back`), and goes after a few seconds by itself.
+   * Shows the way Home, once: the Home button glows (for a pointer), or a
+   * wordless card at the top pairs the button that goes there (`back`) with
+   * Home's icon, and slides away by itself.
    */
   beckonHome(back: IconId | null) {
-    if (back) {
-      const r = this.home.root;
-      // Where the Home button sits for a pointer (WorldHint.show puts it up and to the right of the point it is given).
-      this.#beckon.show(back, r.x + (r.w - HINT) / 2 - SPACE.lg, r.y + (r.h - HINT) / 2 + HINT + SPACE.sm);
-      this.#beckonFor = 4.5;
-    } else {
+    if (back) this.toast.show({ icon: back, icons: ["home"] });
+    else {
       this.#halo.motion().opacity.snap(0.9).to(0);
       this.home.root.motion().scale.snap(1.25).to(1);
     }
   }
 
   update(dt: number, badge: BadgeState) {
-    if (this.#beckonFor > 0) {
-      this.#beckonFor -= dt;
-      if (this.#beckonFor <= 0) this.#beckon.show(null);
-    }
-    this.#beckon.update(dt);
     this.badge.sync(badge);
     if (this.#nameFor > 0) {
       this.#nameFor -= dt;
