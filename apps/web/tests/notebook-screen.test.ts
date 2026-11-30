@@ -127,6 +127,7 @@ test("the road shows the next three rules and reuses the sighting's Try action",
   const mobileLayouts = [
     [frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true), 1],
     [frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true), 1],
+    [frameFor(393, 659, undefined, true), 1],
   ] as const;
   for (const [shape, visibleRows] of mobileLayouts) {
     screen.layout(shape);

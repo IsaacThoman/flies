@@ -265,8 +265,13 @@ export class BuildPalette {
       const progress = seal ? `${spec.short} ${sealCount(seal)}` : "";
       // The button reserves 13 units for its icon, plus 4 for the gap and 8 for text padding.
       const fits = !!seal && measure(this.surface.kit.g, progress, TYPE.min) + 25 <= this.#tabWidth;
-      tab.label = fits ? progress : sealed ? `${name} ${count}` : name;
-      tab.icon = seal && fits ? sealMomentIcon(seal) : sealed ? "lock" : undefined;
+      const label = fits ? progress : sealed && !seal ? `${name} ${count}` : name;
+      const icon = seal && fits ? sealMomentIcon(seal) : sealed ? "lock" : undefined;
+      const recenter = tab.label !== label && tab.icon === icon && !!icon;
+      tab.label = label;
+      tab.icon = icon;
+      const box = tab.root;
+      if (recenter && box.w > 0) tab.place(box.x, box.y, box.w, box.h);
       tab.enabled = !sealed;
       tab.glass.jelly = group === selectedGroup && !this.#targetKind;
       tab.semantic!.selected = group === selectedGroup;

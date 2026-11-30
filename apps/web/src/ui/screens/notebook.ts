@@ -17,6 +17,8 @@ import type { Point, Screen, ScreenId } from "./types.ts";
 
 const WORDS = STRINGS.notebook;
 const STAMP_GAP = 6;
+const STAMP_PAIR = 2 * (SIZE.target + SPACE.sm) + STAMP_GAP;
+const STAMP_SINGLE = SIZE.target + SPACE.md;
 const LEAVE: KitPoint = { type: "leave", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null };
 
 export function openNotebook(shell: { open(screen: ScreenId): void }) {
@@ -381,9 +383,11 @@ export class NotebookScreen implements Screen {
     const step = rowH + (h < 260 ? 2 : 6);
     const titleH = h < 270 ? 20 : 29;
     const roadCount = this.#road.filter((row) => row.item).length;
-    const stampFoot = wide ? 26 : 38;
-    // On a single page, leave room for two stamp targets, the grid's insets and its page arrows.
-    const stampRoom = wide ? 2 : titleH + STAMP_GAP + 2 * (SIZE.target + SPACE.sm) + STAMP_GAP + stampFoot;
+    // With browser chrome taking some of a phone's height, the stamp list can page one stamp at a time.
+    const oneStamp = !wide && roadCount > 0 &&
+      h < rowH + 2 + 2 * titleH + ROAD_STEP + STAMP_GAP + STAMP_PAIR + 38;
+    const stampFoot = wide ? 26 : oneStamp ? 22 : 38;
+    const stampRoom = wide ? 2 : titleH + STAMP_GAP + stampFoot + (oneStamp ? STAMP_SINGLE : STAMP_PAIR);
     const dailyFull = this.#rows.length ? rowH + (this.#rows.length - 1) * step : rowH + 8;
     const compact = this.#rows.length > 0 && (wide
       ? this.#layout.side && h < 182
@@ -398,7 +402,7 @@ export class NotebookScreen implements Screen {
     const stampX = wide ? half + 10 : 0;
     const stampTop = stampY + (wide ? 0 : titleH);
     const available = h - stampTop - stampFoot;
-    const rows = available >= 206 ? 4 : available >= 151 ? 3 : 2;
+    const rows = available >= 206 ? 4 : available >= 151 ? 3 : oneStamp && available < STAMP_PAIR ? 1 : 2;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
       const index = current ? this.#stamps.cells.indexOf(current) : -1;
@@ -436,7 +440,7 @@ export class NotebookScreen implements Screen {
     if (focus instanceof RoadRow && !focus.focusable) {
       this.surface.focusOn(this.#road[Math.min(this.#road.indexOf(focus), shown - 1)] ?? this.#book.tabs.widgets[0]);
     }
-    const stampH = Math.min(rows * step + 15, Math.max(52, available));
+    const stampH = Math.min(rows * step + 15, Math.max(oneStamp ? STAMP_SINGLE : 52, available));
     this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
   }
 
