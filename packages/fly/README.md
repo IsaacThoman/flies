@@ -38,9 +38,9 @@ measurements are in `src/anatomy.ts`; the shapes and colours in `src/body.ts`.
 `src/nerves/` builds the fly's brain, optic lobes, neck connective, ventral
 nerve cord and nerves, inside the body, for the game's X-ray and its corner
 panel ([Its nervous system](../../README.md#its-nervous-system) says how they
-are shown and lit). `createFly()` returns it as `nerves`: its 102 parts
-(`parts.ts`: each with a role, sensory, central or motor, and a kind), a
-`glow` array the game fills (one float per part, padded to 104), and `xray`,
+are shown and lit). `createFly()` returns it as `nerves`: the parts in
+`parts.ts` (each with a kind and a sensory, central, motor or dopamine role),
+a `glow` array the game fills (one float per part, padded to a multiple of four), and `xray`,
 0 to 1.
 
 - **Measured.** The neuropils' shapes are fitted to the FlyEM male CNS v1.0's
