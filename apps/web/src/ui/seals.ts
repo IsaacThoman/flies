@@ -37,10 +37,19 @@ export function waxSeal(g: CanvasRenderingContext2D, icon: IconId, x: number, y:
   sealIcon(g, icon, x, y, d * 0.68);
 }
 
+/** The count route, centred on x. Beside a moment it reads "or n/N": either one opens the seal, never both. */
+export function sealCountWidth(g: CanvasRenderingContext2D, seal: Seal) {
+  const or = seal.moment ? measure(g, `${STRINGS.seals.or} `, TYPE.min) : 0;
+  return or + measure(g, sealCount(seal), TYPE.min) + 22;
+}
+
 export function drawSealCount(g: CanvasRenderingContext2D, seal: Seal, x: number, y: number) {
   const text = sealCount(seal);
-  const width = measure(g, text, TYPE.min);
-  const left = x - (width + 22) / 2;
+  let left = x - sealCountWidth(g, seal) / 2;
+  if (seal.moment) {
+    write(g, STRINGS.seals.or, left, y, { size: TYPE.min, ink: "soft" });
+    left += measure(g, `${STRINGS.seals.or} `, TYPE.min);
+  }
   sealIcon(g, "home-notebook", left + 9, y, 18);
   write(g, text, left + 22, y, { size: TYPE.min, ink: "soft" });
 }

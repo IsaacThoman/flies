@@ -189,8 +189,12 @@ export const STRINGS = {
       : `Locked. Opens at ${count} sightings. ${have} now.`,
     eats: (meal: string) => `Eats ${meal}`,
     atPlace: (place: string) => `At ${place}`,
-    onSeaGlass: "On the sea glass",
-    onTrowel: "On the trowel",
+    or: "or",
+    /** A place's landmark, named with its place: the seal is often seen before the place is. */
+    landmarks: {
+      "spot:picnic": "On the saucer", "spot:kitchen": "On the kitchen peach", "spot:windowsill": "On the sill's sea glass",
+      "spot:greenhouse": "On the greenhouse trowel", "spot:lab": "On the lab forceps", "spot:restaurant": "On the restaurant menu",
+    } as Readonly<Record<string, string>>,
   },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },
   needs: { hungry: "Hungry", thirsty: "Thirsty", crop: "Full crop", sleepy: "Sleepy", awake: "Awake", asleep: "Asleep" },

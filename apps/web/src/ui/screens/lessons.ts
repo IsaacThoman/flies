@@ -1,4 +1,4 @@
-import { Button, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, measure, paragraph, slideIn, write } from "@fly/ui";
+import { Button, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, paragraph, slideIn, write } from "@fly/ui";
 import type { Card, Kit, KitPoint } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { LESSON_KINDS, LESSON_SMELLS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
@@ -7,7 +7,7 @@ import type { Notebook } from "../../notebook/notebook.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 import { KitScreen } from "../shell/screen.ts";
 import { SmellRow, smellPercent, smellRowColumns } from "../smell-row.ts";
-import { drawSealCount, sealCount, sealDescription, sealMomentIcon, waxSeal } from "../seals.ts";
+import { drawSealCount, sealCountWidth, sealDescription, sealMomentIcon, waxSeal } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
 import { lessonsLayout, lessonsState } from "./lessons-model.ts";
 import type { LessonReadiness } from "./lessons-model.ts";
@@ -76,7 +76,7 @@ export class LessonsScreen extends KitScreen {
       const seal = this.#state.seal;
       if (!seal) return;
       const y = h / 2;
-      const routeWidth = measure(g, sealCount(seal), TYPE.min) + 22;
+      const routeWidth = sealCountWidth(g, seal);
       const text = seal.moment ? momentLabel(seal.moment) : STRINGS.seals.locked;
       waxSeal(g, sealMomentIcon(seal), 22, y, 29);
       paragraph(g, text, 45, y, Math.max(1, w - routeWidth - 67), { size: TYPE.min, lines: 2, leading: 1.12 });

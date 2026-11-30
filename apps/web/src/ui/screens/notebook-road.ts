@@ -1,6 +1,6 @@
-import { Glass, KIT_HIT, RADIUS, SIZE, Target, TYPE, Widget, lines, measure, paragraph, write } from "@fly/ui";
+import { Glass, KIT_HIT, RADIUS, SIZE, Target, TYPE, Widget, lines, paragraph, write } from "@fly/ui";
 import type { Card, Group, Surface } from "@fly/ui";
-import { drawSealCount, drawSealedEnvelope, sealCount, sealDescription, sealMomentIcon, sealProgress, waxSeal } from "../seals.ts";
+import { drawSealCount, drawSealedEnvelope, sealCountWidth, sealDescription, sealMomentIcon, sealProgress, waxSeal } from "../seals.ts";
 import type { roadRows } from "./notebook-model.ts";
 
 export type RoadItem = ReturnType<typeof roadRows>[number];
@@ -24,7 +24,7 @@ export class RoadRow extends Widget {
       if (!this.#item) return;
       const { icon, name, seal } = this.#item;
       const y = h / 2;
-      const routeWidth = Math.ceil(measure(g, sealCount(seal), TYPE.min)) + 22;
+      const routeWidth = Math.ceil(sealCountWidth(g, seal));
       const routeX = w - routeWidth / 2 - 7;
       const momentX = w - routeWidth - 24;
       const nameWidth = Math.max(1, momentX - 69);

@@ -1,7 +1,9 @@
-import { TYPE, drawIcon, roundedRect, write } from "@fly/ui";
+import { CHAPTER_COLOR, TYPE, drawIcon, roundedRect, write } from "@fly/ui";
 import type { IconId } from "@fly/ui";
+import type { Chapter } from "../../notebook/catalog.ts";
 import type { Seal } from "../../notebook/notebook.ts";
-import { drawSealCount, drawSealedEnvelope, sealMomentIcon } from "../seals.ts";
+import { drawSealCount, drawSealedEnvelope, sealCountWidth, sealIcon, sealMomentIcon } from "../seals.ts";
+import { unlock } from "../unlock.ts";
 import { STRINGS } from "../strings.ts";
 
 export function homeIcon(g: CanvasRenderingContext2D, id: IconId, x: number, y: number, size: number) {
@@ -26,9 +28,16 @@ export function homePrint(g: CanvasRenderingContext2D, image: HTMLImageElement, 
   if (caption) write(g, caption, w / 2, h - 9, { size: TYPE.min, align: "center", width });
 }
 
+/** A sealed tile: the envelope wears what it holds, and under it the moment that opens it, or the count. */
 export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
-  drawSealedEnvelope(g, sealMomentIcon(seal), 6, 2, w - 12, h - 21);
-  drawSealCount(g, seal, w / 2, h - 10);
+  drawSealedEnvelope(g, unlock(seal.id).icon, 6, 2, w - 12, h - 21);
+  if (!seal.moment) {
+    drawSealCount(g, seal, w / 2, h - 10);
+    return;
+  }
+  const route = sealCountWidth(g, seal);
+  sealIcon(g, sealMomentIcon(seal), w / 2 - route / 2 - 1, h - 10, 18);
+  drawSealCount(g, seal, w / 2 + 10, h - 10);
 }
 
 export function homeRibbon(g: CanvasRenderingContext2D, w: number) {
@@ -44,4 +53,25 @@ export function homeRibbon(g: CanvasRenderingContext2D, w: number) {
   g.fillStyle = "#086d80";
   g.fill();
   write(g, STRINGS.homeDaily.fresh, w - 22, 12, { size: TYPE.min, color: "#fff", align: "center", width: 40 });
+}
+
+/** The next envelope on the road, on one line: what it holds, its name, the moment that opens it, or the count. */
+export function homeNext(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
+  const { name, icon } = unlock(seal.id);
+  const y = h / 2;
+  drawSealedEnvelope(g, icon, 0, y - 12, 38, 24);
+  const route = sealCountWidth(g, seal);
+  const momentX = w - route - 14;
+  write(g, name, 46, y, { size: TYPE.min, width: Math.max(1, momentX - 62) });
+  if (seal.moment) sealIcon(g, sealMomentIcon(seal), momentX, y, 22);
+  drawSealCount(g, seal, w - route / 2, y);
+}
+
+const CHAPTER_IDS = new Map(Object.entries(STRINGS.chapters).map(([id, name]) => [name as string, id as keyof typeof CHAPTER_COLOR]));
+
+/** A chapter's colour as a sprite tint, a little deeper so a silhouette still reads as a shape. */
+export function chapterTint(chapter: Chapter): [number, number, number] {
+  const hex = CHAPTER_COLOR[CHAPTER_IDS.get(chapter) ?? "meals"];
+  const channel = (i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255 * 0.82;
+  return [channel(0), channel(1), channel(2)];
 }

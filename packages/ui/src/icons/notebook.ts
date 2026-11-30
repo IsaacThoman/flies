@@ -5,7 +5,7 @@ import { leaf } from "./kit.ts";
 import { AQUA, BERRY, COFFEE, GOLDEN, HONEY, INK, JAM, LEAF, SKIN, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
-import { clock, eye, partlySunny } from "./sky.ts";
+import { eye, partlySunny } from "./sky.ts";
 import { postcard } from "./places.ts";
 
 export function book(g: Ctx) {
@@ -388,8 +388,14 @@ export const stamps = {
   },
   "stamp-chapter": book,
   "stamp-place": postcard,
+  // A day done: a sun with three ticks across it, one for each of the day's sightings. Never a clock: nothing here runs out.
   "stamp-today": (g: Ctx) => {
-    inset(g, 3, 12, 0.8, clock);
-    star(g, false, 72, 29, 17);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + Math.PI / 8;
+      line(g, HONEY.edge, 7, [50 + 33 * Math.cos(a), 50 + 33 * Math.sin(a), 50 + 43 * Math.cos(a), 50 + 43 * Math.sin(a)]);
+    }
+    oval(g, HONEY, 50, 50, 27);
+    for (const x of [33, 50, 67]) line(g, HONEY.edge, 6, [x - 7, 50, x - 2, 56, x + 6, 44]);
+    gloss(g, 41, 34, 6, 2.5, -0.5);
   },
 } as const;

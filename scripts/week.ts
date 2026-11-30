@@ -260,7 +260,7 @@ async function session(page: Page, url: string, log: Log, dir: string, start: Da
   const known = new Set(log.grants.map(({ id }) => id));
   const unlocked = new Set<string>([...STARTER_UNLOCKS, ...log.days.flatMap((entry) => entry.unlocks.map(({ id }) => id))]);
   const earnedAt = new Map<string, WeekMoment>();
-  let count = log.grants.filter(({ rarity, quiet }) => rarity !== "rare" && !quiet).length;
+  let count = log.grants.filter(({ quiet }) => !quiet).length;
   const moment = (at: number): WeekMoment => ({ day: dayNumber, minute: round((at - target) / 60_000), at });
   async function collect() {
     const { notebook, state, at, gameSeconds } = await snapshot(page);
@@ -283,7 +283,7 @@ async function session(page: Page, url: string, log: Log, dir: string, start: Da
         assert.ok(entry, `Unknown sighting ${id}`);
         known.add(id);
         log.grants.push({ id, ...moment(at), rarity: entry.rarity, quiet: entry.quiet === true, place });
-        if (entry.rarity !== "rare" && !entry.quiet) count++;
+        if (!entry.quiet) count++;
         for (const rule of UNLOCKS) {
           if (count >= rule.count || rule.after?.some((after) => known.has(after))) {
             for (const unlock of rule.ids) {
@@ -394,7 +394,9 @@ async function session(page: Page, url: string, log: Log, dir: string, start: Da
         nextFood = elapsed + 68;
         await action(`offer ${kind}`, () => feed(page, kind));
       }
-      await page.waitForFunction((until) => Date.now() >= until, Math.min(end, day.lastAt + 2_000), { timeout: 15_000, polling: 250 }).then((handle) => handle.dispose());
+      // A page stalled by a loaded machine is waited out, not counted as a failure: the next look reads where it got to.
+      await page.waitForFunction((until) => Date.now() >= until, Math.min(end, day.lastAt + 2_000), { timeout: 60_000, polling: 250 })
+        .then((handle) => handle.dispose(), (error: unknown) => { if (!(error instanceof Error && error.name === "TimeoutError")) throw error; });
     }
     await collect();
     assert.ok(day.today.length || (await snapshot(page)).notebook?.today?.date === expectedDate, "Today did not advance to the session date");

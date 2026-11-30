@@ -68,7 +68,7 @@ test("place focus opens travel and home actions and returns to the postcard on B
   openPlaces({ open: (id) => assert.equal(id, screen.id) });
   assert.equal(focus(), "places:picnic");
   const locked = screen.accessSurface.describe().find(({ id }) => id === "places:windowsill");
-  assert.equal(locked?.description, `Locked. Opens when: On the peach, or at ${threshold("windowsill")} sightings. 0 now.`);
+  assert.equal(locked?.description, `Locked. Opens when: On the kitchen peach, or at ${threshold("windowsill")} sightings. 0 now.`);
   screen.press("right", false);
   assert.equal(focus(), "places:kitchen");
   screen.press("select", false);
@@ -83,7 +83,7 @@ test("place focus opens travel and home actions and returns to the postcard on B
   assert.equal(focus(), "places:windowsill");
   screen.press("select", false);
   assert.equal(focus(), "places:close");
-  assert.match(screen.accessBody ?? "", /Opens when: On the peach/);
+  assert.match(screen.accessBody ?? "", /Opens when: On the kitchen peach/);
   assert.deepEqual(screen.accessSurface.describe().map(({ name }) => name), ["Close postcard"]);
   for (let i = 0; i < 90; i++) paint();
   screen.press("back", false);

@@ -86,9 +86,7 @@ export function momentLabel(entry: NotebookEntry): string {
     const id = entry.id.slice(6);
     if (isPlaceId(id)) return words.atPlace(placeInfo(id).to);
   }
-  if (entry.id === "spot:windowsill") return words.onSeaGlass;
-  if (entry.id === "spot:greenhouse") return words.onTrowel;
-  return entry.name;
+  return words.landmarks[entry.id] ?? entry.name;
 }
 
 export function roadRows(doc: NotebookDocument) {

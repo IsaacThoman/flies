@@ -25,8 +25,9 @@ const DAY_ICON = 21;
 const DAY_ROW = 110;
 const DAY_STEP = 31;
 const EXTRA_STAY = 1;
-const DAY_X = PRINT_W - DAY_STAMP - 11;
-const DAY_Y = 33;
+// Pressed over the photo's far side, its landing swell still inside the lane: the middle of the photo, where the fly is, stays clear.
+const DAY_X = PRINT_W - DAY_STAMP + 6;
+const DAY_Y = 32;
 /** The print shows the middle of the snapshot, magnified: the camera keeps the fly there, and at print size the whole frame makes it a speck. */
 const CROP = 1.9;
 /** A place's postmark: a ring round the place's icon, and its cancel lines across the photo's corner. */
