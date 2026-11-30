@@ -71,7 +71,7 @@ export const ICON_IDS = Object.freeze([
   "entry-ledge", "entry-groom", "entry-wake", "entry-shadow", "entry-bubble", "entry-flies",
   "entry-peach", "entry-grapes", "entry-juice-ring", "entry-plum", "entry-fig", "entry-tomato", "entry-agar",
   "entry-grains", "entry-bar", "entry-tart", "entry-syrup", "entry-mints", "entry-spill",
-  "entry-saucer", "entry-glass", "entry-trowel", "entry-forceps", "entry-menu",
+  "entry-saucer", "entry-peach-perch", "entry-glass", "entry-trowel", "entry-forceps", "entry-menu",
   "entry-meal-together", "entry-bump", "entry-ride", "entry-forward", "entry-backward", "entry-sleep-rain",
   "entry-memory", "entry-unseen",
 

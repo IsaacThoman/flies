@@ -61,7 +61,7 @@ const SIGHTING_ICONS: Readonly<Record<string, IconId>> = {
   "walk:metre": "act-walking", "takeoff:forward": "entry-forward", "takeoff:backward": "entry-backward",
   "flight:crossing": "act-flying", "sleep:rain": "entry-sleep-rain",
   "finger:ride": "entry-ride", "company:meal": "entry-meal-together", "company:bump": "entry-bump",
-  "spot:picnic": "entry-saucer", "spot:kitchen": "entry-peach", "spot:windowsill": "entry-glass",
+  "spot:picnic": "entry-saucer", "spot:kitchen": "entry-peach-perch", "spot:windowsill": "entry-glass",
   "spot:greenhouse": "entry-trowel", "spot:lab": "entry-forceps", "spot:restaurant": "entry-menu",
 };
 

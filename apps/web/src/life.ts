@@ -322,7 +322,10 @@ export class Life {
   }
 }
 
-/** Body levels already use the gauges' 0–1 scale, including the unweighted sleep pressure. */
+/** When a need is notable enough to show on the badge. */
+export const NOTABLE_NEEDS = { hunger: 0.85, thirst: 0.7, pressure: 0.75 } as const;
+
+/** Body levels on their 0–1 scale, including unweighted sleep pressure. */
 export function flyNeeds(life: Life) {
   return {
     hunger: life.hunger.level,

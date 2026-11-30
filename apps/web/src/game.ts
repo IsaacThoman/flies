@@ -45,7 +45,7 @@ import { COLOURS, MAX_OWN, PROTOCOL, everyoneSeries, seriesPlace } from "@fly/ne
 import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
-import { Life, flyNeeds } from "./life.ts";
+import { Life, NOTABLE_NEEDS, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
 import type { PhotoOcclusion } from "./journal/framing.ts";
@@ -170,12 +170,6 @@ const SWIPE_GAIN = 0.9;
 /** With the View tool in hand, a swipe across the touch surface (2 units) turns the camera as far round as a drag across the screen, and one up it about as far up. */
 const SWIPE_ROUND = DRAG_ROUND / 2;
 const SWIPE_UP = DRAG_UP / 2;
-/**
- * When a need is notable enough for the badge to show it: hunger and thirst
- * from 0 (fed, quenched) to 1, sleep pressure 0 to 1 (packages/body). A new
- * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
- */
-const HUNGRY = 0.85;
 /** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
 const MEAL_SIDE = 1.35;
 /** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
@@ -216,8 +210,6 @@ const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
 const RING_ABOVE = 140;
 /** Away at least this long (ms), the fly is welcomed back. */
 const WELCOME_AFTER_MS = 20 * 60_000;
-const THIRSTY = 0.7;
-const SLEEPY = 0.75;
 /** The refresh cap for frame stats, Hz. */
 const HUD_SHIMMER_FPS = 10;
 /** Seconds the world takes to fade out before the fly is carried somewhere else, and to fade in after. */
@@ -1051,6 +1043,18 @@ export class Game implements Shell {
     const kind = NOTEBOOK_TRY[entry.id];
     if (kind && this.#availableKind(...kind) >= 0) {
       return { label: STRINGS.notebook.try, run: () => this.#tryKind(...kind) };
+    }
+    if (this.#canBuild && entry.detector.kind === "piece") {
+      const pieces = entry.detector.pieces;
+      if (pieces.some((piece) => this.notebook.isUnlocked(piece))) {
+        return { label: STRINGS.notebook.try, run: () => {
+          const index = this.builder.availablePieces().findIndex((piece) => pieces.includes(piece));
+          if (index < 0 || !this.#canBuild) return;
+          this.play();
+          this.#enterBuild();
+          this.buildPalette.choose(index);
+        } };
+      }
     }
     const places = entry.places;
     if (!places || places.includes(this.#here) || !this.placesAvailable) return;
@@ -2637,7 +2641,7 @@ export class Game implements Shell {
       this.#notebookScreen ??= new NotebookScreen(this.uiKit, this);
       this.#notebookScreen.enter();
     } else {
-      if (current === "album") this.#notebookScreen?.leave();
+      if (this.nav.stack.includes("notebook")) this.#notebookScreen?.leave();
       else if (this.#notebookScreen) {
         this.#notebookScreen.dispose();
         this.#notebookScreen = null;
@@ -4339,7 +4343,7 @@ export class Game implements Shell {
       this.#switchFlyHold = null;
     } else if (!this.remote.held.has("up")) {
       this.#switchFlyHold = null;
-      if (heldFor < SWITCH_FLY_HOLD) this.#openRing(false);
+      if (heldFor < SWITCH_FLY_HOLD && this.remote.released.has("up")) this.#openRing(false);
     } else if (heldFor < SWITCH_FLY_HOLD) {
       const elapsed = this.#switchFlyHold = heldFor + dt;
       if (elapsed < SWITCH_FLY_HOLD) return;
@@ -4602,10 +4606,10 @@ export class Game implements Shell {
     b.name = this.remembered.get(followed.slot)?.name ?? "";
     const needs = this.#needs;
     needs.length = 0;
-    if (life.hunger.level >= HUNGRY) needs.push("need-hungry");
-    if (life.thirst.level >= THIRSTY) needs.push("need-thirsty");
+    if (life.hunger.level >= NOTABLE_NEEDS.hunger) needs.push("need-hungry");
+    if (life.thirst.level >= NOTABLE_NEEDS.thirst) needs.push("need-thirsty");
     const r = life.rhythm;
-    if (r && life.activity !== "sleeping" && r.pressure >= SLEEPY) needs.push("need-sleepy");
+    if (r && life.activity !== "sleeping" && r.pressure >= NOTABLE_NEEDS.pressure) needs.push("need-sleepy");
     b.needs = needs;
     const mates = this.#mates;
     mates.length = 0;

@@ -91,7 +91,7 @@ export class EntryCell extends Widget {
     this.#picture.rotation = entry.photo && this.#mounted ? -0.028 : 0;
     if (this.#picture.silhouette) {
       this.#picture.tint(0.32 + color[0] * 0.12, 0.30 + color[1] * 0.12, 0.29 + color[2] * 0.12);
-      this.#picture.opacity = 0.55;
+      this.#picture.opacity = 0.66;
     } else {
       this.#picture.tint(unseen ? 0.035 : 1, unseen ? 0.07 : 1, unseen ? 0.13 : 1);
       this.#picture.opacity = unseen ? 0.36 : 1;
@@ -129,7 +129,7 @@ export class EntryCell extends Widget {
     this.#mat.place(x + inset, inset, tileW - 2 * inset, tileH - 2 * inset).radius = this.ringRadius / 2;
     const photo = this.#entry.state !== "unseen" && this.#entry.photo;
     const image = this.#picture.image;
-    const scale = (photo ? 0.91 : this.#picture.silhouette ? 0.70 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
+    const scale = (photo ? 0.91 : this.#picture.silhouette ? 0.82 : this.#mounted ? 0.86 : 0.8) * Math.min(tileW / image.w, tileH / image.h);
     const pw = image.w * scale;
     const ph = image.h * scale;
     const settle = this.#picture.silhouette ? Math.min(8, (tileH - ph) / 3) : 0;

@@ -184,7 +184,7 @@ export class NotebookScreen implements Screen {
     this.#stampsTitle = this.#heading("stamps", WORDS.stamps);
     this.#emptyToday = this.#heading("empty", WORDS.emptyToday, TYPE.min);
     this.#stamps = this.#makeStamps(2);
-    this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album }, this.#sheet);
+    this.#album = new Button(this.surface, "notebook:album", { icon: "home-album", label: STRINGS.home.album, labelSize: TYPE.caption }, this.#sheet);
     this.#album.semantic = { name: STRINGS.home.album };
     this.#album.onActivate = () => host.openAlbum();
     for (let i = 0; i < 3; i++) {
@@ -261,7 +261,7 @@ export class NotebookScreen implements Screen {
     this.#sheet.place(x, y, w, h + header);
     this.#header.place(0, -4, w, 44);
     this.#back.place(5, 0, 36, 36);
-    const albumWidth = w < 380 ? 44 : 124;
+    const albumWidth = w < 380 ? 44 : 138;
     this.#album.icon = "home-album";
     this.#album.label = w < 380 ? "" : STRINGS.home.album;
     this.#album.place(w - albumWidth - 5, 0, albumWidth, 36);
@@ -543,6 +543,7 @@ export class NotebookScreen implements Screen {
       title: WORDS.unseen, icon: entryIcon(entry), silhouette: true, note: entry.hint,
       action: this.#host.notebookTry?.(entry),
     }, this.surface.showingFocus);
+    this.surface.showFocus(false);
     if (!grant) return;
     this.#detailPicture(entry.id);
     for (const ref of entryPictures(grant, this.#host.notebookAlbum)) this.#request(ref, grant[4]?.[0] === ref[1]);
@@ -561,6 +562,7 @@ export class NotebookScreen implements Screen {
       title: stamp.name, icon: stamp.icon, stamp: stamp.earned,
       note: stamp.rule,
     }, this.surface.showingFocus);
+    this.surface.showFocus(false);
   }
 }
 

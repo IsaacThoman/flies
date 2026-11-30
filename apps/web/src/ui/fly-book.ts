@@ -7,6 +7,7 @@ import {
 import type { AtlasImage, Card, IconId, Kit, KitButton, KitPoint, Paint, Quad, Sprite, TabItem } from "@fly/ui";
 import { sameFrame } from "../display.ts";
 import type { Frame } from "../display.ts";
+import { NOTABLE_NEEDS } from "../life.ts";
 import type { flyNeeds } from "../life.ts";
 import type { Day } from "../settings.ts";
 import type { SmellMemoryReading } from "../smell-memory.ts";
@@ -23,10 +24,10 @@ const TABS = [
   { id: "companions", label: WORDS.companions, icon: "entry-flies", color: CHAPTER_COLOR.together },
 ] as const satisfies readonly TabItem[];
 const NEED = [
-  { key: "hunger", icon: "need-hungry", high: 0.85, states: ["Fed", "Peckish", "Hungry"], action: "sugar", label: WORDS.offerFood },
-  { key: "thirst", icon: "need-thirsty", high: 0.7, states: ["Hydrated", "A little thirsty", "Thirsty"], action: "water", label: WORDS.offerWater },
+  { key: "hunger", icon: "need-hungry", high: NOTABLE_NEEDS.hunger, states: ["Fed", "Peckish", "Hungry"], action: "sugar", label: WORDS.offerFood },
+  { key: "thirst", icon: "need-thirsty", high: NOTABLE_NEEDS.thirst, states: ["Hydrated", "Mild thirst", "Thirsty"], action: "water", label: WORDS.offerWater },
   { key: "fullness", icon: "need-crop", high: 0.75, states: ["Nearly empty", "Partly full", "Nearly full"] },
-  { key: "pressure", icon: "need-sleepy", high: 0.75, states: ["Alert", "Getting sleepy", "Sleepy"] },
+  { key: "pressure", icon: "need-sleepy", high: NOTABLE_NEEDS.pressure, states: ["Alert", "Drowsy", "Sleepy"] },
 ] as const;
 const COUNTS = [
   ["walked", "entry-steps"],
@@ -42,6 +43,7 @@ const SCENTS = [
   ["soda", "food-soda"],
   ["fly food", "food-scent-drops"],
 ] as const;
+const NO_SCENTS: readonly string[] = [];
 const MEMORY_H = 44;
 const MEMORY_GAP = 5;
 const ROSTER_H = 106;
@@ -282,7 +284,7 @@ export class FlyBook {
   readonly #profileName: Card;
   readonly #profileDetails: Card;
   readonly #rename: Button;
-  readonly #needs: CounterChip[];
+  readonly #needs: { panel: Panel; icon: Sprite; text: Card }[];
   readonly #needActions: (Button | null)[];
   readonly #needStates = ["", "", "", ""];
   readonly #awake: CounterChip;
@@ -332,7 +334,8 @@ export class FlyBook {
   #body = 0;
   #pad = 0;
   #met: FlyBookSnapshot["met"] = [];
-  #mealSmells: readonly string[] = [];
+  #mealSmells = NO_SCENTS;
+  #markedMeal = false;
   #rosterCount = -1;
   #adding = false;
   #rosterFooter = false;
@@ -379,10 +382,15 @@ export class FlyBook {
     this.#rename = new Button(surface, "fly-book-rename", { label: WORDS.editName, icon: "pencil" }, profile);
     this.#rename.onActivate = () => this.#name();
     this.#rename.enabled = typing !== null;
-    this.#needs = NEED.map(({ key, icon }) => {
-      const chip = new CounterChip(surface, `fly-book-${key}`, { icon, text: "" }, needs);
-      chip.semantic = { kind: "text", name: WORDS[key], group: WORDS.needs };
-      return chip;
+    this.#needs = NEED.map(({ key, icon }, i) => {
+      const panel = new Panel(surface, `fly-book-${key}`, { radius: RADIUS.control, shadow: 0.33 }, needs);
+      panel.semantic = { kind: "text", name: WORDS[key], group: WORDS.needs };
+      const picture = layer.sprite(kit.icon(icon), panel.root);
+      const text = this.#card(`need-${key}`, panel.root, (g, w, h) => {
+        write(g, WORDS[key], 0, h * 0.29, { size: TYPE.min, ink: "soft", width: w });
+        write(g, this.#needStates[i], 0, h * 0.72, { size: TYPE.label, width: w });
+      });
+      return { panel, icon: picture, text };
     });
     this.#needActions = NEED.map((need) => {
       if (!("action" in need)) return null;
@@ -401,7 +409,8 @@ export class FlyBook {
     });
     this.#countIcons = COUNTS.map(([, icon]) => layer.sprite(kit.icon(icon), today));
     this.#memoryNote = this.#card("memory-note", memories, (g, w, h) => {
-      write(g, this.#met.length ? WORDS.memoryWiring : WORDS.memoryExplanation, w / 2, h / 2, { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" });
+      const note = this.#markedMeal ? WORDS.mealMarker : this.#met.length ? WORDS.memoryWiring : WORDS.memoryExplanation;
+      write(g, note, w / 2, h / 2, { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" });
     });
     this.#memoryEmptyIcon = layer.sprite(kit.icon("chapter-memories"), memories);
     this.#memoryEmpty = this.#card("memory-empty", memories, (g, w, h) => {
@@ -419,8 +428,10 @@ export class FlyBook {
       glass.shadow = 0.4;
       const picture = layer.sprite(kit.icon(icon), root);
       const title = this.#card(`memory-${key}`, root, (g, w, h) => {
-        write(g, WORDS.smells[key], 0, h * 0.33, { size: TYPE.caption, width: w });
-        if (h >= 34) write(g, this.#mealSmells.includes(key) ? WORDS.scentAtMeal : WORDS.scentEncountered,
+        const atMeal = this.#mealSmells.includes(key);
+        const name = WORDS.smells[key] + (atMeal && h < 34 ? " †" : "");
+        write(g, name, 0, h * (h >= 34 ? 0.33 : 0.5), { size: h >= 34 ? TYPE.caption : TYPE.min, width: w });
+        if (h >= 34) write(g, atMeal ? WORDS.scentAtMeal : WORDS.scentEncountered,
           0, h * 0.73, { size: TYPE.min, ink: "soft", width: w, weight: 400 });
       });
       const sugar = new Gauge(surface, `fly-book-sugar-${key}`, { color: COLOR.hunger, value: 0 }, root);
@@ -439,7 +450,7 @@ export class FlyBook {
       const tile = new RosterTile(surface, `fly-book-fly-${i}`, roster, art);
       tile.onActivate = () => {
         const fly = this.#snapshot?.flies[i];
-        if (fly) this.#slot = fly.slot;
+        if (fly) this.#selectCompanion(fly);
       };
       return tile;
     });
@@ -454,13 +465,13 @@ export class FlyBook {
     this.#rosterName.onActivate = () => this.#name();
     this.#rosterFollow = new Button(surface, "fly-book-follow", { label: WORDS.follow, labelSize: TYPE.caption }, roster);
     this.#rosterFollow.onActivate = () => {
-      const fly = this.#profile;
-      if (fly) this.#confirm(WORDS.confirmFollow(fly.name), "frame-follow", "check", () => this.#actions.follow(fly.slot));
+      const fly = this.#selectedFly();
+      if (fly && !fly.followed && fly.ready !== false) this.#confirm(WORDS.confirmFollow(fly.name), "frame-follow", "check", () => this.#actions.follow(fly.slot));
     };
     this.#rosterRest = new Button(surface, "fly-book-rest", { label: WORDS.rest, labelSize: TYPE.caption }, roster);
     this.#rosterRest.onActivate = () => {
-      const fly = this.#profile;
-      if (fly) this.#confirm(WORDS.confirmRest(fly.name), "act-sleeping", "check", () => this.#actions.rest(fly.slot));
+      const fly = this.#selectedFly();
+      if (fly && this.#canRest(fly)) this.#confirm(WORDS.confirmRest(fly.name), "act-sleeping", "check", () => this.#actions.rest(fly.slot));
     };
     this.#rosterStatus = this.#card("roster-status", roster, (g, w, h) => {
       if (this.#snapshot?.adding) write(g, WORDS.adding, w / 2, h / 2, { size: TYPE.body, ink: "soft", width: w, align: "center" });
@@ -575,7 +586,7 @@ export class FlyBook {
 
   /** A browser keyboard is opened directly from the platform's tap event. */
   typeNow(id: string) {
-    if (!this.active || this.modal || !this.#typing || !this.#profile) return false;
+    if (!this.active || this.modal || !this.#typing || !this.#selectedFly()) return false;
     if (id !== "fly-book-rename" && id !== "fly-book-companion-name") return false;
     this.#surface.point({ type: "cancel", x: 0, y: 0, dx: 0, dy: 0, tap: false, hit: null });
     this.#name();
@@ -657,9 +668,10 @@ export class FlyBook {
   }
 
   #name() {
-    if (!this.#typing || !this.#profile) return;
-    this.#entrySlot = this.#profile.slot;
-    this.#entryValue = this.#profile.name;
+    const fly = this.#selectedFly();
+    if (!this.#typing || !fly) return;
+    this.#entrySlot = fly.slot;
+    this.#entryValue = fly.name;
     this.#entryCaret = this.#entryValue.length;
     this.#nameEntry.invalidate();
     this.#namePad.visible = true;
@@ -680,7 +692,7 @@ export class FlyBook {
     const name = typing.value.trim();
     this.#entrySlot = null;
     this.#namePad.visible = false;
-    if (ended === "done" && name && name !== this.#profile?.name) {
+    if (ended === "done" && name && name !== this.#selectedFly()?.name) {
       this.#confirm(WORDS.confirmName(name), "pencil", "check", () => this.#actions.rename(slot, name));
     }
   }
@@ -767,9 +779,9 @@ export class FlyBook {
       const state = value == null ? WORDS.unavailable : states[value < 0.25 ? 0 : value < high ? 1 : 2];
       if (this.#needStates[i] !== state) {
         this.#needStates[i] = state;
-        const chip = this.#needs[i];
-        chip.text = `${WORDS[key]} · ${state}`;
-        chip.semantic!.value = value == null ? "Unavailable" : state;
+        const { panel, text } = this.#needs[i];
+        panel.semantic!.value = value == null ? "Unavailable" : state;
+        text.invalidate();
       }
       const action = this.#needActions[i];
       if (action) action.enabled = value != null && ready && !!this.#actions.offer;
@@ -824,11 +836,12 @@ export class FlyBook {
   }
 
   #updateMemories(snapshot: FlyBookSnapshot) {
-    if (this.#mealSmells !== snapshot.mealSmells && (snapshot.mealSmells || this.#mealSmells.length)) {
-      this.#mealSmells = snapshot.mealSmells ?? [];
+    const newMeal = !sameScents(this.#mealSmells, snapshot.mealSmells ?? NO_SCENTS);
+    if (newMeal) {
+      this.#mealSmells = snapshot.mealSmells ?? NO_SCENTS;
       for (const memory of this.#memories) memory.title.invalidate();
     }
-    if (!sameScents(this.#met, snapshot.met) || !sameWires(this.#wires, snapshot.links)) {
+    if (newMeal || !sameScents(this.#met, snapshot.met) || !sameWires(this.#wires, snapshot.links)) {
       this.#met = snapshot.met;
       this.#wires = snapshot.links;
       this.#layoutMemories();
@@ -861,7 +874,6 @@ export class FlyBook {
       if (isSelected) selected = fly;
       this.#roster[i].show(fly, isSelected);
     }
-    const removing = selected?.removable ?? snapshot.flies.length > 1;
     const canAdd = snapshot.flies.length < snapshot.maxFlies && !snapshot.adding;
     this.#rosterAdd.root.visible = canAdd;
     if (this.#surface.focus.current === this.#rosterAdd && !canAdd) {
@@ -873,9 +885,7 @@ export class FlyBook {
       this.#rosterStatus.visible = this.#adding;
       this.#rosterStatus.invalidate();
     }
-    this.#rosterFollow.label = selected?.followed ? WORDS.following : WORDS.follow;
-    this.#rosterFollow.enabled = selected !== undefined && !selected.followed && selected.ready !== false;
-    this.#rosterRest.enabled = selected !== undefined && removing;
+    this.#syncRosterActions(selected);
     if (!this.#surface.focus.current?.focusable && !this.#dialog.isOpen) {
       const index = selected ? snapshot.flies.indexOf(selected) : -1;
       this.#surface.focusOn(this.#roster[index] ?? this.#tabs.widgets[4]);
@@ -972,9 +982,28 @@ export class FlyBook {
   }
 
   #selectFocusedCompanion() {
-    const index = this.#roster.indexOf(this.#surface.focus.current as RosterTile);
+    const index = this.#roster.findIndex((tile) => tile === this.#surface.focus.current);
     const fly = this.#snapshot?.flies[index];
-    if (fly) this.#slot = fly.slot;
+    if (fly) this.#selectCompanion(fly);
+  }
+
+  #selectedFly() {
+    return this.#snapshot?.flies.find((fly) => fly.slot === this.#slot);
+  }
+
+  #selectCompanion(fly: FlyBookFly) {
+    this.#slot = fly.slot;
+    this.#syncRosterActions(fly);
+  }
+
+  #canRest(fly: FlyBookFly) {
+    return fly.removable ?? (this.#snapshot?.flies.length ?? 0) > 1;
+  }
+
+  #syncRosterActions(selected?: FlyBookFly) {
+    this.#rosterFollow.label = selected?.followed ? WORDS.following : WORDS.follow;
+    this.#rosterFollow.enabled = selected !== undefined && !selected.followed && selected.ready !== false;
+    this.#rosterRest.enabled = selected !== undefined && this.#canRest(selected);
   }
 
   #layoutNeeds() {
@@ -984,20 +1013,27 @@ export class FlyBook {
     const width = (w - gap * (cols - 1)) / cols;
     const rows = NEED.length / cols;
     const foot = Math.min(SIZE.pill, this.#body / 5);
-    const height = Math.min(this.#narrow ? 78 : 92, (this.#body - foot - gap) / rows);
+    const height = Math.min(this.#narrow ? 78 : 90, (this.#body - foot - gap) / rows);
     const start = Math.max(0, (this.#body - rows * height - foot - gap) / 2);
     for (let i = 0; i < NEED.length; i++) {
       const x = i % cols * (width + gap);
       const y = start + Math.floor(i / cols) * height;
       const action = this.#needActions[i];
-      const stacked = !this.#narrow && height >= 70;
+      const stacked = !this.#narrow && height >= 75;
       const actionW = action && !stacked ? 102 : 0;
-      const chipWidth = width - (actionW ? actionW + 5 : 0);
-      const chipH = Math.min(36, height - 2);
-      this.#needs[i].place(x, y, chipWidth, chipH);
+      const statusW = width - (actionW ? actionW + 5 : 0);
+      const statusH = Math.max(1, Math.min(53, height - (stacked && action ? 35 : 5)));
+      const { panel, icon, text } = this.#needs[i];
+      const size = Math.min(29, statusH * 0.68);
+      const textX = size + 14;
+      panel.place(x, y, statusW, statusH);
+      icon.place(7, (statusH - size) / 2, size, size);
+      put(this.#kit, text, textX, 0, statusW - textX - 5, statusH);
       if (action) {
-        const buttonW = stacked ? Math.min(138, width) : actionW;
-        action.place(x + (stacked ? 0 : width - buttonW), y + (stacked ? chipH + 3 : 0), buttonW, Math.min(34, height - (stacked ? chipH + 3 : 2)));
+        const buttonW = stacked ? Math.min(136, width) : actionW;
+        const buttonH = Math.min(36, height - (stacked ? statusH + 4 : 5));
+        action.place(x + (stacked ? width - buttonW : width - actionW),
+          y + (stacked ? statusH + 2 : (statusH - buttonH) / 2), buttonW, buttonH);
       }
     }
     const chipW = Math.min(252, w);
@@ -1036,6 +1072,7 @@ export class FlyBook {
     const gap = compact ? 3 : MEMORY_GAP;
     const rails = this.#wires.length ? Math.min(35, this.#wires.length * 3 + 7) : 0;
     const height = Math.min(MEMORY_H, Math.max(14, (this.#body - legend - note - (count - 1) * gap) / Math.max(1, count)));
+    this.#markedMeal = height < 34 && this.#mealSmells.length > 0;
     const rows = count * height + Math.max(0, count - 1) * gap;
     const start = count ? Math.min(30, Math.max(0, (this.#body - rows - note - legend) / 2)) : this.#body / 2 - 64;
     const panelW = w - rails;

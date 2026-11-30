@@ -104,9 +104,15 @@ export const chapters = {
     gloss(g, 73, 44, 2.4, 1.6);
   },
   "chapter-memories": (g: Ctx) => {
-    inset(g, 9, 9, 0.87, book);
-    inset(g, 51, 4, 0.43, berry);
-    star(g, false, 75, 60, 14);
+    inset(g, 12, 35, 0.61, berry);
+    g.beginPath();
+    g.moveTo(63, 70);
+    g.bezierCurveTo(97, 54, 47, 43, 68, 28);
+    g.bezierCurveTo(75, 22, 84, 24, 86, 16);
+    g.moveTo(75, 74);
+    g.bezierCurveTo(101, 56, 68, 50, 78, 36);
+    stroke(g, JAM.edge, 6);
+    star(g, false, 53, 18, 10);
   },
 } as const;
 
@@ -196,6 +202,10 @@ export const entries = {
     line(g, WATER.edge, 4, [-13, -15, 13, -15]);
     g.restore();
     drop(g, COFFEE, 83, 62, 8);
+  },
+  "entry-peach-perch": (g: Ctx) => {
+    inset(g, 9, 25, 0.83, entries["entry-peach"]);
+    inset(g, 38, 1, 0.49, fly);
   },
   "entry-saucer": (g: Ctx) => dish(g, SKY),
   "entry-glass": (g: Ctx) => poly(g, AQUA, [16, 71, 24, 43, 41, 27, 61, 29, 84, 54, 82, 75, 53, 84]),

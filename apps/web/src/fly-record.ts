@@ -130,19 +130,22 @@ export function mirroredFly(id: string): boolean {
   return (parseInt(id[id.length - 1], 16) & 1) === 1;
 }
 
-function newFly(id: string, now: number, names: readonly string[] = []): FlyRecord {
+function nameAvailable(id: string, names: readonly string[]): string {
   const preferred = suggestedName(id);
   const taken = names.map((name) => name.toLowerCase());
-  const name = taken.includes(preferred.toLowerCase())
+  return taken.includes(preferred.toLowerCase())
     ? SUGGESTED_NAMES.find((name) => !taken.includes(name.toLowerCase())) ?? preferred
     : preferred;
-  return { id, name, metSmells: [], born: now, at: now, body: null, where: null, learned: null, others: {} };
+}
+
+function newFly(id: string, now: number, names: readonly string[] = []): FlyRecord {
+  return { id, name: nameAvailable(id, names), metSmells: [], born: now, at: now, body: null, where: null, learned: null, others: {} };
 }
 
 /** The fly in this place in line, as saved; or, if there is none or it can't be read, a new one, saved at once so that it is the same fly from now on. */
 export function loadFly(slot: number, now: number, make: () => string, store: Storage | null = storage(), names?: readonly string[]): FlyRecord {
   const saved = read(store, flySlotKey(slot));
-  const existing = parseFly(saved, now);
+  const existing = parseFly(saved, now, names);
   // A name added to a legacy record should already be there if the app closes during arrival.
   if (existing && (saved?.v !== FLY_VERSION || saved.name === existing.name)) return existing;
   const fly = existing ?? newFly(make(), now, names);
@@ -155,7 +158,7 @@ export function readFly(slot: number, now: number, store: Storage | null = stora
   return parseFly(read(store, flySlotKey(slot)), now);
 }
 
-export function parseFly(saved: Record<string, unknown> | null, now: number): FlyRecord | null {
+export function parseFly(saved: Record<string, unknown> | null, now: number, names: readonly string[] = []): FlyRecord | null {
   const v = saved?.v;
   const id = saved?.id;
   if (!saved || typeof v !== "number" || !Number.isInteger(v) || v < 1 || typeof id !== "string" || !/^[0-9a-f]{8,64}$/.test(id)) {
@@ -170,7 +173,7 @@ export function parseFly(saved: Record<string, unknown> | null, now: number): Fl
   const meal = saved.mealSmells;
   return {
     id,
-    name: flyName(saved.name) || suggestedName(id),
+    name: flyName(saved.name) || nameAvailable(id, names),
     metSmells: SMELL_NAMES.filter((smell) => met.includes(smell)),
     ...(Array.isArray(meal) ? { mealSmells: SMELL_NAMES.filter((smell) => met.includes(smell) && meal.includes(smell)) } : {}),
     born: finite(saved.born) ? saved.born : now,
@@ -253,7 +256,7 @@ const NO_SMELLS: readonly string[] = [];
 export class Remembered {
   onMemory?: (life: Life, place: PlaceId, at: number, bytes: Uint8Array) => void;
   sync?: {
-    record(slot: number): FlyRecord | null;
+    record(slot: number, names?: readonly string[]): FlyRecord | null;
     epoch(slot: number): number | null;
     checkpoint(slot: number, fly: FlyRecord): void;
   };
@@ -280,7 +283,7 @@ export class Remembered {
       if (other) names.push(other.name);
     }
     const fly = this.sync
-      ? this.sync.record(slot) ?? newFly(this.#make(), now, names)
+      ? this.sync.record(slot, names) ?? newFly(this.#make(), now, names)
       : loadFly(slot, now, this.#make, this.#store, names);
     life.mirror(mirroredFly(fly.id));
     const memory = restore(fly, life, now, sun, here, alone);

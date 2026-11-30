@@ -115,6 +115,9 @@ test("page focus is remembered and a detail returns to the same entry", () => {
   assert.equal(screen.accessSurface.access({ id: nextPage.id, action: "activate" }), true);
   settle();
   assert.equal(data.notebookPage, "1");
+  const focused = screen.surface.focus.current!;
+  assert.equal(focused.drawsFocus, true);
+  assert.equal(screen.surface.ring.visible, false, "the page draws focus inside its own clip");
   assert.ok(entries().every((item) => !firstPage.some((first) => first.id === item.id)));
   screen.swipe(-1);
   settle();

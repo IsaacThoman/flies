@@ -129,9 +129,9 @@ export class FlyHandoff {
     return clock ? clock.at + Math.max(0, this.#now() - clock.mono) : this.#wall();
   }
 
-  record(slot: number): FlyRecord | null {
+  record(slot: number, names?: readonly string[]): FlyRecord | null {
     const now = this.time();
-    const fly = parseFly(this.#slots[slot].checkpoint?.payload ?? this.#legacy(slot), now);
+    const fly = parseFly(this.#slots[slot].checkpoint?.payload ?? this.#legacy(slot), now, names);
     if (fly && (fly.at < Math.max(0, fly.born) || fly.at > now)) fly.at = now;
     return fly;
   }

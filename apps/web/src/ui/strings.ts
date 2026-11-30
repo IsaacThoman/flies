@@ -78,6 +78,7 @@ export const STRINGS = {
     groomed: "Grooming",
     memoryExplanation: "Smells picked up from the air.",
     scentAtMeal: "At a meal",
+    mealMarker: "† Smelled during a meal",
     scentEncountered: "Encountered",
     scentsAtMeal: (scents: string) => `Smelled during a meal: ${scents}`,
     memoryWiring: "Bars show changes in smell-linked wiring.",
