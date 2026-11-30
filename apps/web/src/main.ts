@@ -33,7 +33,8 @@ if (canvas.dataset.boot) {
 const native = !!(globalThis as { __native?: unknown }).__native;
 const display = new Display(native);
 const devices = new Devices(initialDevice(native, display.frame.coarse));
-const remote = new Remote(window, undefined, devices, native ? "remote" : "keys");
+// With the accessible controls on, Tab moves focus into them rather than opening the Ring.
+const remote = new Remote(window, undefined, devices, native ? "remote" : "keys", accessibilityEnabled(location.search) ? ["Tab"] : []);
 const inputs: Inputs = { devices };
 if (!native) {
   const pointers = new Pointers(() => canvas.getBoundingClientRect(), undefined, devices);

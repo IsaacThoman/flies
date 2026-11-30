@@ -56,6 +56,59 @@ export const STRINGS = {
     controls: "Controls",
     about: "About",
   },
+  settingLabels: {
+    page: "Settings page",
+    wallpaperAfter: "Starts after",
+    wallpaperCamera: "Camera",
+    wallpaperPlaces: "Places tour",
+    realWeather: "Real weather",
+    pace: "Activity",
+    place: "Where it lives",
+    flies: "Flies",
+    eyesInset: "Fly's eyes",
+    nerves: "Nervous system",
+    statsPanel: "Stats",
+    statsKind: "Stats content",
+    overlaySize: "Corner size",
+    overlayOpacity: "Corner opacity",
+    xray: "X-ray",
+    pixels: "Pixels",
+    eyes: "Vision detail",
+    stats: "Frame stats",
+    hints: "Hints",
+    rumble: "Rumble",
+    about: "About Flies",
+  },
+  settingValues: {
+    calm: "Calm",
+    lively: "Lively",
+    natural: "Natural",
+    home: "Home only",
+    turns: "Each in turn",
+    off: "Off",
+    on: "On",
+    always: "Always",
+    brain: "Its brain",
+    day: "Its day",
+    both: "Brain + day",
+    signals: "In and out",
+    small: "Small",
+    medium: "Medium",
+    large: "Large",
+    full: "Solid",
+    soft: "Soft",
+    faint: "Faint",
+    classic: "Classic",
+    chunky: "Chunky",
+    chunkier: "Chunkier",
+    low: "Low",
+    high: "High",
+  },
+  about: {
+    title: "About the fly",
+    notices: "Acknowledgements",
+    noticeCount: (current: number, total: number) => `${current} / ${total}`,
+  },
   actions: {
     back: "Back",
     home: "Home",
@@ -92,5 +145,24 @@ export const STRINGS = {
     printCaption: "In the air",
     dialogText: "The notebook keeps your sightings.",
   },
+  /** The picture through the fly's eyes: what it is, what it isn't yet, and which side is which. */
+  eyes: {
+    heading: "Through the fly's eyes",
+    standIn: (facets: string) => `A picture of the light on ${facets} facets, laid out as its eyes look. Its brain doesn't see this yet.`,
+    off: (facets: string) => `The light on each of its ${facets} facets. Its eyes are off in Settings, so its brain isn't sent this.`,
+    left: "left eye",
+    ahead: "ahead",
+    right: "right eye",
+  },
+  /** How long the fly was left, shortly: "40 min", "3 h", "2 days". */
+  away: (ms: number) => {
+    const minutes = Math.round(ms / 60_000);
+    if (minutes < 90) return `${minutes} min`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 36) return `${hours} h`;
+    const days = Math.round(hours / 24);
+    return `${days} ${days === 1 ? "day" : "days"}`;
+  },
+  sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
   soon: "Coming soon",
 } as const;

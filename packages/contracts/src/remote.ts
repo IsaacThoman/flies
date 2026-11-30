@@ -25,6 +25,8 @@ export const REMOTE_KEYS: Readonly<Record<string, RemoteButton>> = {
   Escape: "back",
   MediaPlayPause: "playPause",
   " ": "playPause",
+  // Play's Ring opens with Play/Pause; a keyboard's nearest key for it is Tab.
+  Tab: "playPause",
 };
 
 /**

@@ -1,0 +1,205 @@
+// The Ring (docs/design.md, "The Ring"): eight glass bubbles round the hand,
+// one for each slot, the world dimmed a little and the fly living on. A
+// swipe on the remote or a stick points at a slot as a compass would, the
+// arrows step round it, a click or a tap takes it. Each bubble shows the kind
+// its slot last held; the slot pointed at is named in a pill in the middle,
+// where the hand is.
+
+import { DIM, IconBubble, LabelPill, MOTION, Scrim, Surface, Target, TYPE } from "@fly/ui";
+import type { IconId, Kit, KitButton, KitPoint } from "@fly/ui";
+import { SLOTS } from "./slots.ts";
+import { STRINGS } from "../strings.ts";
+
+const BUBBLE = 60;
+/** Bubbles' centres from the ring's middle, design units. */
+const RADIUS = 96;
+/** How far a swipe or a stick must point (in the remote's touch units) before it picks a slot. */
+const AIMED = 0.35;
+/** Seconds between one bubble coming out and the next, round the ring. */
+const STAGGER = 0.025;
+
+export class Ring {
+  readonly surface: Surface;
+  readonly bubbles: IconBubble[] = [];
+  /** Called with the slot taken. */
+  onTake: ((slot: number) => void) | null = null;
+  onClose: (() => void) | null = null;
+  readonly #scrim = new Scrim(...DIM.color, 0);
+  /** A tap anywhere off the bubbles closes it. */
+  readonly #outside = new Target();
+  #open = false;
+  #cx = 0;
+  #cy = 0;
+  #width = 0;
+  #height = 0;
+  #aimX = 0;
+  #aimY = 0;
+  readonly #delays: number[] = [];
+  readonly #name: LabelPill;
+  #named = -1;
+
+  constructor(kit: Kit) {
+    const s = (this.surface = new Surface(kit, "ring", "both"));
+    s.root.visible = false;
+    kit.layer.add(this.#scrim, s.content);
+    this.#scrim.motion().opacity.tune(MOTION.fade);
+    this.#outside.owner = "ring";
+    kit.layer.add(this.#outside, s.content);
+    this.#outside.is("outside");
+    this.#name = new LabelPill(kit, "ring", "ring:name", s.content);
+    SLOTS.forEach((slot, i) => {
+      const b = new IconBubble(s, `slot-${slot.id}`, { icon: slot.icon });
+      b.ringRadius = BUBBLE / 2;
+      b.onActivate = () => this.#take(i);
+      const m = b.root.motion();
+      m.dx.tune(MOTION.spring.response, 0.7);
+      m.dy.tune(MOTION.spring.response, 0.7);
+      m.opacity.tune(MOTION.fade);
+      b.root.opacity = 0;
+      this.bubbles.push(b);
+      this.#delays.push(0);
+    });
+  }
+
+  get isOpen() {
+    return this.#open;
+  }
+
+  /** The screen, design units, for keeping the ring on it. */
+  layout(width: number, height: number) {
+    this.#width = width;
+    this.#height = height;
+    this.#scrim.place(0, 0, width, height);
+    this.#outside.place(0, 0, width, height);
+  }
+
+  /**
+   * Opens round `cx`, `cy` (kept on screen), on the slot in hand, each bubble
+   * showing the kind its slot holds. `focus`: the remote's or the keys' focus
+   * shows (it doesn't for a pointer).
+   */
+  open(cx: number, cy: number, current: number, icons: readonly IconId[], safe: { top: number; right: number; bottom: number; left: number }, focus: boolean) {
+    const reach = RADIUS + BUBBLE / 2 + TYPE.label + 8;
+    this.#cx = Math.max(safe.left + reach, Math.min(this.#width - safe.right - reach, cx));
+    this.#cy = Math.max(safe.top + reach, Math.min(this.#height - safe.bottom - reach, cy));
+    this.#open = true;
+    this.#aimX = this.#aimY = 0;
+    const s = this.surface;
+    s.root.visible = true;
+    this.#scrim.motion().opacity.to(DIM.opacity * 0.45);
+    for (let i = 0; i < this.bubbles.length; i++) {
+      const b = this.bubbles[i];
+      b.icon = icons[i];
+      const [x, y] = this.#spot(i);
+      b.place(x - BUBBLE / 2, y - BUBBLE / 2, BUBBLE, BUBBLE);
+      // From the middle out, one after another round the ring.
+      const m = b.root.motion();
+      m.dx.snap(this.#cx - x);
+      m.dy.snap(this.#cy - y);
+      m.opacity.snap(0);
+      b.root.dx = m.dx.value;
+      b.root.dy = m.dy.value;
+      b.root.opacity = 0;
+      this.#delays[i] = ((i - current + SLOTS.length) % SLOTS.length) * STAGGER;
+    }
+    s.focusOn(this.bubbles[current]);
+    s.showFocus(focus);
+    this.#named = -1;
+  }
+
+  close() {
+    if (!this.#open) return;
+    this.#open = false;
+    this.surface.showFocus(false);
+    this.#name.show(false);
+    this.#scrim.motion().opacity.to(0);
+    for (const b of this.bubbles) {
+      const m = b.root.motion();
+      m.dx.to(this.#cx - (b.root.x + BUBBLE / 2));
+      m.dy.to(this.#cy - (b.root.y + BUBBLE / 2));
+      m.opacity.to(0);
+      b.hovered = false;
+    }
+    this.onClose?.();
+  }
+
+  /** The slot pointed at now. */
+  get pointed(): number {
+    const f = this.surface.focus.current;
+    return f ? this.bubbles.indexOf(f as IconBubble) : -1;
+  }
+
+  /**
+   * A swipe or a stick, in the remote's touch units (y up): enough of it
+   * points at the slot that way round the ring, as a compass needle would.
+   */
+  aim(dx: number, dy: number) {
+    if (!this.#open) return;
+    this.#aimX = this.#aimX * 0.85 + dx;
+    this.#aimY = this.#aimY * 0.85 + dy;
+    if (Math.hypot(this.#aimX, this.#aimY) < AIMED) return;
+    // Clockwise from the top, as the slots are.
+    const turn = Math.atan2(this.#aimX, this.#aimY);
+    const i = (Math.round((turn / (Math.PI * 2)) * SLOTS.length) + SLOTS.length) % SLOTS.length;
+    this.surface.showFocus(true);
+    this.surface.focusOn(this.bubbles[i]);
+  }
+
+  /** A button while it is open: arrows step round it, Select takes, Back or Play/Pause closes. */
+  press(button: KitButton, repeat: boolean) {
+    if (button === "back" || button === "playPause") {
+      if (!repeat) this.close();
+      return;
+    }
+    this.surface.press(button, repeat);
+  }
+
+  point(p: KitPoint) {
+    if (!this.#open) return false;
+    // A tap off the bubbles closes it.
+    if (p.type === "up" && p.tap && p.hit?.kind === "outside") {
+      this.close();
+      return true;
+    }
+    return this.surface.point(p);
+  }
+
+  update(dt: number) {
+    if (!this.surface.root.visible) return;
+    for (let i = 0; i < this.bubbles.length; i++) {
+      if (!this.#open || this.#delays[i] < 0) continue;
+      this.#delays[i] -= dt;
+      if (this.#delays[i] >= 0) continue;
+      const m = this.bubbles[i].root.motion();
+      m.dx.to(0);
+      m.dy.to(0);
+      m.opacity.to(1);
+    }
+    this.surface.update(dt);
+    // The slot pointed at (by focus, or by a pointer hovering it) is named in the middle.
+    if (this.#open) {
+      let named = -1;
+      for (let i = 0; i < this.bubbles.length; i++) if (this.bubbles[i].hovered) named = i;
+      if (named < 0 && this.surface.showingFocus) named = this.pointed;
+      if (named !== this.#named) {
+        this.#named = named;
+        if (named >= 0) {
+          this.#name.text = STRINGS.ring[SLOTS[named].id];
+          this.#name.placeAt(this.#cx, this.#cy - 15);
+        }
+        this.#name.show(named >= 0);
+      }
+    }
+    if (!this.#open && this.#scrim.opacity < 0.002) this.surface.root.visible = false;
+  }
+
+  #spot(i: number): [number, number] {
+    const a = (i / SLOTS.length) * Math.PI * 2;
+    return [this.#cx + Math.sin(a) * RADIUS, this.#cy - Math.cos(a) * RADIUS];
+  }
+
+  #take(i: number) {
+    this.onTake?.(i);
+    this.close();
+  }
+}

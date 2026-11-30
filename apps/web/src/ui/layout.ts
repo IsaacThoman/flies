@@ -5,8 +5,6 @@
 
 import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
-import { TOOLS } from "../tools/hands.ts";
-import type { Tool } from "../tools/hands.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -20,39 +18,25 @@ export function safeRect(frame: Frame): Rect {
 /** How far past a target's edge a finger still counts as on it. */
 export const touchSlop = (frame: Frame) => (frame.coarse ? 8 : 0);
 
+/** Play's HUD (ui/shell/hud.ts) and the room it leaves the pictures in the corners. */
 export type HudLayout = {
   /** The middle of the safe area, across, and its width. */
   cx: number;
   width: number;
-  /** Touch layouts keep portrait Menu in thumb range and a short screen's label beside its shelf. */
-  touch: { labelCx: number; labelY: number; labelWidth: number; menuY: number; menuAtFoot: boolean; targetHeight: number } | null;
-  /** The caption's middle, down. */
-  captionY: number;
-  /** The shelf: its lowest row's middle, down; the space each tool has; how big the orbs are (1 on the TV); where the first slot starts; the first tool of its second half, and how far that half is apart along the row (0 when the halves are one over the other, or together). */
-  shelfY: number;
-  gap: number;
-  orb: number;
-  shelfLeft: number;
-  split: number;
-  apart: number;
-  /** Each tool's middle, in the shelf's order. */
-  toolX: number[];
-  toolY: number[];
-  /** The glass under each half (one, when the halves are together), and all of it. */
-  groups: Rect[];
-  shelf: Rect;
-  /** The tool's label: its middle, down. */
-  labelY: number;
-  /** Whether input hints need space beside the corner panels. */
-  reserveHints: boolean;
-  /** The hints: the left column's left edge and its lowest chip's middle; the right one's right edge and middle. */
-  hintsX: number;
-  hintsY: number;
-  rightX: number;
-  rightY: number;
-  /** The menu's button (or, for the remote, its hint): its left edge and middle. */
-  menuX: number;
-  menuY: number;
+  /** The fly badge, top left; the Home button, top right (for a pointer). */
+  badge: Rect;
+  home: Rect;
+  /** Where the top corners may start: under the badge on the left; on the right, under the Home button while a pointer shows it. And the lower of the two. */
+  topLeft: number;
+  topRight: number;
+  topClear: number;
+  /** What's in hand: the strip of kinds at the bottom (the bubble in its middle), the weather beside it, the hint of the button that opens the Ring on its other side, and where the kind's name shows under it. */
+  hand: Rect;
+  weather: Rect;
+  hint: Rect;
+  /** All of it together, hint to weather: what the pictures in the corners keep clear of at the bottom. */
+  handZone: Rect;
+  nameY: number;
   /** The picture through the fly's eyes: the panel, the scale of its dots (design units per radian of azimuth), the room over them for saying what it is, and how it says it: as on the TV, in two lines on a narrow screen, small on a short one. */
   picture: Rect;
   pictureScale: number;
@@ -63,18 +47,15 @@ export type HudLayout = {
   statsY: number;
 };
 
-/** The TV's shelf: the space each tool has, and how far apart its halves are (the tools that act on the fly, and those about its world and the camera); narrower, they come closer, then the tools do. */
-const SHELF_GAP = 52;
-const SHELF_APART = 32;
-const SHELF_APART_LEAST = 12;
-/** The widest the TV's shelf gets: its eight tools as they always were, clear of the pictures in the bottom corners. More come closer. */
-const SHELF_MOST = 8 * SHELF_GAP + SHELF_APART;
-/** Narrower than this a slot (design units, about 42 CSS pixels on a phone), a finger can't tell the tools apart: the halves go one over the other, the fly's over its world's. */
-const STACK_UNDER = 34;
-/** Where the fly's row starts at the least, beside the menu's button, when the halves are one over the other (design units from the safe area's left). */
-const MENU_CLEAR = 60;
-/** Rows of the shelf, middle to middle, when its halves are one over the other: its glass and a little between. */
-const SHELF_ROW = 58;
+const EDGE = 16;
+const BADGE_H = 48;
+const HOME = 52;
+/** What's in hand: the bubble, the strip's height, the label pill under it, and the bubbles beside it. */
+const BUBBLE = 64;
+const HAND_H = BUBBLE + 10;
+const NAME_ROOM = 30 + 8;
+const SIDE = 48;
+const HINT = 36;
 /**
  * The picture through the fly's eyes, as the TV has it: the share of the
  * width its panel takes, its top and bottom as shares of the height, the
@@ -84,68 +65,29 @@ const SHELF_ROW = 58;
  */
 const PICTURE = { width: 0.84, top: 0.11, foot: 0.73, sides: 0.04, heading: 57.6, under: 24, stretch: (0.76 * 427) / (0.45 * 480), wrapsUnder: 480 };
 
-/** `shelf`: the tools, for a layout of a shelf other than today's. */
-export function hudLayout(frame: Frame, reserveHints = true, shelf: readonly Pick<Tool, "world">[] = TOOLS): HudLayout {
-  const tools = shelf.length;
-  const split = Math.max(0, shelf.findIndex((t) => t.world));
-  const halves = split > 0 && split < tools;
+export function hudLayout(frame: Frame, pointing = false): HudLayout {
   const a = safeRect(frame);
   const cx = a.x + a.w / 2;
-  const bottom = a.y + a.h;
-  const compact = frame.coarse && a.h < 360 && a.w > a.h * 1.4 && a.w * frame.unit >= 700;
-  const touchApart = Math.min(SHELF_APART, a.w - 16 - tools * (44 / frame.unit));
-  let apart = frame.coarse ? (a.w > a.h * 1.2 && frame.unit > 1.25 ? Math.max(SHELF_APART, a.w - 16 - tools * SHELF_GAP) : touchApart >= 16 ? (compact ? 16 : touchApart) : 0) : halves ? Math.max(SHELF_APART_LEAST, Math.min(SHELF_APART, a.w - 16 - tools * SHELF_GAP)) : 0;
-  if (!halves) apart = 0;
-  const gapWanted = compact ? Math.max(44 / frame.unit, Math.min(SHELF_GAP, (a.w - 32 - apart - 216) / tools)) : frame.coarse ? SHELF_GAP : Math.min(SHELF_GAP, Math.floor((SHELF_MOST - apart) / tools));
-  let gap = Math.min(gapWanted, (a.w - 16 - apart) / tools);
-  // Too many for one row a finger can use: the fly's tools over its world's, each row as wide as it needs.
-  const stacked = halves && !compact && gap < STACK_UNDER;
-  if (stacked) {
-    apart = 0;
-    // As wide as the wider row allows, and the fly's row, beside the menu's button, no wider than the room right of it.
-    gap = Math.min(SHELF_GAP, (a.w - 16) / Math.max(split, tools - split), (a.w - 8 - MENU_CLEAR) / split);
-  }
-  const shelfY = bottom - 34;
-  const topRow = stacked ? shelfY - SHELF_ROW : shelfY;
-  const labelY = topRow - 61;
-  const shelfWidth = stacked ? gap * Math.max(split, tools - split) : gap * tools + apart;
-  const shelfLeft = compact ? a.x + 8 : cx - shelfWidth / 2;
-  const toolX: number[] = [];
-  const toolY: number[] = [];
-  const groups: Rect[] = [];
-  const group = (from: number, to: number, left: number, y: number) => {
-    for (let i = from; i < to; i++) {
-      toolX.push(left + (i - from + 0.5) * gap);
-      toolY.push(y);
-    }
-    groups.push({ x: left - 8, y: y - 26, w: (to - from) * gap + 16, h: 52 });
-  };
-  if (stacked) {
-    // The menu's button is beside the fly's row, in reach of a thumb: the row keeps clear of it.
-    group(0, split, Math.min(a.x + a.w - 8 - split * gap, Math.max(cx - (split * gap) / 2, a.x + MENU_CLEAR)), topRow);
-    group(split, tools, cx - ((tools - split) * gap) / 2, shelfY);
-  } else if (apart > 0) {
-    group(0, split, shelfLeft, shelfY);
-    group(split, tools, shelfLeft + split * gap + apart, shelfY);
-  } else group(0, tools, shelfLeft, shelfY);
-  const shelfRect = { x: Math.min(...groups.map((r) => r.x)), y: topRow - 26, w: 0, h: shelfY - topRow + 52 };
-  shelfRect.w = Math.max(...groups.map((r) => r.x + r.w)) - shelfRect.x;
-  const menuAtFoot = frame.coarse;
-  const menuBeside = menuAtFoot && !stacked && a.w * frame.unit >= 375;
-  const touch = frame.coarse ? {
-    labelCx: compact ? (shelfLeft + shelfWidth + 16 + a.x + a.w - 8) / 2 : cx + (menuBeside ? 28 : 0),
-    labelWidth: compact ? a.x + a.w - 8 - (shelfLeft + shelfWidth + 16) : a.w - 16 - (menuBeside ? 56 : 0),
-    labelY: compact ? shelfY : labelY,
-    menuY: compact ? shelfY - 52 : stacked ? topRow : labelY - (menuBeside ? 0 : 45),
-    menuAtFoot,
-    targetHeight: Math.max(32, 44 / frame.unit),
-  } : null;
-  // The hints keep to the corners beside the shelf (the lowest, "Tools", is beside it), unless the shelf reaches them: then above the label.
-  const beside = shelfRect.x > a.x + 16 + 100;
-  const hintsY = beside ? shelfY : labelY - 36;
-  // The picture between the caption and the label: as big as fits, keeping the dots' proportions.
-  const top = Math.max(a.y + a.h * PICTURE.top, a.y + 25 + 23);
-  const room = { w: a.w * PICTURE.width, h: Math.min(a.y + a.h * PICTURE.foot, labelY - 17 - 12) - top };
+  const left = a.x + EDGE;
+  const top = a.y + EDGE;
+  const right = a.x + a.w - EDGE;
+  const bottom = a.y + a.h - EDGE;
+  const badge = { x: left, y: top, w: Math.min(240, a.w - 2 * EDGE - HOME - EDGE), h: BADGE_H };
+  const home = { x: right - HOME, y: top - 2, w: HOME, h: HOME };
+  // The kinds either side of the bubble: two each way where there's room, fewer on a phone held upright.
+  const strip = Math.min(a.w - 2 * EDGE - 2 * (SIDE + 12), BUBBLE * (1 + 1.72 * 2));
+  const hy = bottom - HAND_H - NAME_ROOM;
+  const hand = { x: cx - strip / 2, y: hy, w: strip, h: HAND_H };
+  const weather = { x: cx + strip / 2 + 12, y: hy + (HAND_H - SIDE) / 2, w: SIDE, h: SIDE };
+  const hint = { x: cx - strip / 2 - 12 - HINT, y: hy + (HAND_H - HINT) / 2, w: HINT, h: HINT };
+  const topLeft = top + BADGE_H + 8;
+  // The badge reaches into the right half on a narrow screen: the right corner keeps under it too.
+  const underBadge = badge.x + badge.w > cx ? topLeft : a.y + 8;
+  const topRight = Math.max(underBadge, pointing ? top + HOME + 8 : a.y + 8);
+  const topClear = Math.max(topLeft, topRight);
+  // The picture between the top row and what's in hand: as big as fits, keeping the dots' proportions.
+  const ptop = Math.max(a.y + a.h * PICTURE.top, topClear);
+  const room = { w: a.w * PICTURE.width, h: Math.min(a.y + a.h * PICTURE.foot, hy - 12) - ptop };
   const sides = a.w * PICTURE.sides;
   // Narrow, what it is says it in two lines; short, in small type.
   const pictureText = room.h < 220 ? "small" : room.w < PICTURE.wrapsUnder ? "wrapped" : "full";
@@ -157,32 +99,22 @@ export function hudLayout(frame: Frame, reserveHints = true, shelf: readonly Pic
   return {
     cx,
     width: a.w,
-    touch,
-    captionY: a.y + 25,
-    shelfY,
-    gap,
-    orb: Math.min(1, (gap / 2 - 1) / 22),
-    shelfLeft,
-    split: apart > 0 || stacked ? split : tools,
-    apart,
-    toolX,
-    toolY,
-    groups,
-    shelf: shelfRect,
-    labelY,
-    reserveHints,
-    hintsX: a.x + 16,
-    hintsY,
-    rightX: a.x + a.w - 16,
-    rightY: hintsY,
-    menuX: a.x + 16,
-    menuY: a.y + 24,
-    picture: { x: cx - pw / 2, y: top + (room.h - ph) / 2, w: pw, h: ph },
+    badge,
+    home,
+    topLeft,
+    topRight,
+    topClear,
+    hand,
+    weather,
+    hint,
+    handZone: { x: hint.x, y: hy, w: weather.x + weather.w - hint.x, h: HAND_H },
+    nameY: hy + HAND_H + 8,
+    picture: { x: cx - pw / 2, y: ptop + (room.h - ph) / 2, w: pw, h: ph },
     pictureScale: scale,
     pictureHeading: heading,
     pictureText,
     statsX: a.x + a.w - 10,
-    statsY: bottom - 10,
+    statsY: a.y + a.h - 10,
   };
 }
 
@@ -303,49 +235,6 @@ export function menuSpace(frame: Frame): Rect {
 /** The wordmark's size for a width: a 6.5th of it, in proportion to the brain's state under it. */
 const wordmarkFor = (width: number, most: number) => Math.max(24, Math.min(most, (width - 32) / 6.5));
 
-export type TitleLayout = {
-  menu: MenuPanel;
-  wordmark: { x: number; y: number; size: number };
-  /** Where the camera puts the fly, clear of all of it. */
-  fly: { across: number; low: number };
-};
-
-/**
- * The title: on a wide screen the name on the left, the
- * menu on the right and the fly small under the name; on a tall one the name
- * at the top, the menu at the bottom, the fly between.
- */
-export function titleLayout(frame: Frame, items: number): TitleLayout {
-  const a = safeRect(frame);
-  const spec: MenuPanelSpec = { items, width: 320, row: 40, heading: false, foot: 26, values: false, raise: -22, columns: 2 };
-  if (a.w >= a.h * 1.2) {
-    const right = Math.min(40, a.w * 0.047);
-    const fit = (width: number) => fitMenu({ x: a.x + a.w - right - width - 12, y: a.y, w: width + 24, h: a.h }, { ...spec, width });
-    let width = Math.min(320, a.w * 0.44);
-    let menu = fit(width);
-    // In two columns, wider, so that each button's word is as big as it can be.
-    if (menu.list.columns > 1) menu = fit((width = Math.min(360, a.w * 0.52)));
-    // Clear of the hints along the foot of the screen, where it can go up.
-    const over = menu.panel.y + menu.panel.h - (a.y + a.h - HINTS_ROOM);
-    if (over > 0) menu = shiftMenu(menu, -Math.max(0, Math.min(over, menu.panel.y - a.y - 12)));
-    const menuX = a.x + a.w - right - width;
-    const left = menuX - a.x;
-    const size = wordmarkFor(left, 60);
-    const x = a.x + left * (250 / 494);
-    const y = Math.max(a.y + size * 0.9, menu.panel.y - 12);
-    return { menu, wordmark: { x, y, size }, fly: { across: spot(frame, a.x + left * (187.88 / 494), 0).across, low: 0.1 } };
-  }
-  const size = wordmarkFor(a.w, 60);
-  const cx = a.x + a.w / 2;
-  const y = a.y + 22 + size * 0.85;
-  // Under the name's descenders.
-  const top = y + 22;
-  const fitted = fitMenu({ x: a.x, y: top, w: a.w, h: a.y + a.h - HINTS_ROOM - top }, { ...spec, raise: 0 });
-  const menu = shiftMenu(fitted, a.y + a.h - HINTS_ROOM - 12 - fitted.panel.h - fitted.panel.y);
-  const middle = (top + menu.panel.y) / 2;
-  return { menu, wordmark: { x: cx, y, size }, fly: spot(frame, cx, middle) };
-}
-
 export type RoomLayout = {
   menu: MenuPanel;
   /** The card with the room's QR code and, under it, its code. */
@@ -423,10 +312,10 @@ export function loadingLayout(frame: Frame): LoadingLayout {
   return { wordmark, panel, failure, retry, fly };
 }
 
-/** The room the HUD leaves the fly while playing, between the caption and the tool's label: its share of the height, and where the fly's middle falls in it (a share of the half-height below the middle), about two thirds of the way down. */
+/** The room the HUD leaves the fly while playing, between the badge and what's in hand: its share of the height, and where the fly's middle falls in it (a share of the half-height below the middle), about two thirds of the way down. */
 function playSpot(frame: Frame, hud: HudLayout) {
-  const top = hud.captionY + 15;
-  const bottom = hud.touch && hud.touch.labelY === hud.shelfY ? hud.shelfY - 26 : hud.labelY - 17;
+  const top = hud.topClear;
+  const bottom = hud.handZone.y - 8;
   const half = frame.design.height / 2;
   return { share: (bottom - top) / frame.design.height, low: (top + 0.7 * (bottom - top) - half) / half };
 }
