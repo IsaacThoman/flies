@@ -2,11 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ICON_IDS, Kit, UiLayer } from "@fly/ui";
 import { frameFor, TV_FRAME } from "../src/display.ts";
+import { insetLayout } from "../src/eyes/inset.ts";
+import { nervesLayout } from "../src/nerves/panel.ts";
 import { CATALOG, ENTRY_BY_ID } from "../src/notebook/catalog.ts";
 import { Notebook } from "../src/notebook/notebook.ts";
-import { NotebookRewards, rewardCorner } from "../src/ui/notebook-rewards.ts";
+import { statsLayout } from "../src/stats/panel.ts";
+import { CornerPlacement } from "../src/ui/corners.ts";
+import { hudLayout } from "../src/ui/layout.ts";
+import { NotebookRewards } from "../src/ui/notebook-rewards.ts";
 import { bookEntry, dailyRows, entryIcon, entryPictures, notebookLayout, notebookStamps } from "../src/ui/screens/notebook-model.ts";
 import { NotebookScreen } from "../src/ui/screens/notebook.ts";
+import { PlayHud } from "../src/ui/shell/hud.ts";
 import { blankCanvas } from "./canvas.ts";
 
 function notebookCanvas(width: number, height: number) {
@@ -114,27 +120,89 @@ test("live grants queue a print, stamp and unlock once and wait through Watch", 
   const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
   rewards.watch(notebook);
   const fly = { x: 680, y: 100, radius: 40 };
-  assert.equal(rewardCorner(TV_FRAME, fly)?.left, true);
+  const hud = hudLayout(TV_FRAME);
   notebook.importGrant("rest", 1, "fly", "picnic");
   assert.equal(rewards.pending, false);
   notebook.grant("meal:sugar", 2, "fly", "picnic");
   notebook.grant("meal:honey", 3, "fly", "picnic");
   notebook.grant("meal:honey", 4, "fly", "picnic");
-  rewards.update(8, false, TV_FRAME, fly);
+  rewards.update(8, false, TV_FRAME, fly, hud, []);
+  assert.equal(rewards.showing, "");
+  rewards.update(8, true, TV_FRAME, { ...fly, radius: 900 }, hud, []);
+  assert.ok(rewards.pending);
   assert.equal(rewards.showing, "");
   const seen = [];
   while (rewards.pending) {
-    rewards.update(1 / 60, true, TV_FRAME, fly);
+    rewards.update(1 / 60, true, TV_FRAME, fly, hud, []);
     seen.push(rewards.showing);
-    rewards.update(4, true, TV_FRAME, fly);
+    rewards.update(4, true, TV_FRAME, fly, hud, []);
   }
   assert.deepEqual(seen, ["sighting", "sighting", "unlock"]);
   const fresh = new Notebook(null, "new");
   rewards.watch(fresh);
   fresh.grant("walk", 5, "fly", "picnic");
-  rewards.update(4, true, TV_FRAME, fly);
-  rewards.update(1 / 60, true, TV_FRAME, fly);
+  rewards.update(4, true, TV_FRAME, fly, hud, []);
+  rewards.update(1 / 60, true, TV_FRAME, fly, hud, []);
   assert.equal(rewards.showing, "stamp");
+});
+
+test("the entire animated notebook reward keeps clear of a fading lens", () => {
+  const layer = new UiLayer(notebookCanvas);
+  layer.resize(854, 480, 1280, 720);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  const notebook = new Notebook(null, "seed");
+  rewards.watch(notebook);
+  notebook.grant("meal:sugar", 2, "fly", "picnic");
+  const hud = hudLayout(TV_FRAME);
+  const fly = { x: 700, y: 210, radius: 45 };
+  const placement = new CornerPlacement();
+  const rect = { x: 24, y: hud.topClear, width: 200, height: 180 };
+  placement.alpha = 0.1;
+  const pictures = [{ placement, at: () => rect }];
+  rewards.update(0.5, true, TV_FRAME, fly, hud, pictures);
+  layer.update(0.5);
+  const lane = layer.quads.find((q) => q.parent === null && q.clipChildren);
+  assert.ok(lane);
+  assert.equal(rewards.showing, "sighting");
+  assert.ok(lane.y >= rect.y + rect.height);
+  for (const q of layer.quads) {
+    if (q === lane || q === layer.legacy || q.culled) continue;
+    assert.ok(q.cy0 >= lane.wy);
+    assert.ok(q.cy1 <= lane.wy + lane.h * lane.wd);
+  }
+});
+
+test("a portrait phone can show a readable print beside its controls and all three science views", () => {
+  const frame = frameFor(390, 664, undefined, true);
+  const hud = hudLayout(frame, true);
+  const layer = new UiLayer(notebookCanvas);
+  layer.resize(frame.design.width, frame.design.height, 390, 664);
+  const kit = new Kit(layer, notebookCanvas);
+  const controls = new PlayHud(kit);
+  controls.layout(hud, frame.design.width, frame.design.height, frame.safe);
+  controls.hold([
+    { id: "sugar", icon: "food-sugar", label: "Sugar" },
+    { id: "water", icon: "food-water", label: "Water" },
+  ], 0, false);
+  const notebook = new Notebook(null, "seed");
+  const rewards = new NotebookRewards(kit);
+  rewards.watch(notebook);
+  notebook.grant("meal:sugar", 2, "fly", "picnic");
+  const placement = new CornerPlacement();
+  placement.alpha = 1;
+  const pictures = [
+    insetLayout(frame, hud).rects["top-right"],
+    nervesLayout(frame, hud).rects["top-right"][1],
+    statsLayout(frame, hud).rects["top-right"][0],
+  ].map((rect) => ({ placement, at: () => rect }));
+  const fly = { x: hud.cx, y: 285, radius: 105 };
+  rewards.update(0.5, true, frame, fly, hud, pictures, controls);
+  layer.update(0.5);
+  const lane = layer.quads.find((q) => q.parent === null && q.clipChildren);
+  assert.ok(lane);
+  assert.equal(rewards.showing, "sighting");
+  assert.ok(lane.y >= fly.y + fly.radius);
+  assert.ok(lane.x + lane.w * lane.scale < controls.inHand.root.x);
 });
 
 test("an earned postcard waits for its first reveal across launches", () => {

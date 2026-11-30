@@ -10,7 +10,7 @@ import { SENSES } from "../src/stats/panel.ts";
 import { ACTIONS, AT, CAPACITY, Clip, READ_COMMANDS, READ_SENSES, Recorder, SAMPLE_HZ, STRIDE, actionsOf } from "../src/why/recorder.ts";
 import type { Recorded } from "../src/why/recorder.ts";
 import { AFTER, BEFORE, explain } from "../src/why/pick.ts";
-import { CARD_KINDS, cardLayout, cardShape, fromOnset } from "../src/why/replay.ts";
+import { cardLayout, fromOnset, replaySeek, replayUsesTop } from "../src/why/replay.ts";
 import { TV_FRAME } from "../src/display.ts";
 import { hudLayout, safeRect } from "../src/ui/layout.ts";
 import { frames } from "./shapes.ts";
@@ -209,21 +209,34 @@ test("among actions of the same kind, the latest; a turn's side is its own DNa02
   assert.equal(nothing.to, clip.length);
 });
 
-test("the card fits between the top HUD and the hand strip on every screen, as large as any of its shapes can, its picture over the bars on a narrow one", () => {
+test("replay keeps all readings and the scrubber in the safe area on each screen", () => {
   for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) {
-    const hud = hudLayout(frame);
+    const hud = hudLayout(frame, true);
     const a = safeRect(frame);
-    const { rect, scale, shape } = cardLayout(frame, hud);
-    assert.ok(rect.x >= a.x - 1e-6 && rect.x + rect.width <= a.x + a.w + 1e-6, `${name}: across`);
-    assert.ok(rect.y >= hud.topClear - 1e-6 && rect.y + rect.height <= hud.hand.y - 12 + 1e-6, `${name}: down`);
-    // A phone on its side has the least space between the badge and carousel.
-    assert.ok(scale > 0.38, `${name}: readable (${scale.toFixed(2)})`);
-    for (const kind of CARD_KINDS) {
-      const other = cardShape(kind);
-      assert.ok(scale >= Math.min(1.6, (a.w * 0.84) / other.width, (Math.min(a.y + a.h * 0.73, hud.hand.y - 12) - Math.max(a.y + a.h * 0.11, hud.topClear)) / other.height) - 1e-9, `${name}: none larger than ${kind}`);
-    }
-    if (name === "a phone upright") assert.ok(shape.height > shape.width, `${name}: one over the other`);
+    const { rect, scale, shape, pointTop } = cardLayout(frame, hud);
+    const top = replayUsesTop(frame) ? a.y : hud.topClear;
+    assert.ok(rect.x >= a.x && rect.x + rect.width <= a.x + a.w, `${name}: across`);
+    const beside = rect.x >= hud.hand.x + hud.hand.w;
+    assert.ok(rect.y >= (beside ? hud.topRight : top) && rect.y + rect.height <= (beside ? a.y + a.h : hud.handZone.y), `${name}: down`);
+    if (name === "a 16:10 laptop" || name === "a tablet on its side") assert.ok(beside, `${name}: leaves the world open`);
+    assert.deepEqual(shape.inputs.flatMap(({ from, count }) => Array.from({ length: count }, (_, i) => from + i)), SENSES.map((_, i) => i));
+    assert.ok(scale >= (frame === TV_FRAME ? 1 : 0.65), `${name}: readable (${scale.toFixed(2)})`);
+    if (frame.coarse) assert.ok((shape.line.y + shape.line.h - pointTop) * scale * frame.unit >= 44 - 1e-9, `${name}: scrubber target`);
+    if (name === "a phone upright" || name === "a small phone upright") assert.ok(shape.height > shape.width, `${name}: stacked`);
   }
+});
+
+test("tapping the replay follows the timeline and stops at the last captured sample", () => {
+  const layout = cardLayout(TV_FRAME);
+  const { line } = layout.shape;
+  const x = (fraction: number) => layout.rect.x + layout.scale * (line.x + fraction * line.w);
+  const y = (localY: number) => layout.rect.y + layout.scale * localY;
+  const why = { action: "takeoff" as const, onset: 40, from: 10, to: 49, groups: [], commands: [], senses: [], regions: [] };
+  const seek = (fraction: number) => replaySeek(layout, why, x(fraction), y(line.y + line.h - 1))!;
+  assert.equal(seek(0.001), why.from);
+  assert.ok(Math.abs(seek(0.5) - why.onset) < 1e-9);
+  assert.equal(seek(0.999), why.to - 1);
+  assert.equal(replaySeek(layout, why, x(0.5), y(line.y)), null, "the labels are not part of the scrubber");
   assert.equal(fromOnset(-0.4), "−0.40 s");
   assert.equal(fromOnset(0), "0.00 s");
   assert.equal(fromOnset(0.25), "+0.25 s");

@@ -6,12 +6,16 @@ import { TV_FRAME } from "../../display.ts";
 import type { Photos } from "../../journal/photos.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
 import { safeRect } from "../layout.ts";
+import { RewardLane } from "../shell/reward-lane.ts";
 import { STRINGS } from "../strings.ts";
 import { AlbumPrint } from "./album-print.ts";
 import type { framingHint } from "./photo-model.ts";
 import { photoOffer } from "./photo-model.ts";
 
 const WORDS = STRINGS.photo;
+const PRINT_SIDE = 12;
+const PRINT_TOP = 25;
+const PRINT_FOOT = 12;
 const HINT_COLORS = {
   hidden: [0, 0, 0],
   searching: [0.87, 0.97, 1],
@@ -44,6 +48,8 @@ export class PhotoMode {
   readonly #flash: Scrim;
   readonly #back: IconBubble;
   readonly #shutter: IconBubble;
+  readonly #lane = new RewardLane();
+  readonly #printLane: Group;
   readonly #result: Group;
   readonly #print: AlbumPrint;
   readonly #new: LabelPill;
@@ -108,7 +114,10 @@ export class PhotoMode {
     this.#shutter = new IconBubble(surface, "photo-shutter", { icon: "slot-camera", jelly: true, tint: [0.26, 0.78, 0.89] });
     this.#shutter.onActivate = actions.snap;
 
-    this.#result = layer.add(new Group(), surface.content);
+    this.#printLane = layer.add(new Group(), surface.content);
+    this.#printLane.visible = false;
+    this.#printLane.clipChildren = true;
+    this.#result = layer.add(new Group(), this.#printLane);
     this.#result.originX = 0.5;
     this.#result.originY = 0.65;
     this.#print = new AlbumPrint(surface, "photo-print", this.#result, "preview");
@@ -119,7 +128,7 @@ export class PhotoMode {
     this.#new.text = WORDS.fresh;
     this.#offerButton = new Button(surface, "photo-offer", { primary: true, labelSize: TYPE.label });
     this.#offerButton.onActivate = () => { void this.#attach(); };
-    this.#reward = new Sparkle(kit, surface.content, 7);
+    this.#reward = new Sparkle(kit, this.#printLane, 7);
     this.#result.visible = this.#offerButton.root.visible = false;
   }
 
@@ -155,14 +164,15 @@ export class PhotoMode {
       if (!journal) return;
       this.#attaching = false;
       this.#journalVersion = journal.changes;
+      this.#lane.reset();
       this.#result.visible = true;
       this.#print.show(entry, (photo) => journal.picture(photo));
       this.#refreshOffer();
-      slideIn(this.#result, 10, -44, 0.48).motion().rotation.tune(0.5, 0.68).snap(-0.12).to(0);
+      slideIn(this.#result, 5, -24, 0.48).motion().rotation.tune(0.5, 0.68).snap(-0.12).to(0);
     });
     this.#unsubscribeNotebook = notebook?.onPhotograph(({ entryId, photo }) => {
       if (photo?.[0] === this.#print.entry?.id && entryId === this.#offer?.entry.id) {
-        this.#reward.burst(this.#result.x + this.#result.w / 2, this.#result.y + this.#result.h / 2, 42);
+        this.#reward.burst(this.#result.x + this.#result.w / 2, this.#result.y + this.#result.h / 2, 34);
       }
       this.#refreshOffer();
     });
@@ -228,7 +238,7 @@ export class PhotoMode {
     const imageW = Math.min(apertureW, apertureH * ratio);
     const printW = imageW + 12;
     const printH = imageW / ratio + 33;
-    this.#result.place(printRight - printW, printBottom - printH, printW, printH);
+    this.#result.place(PRINT_SIDE, PRINT_TOP, printW, printH);
     this.#print.place(0, 0, printW, printH);
     this.#new.placeAt(32, -8);
   }
@@ -270,11 +280,14 @@ export class PhotoMode {
     this.#hint = hint;
   }
 
-  update(dt: number, zoom: number, x: number, y: number) {
+  get hasPrint() { return this.#print.entry !== undefined; }
+
+  update(dt: number, zoom: number, x: number, y: number, radius = 0) {
     this.#checkPrint();
     this.#buttonReady();
     this.#zoom += (zoom - this.#zoom) * Math.min(1, dt * 12);
     this.#setZoom();
+    this.#placePrint(x, y, radius);
     const ring = this.#reticle;
     ring.visible = this.#hint !== "hidden" && Math.abs(x) < 1 && Math.abs(y) < 1;
     if (ring.visible) {
@@ -288,6 +301,28 @@ export class PhotoMode {
       ring.tint(cold[0] + t * (warm[0] - cold[0]), cold[1] + t * (warm[1] - cold[1]), cold[2] + t * (warm[2] - cold[2]));
     }
     this.surface.update(dt);
+  }
+
+  #placePrint(ndcX: number, ndcY: number, radius: number) {
+    if (!this.hasPrint) return;
+    const lane = this.#lane;
+    const topLeft = this.#corners[0];
+    const topRight = this.#corners[2];
+    const bottomLeft = this.#corners[4];
+    const { w, h } = this.#finder;
+    lane.begin(topLeft.x + 6, topLeft.y + 34, topRight.x + topRight.w - 6, bottomLeft.y - 8, (ndcX + 1) * w / 2, (1 - ndcY) * h / 2, radius);
+    const back = this.#back.root;
+    const shutter = this.#shutter.root;
+    const offer = this.#offerButton.root;
+    lane.block(back.x, back.y, back.w, back.h);
+    lane.block(shutter.x, shutter.y, shutter.w, shutter.h);
+    if (offer.visible) lane.block(offer.x, offer.y, offer.w, offer.h);
+    const width = this.#result.w + PRINT_SIDE * 2;
+    const height = this.#result.h + PRINT_TOP + PRINT_FOOT;
+    const visible = lane.place(width, height, true, true);
+    this.#printLane.visible = visible;
+    if (visible) this.#printLane.place(lane.x, lane.y, width, height);
+    else if (this.#focus === "print") this.#select(this.#offerButton.focusable ? "offer" : "shutter");
   }
 
   get focusedId() {
@@ -372,7 +407,7 @@ export class PhotoMode {
     this.#offer = null;
     this.#attaching = false;
     this.#print.show(undefined);
-    this.#result.visible = this.#offerButton.root.visible = false;
+    this.#result.visible = this.#offerButton.root.visible = this.#printLane.visible = false;
     this.#new.show(false);
     if (wasShowing && this.#frame) this.layout(this.#frame);
   }

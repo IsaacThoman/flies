@@ -8,12 +8,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REGIONS, REGION_RATE_NAMES } from "@fly/brain";
 import { createIntent } from "@fly/body";
-import { NERVE_PARTS, SOMA_GROUPS } from "@fly/fly";
+import { createFly, NERVE_PARTS, SOMA_GROUPS } from "@fly/fly";
+import { UiLayer } from "@fly/ui";
 import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
+import { TV_FRAME } from "../src/display.ts";
+import { hudLayout } from "../src/ui/layout.ts";
 import { explain } from "../src/why/pick.ts";
 import { CAPACITY, Clip, Recorder } from "../src/why/recorder.ts";
 import type { Recorded } from "../src/why/recorder.ts";
-import { glowSeries } from "../src/why/replay.ts";
+import { ReplayView, glowSeries } from "../src/why/replay.ts";
 
 const DT = 1 / 60;
 const FRAMES = 120_000;
@@ -126,4 +129,60 @@ test("asking Why? (copying the six seconds out, picking, and the glow of every p
   console.log(`  asking: ${(measured * 1000).toFixed(0)} M5 Pro CPU µs`);
   // 0.16 ms on an M5 Pro (Node 26): under 3 ms on the Apple TV, once, when the player chooses Why?.
   assert.ok(measured < 0.28, `${(measured * 1000).toFixed(0)} M5 Pro CPU µs; budget 280`);
+});
+
+test("720p replay moves the timeline and signals without repainting the readings or the anatomy", async (t) => {
+  // The host paints the canvas and uploads only these atlas rectangles.
+  const noop = () => {};
+  const gradient = { addColorStop: noop };
+  const measureText = () => ({ width: 20 });
+  const createLinearGradient = () => gradient;
+  const ctx = new Proxy({ measureText, createLinearGradient }, {
+    get(target, key) { return Reflect.get(target, key) ?? noop; },
+  }) as unknown as CanvasRenderingContext2D;
+  const make = (width: number, height: number) => ({ width, height, getContext: () => ctx });
+  const browser = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => make(300, 150) } });
+  t.after(() => {
+    if (browser) Object.defineProperty(globalThis, "document", browser);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+
+  const { recorder } = recording();
+  const ui = new UiLayer(make);
+  ui.resize(TV_FRAME.design.width, TV_FRAME.design.height, 1280, 720);
+  ui.legacy.visible = false;
+  const view = new ReplayView(createFly().nerves, ui);
+  view.layout(TV_FRAME, hudLayout(TV_FRAME));
+  view.open(recorder);
+  const step = () => {
+    view.update(DT, true);
+    ui.update(DT);
+  };
+  step();
+  const still = ui.atlas.images.find((image) => image.name === "why:readings")!;
+  const rates = ui.atlas.images.find((image) => image.name === "why:rates")!;
+  const clock = ui.atlas.images.find((image) => image.name === "why:time")!;
+  const frames = 12_000;
+  for (let i = 0; i < 2_000; i++) step();
+  const draws = still.draws;
+  const ms = await measureBudget(t, () => {
+    const times: number[] = [], references: number[] = [];
+    for (let s = 0; s < SAMPLES; s++) {
+      const meter = new CpuMeter();
+      for (let lap = 0; lap < 4; lap++) {
+        for (let i = 0; i < frames / 4; i++) step();
+        meter.lap();
+      }
+      times.push(meter.ms / frames);
+      references.push(...meter.references);
+    }
+    return { value: median(times), references, samples: [times] };
+  });
+  assert.equal(still.draws, draws, "playback never repaints the large static card");
+  assert.ok(clock.draws > 1, "seconds update as the replay plays");
+  assert.ok(rates.pw * rates.ph + clock.pw * clock.ph < 32_000, "only the figures can upload during playback");
+  if (ms === undefined) return;
+  console.log(`  replay: ${(ms * 1000).toFixed(2)} M5 Pro CPU µs a frame`);
+  assert.ok(ms < 0.015, `${(ms * 1000).toFixed(2)} M5 Pro CPU µs a frame; budget 15`);
 });

@@ -14,6 +14,7 @@ import { placeInfo } from "../../places/catalog.ts";
 import type { PlaceId } from "../../places/catalog.ts";
 import { flyCount } from "../screens/visit-art.ts";
 import type { HudLayout } from "../layout.ts";
+import type { RewardLane } from "./reward-lane.ts";
 
 /** What the badge shows: the followed fly (its enamel, its name, what it does, its notable needs) and the others this device lives. */
 export type BadgeState = {
@@ -224,6 +225,8 @@ export class PlayHud {
   #visitors = 0;
   #cx = 0;
   #nameY = 0;
+  #shortReplay = false;
+  #layout: HudLayout | null = null;
 
   constructor(kit: Kit) {
     const s = (this.surface = new Surface(kit, "play"));
@@ -244,6 +247,7 @@ export class PlayHud {
 
   /** Where everything goes (ui/layout.ts, which the pictures in the corners keep clear of too). */
   layout(L: HudLayout, width: number, height: number, safe: SafeArea) {
+    this.#layout = L;
     this.#nameY = L.nameY;
     this.#cx = L.cx;
     this.badge.place(L.badge.x, L.badge.y, Math.max(120, this.badge.width), L.badge.h);
@@ -251,7 +255,7 @@ export class PlayHud {
     this.weather.place(L.weather.x, L.weather.y, L.weather.w, L.weather.h);
     this.#name.placeAt(L.cx, L.nameY);
     this.#hint.place(L.hint.x, L.hint.y, L.hint.w, L.hint.h);
-    this.home.place(L.home.x, L.home.y, L.home.w, L.home.h);
+    this.#placeHome(L);
     const beside = L.home.x + L.home.w - L.weather.x - L.weather.w - SPACE.md;
     const side = beside >= 202;
     const chipW = Math.min(side ? beside : 242, width - safe.left - safe.right - 2 * SPACE.lg);
@@ -281,7 +285,7 @@ export class PlayHud {
   }
 
   showVisit(place: PlaceId | null, flies: number) {
-    this.visit.root.visible = place !== null && !this.#behind;
+    this.visit.root.visible = place !== null && !this.#behind && !this.#shortReplay;
     if (place === this.#visitPlace && flies === this.#visitors) return;
     this.#visitPlace = place;
     this.#visitors = flies;
@@ -301,11 +305,23 @@ export class PlayHud {
     if (!on) this.home.hovered = false;
   }
 
+  shortReplay(on: boolean) {
+    if (on === this.#shortReplay) return;
+    this.#shortReplay = on;
+    this.badge.root.visible = !on;
+    if (this.#layout) this.#placeHome(this.#layout);
+  }
+
+  #placeHome({ home, hand }: HudLayout) {
+    const y = this.#shortReplay ? hand.y + (hand.h - home.h) / 2 : home.y;
+    this.home.place(home.x, y, home.w, home.h);
+  }
+
   /** The Ring is open over it: what's in hand steps back, out of its way. */
   behindRing(on: boolean) {
     if (on === this.#behind) return;
     this.#behind = on;
-    this.visit.root.visible = !on && this.#visitPlace !== null;
+    this.visit.root.visible = !on && this.#visitPlace !== null && !this.#shortReplay;
     for (const q of [this.inHand.root, this.weather.root]) q.motion().opacity.tune(MOTION.fade).to(on ? 0 : 1);
     this.#name.show(false);
     this.#nameFor = 0;
@@ -330,6 +346,29 @@ export class PlayHud {
     if (!this.#homeShown && this.home.root.opacity < 0.01) this.home.root.visible = false;
     this.toast.update(dt);
     this.surface.update(dt);
+  }
+
+  reserveRewardSpace(lane: RewardLane) {
+    const hand = this.inHand.root;
+    for (const w of this.surface.widgets.values()) {
+      const q = w.root;
+      if (q.parent === hand) this.#reserveRewardControl(lane, q, hand.x, hand.y);
+    }
+    this.#reserveRewardControl(lane, this.weather.root);
+    this.#reserveRewardControl(lane, this.#hint);
+    this.#reserveRewardControl(lane, this.#name.root);
+    this.#reserveRewardControl(lane, this.visit.root);
+  }
+
+  #reserveRewardControl(lane: RewardLane, q: Quad, x = 0, y = 0) {
+    const m = q.springs;
+    if (!q.visible || (q.opacity <= 0.01 && (m?.opacity.target ?? 0) <= 0.01)) return;
+    const dx = m?.dx.target ?? q.dx;
+    const dy = m?.dy.target ?? q.dy;
+    const dw = q.w * (Math.max(1, q.scale, m?.scale.target ?? 1) - 1);
+    const dh = q.h * (Math.max(1, q.scale, m?.scale.target ?? 1) - 1);
+    lane.block(x + q.x + Math.min(dx, q.dx) - dw / 2, y + q.y + Math.min(dy, q.dy) - dh / 2,
+      q.w + dw + Math.abs(dx - q.dx), q.h + dh + Math.abs(dy - q.dy));
   }
 
   /** Under the HUD, the whole of it fades with the controls (for the screensaver) and the Ring dims it. */
