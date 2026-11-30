@@ -9,16 +9,13 @@ a bench with pots, seed trays, fruit and a water saucer of plain water
 
 The fly can live in more than one place (`docs/places.md`), and the one it
 lives in is its home: every launch finds it there, and play is there. At
-home, the **Place** tool or Settings → Screensaver → Where it lives carries it
-to another, which is home from then on. The setting applies once the choice
-rests there a second or the row is left (places stepped past on the way
-aren't built). On a visit to a room open to everyone, the Place tool goes to
-that place's room and home stays where it was ([online.md](online.md#playing)).
-At a named room, its starter changes place with the Place tool; the setting
-does not move the room. Everyone rotates places by its clock; other guests
-follow their room starter.
+home, Settings → Screensaver → Where it lives carries it to another place
+and makes it home. The setting applies once the choice rests there a second
+or the row is left. To visit another place online, open Home → Visit and
+choose that place's room. Everyone rotates places by its clock, and rooms
+players create use the place chosen when they are made. [Online](online.md#playing)
 
-Settings → Screensaver → Places chooses what the screensaver does: Home only
+Settings → Screensaver → Places tour chooses what the screensaver does: Home only
 (the default) keeps the fly at home; Each in turn, alone at home, carries it on to the
 next place after 20 minutes watched in one (`apps/web/src/places/tour.ts`),
 counting only screensaver time, and carries it home again as soon as play
@@ -116,7 +113,7 @@ summer storms. Shared tables use protocol 5 so clients agree on that forecast.
 **The weather outside.** An Apple TV app built with WeatherKit
 ([docs/apple-tv.md](apple-tv.md#the-weather-outside)) follows the real
 weather instead (`apps/web/src/scene/outside.ts`). The first time, once the
-title is up, the TV asks whether the app may know where it is; from then on,
+game enters Play, the TV asks whether the app may know where it is; from then on,
 while the app is open, Apple Weather is asked for conditions and the day's sunrise and sunset.
 While continuously active, after a successful answer the next timed request waits 20 minutes to an hour,
 following its expiration date; failures retry sooner. The Weather

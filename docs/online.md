@@ -20,6 +20,8 @@ together; the binary fly-state layout itself is unchanged.
 
 ## Playing
 
+Open Home → Visit to reach Online.
+
 - **Home and visiting.** The fly lives at home: alone, in the place it
   lives (Settings → Screensaver → Where it lives), where a launch finds it.
   Nothing joins a room by itself. Rooms are somewhere the player takes it.
@@ -41,12 +43,10 @@ together; the binary fly-state layout itself is unchanged.
   nothing is tried; Go home there leaves it for home, and a room of someone's
   own that ends by itself (closed, removed) is home again too, or back to the
   visit, on one.
-- **Going somewhere else on a visit.** In a room open to everyone, the Place
-  tool carries the fly to that place's own room (the fly is carried there at
-  once, and the others there appear as it is let in): the visit moves there,
-  and home stays where it was. Settings → Where it lives changes only home.
-  Choosing another room open to everyone from the list, by its code or by its
-  link moves the visit to its series.
+- **Going somewhere else on a visit.** Choose another room open to
+  everyone in Online, by its code or by its link. The visit moves to that
+  room's series. Settings → Screensaver → Where it lives changes the
+  place the fly returns to after the visit.
 - **The rooms open to everyone** (`EVERYONE_ROOMS`, `SCENE_ROOMS`,
   `packages/net/src/protocol.ts`) come in series of up to 64 each.
   Everyone's are Everyone, Everyone 2, Everyone 3, …, with the codes
@@ -69,9 +69,7 @@ together; the binary fly-state layout itself is unchanged.
   - **The place** of a place's own rooms is that place, always. Everyone's
     take turns by the server's clock, 20 minutes in each (greenhouse,
     picnic, windowsill, lab, restaurant, kitchen, by the wall clock, so every
-    restart agrees), and carry everyone there together. In either, the
-    Place tool goes to another place's room (Going somewhere else on a
-    visit), never fighting the room.
+    restart agrees), and carry everyone there together.
   - **The light and the weather** are each device's own, as alone: "Now" is
     its own clock and sky (on an Apple TV, the weather outside), and the
     Sky changes only what this device sees, and is kept as alone. What the room shares doesn't depend on them: its visitors come
@@ -81,8 +79,8 @@ together; the binary fly-state layout itself is unchanged.
   - Online, in one of them, shows its name, its QR code and code, and Share
     the link, Browse rooms and Go home. Browse rooms is the list, with
     the fly still in the room until another is chosen (or Back).
-- **The rooms.** The menu → Online lists the rooms open to everyone first
-  (the first of each series always, the others while someone is there),
+- **The rooms.** Online lists the rooms open to everyone first (the first of
+  each series always, the others while someone is there),
   each with a globe, Everyone's saying where they are now,
   then other public rooms with someone in them, fullest first (at most 50 rooms in all): its name, its place's colour, its eight seats as pips
   (one per present or still-connected fly, plus a departed starter's reserved first seat)
@@ -120,9 +118,9 @@ together; the binary fly-state layout itself is unchanged.
   pointers show as rings in their first fly's colour. Your first fly is the
   one the camera follows: the pointer drifts back to it, and the eyes'
   picture, nervous system, stats, X-ray, activity and day's tally are its.
-- **The starter** (of a room someone made) chooses the place (the Place tool carries the whole table
-  there together), the light and the weather (the Sky). Everyone else's
-  Sky and Place tools show the table's choice and refuse to change it. The starter can also take a device off the table: Online lists the
+- **The starter** chooses the place when creating the room and can change
+  the light and weather with Sky. Guests see the room's place, light and
+  weather. The starter can take a device off the table. Online lists the
   others by their flies' colours, several dots for several flies, each with
   Remove. All that device's flies go. Its key is barred while among the last
   256 removed; clearing device storage creates another key.
@@ -147,7 +145,7 @@ together; the binary fly-state layout itself is unchanged.
   back, retained seats keep their colours and positions are checked (Coming back).
 - **Going home.** Online → Go home, in any room or on the way to one: the
   flies leave it, alone again, with the place's own food and the light and
-  weather the shelf had, and are carried home, to the place they live. A
+  weather they had before the visit, and are carried home, to the place they live. A
   later launch is at home too, until the player visits again.
 - **What goes wrong** is said in the heading's place, in a few words: a
   wrong password, too many tries, a full room, one that has closed, being
@@ -163,7 +161,7 @@ Browsers try an immediate reload for each protocol; further attempts use
 backoff while Online discovery is active (The wire). Automatic Everyone
 joining stops on version refusal for that launch. Back from a door or new-room form returns
 to the list; Back from Other rooms returns to the Everyone room. Back from
-the main Online view closes the menu without leaving an existing room.
+the main Online view returns to Home while the fly stays in the room.
 
 ### Typing
 
@@ -322,8 +320,7 @@ rather than sitting at a table that may move to the restaurant.
 | pose | i8 speed (¼ body length/s), i8 turn (1/16 rad/s), u8 wings, groom, feed, crouch (1/255), i8 pitch (1/150 rad), i8 roll (1/200 rad) |
 | the hand, if out | 3 × i16 pointer, 3 × i16 camera (for the way a puff blows), each at the place's scale, u8 tool, u8 kind |
 
-The tool is its own code, not its place on the shelf, so the shelf can change
-without the protocol (`apps/web/src/tools/hands.ts`, `toolToWire`): Feed 0,
+Tools have fixed codes independent of the Ring's slot order (`apps/web/src/tools/hands.ts`, `toolToWire`): Feed 0,
 Swoop 1, Tickle 2, Blow 3, Sky 4 (Light's code in released builds, whose
 kinds are the Sky's times of day; Weather's 5 is read as the Sky too), View 6,
 Place 7, Finger 8, Build 9, Photo 10, new
@@ -662,7 +659,7 @@ taking its own flies for another player's), and visiting
 (`AutoJoin`: home at launch unless invited or on a visit, a visit only once
 awake and online, quiet when it can't, no rejoining after going home). `npm run e2e` runs two headless tabs at a table: they see each other, share
 food, rest while hidden, survive a server restart and a removal; then a
-named, locked room is made from the menus with the keys and joined from
+named, locked room is made from Online with the keys and joined from
 another tab's list, a wrong password first, and its link alone opens only
 its door; two tabs that just open the game stay at home until each visits
 Everyone from Online's list, where they find each other, one goes home from

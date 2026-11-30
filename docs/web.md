@@ -385,7 +385,7 @@ a retained platform capture.
 
 It is named "flies". The installed name is `APP_NAME` in
 `scripts/webBuild.ts`; `apps/web/index.html` also sets the title and social
-metadata, and `ui/wordmark.ts` draws the title screen's name.
+metadata, and `ui/wordmark.ts` draws the name on the loading screen.
 
 ## In an iPhone or iPad app
 

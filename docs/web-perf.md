@@ -27,7 +27,10 @@ that CPU throttle to the worker; it is not a real phone measurement.
 Each cold visit has a fresh browser context and its paired warm visit uses
 the completed page/brain caches. The static server sends uncompressed files,
 so transfer numbers describe that host; bundle.json also gives gzip sizes.
-CDP encoded bytes through title include page requests and cache hits as CDP
+These runs used the former title screen as their startup endpoint.
+The app now starts in Play when the brain wakes.
+
+CDP encoded bytes through that endpoint include page requests and cache hits as CDP
 reports them. The server also counts completed response body bytes, including
 service-worker installation traffic in its own target; those counts exclude
 HTTP headers and bytes of incomplete responses.

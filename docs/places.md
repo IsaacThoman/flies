@@ -1,15 +1,15 @@
 # Places
 
 In solo play the fly can live in more than one place, and the player can
-carry it between them (the Place tool, or Settings → Screensaver → Where it lives, which carries it
-once the choice rests a second or the row is left, not to each place stepped
-past); the one it lives in is its home. Settings → Screensaver → Places,
+carry it between them with Settings → Screensaver → Where it lives.
+The place becomes home once the choice rests a second or the row is left.
+Settings → Screensaver → Places tour,
 Each in turn, moves it on after 20 minutes of screensaver, and home again
 when play begins ([The world](world.md)). It is the same fly with the same brain, running
 on: the world fades to black, the new place is built behind the veil, and the
 fly is set down where that place starts it. At a shared table, personal
 place changes and rotation are off; a player-created table shares the
-starter's choice.
+place the starter chooses when making the room.
 
 A place is two things, kept apart on purpose:
 
@@ -188,10 +188,10 @@ crossings become smaller than a pixel, without extra meshes or draws.
   details stay out, and `seen` may submit its triangles to all six views per
   eye refresh.
 - **The camera** (`SceneCamera`): in play, `orbit.ts` keeps a player-controlled
-  yaw, pitch and distance around the fly. View → Whole table uses `whole`'s
+  yaw, pitch and distance around the fly. The Whole place framing uses `whole`'s
   distance, height and side to set that orbit; it still follows the fly.
   The orbit can pass through scenery at the chosen pitch and distance.
-  Behind the title and in the screensaver, `cameraman.ts` chooses shots.
+  Behind Home and in the screensaver, `cameraman.ts` chooses shots.
   Its Whole place mode uses the place's `whole` shot and `focus`: the point
   it circles, how much it follows the fly, and how far toward it it aims.
   `vista` guides the cameraman's background preference, not the player's
@@ -227,7 +227,7 @@ crossings become smaller than a pixel, without extra meshes or draws.
   meant to be seen behind the fly, a clock included, should stand low.
 - **Bubbles and fireflies** are built for the picnic's open air and size; a
   place says whether it has them.
-- **The Place tool's name** for it, what it is carried "to", and what the fly
+- **The name in Where it lives** for it, what it is carried "to", and what the fly
   stands on there ("Whole sill"), are in `apps/web/src/places/catalog.ts`.
 
 ## What the player builds
@@ -330,7 +330,7 @@ TV has (`places/restaurant/`):
   rather than meshes, allocate nothing per frame, and keep `update` small.
   A historical picnic sample recorded about 23 calls and 106,000 triangles
   while playing (capture date, machine and play state unknown)
-  (Settings → Picture → Frame stats, or the canvas's `data-calls` and `data-triangles`);
+  (Settings → Display → Frame stats, or the canvas's `data-calls` and `data-triangles`);
   a new place should stay close to that, near the fly and in its whole view.
   Its GPU pays for every pixel's shader, too, 640×480 as the picture is: what
   the restaurant costs there is its single materials' shading,
@@ -414,8 +414,8 @@ from neural decisions. That proposal is not implemented.
 ## Checking the picnic's picture
 
 Compare the picnic at 1920×1080 with `scripts/play.ts`, keeping its chunky
-internal resolution. Hold the same fly pose and camera for title, follow,
-close, wide, whole table, screensaver, fruit and glass studies; repeat under
+internal resolution. Hold the same fly pose and camera for Home, Follow,
+Close, Wide, Whole place, screensaver, fruit and glass studies; repeat under
 midday, golden hour, dusk, night and midday rain. Pinned poses belong only in
 the capture harness: ordinary play remains the brain's choice.
 

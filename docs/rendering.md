@@ -8,8 +8,8 @@ The fly's brain, nerve cord and nerves can be watched at work, in two ways
 that draw the same model with the same glow, so they never disagree, and
 played back in a third:
 
-- **The X-ray** (Settings → On screen → X-ray: off, in the screensaver, or
-  always; or View → Inside it while playing, which also brings the camera in
+- **The X-ray** (Settings → Display → X-ray: off, in the screensaver, or
+  always; or Camera → Inside it while playing, which also brings the camera in
   close). The fly's cuticle turns to smoky glass, faint across its face and
   stronger at its edges, still glossy, and its nervous system shows through
   inside it, posed by the same rig as the body: the head turns the brain, the
@@ -19,7 +19,7 @@ played back in a third:
   self: its brain would be a smudge of a few pixels. It is sorted with the
   places' glass jars by distance, so a jar in front of the fly is in front of
   it.
-- **The panel** (Settings → On screen → Nervous system: off, in the
+- **The panel** (Settings → Display → Nervous system: off, in the
   screensaver, the default, or always): the same model from above, head up,
   the fly's left on the left, standing at rest so that it holds still,
   cropped to the brain and the cord, with no heading. It shares
@@ -27,8 +27,8 @@ played back in a third:
   smaller, where the screen is too short, as a phone on its side), at the
   corner itself when that isn't shown, and moves round the corners with it;
   while playing it keeps to the top right. It never shows over a menu or
-  View → Fly's eyes.
-- **Why?** (View → Why?, while playing; [playing.md](playing.md#why)): the
+  Camera → Fly's eyes.
+- **Why?** (Camera → Why?, while playing; [playing.md](playing.md#why)): the
   panel's drawing a quarter bigger, in a card in the middle of the screen
   (where what it sees would be), glowing from the last seconds kept
   (`apps/web/src/why/recorder.ts`) instead of the live brain, slowed to a
@@ -39,7 +39,7 @@ played back in a third:
   action, the parts it doesn't mark glow at 0.35 of that. Rings round the
   marked command group's somata are drawn over the drawing, on the card, at
   the positions the drawing puts them (`somaPlaces`). The corner pictures make
-  way for it, as for View → Fly's eyes.
+  way for it, as for Camera → Fly's eyes.
 
 **A mirrored fly** ([Handedness](simulation.md#handedness)). The wiring
 drawn and run is one real male's, and half the flies are his mirror image.
@@ -208,7 +208,7 @@ screen's shape with square pixels between aspect ratios 1:4 and 4:1
 307,200 pixels: 739×416 in a 16:9 window, exactly 640×480 at 4:3, 376×815 on a phone
 held upright, 853×360 on an ultrawide. So the pixels are as chunky for the
 size of the screen as on the TV (each covers about the same area of it), the
-GPU fills approximately as many; visible geometry and layout costs can still vary. Settings → Picture →
+GPU fills approximately as many; visible geometry and layout costs can still vary. Settings → Display →
 Pixels renders the world at a half or a third of the frame each way (on the
 TV 320×240 or 214×160) under the full-resolution menus. Resizing or
 turning the screen lays the frame and every layout out again at the start of
@@ -271,9 +271,11 @@ dialog, toast, print drop with sparkles, stamp, gauge, counter chip, book
 spread, carousel) is a few quads: shader glass, a card drawn once, shared
 icon sprites. Hover, focus, presses and comings and goings only move them.
 
-The legacy overlay (today's screens and HUD, drawn whole onto a canvas the
-frame's size, `apps/web/src/ui/overlay.ts`) is the layer's first quad, so
-screens move onto cards one at a time. `?ui=gallery` shows every component
+Home, the Ring, the Play controls, Settings and About use the kit. The
+legacy overlay (`apps/web/src/ui/overlay.ts`) still draws the loading
+screen, Journal, Online, frame stats and labels for the fly's-eye picture
+onto a canvas the frame's size. It is the layer's first quad.
+`?ui=gallery` shows every component
 of the kit over the game (`&sky=night` or `&sky=noon` for the light behind),
 for developers and reviewers
 (`apps/web/src/ui/gallery.ts`; `node scripts/play.ts --query ui=gallery`); its
@@ -289,14 +291,10 @@ held upright the fly is about two fifths of the screen across in Follow (on
 the TV, a quarter of its width) rather than a quarter (keeping the TV's width,
 a small fly in a great deal of sky and table) or a half (keeping its pixels,
 too big to turn round in). The whole table keeps its width, so it always
-fits. Playing on a short screen, where the shelf and the label take more of
-the height, the fly is raised clear of them and drawn a little smaller
-(`ui/layout.ts`, `playRoom`). Every layout (the shelf, the hints, the
-caption, the fly's-eye picture and the corner one, the title, the menus,
-About) is worked out from the frame in design units (480
-to the shorter side, and at least 1.25 CSS pixels on a touch screen, so that
-a finger has room) inside the screen's safe area, and comes out exactly where
-it always was on the TV.
+fits. The Play layout (`ui/layout.ts`, `hudLayout`) places the fly badge,
+In-hand carousel, weather bubble, Home button and hint. The corner pictures
+keep clear of them. Layouts use design units (480 to the shorter side, and
+at least 1.25 CSS pixels on a touch screen) and use the screen's safe area.
 
 At the picnic, the backdrop (sky, clouds, hills, lollipop trees, lawn, daisies,
 lake) and the table are two passes with their own depth ranges. Static things
@@ -314,11 +312,11 @@ in the table's and the fly's own shading, with reusable animation state.
 The footprints are one instanced draw while any are left (at most 128, two
 triangles each), multiplied into what they lie on, so they need no light; a
 print is written only when a foot is set down, and fades in the shader.
-Menus and hints are one 2D canvas drawn over the frame,
-uploaded when dirty, normally capped at 30 redraws a second between resizes;
-a resize permits an immediate redraw. The in-game shimmer marks it dirty at 10 Hz.
+The overlay canvas uploads when dirty, normally at most 30 times a second
+between resizes. A resize permits an immediate redraw. The kit composites
+its cards from the atlas.
 
-Historical measurements in Chromium on an M-series Mac (exact model and capture date not recorded) (Settings → Picture → Frame stats shows it live,
+Historical measurements in Chromium on an M-series Mac (exact model and capture date not recorded) (Settings → Display → Frame stats shows it live,
 and the canvas's `data-calls`, `data-triangles`, `data-frame-ms` and
 `data-eyes-ms`): playing, 23 draws and about 106,000 triangles a frame (in
 rain 26 and 118,000, and about 0.07 ms more JavaScript; with a butterfly, a

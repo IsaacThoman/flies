@@ -144,32 +144,28 @@ JSON, from `--config` on the command line, else `www/config.json` (what the home
 JavaScript down in historical observations (about 1.5x; capture date and machine unknown).
 Use detached runs for measurements.
 
-Use `--detached` with `logFile` for device measurements. `tvos:soak` installs and launches the
-last physical-device build without attaching. It logs when the splash lifts (`drive:
-{"ready":"true"}`; the line's `[js ms]` is the time since the host started), exercises feeding,
-ball throws, the eye picture at Low and High, and pause/settings, then carries the fly to each
-place in turn. It pins the first through Settings, so the screensaver doesn't move it on. Settings
-applies the place after the choice rests for one second or its row/screen is left; the soak
-sets the pin once and the Place tool moves it afterward. It shows each place in every weather and light for 5 seconds, and watches its
-screensaver at midday and at night, `--minutes` in total split among them. The screensaver delay is a saved setting (30 seconds by default). A historical
-30-minute soak took about 55 minutes. It assumes the
-default tool variants and Low eyes, and restores Low before the screensaver phases. It leaves the
-app running, pinned to the last place. `--flies N` first sets Settings' Flies to N and waits
-until that many live (at a table it brings N, and the fakes take the other seats); the count
-stays set afterwards. Do not attach a console or enable `profile`,
-`gpuTiming` or `glDebug` for the final measurement. Pull its log while it runs or after `drive: soak complete`:
+Use `--detached` with `logFile` for device measurements. `tvos:soak`
+installs and launches the last physical-device build without attaching. It
+logs when the splash lifts (`drive: {"ready":"true"}`). The line's
+`[js ms]` is the time since the host started.
+
+The single-player and table soak sequences in `scripts/tvosSoak.ts` were
+written for the earlier shell. A run can time out waiting for an old screen
+or control. The solo sequence was intended to exercise feeding, ball throws,
+Vision detail at Low and High, and each place in every weather and light
+for five seconds. It then splits `--minutes` between midday and night
+screensavers. A historical 30-minute soak took about 55 minutes. The
+`--flies N` sequence sets the fly count before the soak.
+
+For final measurements, leave `profile`, `gpuTiming` and `glDebug` off and
+keep the console detached. Pull the log while it runs or after
+`drive: soak complete`:
 
 ```sh
 xcrun devicectl device copy from --device <udid> \
   --domain-type appDataContainer --domain-identifier com.isaacthoman.flies \
   --source Library/Caches/performance.log --destination /tmp/fly-performance.log
 ```
-
-The single-player soak currently presses Down four times from Play to reach Settings
-(`scripts/tvosSoak.ts`), but the current menu puts Online there. It can therefore time out
-waiting for Settings; the sequence above describes its intended coverage, not a passing run
-of the current script. The table soak uses a separate sequence. The single-player soak also omits `?alone`, so
-  default automatic room joining can interfere with its intended solo coverage.
 
 Reports include the canvas state, elapsed `atMs`, and `thermalState` (0 nominal, 1 fair,
 2 serious, 3 critical). `intervalMs` measures animation-frame starts; `completedIntervalMs`
@@ -287,7 +283,7 @@ a touch moved). Whether a finger is down comes from UIKit's touches; the dpad re
 app reads no buttons from GameController, so no press is reported twice. A click is a finger on
 the surface too, so `remotetouch` events come with it.
 
-Back at the root of the game leaves the app, as tvOS requires. The game sets
+Back from Play opens Home. Back on Home leaves the app, as tvOS requires. The game sets
 `window.__flyAtRoot` (`AT_ROOT_PROPERTY`) to say whether it is at its root; the runtime forwards changes in its boolean value to native code, and the main thread
 reads it the moment a Back press begins.
 When it is true the game never sees that press: tvOS takes it and goes to the home screen.
@@ -359,7 +355,7 @@ has no Swift and no `__native.weather`, and the game keeps its made-up forecast.
   lock it holds only to copy, and keeps the last answer in `NSUserDefaults` (the conditions and
   when they were fetched, never where) for the next run.
 - `weather/WeatherKit/Service.swift` finds the answer, on the main actor. `start()` (the game
-  calls it once the title is up, and when Settings → Screensaver → Real weather is turned on) asks for When
+  calls it once the game enters Play, and when Settings → Screensaver → Real weather is turned on) asks for When
   In Use location permission the first time; after that it takes one location fix at a time
   (`requestLocation`) and uses it for six hours, a TV not being one to move. It rounds the
   coordinates to two decimal places (about a kilometre) and asks WeatherKit for the current
@@ -459,7 +455,7 @@ unless requested, and the game uses its made-up forecast.
    `npm run tvos -- run --device <udid>`. Xcode's automatic signing (`-allowProvisioningUpdates`)
    makes an explicit development profile for the App ID with the entitlement, in place of the
    wildcard one.
-4. On the TV, the first time the title comes up, allow the app to use your location while it is
+4. On the TV, when the game first enters Play, allow the app to use your location while it is
    in use. Settings → Screensaver now has Real weather (on); on the Sky the weather's "Now" becomes "Outside" within
    a few seconds; About the fly ends with Apple Weather's attribution.
 5. If it stays "Now", read the console (`run --device` prints it) for `weather outside: …`:
@@ -568,7 +564,7 @@ room's code, which joins it.
 
 ### In a room, with the remote
 
-Online (the menu's last row when available) lists the rooms, makes one, and joins one by its code, typed into
+Home → Visit opens Online, which lists the rooms, makes one, and joins one by its code, typed into
 Code. In a room there is no share sheet or clipboard on tvOS, so no Share the link; beside the
 menu, as everywhere, is a card with the room's QR code for a phone to scan and its code (two
 groups of five, typed as one) for another TV (`apps/web/src/ui/room-card.ts`). The QR code
@@ -744,7 +740,7 @@ launches the app but draws nothing (`frames: 0`, a 300×150 framebuffer): wake i
 The splash lifted 2.4 seconds after the host started. Steady screensaver by place; the windows
 at the start and end of each 3-minute phase are left out. "Built" is the place's
 `data-place-ms`, the JavaScript that builds it behind the veil, and "Select to arrival" runs from
-the Place tool's press until the veil has lifted.
+the press on the former Place control until the veil lifted.
 
 | Place | Built | Select to arrival | FPS, midday / night | Mean JavaScript per frame | Highest window's JavaScript p95 | Mean GL replay per frame | Draws per frame | Memory |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
