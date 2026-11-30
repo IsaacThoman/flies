@@ -82,7 +82,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   screen.enter();
   tick();
   const access = new MenuAccess({
-    screen: "lessons", screens: { lessons: screen, online: { view: "" } }, brain: { status: "running" }, accessInput() {}, menuChanged() {},
+    nameCard: { isOpen: false }, screen: "lessons", screens: { lessons: screen, online: { view: "" } }, brain: { status: "running" }, accessInput() {}, menuChanged() {},
   } as unknown as Game);
   assert.equal(d.lessonsFocus, "back");
   assert.equal(d.lessonsLocked, "29");

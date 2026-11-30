@@ -215,11 +215,11 @@ test("a time of day and a weather chosen on the Light and Weather tools come bac
 
 test("what the hints have taught comes back, of the lessons this build has", () => {
   const store = memory();
-  saveLearned({ arrival: true, name: true, ring: true, build: true, photo: true, company: true, watch: true }, store);
-  assert.deepEqual(loadLearned(store), { arrival: true, name: true, ring: true, build: true, photo: true, company: true, watch: true });
+  saveLearned({ arrival: true, name: true, ring: true, company: true, watch: true, "build-place": true }, store);
+  assert.deepEqual(loadLearned(store), { arrival: true, name: true, ring: true, company: true, watch: true, "build-place": true });
   // A lesson since dropped (the tools' old hints), or a value that isn't a plain yes, is passed over.
-  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, sky: true, swoop: 1, ring: "yes", photo: true }) });
-  assert.deepEqual(loadLearned(old), { arrival: true, photo: true });
+  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, sky: true, swoop: 1, ring: "yes", "build-turn": true }) });
+  assert.deepEqual(loadLearned(old), { arrival: true, "build-turn": true });
   for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), {}, raw);
   assert.deepEqual(loadLearned(null), {});
 });

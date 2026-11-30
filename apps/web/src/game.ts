@@ -175,7 +175,6 @@ const SWIPE_UP = DRAG_UP / 2;
  * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
  */
 const HUNGRY = 0.85;
-const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
 /** The arrival films the first meal from this far round from the fly's face (rad): nearly side on, so its head and the sugar at its mouth are both in sight, neither behind the other. */
 const MEAL_SIDE = 1.35;
 /** The Ring's reach from its middle (its bubbles' centres, and half a bubble), and the gap the arrival's leaves beside the fly, design units. */
@@ -3711,9 +3710,9 @@ export class Game implements Shell {
    * The one hint at a time, a glyph where its action happens, until it has
    * been done (docs/design.md, "Look", teaching), and never with Hints off:
    * the arrival's sugar in the Ring, then at the hand; and, as each is first
-   * met, building a piece (at its ghost), taking a picture (at the fly),
-   * following a companion (at its dot, for a pointer), and coming back from
-   * the screensaver.
+   * met, following a companion (at its dot, for a pointer) and coming back
+   * from the screensaver. Build mode teaches its own steps (ui/shell/build.ts),
+   * and Photo mode shows its framing; both with the same glyphs.
    */
   #teach() {
     let icon: IconId | null = null;
@@ -3744,14 +3743,6 @@ export class Game implements Shell {
       } else if (a?.remind && hands.current.id === "feed") {
         icon = glyph;
         this.#onScreen(hands.pointer.x, hands.pointer.y, hands.pointer.z, at);
-      } else if (!a && hands.current.id === "build" && !this.#learned.build && this.#buildAim?.showing === "piece" && this.#buildAim.ok) {
-        const p = this.#buildAim.piece;
-        icon = glyph;
-        this.#onScreen(p.x, p.y, p.z, at);
-      } else if (!a && hands.current.id === "photo" && !this.#learned.photo) {
-        const p = this.life.body.position;
-        icon = glyph;
-        this.#onScreen(p.x, p.y + FLY_LENGTH / 2, p.z, at);
       } else if (!a && this.devices.pointing && this.#mates.length > 0 && !this.#learned.company && this.hud.badge.mateAt(0, at)) {
         icon = glyph;
       }
