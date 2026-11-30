@@ -138,6 +138,7 @@ JSON, from `--config` on the command line, else `www/config.json` (what the home
 | `deferReads` | Reads into a pixel-pack buffer wait for their copy rather than for the GPU ([Reading pixels back](#reading-pixels-back)): on by default on a device, off in the simulator |
 | `glDebug` | Checks `glGetError` after every GL command |
 | `typed` | Answers for the keyboard in unattended runs: each keyboard shown is answered with the next after 1.5 s, as if typed and confirmed (`null`: as if the player went back). The check uses it; nothing else should |
+| `storage` | For unattended runs: a string suffix for the localStorage key (`flies.localStorage.<storage>`), so runs can use a fresh profile without touching the player's save. The check and measurements use it; nothing else should |
 | `drive` | Scripted remote input for unattended runs, waiting on the canvas's `data-*` state: `[["wait", {"ready": "true"}], ["press", "ArrowRight", 650], ["swipe", "ArrowUp"], ["touch", 0.5, -0.2, true], ["sleep", 500], ["log", "mark"]]`. Presses, swipes and touches go through the same native code as the remote's (`runtime/report.ts`) |
 
 `devicectl ... --console` (what `run --device` uses) attaches a debugger, which slows
