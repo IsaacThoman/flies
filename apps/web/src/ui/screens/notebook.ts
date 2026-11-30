@@ -365,7 +365,8 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: STAMP_GAP, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: STAMP_GAP, peek: false, dotsBelow: rows === 1 ? SPACE.sm : 0,
+      rememberFocus: true, showDots: false, pagingAtFoot: true, pagingTarget: rows === 1 ? SIZE.target : undefined,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);
@@ -386,8 +387,8 @@ export class NotebookScreen implements Screen {
     // With browser chrome taking some of a phone's height, the stamp list can page one stamp at a time.
     const oneStamp = !wide && roadCount > 0 &&
       h < rowH + 2 + 2 * titleH + ROAD_STEP + STAMP_GAP + STAMP_PAIR + 38;
-    const stampFoot = wide ? 26 : oneStamp ? 22 : 38;
-    const stampRoom = wide ? 2 : titleH + STAMP_GAP + stampFoot + (oneStamp ? STAMP_SINGLE : STAMP_PAIR);
+    const stampFoot = wide ? 26 : 38;
+    const stampRoom = wide ? 0 : titleH + STAMP_GAP + stampFoot + (oneStamp ? STAMP_SINGLE : STAMP_PAIR);
     const dailyFull = this.#rows.length ? rowH + (this.#rows.length - 1) * step : rowH + 8;
     const compact = this.#rows.length > 0 && (wide
       ? this.#layout.side && h < 182
@@ -509,9 +510,17 @@ export class NotebookScreen implements Screen {
     }
     const stamps = notebookStamps(notebook.state);
     for (let i = 0; i < stamps.length; i++) (this.#stamps.cells[i] as StampRow).stamp = stamps[i];
+    const focus = this.surface.focus.current;
+    const focusedSeal = focus instanceof RoadRow ? focus.item?.seal.id : undefined;
     const road = roadRows(notebook.state);
     for (let i = 0; i < this.#road.length; i++) this.#road[i].item = road[i];
-    if (this.#tab === 0 && this.#book.paper.w > 0) this.#layoutToday();
+    if (this.#tab === 0 && this.#book.paper.w > 0) {
+      this.#layoutToday();
+      if (focusedSeal) {
+        const kept = this.#road.find((row) => row.item?.seal.id === focusedSeal);
+        if (kept?.focusable && kept !== focus) this.surface.focusOn(kept);
+      }
+    }
     if (this.#detailKey === "locked") {
       const seal = sealOf(notebook.state, this.#detailId);
       if (!seal) this.closeDetail();

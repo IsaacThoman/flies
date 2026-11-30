@@ -37,7 +37,9 @@ export function notebookLayout(frame: Frame) {
   const w = side ? Math.max(sheet, shortSpread) : Math.max(1, Math.min(740, safe.w - 2 * margin));
   const wide = w >= 490;
   const header = safe.h < 365 ? 38 : 48;
-  const h = portrait ? Math.max(1, sheetHeight(safe.h, margin, 520 + header) - header) : Math.max(1, Math.min(408, safe.h - 2 * margin - header));
+  // A short phone needs space for the chapter tabs and the three sections on a single page.
+  const compactBook = Math.min(372, safe.h - header - margin - 28);
+  const h = portrait ? Math.max(1, compactBook, sheetHeight(safe.h, margin, 520 + header) - header) : Math.max(1, Math.min(408, safe.h - 2 * margin - header));
   const x = safe.x + (side ? safe.w - w - margin : (safe.w - w) / 2);
   const y = safe.y + (portrait ? safe.h - h - header - margin : (safe.h - h - header) / 2);
   return { x, y, w, h, header, wide, side };

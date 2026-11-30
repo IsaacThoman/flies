@@ -114,10 +114,12 @@ test("the road shows the next three rules and reuses the sighting's Try action",
   assert.match(screen.accessBody, /Locked[.] Opens when: Eats honey/);
   assert.equal(screen.accessSurface.access({ id: "detail:try", action: "activate" }), true);
   assert.deepEqual(tried, ["meal:honey"]);
+  screen.surface.focusOn(screen.surface.widgets.get("next:2")!);
   notebook.grant("meal:honey", 2, "fly", "picnic");
   update();
   assert.match(screen.accessBody, /Today/);
   assert.deepEqual(rows().map(({ name }) => name), ["Blue dish", "Kitchen counter", "Lessons"]);
+  assert.equal(screen.surface.focus.current?.id, "next:1", "focus stays on the kitchen seal");
   assert.equal(rows()[0].value, `1 of ${UNLOCKS[1].count} sightings`);
   const now = new Date(2026, 10, 30, 12).getTime();
   notebook.watchDay("2026-11-30", { place: "picnic", period: "day" }, now);
@@ -128,11 +130,12 @@ test("the road shows the next three rules and reuses the sighting's Try action",
     [frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true), 1],
     [frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true), 1],
     [frameFor(393, 659, undefined, true), 1],
+    [frameFor(320, 568, undefined, true), 1],
   ] as const;
   for (const [shape, visibleRows] of mobileLayouts) {
     screen.layout(shape);
     update();
-    assert.equal(rows().length, visibleRows);
+    assert.equal(rows().length, visibleRows, `${shape.design.width} × ${shape.design.height}`);
     assert.equal(screen.surface.focus.current?.id, "next:0");
     assert.equal(screen.surface.describe().filter(({ id }) => id.startsWith("today:compact:")).length, 3);
   }
