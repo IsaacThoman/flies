@@ -105,7 +105,11 @@ test("TV layout rectangles stay in title safe", () => {
 });
 
 const longestName = "Montgomery Chrysanthemum";
-const recapSightings = [ENTRY_BY_ID["meal:sugar"], ENTRY_BY_ID["takeoff:forward"], ENTRY_BY_ID["spot:picnic"]];
+const recapSightings = ["meal:sugar", "takeoff:forward", "spot:picnic"].map((id) => {
+  const entry = ENTRY_BY_ID[id];
+  assert.ok(entry, id);
+  return entry;
+});
 
 const profiles = [
   ["TV 1920×1080", TV_FRAME],
