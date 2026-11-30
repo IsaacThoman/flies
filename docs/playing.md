@@ -305,13 +305,13 @@ shot. Up and Down, the triggers, a pinch or the wheel zoom. The ring on the
 fly warms as it comes into frame, fills more of it, and faces the camera
 with a clear view. Press Select or tap the world to take the picture.
 
-The flash comes after the shutter. The picture goes to the [Album](#album)
-and appears in the viewfinder as a print with its stars. When it can improve
-a notebook entry, choose **Add to notebook**. **New** marks an entry that
-has no photo yet. Use Right to reach the offer and print, or tap either.
-Opening the print takes you to that picture in the Album.
+The shutter flashes and the print lands in the viewfinder. Its framing
+criteria and stars appear before the print shrinks to a thumbnail. When the
+photo can improve a notebook entry, its glyph appears beside the book
+button. Use Right to reach the book and print, or tap either. Opening the
+print takes you to that picture in the Album.
 
-Back returns to Play with Camera in the carousel. In the Ring, focus Camera
+Back returns to the screen that opened Photo mode. In the Ring, focus Camera
 to see its views. Press Up to enter them, then use Left or Right and Select.
 Tap Camera to bring up the choices on touch. From above looks down on the
 fly. Fly's eyes opens a larger view beside the fly, or above it on narrow
@@ -561,7 +561,8 @@ when it happened, which fly witnessed it and where. Each sighting comes from
 what actually happened in the fly's life or surroundings. A well-framed
 photo from the Album can become part of the entry. Browse chapters to find
 unseen, seen and photographed entries, and open a sighting to see its
-details or view its picture in the Album.
+details or view its picture in the Album. A sighting has slots for seeing it,
+seeing it in another place or at night, and keeping a three-star photo.
 Meal entries require a sweet bite attributable to one fly. Shared tables
 with confirmed food receipts account for bites across the whole device.
 
@@ -573,14 +574,16 @@ start watching. Rare sightings are optional for unlocks.
 
 Open **Album** on Home or inside the Notebook. It shows the fly’s prints, newest first. Filter them with **All**,
 **Your photos** or **Firsts**. Use the arrows to find a print and Select to
-open it. Left and Right browse the open prints. With a pointer or a finger,
+open it. The focused or hovered print's full title and date appear below
+the grid. An empty **Your photos** filter offers a shortcut to Photo mode.
+Left and Right browse the open prints. With a pointer or a finger,
 tap a print to open it and use the side arrows or swipe to browse. Swipe or
 use the wheel to turn the gallery pages.
 
 A print shows its date, place and fly. The stars on your photos reflect
 framing, size, the direction the fly was facing, visibility and steadiness.
-Open a linked notebook entry from the print. **Attach** offers the sightings
-this photo could illustrate when it can improve their existing photo.
+Open a linked notebook entry from the print. **Attach** lets you choose this
+print to represent a sighting it shows.
 
 Two kinds of picture are in it. The player's own, taken in Photo mode,
 and the fly's firsts, each kept once in its life and pictured as it happens:
@@ -590,25 +593,25 @@ from one thing onto another, its first escape (its brain's escape command
 taking it off), its first sleep, and its first visit to each place. Each is
 read from what its life did (`apps/web/src/journal/moments.ts`, from the
 same counts and activity the day's tally keeps), never from a guess at how it
-felt. A first's picture is taken from a frame already drawn, as the camera
-films it then (yours in play, the cameraman's in the screensaver and behind
-Home), within ten seconds of it and only from a frame that shows the fly
+felt. A first's picture is taken as the camera films it, within ten seconds
+and only from a frame that shows the fly
 well: in front of the camera, clear of the picture's edges, big enough to
 see, nothing fading over it. Arriving somewhere, the picture waits three
 seconds for the place to be seen. A first with no such frame in time is kept
-with its icon instead. Nothing waits on a picture and the camera is never
-moved for one: the frame is copied on the GPU and read back later, and made
-into a JPEG a millisecond a frame (`apps/web/src/journal/capture.ts`). Your
-hand's ring is left out of the frame a picture is taken from, so it blinks
-out for that one frame.
+with its icon instead. In Build, a separate follow camera frames the fly
+while the builder's view stays in place. Pictures are read back
+asynchronously and made into JPEGs a millisecond at a time. Your hand's
+ring is left out of the frame, so it blinks out for that one frame.
 
 Other players at a shared table cannot see the Album. A browser or mobile
 album can keep up to 240 pictures, with player photos up to 960 pixels across.
-The Apple TV keeps up to 16 small pictures and shows the count in the Album.
+The Apple TV keeps up to 16 pictures within its storage budget, with player
+photos up to 448 pixels on the long side. The Album shows the count.
 When space runs out, loose player photos go first, then pictures of firsts.
 A first keeps its row even if its image goes. Attached photos have the
 highest retention priority. A picture opened big offers **Save** on
-download-capable hosts or **Share** on phones that offer file sharing.
+download-capable hosts or **Share** as a postcard on touch devices that
+offer file sharing.
 **Remove** deletes a player photo and clears any notebook links to it after
 confirmation. Each album belongs to the followed fly
 ([From launch to launch](simulation.md#from-launch-to-launch)).
