@@ -33,9 +33,9 @@ test("lessons require both the notebook unlock and a ready brain at home", () =>
   assert.deepEqual(lessonsState(true, "ready"), { locked: "", ready: "ready", canStart: true });
 });
 
-test("the lessons sheet centres on TV, leaves room on a tablet and respects phone safe areas", () => {
+test("the lessons sheet leaves room for the fly on TV, tablet and phone", () => {
   const tv = lessonsLayout(TV_FRAME, true);
-  assert.equal(tv.x, (TV_FRAME.design.width - tv.w) / 2);
+  assert.ok(tv.x > (TV_FRAME.design.width - tv.w) / 2);
   assert.equal(tv.y, (TV_FRAME.design.height - tv.h) / 2);
   const tablet = frameFor(1194, 834, undefined, true);
   const side = lessonsLayout(tablet, false);
