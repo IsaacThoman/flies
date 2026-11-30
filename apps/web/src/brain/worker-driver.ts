@@ -16,16 +16,14 @@ export type BrainWorkerPort = {
   /** Snapshots the request synchronously, as Worker.postMessage does, before returning. */
   post(request: BrainRequest, transfer?: Transferable[]): void;
   terminate(): void;
+  /** Checks for a stall after the browser has had a chance to dispatch queued replies. */
+  afterMessages(check: () => void): void;
 };
 export type BrainWorkerFactory = (onMessage: (response: BrainResponse) => void, onError: (message: string) => void) => BrainWorkerPort;
 
 /** Most fly time one tick covers, ms. */
 export const MAX_TICK_MS = 100;
-/**
- * A tick unanswered for this long while the game runs means the brain has stalled. Long enough for
- * a page too busy to read the brain's answer for a while (on a CPU-only machine, the menus' first
- * shaders compiling kept answers of a few tens of ms waiting 2 to 4 s), which isn't the brain's doing.
- */
+/** How long to wait for a tick while the game is running before checking for a stall. */
 export const STALL_MS = 10_000;
 /** Building the brain may take a while, but not this long. */
 export const LOAD_TIMEOUT_MS = 30_000;
@@ -88,6 +86,7 @@ export class WorkerBrainDriver implements BrainDriver {
   #postedAt = 0;
   #waitedMs = 0;
   #inFlight = false;
+  #watchdogQueued = false;
   #pendingMs = 0;
   #disposed = false;
   readonly #tickRequest: Extract<BrainRequest, { type: "tick" }> = { type: "tick", dtMs: 0, senses: RESTING_SENSES };
@@ -158,14 +157,14 @@ export class WorkerBrainDriver implements BrainDriver {
     if (this.status === "loading") {
       if (!this.#worker) return;
       this.#buildingMs += waited;
-      if (this.#buildingMs > LOAD_TIMEOUT_MS) this.#fail("The fly's brain took too long to start.", "brain");
+      if (this.#buildingMs > LOAD_TIMEOUT_MS) this.#checkTimeout();
       return;
     }
     if (this.status !== "running" || !this.#worker) return;
     this.#pendingMs = Math.min(this.#pendingMs + Math.max(0, Number.isFinite(dtMs) ? dtMs : 0), MAX_TICK_MS);
     if (this.#inFlight) {
       this.#waitedMs += waited;
-      if (this.#waitedMs > STALL_MS) this.#fail("The fly's brain stopped responding.", "brain");
+      if (this.#waitedMs > STALL_MS) this.#checkTimeout();
       return;
     }
     if (this.#pendingMs <= 0) return;
@@ -186,6 +185,21 @@ export class WorkerBrainDriver implements BrainDriver {
     request.senses = sent;
     try { this.#worker.post(request); }
     finally { request.senses = RESTING_SENSES; }
+  }
+
+  #checkTimeout() {
+    const worker = this.#worker;
+    if (!worker || this.#watchdogQueued) return;
+    this.#watchdogQueued = true;
+    worker.afterMessages(() => {
+      this.#watchdogQueued = false;
+      if (worker !== this.#worker) return;
+      if (this.status === "loading" && this.#buildingMs > LOAD_TIMEOUT_MS) {
+        this.#fail("The fly's brain took too long to start.", "brain");
+      } else if (this.#inFlight && this.#waitedMs > STALL_MS) {
+        this.#fail("The fly's brain stopped responding.", "brain");
+      }
+    });
   }
 
   exportMemory(): Promise<Uint8Array | null> {
