@@ -345,7 +345,9 @@ export class PlayHud {
   }
 }
 
-const HINT = 46;
+/** A world hint's bubble, design units. */
+export const HINT_SIZE = 46;
+const HINT = HINT_SIZE;
 const HINT_ICON = 32;
 
 /**
