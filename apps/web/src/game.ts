@@ -4585,9 +4585,12 @@ export class Game implements Shell {
       const pointed = this.ring.isOpen ? this.ring.pointed : -1;
       d.focus = pointed >= 0 ? SLOTS[pointed].id : "";
       d.ring = String(this.ring.isOpen && this.ring.surface.showingFocus);
-    } else {
+    } else if (screen instanceof KitScreen) {
       d.focus = screen.focusId;
       d.ring = String(screen.semanticFocus);
+    } else {
+      d.focus = "";
+      d.ring = String(!this.devices.pointing);
     }
     d.tab = shown === "settings" ? this.screens.settings.tab : "";
     // The Ring, open or not; the slot in hand; and which of this device's flies the camera follows.
