@@ -2394,7 +2394,9 @@ export class Game implements Shell {
     this.#entered();
     // New pages since Home was last open, and what an unlock left there (a place, a first lesson): their tiles glow once.
     const news = this.#notebookRewards.news;
-    if (this.#notebookGlow || news > this.#newsGlowed) this.screens.home.tile("notebook").glow();
+    const notebookTile = this.screens.home.tile("notebook");
+    notebookTile.mark(news);
+    if (this.#notebookGlow || news > this.#newsGlowed) notebookTile.glow();
     this.#notebookGlow = false;
     this.#newsGlowed = news;
     for (const tile of this.#homeGlows) this.screens.home.tile(tile).glow();
@@ -2625,6 +2627,7 @@ export class Game implements Shell {
       this.#notebookScreen ??= new NotebookScreen(this.uiKit, this);
       this.#notebookScreen.enter();
       this.#notebookRewards.seen();
+      this.screens.home.tile("notebook").mark(0);
     } else {
       if (current === "album") this.#notebookScreen?.leave();
       else if (this.#notebookScreen) {
