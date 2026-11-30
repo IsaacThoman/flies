@@ -242,6 +242,21 @@ test("pickup is temporary, can return to its own spot, and is canceled on travel
   assert.equal(setup(kept.at(-1)).builder.canRedo, false, "history is memory-only");
 });
 
+test("discarding a carried piece commits one undoable removal", () => {
+  const { builder, build } = setup();
+  assert.ok(build("tile-blue", OPEN.x, OPEN.z));
+  const original = builder.pieces[0];
+  assert.ok(builder.pickUp(0));
+  assert.ok(builder.removeHeld());
+  assert.equal(builder.count, 0);
+  assert.equal(builder.moving, false);
+  assert.equal(builder.removeHeld(), false);
+  assert.ok(builder.undo([], []));
+  assert.deepEqual(builder.pieces, [original]);
+  assert.ok(builder.redo([], []));
+  assert.equal(builder.count, 0);
+});
+
 test("a live obstruction refuses history replay atomically and leaves it available", () => {
   const { builder, build } = setup();
   const { x, z } = OPEN;

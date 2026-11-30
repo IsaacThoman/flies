@@ -319,6 +319,15 @@ export class Builder {
     return true;
   }
 
+  /** Dropping the carried piece into the bin turns the pickup into an undoable removal. */
+  removeHeld(): boolean {
+    const held = this.#held;
+    if (!held) return false;
+    this.#restoreHeld();
+    this.#edit(held.index, [held.piece], []);
+    return true;
+  }
+
   /** Rotate the next placement, or the piece that is being carried. */
   rotateGhost(direction: 1 | -1 = 1): boolean {
     if (!this.active) return false;
