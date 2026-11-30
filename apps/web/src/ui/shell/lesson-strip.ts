@@ -1,0 +1,233 @@
+// A lesson's objective in Play (docs/design.md, "Lessons"): one small pill of
+// glass at the top, never over the fly. The smell, the sugar or the ball, and
+// how far the lesson has come, each an icon, lit by what really happens
+// (lessons/objective.ts):
+//
+//   (smell)  +  (sugar | ball)  ▸  [progress]
+//    ▔▔▔▔ the smell's Kenyon cells' eligibility, draining over τ
+//
+// The smell's bubble lights while the smell is at its antennae; the bar under
+// it is the eligibility the brain's rule uses, full while its Kenyon cells
+// fire and draining about 2 s after. The sugar's or the ball's bubble lights
+// while it is tasted or swooping, and glows with the dopamine neurons' rate.
+// A pairing pops the progress bar. Only quads move: nothing here is drawn
+// again while a lesson runs.
+
+import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, TYPE, Widget, press, write } from "@fly/ui";
+import type { Card, IconId, Quad, Sprite, Surface } from "@fly/ui";
+import type { LessonKind } from "../../lessons/catalog.ts";
+import type { Objective } from "../../lessons/objective.ts";
+import { STRINGS } from "../strings.ts";
+
+const H = 52;
+const BUBBLE = 40;
+const ICON = 30;
+const BAR = 88;
+const ELIGIBLE_H = 6;
+/** Seconds the hint under the strip shows at the start. */
+const HINT_FOR = 6;
+
+const rgb = (hex: string): [number, number, number] => {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+};
+
+export const LESSON_COLOR: Readonly<Record<LessonKind, string>> = { sweet: COLOR.hunger, fright: COLOR.sleep };
+
+export class LessonStrip extends Widget {
+  readonly #glass = new Glass();
+  readonly #smellGlow: Scrim;
+  readonly #smell: Sprite;
+  readonly #eligibility: Gauge;
+  readonly #plus: Card;
+  readonly #stimulusGlow: Scrim;
+  readonly #stimulus: Sprite;
+  readonly #arrow: Sprite;
+  /** One bar for each kind, in its colour. */
+  readonly #bars: Readonly<Record<LessonKind, Gauge>>;
+  readonly #done: Sprite;
+  readonly close: IconBubble;
+  readonly #hint: LabelPill;
+  #hintFor = 0;
+  #progressShown = 0;
+  #closable = false;
+  #width = 0;
+
+  constructor(surface: Surface, parent: Quad | null) {
+    super(surface, "lesson", parent, false);
+    const layer = this.layer;
+    this.#glass.shadow = 0.7;
+    layer.add(this.#glass, this.root);
+    this.#smellGlow = layer.add(new Scrim(...rgb(COLOR.aqua), 0), this.root);
+    this.#smellGlow.motion().opacity.tune(MOTION.fade);
+    this.#smell = layer.sprite(this.kit.icon("food-banana"), this.root);
+    this.#eligibility = new Gauge(surface, "lesson-eligibility", { color: COLOR.aqua, value: 0 }, this.root);
+    this.#plus = this.card("plus", 16, 24, (g, w, h) => write(g, "+", w / 2, h / 2, { size: TYPE.emphasis, ink: "soft", align: "center" }));
+    this.#plus.hittable = false;
+    this.#stimulusGlow = layer.add(new Scrim(1, 1, 1, 0), this.root);
+    this.#stimulus = layer.sprite(this.kit.icon("food-sugar"), this.root);
+    this.#arrow = layer.sprite(this.kit.icon("chevron-right"), this.root);
+    this.#bars = {
+      sweet: new Gauge(surface, "lesson-progress-sweet", { color: LESSON_COLOR.sweet, value: 0 }, this.root),
+      fright: new Gauge(surface, "lesson-progress-fright", { color: LESSON_COLOR.fright, value: 0 }, this.root),
+    };
+    this.#done = layer.sprite(this.kit.icon("check"), this.root);
+    this.close = new IconBubble(surface, "lesson-close", { icon: "close" }, this.root);
+    this.close.root.visible = false;
+    this.#hint = new LabelPill(this.kit, surface.owner, "lesson:hint", this.root);
+    this.root.visible = false;
+    this.root.motion().opacity.tune(MOTION.fade);
+  }
+
+  /** Its width as laid out, design units. */
+  get width() {
+    return this.#width;
+  }
+
+  /** A lesson begins: its smell, sugar or the ball. */
+  begin(icon: IconId, kind: LessonKind) {
+    this.#smell.image = this.kit.icon(icon);
+    this.#stimulus.image = this.kit.icon(kind === "sweet" ? "food-sugar" : "slot-ball");
+    this.#stimulusGlow.tint(...rgb(LESSON_COLOR[kind]));
+    for (const k of ["sweet", "fright"] as const) {
+      this.#bars[k].root.visible = k === kind;
+      this.#bars[k].value = 0;
+    }
+    this.#eligibility.value = 0;
+    this.#progressShown = 0;
+    this.#done.opacity = 0;
+    this.#hint.text = kind === "sweet" ? STRINGS.lesson.hintSweet : STRINGS.lesson.hintFright;
+    this.#hintFor = HINT_FOR;
+    this.root.visible = true;
+    this.root.opacity = 0;
+    this.root.motion().opacity.to(1);
+    this.relayout();
+  }
+
+  /** No lesson runs: it fades away, and once gone takes no taps. Once a frame. */
+  end() {
+    if (!this.root.visible) return;
+    if (this.root.motion().opacity.target === 0) {
+      if (this.root.opacity < 0.01) this.root.visible = false;
+      return;
+    }
+    this.root.motion().opacity.to(0);
+    this.#hint.show(false);
+    this.#hintFor = 0;
+  }
+
+  /** A pointer can close it; the remote has Back. */
+  set closable(on: boolean) {
+    if (on === this.#closable) return;
+    this.#closable = on;
+    this.close.root.visible = on;
+    this.relayout();
+  }
+
+  /** Once a frame, from the objective. */
+  sync(o: Objective, dt: number) {
+    this.#smellGlow.opacity = o.smelling ? 0.22 + 0.3 * o.eligibility : 0.3 * o.eligibility;
+    this.#eligibility.value = o.eligibility;
+    const lit = o.stimulus ? 0.28 : 0;
+    this.#stimulusGlow.opacity = Math.max(lit, 0.85 * o.dopamine);
+    this.#stimulus.opacity = o.stimulus || o.dopamine > 0.05 ? 1 : 0.55;
+    // A swoop's pairing is one step; sugar's fills as it goes, popping at each whole step of the bar's ticks.
+    const share = o.share;
+    if (o.kind === "fright" ? share > this.#progressShown : Math.floor(share * 3) > Math.floor(this.#progressShown * 3)) press(this.#bars[o.kind].root, 2.5);
+    this.#progressShown = share;
+    this.#bars[o.kind].value = share;
+    if (share >= 1 && this.#done.opacity === 0) {
+      this.#done.opacity = 1;
+      press(this.#done, 4);
+    }
+    if (this.#hintFor > 0) {
+      this.#hintFor -= dt;
+      this.#hint.show(this.#hintFor > 0 && this.root.opacity > 0.5);
+    }
+  }
+
+  protected layout(_w: number, h: number) {
+    let x = SPACE.md;
+    const cy = h / 2;
+    this.#smellGlow.place(x, cy - BUBBLE / 2 - 2, BUBBLE, BUBBLE);
+    this.#smellGlow.radius = BUBBLE / 2;
+    this.#smell.place(x + (BUBBLE - ICON) / 2, cy - ICON / 2 - 2, ICON, ICON);
+    this.#eligibility.place(x + 4, h - ELIGIBLE_H - 4, BUBBLE - 8, ELIGIBLE_H);
+    x += BUBBLE + SPACE.xs;
+    this.#plus.place(x, cy - 12, 16, 24);
+    x += 16 + SPACE.xs;
+    this.#stimulusGlow.place(x, cy - BUBBLE / 2, BUBBLE, BUBBLE);
+    this.#stimulusGlow.radius = BUBBLE / 2;
+    this.#stimulus.place(x + (BUBBLE - ICON) / 2, cy - ICON / 2, ICON, ICON);
+    x += BUBBLE + SPACE.xs;
+    this.#arrow.place(x, cy - 10, 20, 20);
+    x += 20 + SPACE.xs;
+    for (const bar of Object.values(this.#bars)) bar.place(x, cy - 7, BAR, 14);
+    x += BAR + SPACE.xs;
+    this.#done.place(x, cy - 12, 24, 24);
+    x += 24 + SPACE.sm;
+    if (this.#closable) {
+      this.close.place(x, cy - 17, 34, 34);
+      x += 34 + SPACE.sm;
+    }
+    this.#width = x;
+    this.#glass.place(0, 0, x, h);
+    this.#glass.radius = h / 2;
+    this.#hint.placeAt(x / 2, h + SPACE.sm);
+  }
+
+  /** Lays it out again at its place, its width following what it shows. */
+  relayout() {
+    const r = this.root;
+    this.layout(r.w, H);
+    const cx = r.x + r.w / 2;
+    this.place(Math.round(cx - this.#width / 2), r.y, this.#width, H);
+  }
+
+  /** Centred on `cx`, its top at `y`. */
+  placeAt(cx: number, y: number) {
+    this.layout(0, H);
+    this.place(Math.round(cx - this.#width / 2), Math.round(y), this.#width, H);
+  }
+}
+
+export const LESSON_STRIP_H = H;
+
+/**
+ * The brain lens's three rates as bars, over the lens's glass (nerves/lens.ts):
+ * the Kenyon cells on the lens's own log scale, and PAM and PPL1 on the
+ * display's 20 Hz. Springs move them; nothing is drawn again.
+ */
+export class LensBars {
+  readonly #kc: Gauge;
+  readonly #pam: Gauge;
+  readonly #ppl: Gauge;
+  readonly #all: readonly Gauge[];
+
+  constructor(surface: Surface) {
+    this.#kc = new Gauge(surface, "lens-kc", { color: COLOR.aqua, value: 0 }, null);
+    this.#pam = new Gauge(surface, "lens-pam", { color: LESSON_COLOR.sweet, value: 0 }, null);
+    this.#ppl = new Gauge(surface, "lens-ppl1", { color: LESSON_COLOR.fright, value: 0 }, null);
+    this.#all = [this.#kc, this.#pam, this.#ppl];
+    for (const g of this.#all) {
+      g.root.visible = false;
+      g.root.motion().opacity.tune(MOTION.fade);
+    }
+  }
+
+  /** Under the lens's picture: each row's top, its left and width, design units. */
+  place(bars: { x: number; y: number; w: number; row: number }) {
+    this.#all.forEach((g, i) => g.place(bars.x, bars.y + i * bars.row + bars.row * 0.2, bars.w, bars.row * 0.55));
+  }
+
+  /** Each a 0 to 1 share, as the lens glows; `alpha` the lens's own. */
+  sync(kc: number, pam: number, ppl: number, alpha: number) {
+    this.#kc.value = kc;
+    this.#pam.value = pam;
+    this.#ppl.value = ppl;
+    for (const g of this.#all) {
+      g.root.visible = alpha > 0.01;
+      g.root.opacity = alpha;
+    }
+  }
+}

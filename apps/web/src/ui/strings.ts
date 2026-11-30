@@ -261,5 +261,17 @@ export const STRINGS = {
     return `${days} ${days === 1 ? "day" : "days"}`;
   },
   sync: { heading: "iCloud and transfer", row: "iCloud and transfer" },
+  /** A lesson in Play and what it shows at its end. */
+  lesson: {
+    hintSweet: "Drop sugar on the ring",
+    hintFright: "Swoop the ball at the ring",
+    sugarLinked: "Sugar-linked",
+    frightLinked: "Fright-linked",
+    linked: "Shared cells",
+    reading: "Reading its wiring",
+    tiny: "A tiny change",
+    again: "Again",
+    done: "Done",
+  },
   soon: "Coming soon",
 } as const;
