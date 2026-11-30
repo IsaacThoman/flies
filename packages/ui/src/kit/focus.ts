@@ -44,6 +44,8 @@ export class FocusMap<F extends Focusable = Focusable> {
     return this.#current;
   }
 
+  remembered(group: string) { return this.#memory.get(group); }
+
   add(item: F) {
     if (!this.items.includes(item)) this.items.push(item);
     return item;

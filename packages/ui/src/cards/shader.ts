@@ -178,7 +178,7 @@ void main() {
     else if (vKind.y == 1) t = textureLod(uPage1, vUv, 0.0);
     else if (vKind.y == 2) t = textureLod(uPage2, vUv, 0.0);
     else t = textureLod(uPage3, vUv, 0.0);
-    c = t * vColor;
+    c = vFx.z > 0.5 ? t.a * vColor : t * vColor;
   } else {
     vec2 hb = (vInner.zw - vInner.xy) * 0.5;
     vec2 p = vLocal - vInner.xy - hb;

@@ -437,6 +437,16 @@ function readEntries(saved: unknown): Entry[] {
   return entries.sort((a, b) => a.at - b.at);
 }
 
+/** Look up one picture without opening, trimming, or subscribing to another journal. */
+export async function readJournalPicture(shelf: Shelf, fly: string, id: string) {
+  const key = journalKey(fly);
+  const saved = JSON.parse(await shelf.get(key) ?? "null") as unknown;
+  const entry = readEntries(saved).find((item) => item.id === id);
+  if (!entry?.size) return null;
+  const url = await shelf.get(pictureKey(key, id));
+  return url?.startsWith(JPEG) ? { album: fly, entry, url } : null;
+}
+
 /** Read the originals without trimming pictures or removing fallback data. */
 export async function* legacyAlbum(shelf: Shelf, key: string): AsyncGenerator<{ entry: Entry; asset: string | null }> {
   const text = await shelf.get(key);

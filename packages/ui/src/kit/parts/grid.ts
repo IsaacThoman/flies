@@ -19,6 +19,12 @@ export type GridOptions = {
   peek?: boolean;
   /** Places the paging dots this far below the grid, without shortening its rows. */
   dotsBelow?: number;
+  /** Remembers the last focused cell on each page independently. */
+  rememberFocus?: boolean;
+  /** Put the chevrons under the pictures beside the page dots. */
+  pagingAtFoot?: boolean;
+  /** A short list can use the chevrons without drawing page dots. */
+  showDots?: boolean;
 };
 
 type Page = { root: Group; content: Group; shield: Target; dot: Scrim };
@@ -65,6 +71,8 @@ export class Grid extends Widget {
     this.#next = this.#chevron(1);
     this.setCount(options.count);
   }
+
+  get perPage() { return this.#perPage; }
 
   get page() {
     return this.#page;
@@ -119,7 +127,7 @@ export class Grid extends Widget {
     if (!this.#turnTo(this.#page + delta)) return false;
     if (index >= 0) {
       const last = Math.min(this.#perPage - 1, this.#cells.length - 1 - this.#page * this.#perPage);
-      this.surface.focusOn(this.#nearest(Math.min(index % this.#perPage, last)));
+      this.surface.focusOn(this.#remembered() ?? this.#nearest(Math.min(index % this.#perPage, last)));
     }
     this.onPage?.(this.#page);
     return true;
@@ -143,7 +151,7 @@ export class Grid extends Widget {
     if (slot % columns !== (right ? columns - 1 : 0)) return null;
     if (!this.#turnTo(this.#page + (right ? 1 : -1))) return null;
     const row = Math.floor(slot / columns);
-    const next = this.#nearest(row * columns + (right ? 0 : columns - 1));
+    const next = this.#remembered() ?? this.#nearest(row * columns + (right ? 0 : columns - 1));
     this.onPage?.(this.#page);
     return next;
   }
@@ -194,7 +202,7 @@ export class Grid extends Widget {
     this.#viewport.place(0, 0, w, bodyHeight);
     this.#background.place(0, 0, w, bodyHeight);
     this.#dots.place(0, bodyHeight + (dotsBelow ?? 0), w, dotsHeight);
-    this.#dots.visible = this.pages > 1;
+    this.#dots.visible = this.pages > 1 && this.#options.showDots !== false;
     for (let p = 0; p < this.pages; p++) {
       const page = this.#pages[p];
       page.root.place(p * this.#stride, 0, this.#stride, bodyHeight);
@@ -211,11 +219,12 @@ export class Grid extends Widget {
       const y = inset + Math.floor(slot / columns) * (height + gap);
       this.#cells[i].place(x, y, width, height);
     }
+    const foot = this.#options.pagingAtFoot;
     const d = Math.min(SIZE.target, w / 5, bodyHeight / 3);
-    const y = (bodyHeight - d) / 2;
+    const y = foot ? bodyHeight + (dotsBelow ?? 0) + (dotsHeight - d) / 2 : (bodyHeight - d) / 2;
     // Just outside its sides, clear of the cells (a pointer's way to turn the page; the remote turns it at the edge).
-    this.#previous.bubble.place(-d - SPACE.xs, y, d, d);
-    this.#next.bubble.place(w + SPACE.xs, y, d, d);
+    this.#previous.bubble.place(foot ? 0 : -d - SPACE.xs, y, d, d);
+    this.#next.bubble.place(foot ? w - d : w + SPACE.xs, y, d, d);
     this.#previous.hit.place(0, 0, d, d);
     this.#next.hit.place(0, 0, d, d);
     this.#strip.dx = this.#strip.motion().dx.snap(-this.#page * this.#stride).value;
@@ -285,8 +294,14 @@ export class Grid extends Widget {
     return nearest;
   }
 
+  #remembered() {
+    if (!this.#options.rememberFocus) return undefined;
+    const widget = this.surface.focus.remembered(`${this.id}:${this.#page}`);
+    return widget?.focusable ? widget : undefined;
+  }
+
   #wire(cell: Widget, page: number) {
-    cell.group = this.id;
+    cell.group = this.#options.rememberFocus ? `${this.id}:${page}` : this.id;
     const prototype: object = Object.getPrototypeOf(cell);
     Object.defineProperty(cell, "focusable", {
       get: () => page === this.#page && Reflect.get(prototype, "focusable", cell) === true,
