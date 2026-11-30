@@ -34,8 +34,11 @@ const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
 
-const atlasState = (page: Page) => page.evaluate(() => {
+const atlasState = (page: Page) => page.evaluate(async () => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
+  // Game code after a frame's update can resize a card, which then takes its new place in the next frame's:
+  // read the atlas just after a frame has been drawn, not between whatever ran after it.
+  await new Promise((done) => requestAnimationFrame(() => queueMicrotask(() => done(null))));
   // The previous frame's cards may already have been evicted as another screen comes in.
   const visible = atlas.images.filter((image) => image.shown === atlas.frame);
   return {
@@ -44,7 +47,9 @@ const atlasState = (page: Page) => page.evaluate(() => {
     scale: atlas.scale,
     frame: atlas.frame,
     visible: visible.length,
-    undrawn: visible.filter(({ page, dirty }) => page < 0 || dirty)
+    // Placing and drawing happen inside the frame's update, so a card on screen always has its place by now. Game
+    // code running after the update may change a card's content: then it is dirty until the next frame draws it.
+    undrawn: visible.filter(({ page, draws }) => page < 0 || draws === 0)
       .map(({ name, page, dirty, w, h, scale }) => ({ name, page, dirty, w, h, scale })),
   };
 });
