@@ -24,6 +24,7 @@ import { dropFood, feedHoney, refuseBitterSugar } from "./feeding.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { Game } from "../src/game.ts";
 import { chooseFlies, companyAwake, companyOf, disableScreensaver } from "./settings.ts";
+import { watchSwoop } from "./swoop.ts";
 
 /** The frame's budget on the Apple TV. */
 const MAX_CALLS = 150;
@@ -299,17 +300,14 @@ try {
   step("startle: the ball dives at it until it takes off (its brain decides; it doesn't every time)");
   await toTool("swoop");
   let tookOff = false;
-  // Its looming detectors answer how quickly the ball's darkness grows in its eyes (eyes.ts). A software
-  // GPU drawing the whole picture finely hands the eyes their pictures late and few, and it took off
-  // from one throw in three; in bigger pixels, as a player may choose, from most.
+  // The larger pixels leave the software GPU less of the player's picture to draw during each throw.
   await pixels("chunkier");
+  await waitFor(page, "eyes=brain");
   for (let throws = 1; throws <= 16 && !tookOff; throws++) {
-    const before = Number((await readState(page)).takeoffs);
-    await press("Enter");
-    await waitForGameTime(page, 2.4);
-    const after = await readState(page);
-    tookOff = Number(after.takeoffs) > before;
-    console.log(`  throw ${throws}: escape peak ${after.escapePeak}, ${tookOff ? "took off" : "stayed"}`);
+    await waitWithin(page, "mode~standing|walking", 60);
+    const result = await watchSwoop(page);
+    tookOff = result.tookOff;
+    console.log(`  throw ${throws}: ${result.pictures} pictures during the dive, looming detectors ${result.left.toFixed(1)}/${result.right.toFixed(1)} Hz (left/right), DNp01 ${result.giantFiber.toFixed(1)} Hz, escape ${result.escape.toFixed(3)}, ${tookOff ? "took off" : "stayed"}`);
   }
   assert.ok(tookOff, "the fly never took off");
   await pixels("classic");

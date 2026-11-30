@@ -481,11 +481,12 @@ six against one in two at 60 Hz.
 The ball is dark in green and blue because a dark shape growing is what the
 eyes' looming pathway answers best, as a fly's does: a light disc looming on a
 dim ground takes the fly off too, but only through LC4, a limitation of the
-model (`packages/brain/README.md`, Seeing). It dives in low from the fly's front-right (higher
-over anything standing in its way, and round what it can't come in over, such
-as a window), where the connectome's looming pathway is strongest and where the
-fly is seen against the bright table, stops just short, hangs a moment and
-veers away on a side that is clear. It casts a shadow. With
+model (`packages/brain/README.md`, Seeing). It dives in low from ahead and
+toward the eye with the stronger looming response. That is the traced fly's
+right eye or the mirrored fly's left eye. The fly sees the ball against the
+bright table. The ball comes in higher over obstacles or goes round them,
+stops just short, hangs a moment and veers away on a side that is clear. It
+casts a shadow. With
 all that, measured in the game in a browser with the eyes on, two runs of 8
 throws at each time of day: the fly takes off from 11 of 16 at midday, 12 at
 golden hour, 11 at dusk and 9 at night; before the light adaptation, one run,
