@@ -47,13 +47,14 @@ test("a pointer beside the fly, or anywhere else, is on whatever is there", () =
   assert.equal(aimAt(world, sky.origin, sky.dir, fly, hit()), null, "the air over the table's edge is nothing");
 });
 
-test("play framing follows the room left by stacked or compact controls; on the TV, as ever", () => {
+test("the camera lifts and widens on short screens to leave the carousel clear", () => {
   assert.deepEqual(playRoom(TV_FRAME), { lower: 0, wider: 1 });
-  const side = playRoom(frameFor(852, 393, { top: 0, right: 59, bottom: 21, left: 59 }, true));
-  const stacked = playRoom(frameFor(852, 393, { top: 0, right: 59, bottom: 21, left: 59 }, false));
-  assert.ok(stacked.lower < -0.1 && stacked.wider > 1.1, JSON.stringify(stacked));
-  assert.ok(Math.abs(side.lower) < 0.05 && side.wider > 1 && side.wider < stacked.wider, JSON.stringify(side));
-  const upright = playRoom(frameFor(393, 852, { top: 59, right: 0, bottom: 34, left: 0 }, true));
-  // Upright, the shelf's groups are one over the other: a row more of the height under the fly.
-  assert.ok(Math.abs(upright.lower) < 0.15 && upright.wider < 1.1, JSON.stringify(upright));
+  const safe = { top: 0, right: 59, bottom: 21, left: 59 };
+  const landscape = playRoom(frameFor(852, 393, safe, true));
+  const window = playRoom(frameFor(852, 393, safe, false));
+  assert.ok(landscape.lower < window.lower && window.lower < -0.1);
+  assert.ok(landscape.wider > window.wider && window.wider > 1.1);
+  const portrait = playRoom(frameFor(393, 852, { top: 59, right: 0, bottom: 34, left: 0 }, true));
+  assert.ok(portrait.lower > 0 && portrait.lower < 0.15);
+  assert.equal(portrait.wider, 1);
 });

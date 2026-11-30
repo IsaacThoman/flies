@@ -5,9 +5,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { startServer, openGame, waitFor, waitForGameTime, readState } from "./play.ts";
+import { startServer, openGame, stopServer, waitFor, waitForGameTime, readState } from "./play.ts";
 import type { Game } from "../apps/web/src/game.ts";
-import { TOOLS } from "../apps/web/src/tools/hands.ts";
+import { disableScreensaver } from "../apps/web/e2e/settings.ts";
+import { travelToPlace } from "../apps/web/e2e/places.ts";
+import { framing, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { PLACES } from "../apps/web/src/places/catalog.ts";
 
 const dest = path.resolve(process.argv[2] ?? "/tmp/weather-evidence");
@@ -17,29 +19,20 @@ try {
   const opened = await openGame({ url, width: 960, height: 540 });
   browser = opened.browser;
   const { page, errors } = opened;
-  await waitFor(page, "brain=running,screen=title", 120_000);
-  await page.keyboard.press("Enter");
-  await waitFor(page, "screen=play");
+  await disableScreensaver(page);
+  await waitFor(page, "brain=running,screen=play", 120_000);
   const stats = [];
   for (const { id: place } of PLACES) {
     if (process.env.WEATHER_PLACES && !process.env.WEATHER_PLACES.split(",").includes(place)) continue;
-    await page.evaluate(place => {
-      const g = (globalThis as unknown as { __fly: Game }).__fly;
-      g.settings.place = place; g.moveTo(place); g.settings.wallpaperAfter = 0;
-    }, place);
-    await waitFor(page, `place=${place},moving=`);
+    await travelToPlace(page, place);
+    await pickSlot(page, "sky");
+    await pickWeather(page, "now");
+    await framing(page, "table");
     for (const time of ["noon", "night"] as const) for (const condition of ["heavyRain", "thunderstorms", "snow", "sleet"]) {
       const name = `${place}-${time}-${condition}`;
-      const variants = [
-        TOOLS.findIndex(t => t.id === "sky"),
-        TOOLS.find(t => t.id === "sky")!.variants.findIndex(v => v.id === time),
-        TOOLS.findIndex(t => t.id === "view"),
-        TOOLS.find(t => t.id === "view")!.variants.findIndex(v => v.id === "table"),
-      ];
-      await page.evaluate(({ time, condition, variants }) => {
+      await pickKind(page, time);
+      await page.evaluate(({ time, condition }) => {
         const g = (globalThis as unknown as { __fly: Game }).__fly;
-        const [st, choice, vt, view] = variants;
-        g.director.setView("table");
         if (g.stage.current.id !== "picnic") {
           const p = g.life.body.position;
           const focus = g.stage.current.camera.focus;
@@ -50,13 +43,12 @@ try {
         }
         g.stage.setTime(time);
         g.settings.eyesInset = "off";
-        g.hands.variants[st] = choice; g.hands.seconds[st] = 0; g.hands.variants[vt] = view;
         g.outside.feed({ condition, observedAt: Date.now(), cloudCover: 1, visibility: 12000,
           precipitation: condition === "snow" ? 2 : 12, wind: 9,
           sunrise: 7, sunset: 17, noon: 12, daylight: time === "noon" });
         g.stage.weather.follow(Date.now() / 3600000, true, g.outside);
         if (condition === "snow" || condition === "sleet") for (let i = 0; i < 900; i++) g.stage.weather.update(0.1);
-      }, { time, condition, variants });
+      }, { time, condition });
       await waitForGameTime(page, 4);
       await mkdir(`${dest}/${name}`, { recursive: true });
       await page.locator("#game").screenshot({ path: `${dest}/${name}.png` });
@@ -73,5 +65,5 @@ try {
   if (errors.length) throw new Error(errors.join("\n"));
 } finally {
   await browser?.close();
-  server.kill();
+  await stopServer(server);
 }

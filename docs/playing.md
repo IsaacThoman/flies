@@ -2,11 +2,40 @@
 
 [Documentation index](../README.md#documentation).
 
-The fly lives at home: alone, in the place it lives, where every launch
-finds it. Rooms with others are somewhere you take it, from Online, on the
-browser and Apple hosts; see [visiting and hosting rooms](online.md#playing).
+Flies opens in Play as soon as the brain wakes. The fly starts in its home place. Take it to other places in solo play or
+join a shared room. After 20 minutes or more away,
+a small welcome-back card shows a clock, the time away and any current need
+icons when you enter Play. It appears once for that absence and slides away
+by itself.
 
-Open **Fly book** from the menu for the fly's portrait, name and profile.
+## Home
+
+In Play, press Back (Escape on the keyboard, B on a pad) or tap the Home
+button at the top right while pointing. Home shows eight tiles over the
+world. The fly keeps living behind them.
+
+| Tile | Opens |
+| --- | --- |
+| Your fly | [Fly book](#your-flies) |
+| Notebook | [Notebook](#notebook) |
+| Album | [Journal](#journal) |
+| Places | [Postcards, travel and choosing a home](places.md) |
+| Lessons | Coming soon |
+| Visit | [Online](online.md#playing) where supported, or Coming soon |
+| Watch | The [screensaver](#screensaver-and-displays), at once |
+| Settings | [Settings](#settings) |
+
+Use the arrows and Select, or tap a tile. A tile opening a screen grows
+into it over about 0.45 seconds. Back goes up one level. At Home, Back
+returns to Play in the browser and on iPhone and iPad. On Apple TV, Back
+from Home leaves the app. Play/Pause (Space or Tab on a keyboard, Y or Start on a pad) returns to
+Play from any of these screens. Input wakes Watch into Play.
+
+## Your flies
+
+Choose **Your fly** on Home or tap the followed fly's badge in Play to open
+its book for its portrait, name and profile. Tap a companion's dot in the
+badge to follow that fly.
 **Needs** shows hunger, thirst, crop fullness and sleep pressure from its
 body, along with how long it has been awake or asleep. **Today** counts what
 it has done since midnight. **Memories** shows wiring changes for smells
@@ -19,127 +48,111 @@ journal follow the fly you choose. All living flies see and meet each other,
 share a pantry and feel the world and the tools where they are. At an online
 table the room seats as many as it has room for.
 
-## Controls
+## Play
 
-It plays as well with a finger, a mouse or trackpad, a keyboard or a game pad
-as with the remote. Your hand is a glowing ring on the table; until you move
-it, it waits just in front of the fly's mouth, and it drifts back there 15 s
-after you last did. The ring answers the hand: dropping food, throwing the ball or starting Tickle or Blow presses it in
-and it springs back; holding Tickle or Blow keeps it in a little, and a press it
-can't act on (the ball still in the air, Up past the last kind) shakes it.
-Food that lands sets a faint ring spreading round it. None of this is in the
-fly's world; the fingertip ([Finger](#the-fingertip)) is.
+The fly's badge at the top left shows its enamel dot, what it is doing as an
+icon, and an icon for each need while it is notable (hungry, thirsty,
+sleepy). With companions, their dots sit beside it. Your hand is a glowing ring in the world. It waits in front of the
+fly's mouth and drifts back there after 15 seconds without moving. The
+In-hand carousel at the bottom shows what you hold and the neighbouring
+kinds. The Sky slot also shows a weather bubble. The Home button appears
+at the top right while pointing.
 
-| On the remote | Does |
-| --- | --- |
-| Swipe on the touch surface | Moves your hand across the table. With View or Photo in hand, turns the camera round the fly and up or down instead; on Why?, goes back and forth through what it plays. |
-| Left / Right | Picks a tool from the shelf. |
-| Up / Down | Picks the tool's kind: which food, how hard to blow, which piece to build, the time of day, the camera. With Photo in hand, brings the camera in and takes it out. |
-| Select | Uses the tool: drops food, throws the ball, puts the fingertip down or lifts it, sets a piece down, turns or takes one away, takes a photo. Hold it to tickle or blow. On the Sky it steps round the weathers, on View round the views. |
-| Play/Pause, or Back | The menu. Play/Pause, or Play on it, carries on. |
-| Back on the menu | On Apple TV, leaves at the root. In the browser, returns to play after play has begun. |
+### The Ring
 
-Pointing, the screen itself is what you press, and there are no button hints:
+The Ring dims the world while the fly lives on. Its eight slots run
+clockwise from the top. Number keys **1–8** take these slots in order.
 
-| | With a finger | With a mouse or trackpad |
+| Slot | Kinds | Use |
 | --- | --- | --- |
-| Your hand | Where you touch the table. Touching the fly is touching the fly, not the table behind it. | Under the cursor, on whatever it is over (the cursor is hidden there: the ring is the cursor). |
-| Feed, Swoop, Build | Tap where you mean. | Click there. |
-| Photo | Tap the world, or the tool again. | Click the world, or the tool. |
-| Tickle, Blow | Touch and hold, and drag: the feather strokes the fly while you hold it on it, and rests on it lightly while the hand is there; the puff follows the finger. | Hold the button, and drag. Hovering over the fly rests the feather on it. |
-| Finger | The fingertip goes where you touch, and a drag carries it; a tap puts it down or lifts it. | It follows the cursor; a click puts it down or lifts it, and a drag carries it. |
-| Sky, View, Place | The arrows either side of the tool's label (or a tap on the label, or a swipe along it) step its kind; tapping the tool again does too (on the Sky, its weather). The Sky has two labels side by side, the time of day and the weather, each with its own arrows (one over the other where they don't fit). Place has a Go button for somewhere the fly isn't. | The same, or the wheel over a label. |
-| Closer and farther | Pinch. | The wheel, or a trackpad's pinch. |
-| Round the fly | Drag anywhere but with the feather, the air or the fingertip in hand on the table (they go where the finger goes); or drag with two fingers. On Why?, the same drag goes back and forth through it. | Drag (the same), or drag with the right or middle button outside the HUD. A trackpad's two-finger scroll, round and up or down. |
-| Back to Follow | Double-tap the air. | Double-click the air, or R. |
-| Tools | Tap one on the shelf. | Click one; the wheel over the shelf steps along it. |
-| Menus | Tap a row, a tab, a choice's arrows; a slider follows the finger. The round button at the top left, or a tap outside the pane, goes back. | The same, and a right click goes back. Hovering only brightens what is under the cursor: the focus ring is the remote's and the keys'. |
-| The menu | The round button at the top left. | The same. |
+| Food | Sugar, honey, water, raspberry, coffee, bitter sugar, jam, banana, scent drops, clear dropped | Drop food where the hand is. Clear dropped removes your offerings, including those still falling. |
+| Feather | Feather | Rest it on the fly for a light touch. Hold to stroke it. |
+| Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
+| Breeze | Gentle, strong | Hold to blow toward the hand. |
+| Ball | Beach ball | Send it swooping at the spot. |
+| Camera | Picture, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
+| Build | Blue and yellow dishes, blue, yellow and red tiles, crumb, twig, leaf, ramp, wall, Turn, Take away, Clear built | Set down pieces or work on what's already built. |
+| Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
-In a browser the keyboard is the remote (arrows, Enter for Select, Escape for
-Back, space for Play/Pause), its hints drawn as keys; the number keys pick a
-tool (1 the first, 0 the tenth), + and − held bring the camera in and take it out, Q and E held turn it
-round the fly (on Why?, go back and forth through it), W and S up and down, and R (or Home) takes it back to Follow's distance and height. After a mouse
-or a finger the menus show no focus; the first arrow shows it, on what was
-last pressed. A standard game pad (the Gamepad API) is the remote too: A is
-Select, B Back, Start Play/Pause, the d-pad and the shoulder buttons the
-arrows, the left stick moves your hand (and steps through a menu), the right
-stick turns the camera round and up (pressed in, back to Follow; on Why?,
-across goes back and forth through it), the triggers bring
-it in and take it out as far as they are pressed; its hints are drawn as its
-buttons. A pad that can
-rumble (`apps/web/src/haptics.ts`) is felt in the hand: a tick when food is
-dropped and a softer one when it lands, a swell as the ball dives, two quick
-knocks when a press can't do anything, light pulses while the feather is on
-the fly, a low one while you blow, and a knock when the fly takes off. A
-phone that can vibrate (Android) buzzes for the same; the iPhone and iPad app
-plays its own haptics. Settings → Picture → Rumble turns the pad and Android
-rumble off; it starts on and is kept between launches. It is never felt in
-the screensaver. The hints always
-show the thing last used, and the screen hides the system's cursor over the world and in the
-screensaver, using arrow, pointing or grabbing cursors elsewhere. It suppresses text
-selection, long-press menus, pull-to-refresh, double-tap and pinch zoom,
-and scrolling.
+Each slot remembers its kind during play. Raspberry, jam, banana, scent
+drops and some building pieces appear once the [Notebook](#notebook)
+unlocks them. See [Food](world.md#food) for what the fly senses from each
+offering.
 
-The tools are, about the fly, **Feed** (sugar, honey, raspberry, water, coffee, bitter sugar,
-and Clear dropped, which removes your offerings, including those still falling, leaving the
-place’s own food; what a fly makes of each is in [the world](world.md#food)), **Finger**
-(a fingertip in the fly's world, below), **Tickle** (a feather: resting on
-the fly is a light touch, holding Select strokes it), **Blow** (gently or hard,
-from where you sit toward the spot) and **Swoop** (a dark
-beach ball dives at the spot and veers away); and, about its world and the
-camera, **Build** (pieces of a kit set down in the place the fly lives,
-below), **Sky** (the time of day: now, which follows the clock, or morning,
-midday, golden hour, dusk, night, on Up and Down; and the weather: now, which
-follows the forecast, or clear, overcast, mist, rain, heavy rain, thunderstorm,
-snow, sleet, on Select, round and round), **Place** (where it lives; Up and
-Down choose, Select carries it there), **View** (close up, follow, wide, the whole table, from above,
-through the fly's eyes, inside it, close up with the fly as glass, and
-[Why?](#why), its last few seconds played back; Up brings the camera in, Down
-takes it out) and **Photo** (a picture of the world as the camera shows it, for
-the fly's [journal](#journal): with it in hand your hand is off the table,
-swipes and drags turn the camera, Up and Down bring it in and out, and Select
-takes the picture; the screen flashes white after the picture has been taken,
-so the flash, the hints and everything else drawn over the world are never in
-it). On the shelf the two groups stand
-apart, or, on a screen too narrow for them in a row, the fly's over its
-world's, with the menu's button beside the fly's row; Left and Right go along
-all of them. On the TV more than eight tools come closer together rather than
-reach the pictures in the bottom corners. Hints in the
-corners show what the buttons do, until they have been used: the shelf's goes
-once you have gone along it, and what Select does with a tool once you have
-used it (held it, for Tickle and Blow), on later launches too; the Sky's
-shows Up and Down over its time of day and Select over its weather. The way to the
-menu stays visible. With hints enabled, a remote or pad also teaches hand
-movement until that lesson is learned; it is kept between launches.
-Settings → Picture → Hints controls whether this teaching is shown. A caption at the top says what the fly is doing.
+Open the Ring with Up or Play/Pause, or tap the centre of In hand. The
+arrows move between slots. A remote swipe or a push of the pad's left
+stick points to a slot in that direction. Select, Enter, A or a tap takes the
+slot and closes the Ring. Back, Play/Pause or a tap outside closes it
+without changing what's in hand.
 
-**Build** sets pieces of a kit down on the table, the sill or the bench
-where the fly lives: a blue and a yellow dish (food dropped into one lies in
-its well), blue, yellow and red tiles, a crumb, a twig, a leaf, a ramp and a
-wall. Up and Down pick the piece; a glassy ghost of it shows where Select
-will set it down, on a grid so that walls meet end to end into a maze or an
-arena, and turns red where it won't go (into something, off the edge, onto
-a slope, on the fly or on food). Waiting in front of the fly, the hand sets a
-piece down just beyond it, as near as it has room. Past the pieces in the
-list, Turn turns the piece under the hand an eighth of a turn (and the next
-pieces go down that way), Take away takes it away, and Clear built takes
-away everything built there. A place keeps up to 40 pieces, between launches
-too, each place its own. Building is for home: on a visit or at a table the
-tool says "Only at home", and the pieces are put away until the fly is home
-again ([online](online.md#who-owns-what)).
-The pieces are real to the fly: it stands on them, walks into them and sees
-them, and the camera keeps out of them ([the world](world.md#what-you-build)).
+### Controls in Play
 
-A launch starts on Feed with sugar, so that one press of Select gives the fly
-something to find. It comes back to the view last chosen (but never through
-the fly's eyes, which would open on no fly at all), and to a time of day or a
-weather chosen in the last six hours; after that it is back on Now, so the
-screensaver follows the clock again.
+| Remote | Pad | Keyboard | Does |
+| --- | --- | --- | --- |
+| Swipe | Left stick | | Move the hand. Turn the camera in Picture or Inside it. In Why?, move through the replay. |
+| Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. Fly's eyes, Inside it and Why? have no Select action. |
+| Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
+| Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. In Picture, Up zooms in. Play/Pause, Y, Start, Space and Tab still open the Ring. |
+| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide and Whole place. In Picture, zoom out. |
+| Back | B | Escape | Open Home. |
+| | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
+| | | R or Home | Return to Follow's distance and height. |
+
+A tap or click in the world uses what's in hand. Drag to move the fingertip,
+feather or breeze where it is held, or to turn the camera. Pinch or use the
+wheel to zoom. A trackpad scroll turns the camera, as does dragging with
+two fingers or with the right or middle mouse button outside the HUD.
+Double-tap or double-click the air to return to Follow. In hand, tap a
+neighbour to take that kind, or swipe horizontally or scroll to step through
+the kinds.
+
+On Home and other screens, tap or click the drawn controls. Arrows move
+focus and Select activates it. After pointing, an arrow brings back the
+focus ring. Use a screen's Back control to go up a level.
+
+The hint beside In hand shows how to open the Ring and goes away after
+you open it once. Settings → Controls → Hints turns it off. A pad that can rumble
+(`apps/web/src/haptics.ts`) gives feedback for actions such as dropping food,
+throwing the ball and holding the feather. Android can vibrate for the same
+actions. The iPhone and iPad app plays its own haptics. Settings → Controls
+→ Rumble turns pad and Android feedback off. Rumble is off in Watch.
+
+### Build
+
+Take Build from the Ring. The camera eases up for building and restores
+its earlier view when you take another slot. Use Left and Right or the
+In-hand carousel to pick a piece. Its ghost follows the hand on a grid and
+turns red where the piece would hit something, go off the edge, land on a
+slope or cover the fly or food. Use Select or tap the world to set it down.
+Food dropped into a dish lies in its well.
+
+The Build slot also holds Turn, Take away and Clear built. Use Turn to turn
+a piece an eighth of a turn, Take away to remove one under the hand, and
+Clear built to remove all the pieces there. Each place keeps up to 40 pieces
+between launches. You can build when the fly is home.
+The pieces are real to the fly. It stands on them, walks into them and sees
+them, and the camera keeps out of them. [What you build](world.md#what-you-build)
+
+### Picture and views
+
+The Camera slot opens on Picture the first time. Swipe or drag to frame a
+shot, use Up and Down to zoom, and press Select or tap the world to take it.
+The screen flashes after the picture is taken. The flash, hints and
+controls stay out of the picture, which goes to the [Journal](#journal).
+
+Use Left or Right, or the carousel, to look through the fly's eyes, see its
+nervous system inside its glass body, or replay its last seconds in
+[Why?](#why).
+
+A launch starts with Food and sugar. The last framing is kept. A chosen
+time of day or weather is kept for six hours, then it returns to Now so
+the screensaver follows the clock and forecast. Sky's weather steps
+through Now, clear, overcast, mist, rain, heavy rain, thunderstorm, snow
+and sleet.
 
 ## Why?
 
-**View → Why?** answers "why did it do that?" with what its nervous system
+**Camera → Why?** answers "why did it do that?" with what its nervous system
 did, and nothing else (`apps/web/src/why/`). The game keeps the followed
 fly's last six seconds all the time, 30 times a second: each region's firing
 rate as the nervous-system display gets it, the rate of each group of neurons
@@ -148,7 +161,7 @@ what the body did with them. Choosing Why? takes a copy of that and plays it
 back at a quarter of the speed, over and over, in a large glass card where
 what it sees would be: its nervous system from above, glowing as it did (the
 same drawing and glow as the corner panel, [rendering.md](rendering.md#its-nervous-system)),
-the In and out bars (as Stats → In and out has them) as they were, and under
+the In and out bars (as Stats content → In and out has them) as they were, and under
 them a timeline with a line where the body acted.
 
 What it plays is the most striking thing the body began in those seconds: a
@@ -176,11 +189,11 @@ Why? shows what came before and what fired.
 
 It pauses nothing: the fly lives on behind the card, and its brain keeps
 running. Going through it is the camera's gesture: a swipe on the remote with
-View in hand, Q and E, a pad's right stick across, a drag with a mouse or a
-finger (to the right, later; a drag the screen's width is all of it); it
-holds where it is left for a moment and plays on. Up, Select, or another
-view leaves it at once. Coming back to it takes what is kept then. It is
-never kept between launches. It is this device's own: nobody else at a table
+Why? in hand, Q and E, a pad's right stick across, or a drag with a mouse
+or finger. A drag to the right goes later, and the screen's width covers
+the whole replay. It holds for a moment and plays on. Change kinds or slots,
+or press Down to return to the camera. Coming back to Why? takes a fresh copy.
+The replay is never kept between launches. It is this device's own: nobody else at a table
 sees it, and it sends nothing.
 
 ## The fingertip
@@ -278,41 +291,31 @@ while, not to find a better side. Where you leave it, it stays.
 The camera follows your orbit through scenery. A prop or wall can block the
 view of the fly as you turn or zoom past it.
 
-The View tool's views are places on the same orbit, reached over a moment.
-Follow is nominally 11 mm out, low over the table. A historical TV-sized
-reference put the fly about 170 pixels long, Close up about twice that size
-and Wide about a third (capture date, machine and pose unknown); framing
-depends on aspect. Whole table goes out
-to the whole place, to the side the screensaver films it from; From above
-looks down from behind the fly. Each sets only how far out and how far up
-(and those two, which way round); you can turn and zoom from there at once,
-and the View tool names the view you are nearest. R, a double click or tap in
-the air, or the pad's right stick pressed in takes an orbit view back to Follow's
-distance and height, on the same side of the fly. The screensaver takes the
-camera from the orbit and hands back smoothly from its current shot;
-the earlier orbit yaw is not restored.
+Down steps through four framings on the same orbit. Follow is nominally
+11 mm out, low over the table. In a historical TV-sized reference the fly
+was about 170 pixels long in Follow, about twice that in Close and a third
+in Wide. Framing depends on the screen's shape. Whole place goes out to the
+side the screensaver films from. You can turn and zoom from any framing.
+R, Home or a double-click or tap in the air returns to Follow's distance and
+height, on the same side of the fly.
 
-Behind the loading screen and the menu, and in the screensaver, the camera
-films the fly by itself (`apps/web/src/cameraman.ts`), like a patient nature
-cameraman. It keeps the fly small and to the left, clear of the menu, or in
-the middle once the menu has faded; it keeps its place round the fly and
-moves only when it has to (the fly has turned its back for more than a
-second, something is in the way, or there is fruit or a jar to have behind
-it), never crossing over the fly when it can help it. Every move is a
-critically damped spring, to smooth its movement; walking it keeps
-pace a little ahead, and in a jump it pulls back, widens and whips round
-after the fly. Going into play eases from its shot into yours, and out again.
+Behind the loading screen and Home, and in the screensaver, the cameraman
+films the fly (`apps/web/src/cameraman.ts`). It moves when the fly has turned
+its back for more than a second, something is in the way, or another
+background fits the shot. A spring smooths the movement. When the fly walks
+it keeps pace a little ahead, and when the fly jumps it pulls back and
+widens. Play eases from the current shot into your orbit.
 
 ## Screensaver and displays
 
-After 30 seconds with no press (Settings → Screensaver: 15 s to 5 min, or never)
-the hints, the shelf and the pointer fade, and the camera settles beside the
-fly and follows it: the screensaver. A mouse resting on the desk doesn't keep it
-away, and a nudge of the desk doesn't end it; a mouse moved as if meant does.
-The fly stays home, in the place it lives, unless Settings → Screensaver →
-Places is Each in turn: then, alone at home, the screensaver carries it on to
-the next place after 20 minutes watched in one, and play begins with it
-carried home ([The world](world.md)).
+After 30 seconds without input in Play or Home, the controls fade and the
+screensaver takes over. Change the wait with Settings → Screensaver →
+Starts after, from 15 seconds to five minutes, or choose Never. Deliberate
+mouse movement wakes the screensaver.
+In solo play, the screensaver stays in the current place by default. With
+Settings → Screensaver → Places tour set to Each in turn, it carries the fly
+to the next place after 20 minutes watched in one. Waking the screensaver
+returns the fly to its solo destination ([The world](world.md)).
 Its camera can take long slow shots of the
 fly from one angle after another instead (Calm), or change them more often
 (Lively), or keep the whole place in view with a slow drift (Whole place).
@@ -327,7 +330,7 @@ See [eye-picture details](simulation.md#the-eyes) and
 [neural display details](rendering.md#its-nervous-system).
 
 A small picture of what the fly's eyes see sits in a corner of the screensaver
-(Settings → On screen → Fly POV: off, in the screensaver, or always, the default, which keeps it in
+(Settings → Display → Fly's eyes, off, in the screensaver, or always, the default, which keeps it in
 the top right while you play too), and under it a picture of its nervous
 system at work (Nervous system, the same choices). Each time the screensaver
 moves on to a new shot, and at least once a minute, they fade out and come
@@ -335,19 +338,19 @@ back together in the next corner, reducing how long bright edges stay in one
 place; this is not a guarantee against OLED burn-in. The corners aren't chosen: a picture pinned
 to one would sit there for hours in a screensaver, its glass edge and its
 words the sharpest, brightest things on screen, which is how an OLED screen
-is marked, so the overlays move periodically. Instead Size (small,
-medium, the default, or large) and Opacity (solid, the default, soft or
+is marked, so the overlays move periodically. Corner size (small,
+medium, the default, or large) and Corner opacity (solid, the default, soft or
 faint, which also dims them for the screen) set how much of the screensaver
 they take.
 
 ## Stats
 
-**Stats** (`apps/web/src/stats/`; On screen → Stats, off by default, then
-Stats of: its brain, its day, both, or in and out) is a small panel of numbers, each a
-figure and a word: the brain's spikes a second, neurons active and speed
-against real time (from the brain's meter), under
-a trace of its last twenty seconds; and its day: how far
-it has walked, its meals, its take-offs, and its time flying and grooming.
+Settings → Display → Stats shows a small panel (`apps/web/src/stats/`).
+It starts off. Stats content chooses Its brain, Its day, Brain + day or
+In and out. The brain view shows spikes a second, active neurons and speed
+against real time, under a trace of the last twenty seconds. The day view
+shows how far the fly walked, its meals, its take-offs, and its time flying
+and grooming.
 The day is counted from what the fly's life did (`life.ts`: its displacement while
 on its feet, a meal when actual eating begins, each leap into the air, each
 second it was flying or grooming), once each, kept across launches as
@@ -367,18 +370,16 @@ MDN, DNp01, the flight motor neurons, DNg12, MN9, pIP10) in Hz: the senses besid
 screen, or split in two on a short one. It is drawn again only when a figure
 or a bar it shows changes, at most four times a second.
 
-There is one menu: the title at launch, and the same menu from play (Back,
-Play/Pause, or the button at the top left), with the fly living on behind it.
-It has **Play**, **Watch** (the screensaver straight away), **Settings**,
-**Online** (where it can be), **Journal** and **About**.
-
 ## Notebook
 
-The notebook records the first time one of your flies does or encounters
-something, from taking a bite to landing on a high perch. Each entry records
+Choose **Notebook** on Home to open the book. It records the first time one
+of your flies does or encounters something, from taking a bite to landing
+on a high perch. Each entry records
 when it happened, which fly witnessed it and where. Each sighting comes from
 what actually happened in the fly's life or surroundings. A well-framed
-journal picture can become part of the entry.
+journal picture can become part of the entry. Browse chapters to find
+unseen, seen and photographed entries, and open a sighting to see its
+details or view its picture in the Album.
 Meal entries require a sweet bite attributable to one fly. Shared tables
 with confirmed food receipts account for bites across the whole device.
 
@@ -388,7 +389,8 @@ start watching. Rare sightings are optional for unlocks.
 
 ## Journal
 
-**Journal** (`apps/web/src/ui/screens/journal.ts`) is the fly's pictures,
+Open **Album** on Home or inside the Notebook to see the **Journal**
+(`apps/web/src/ui/screens/journal.ts`). It shows the fly's pictures,
 newest first, each with its date and, for a first, an icon and a word or two
 where an icon can't say it (the food, the place, what it walked onto). The
 arrows go along and down them, Select opens one big, and there Left and Right
@@ -406,7 +408,7 @@ read from what its life did (`apps/web/src/journal/moments.ts`, from the
 same counts and activity the day's tally keeps), never from a guess at how it
 felt. A first's picture is taken from a frame already drawn, as the camera
 films it then (yours in play, the cameraman's in the screensaver and behind
-the menu), within ten seconds of it and only from a frame that shows the fly
+Home), within ten seconds of it and only from a frame that shows the fly
 well: in front of the camera, clear of the picture's edges, big enough to
 see, nothing fading over it. Arriving somewhere, the picture waits three
 seconds for the place to be seen. A first with no such frame in time is kept
@@ -434,21 +436,22 @@ companion, or a new fly, has none.
 
 ## Settings
 
-**Settings**: a row of tabs over each part of the game, every setting two
-steps from the menu, with rows scrolling on shorter screens: **Screensaver** (when it starts, how
-its camera films, where the flies live and whether the screensaver goes round
-the places, how many, and, on an Apple TV that can tell,
-the real weather), **On screen** (everything that can show over the world:
-what it sees, its nervous system and its stats in the corners, what the
-stats are of, the corners' size and opacity, and the X-ray), and **Picture**
-(pixel size, the eyes' detail, Hints, rumble, frame stats). Where it
-can be online, the menu has **Online**, rooms shared with others: the fly
-is at home, alone, until you take it to visit a room open to everyone, or
-to make or join a room of your own, and Online → Go home brings it back. The title menu shows all its rows: on a screen too short for its rows (a phone on its side) they are
-in two columns, Left and Right going across, Up and Down along the list as
-ever. Where the settings' tabs are too
-narrow to read (the smallest phones), they are one choice, the tab shown
-between arrows.
+Choose Settings on Home. Use Left and Right to change groups from the
+tabs, and Up and Down to move between rows. On a row, Left and Right
+step through a choice or set a toggle. Select also flips a toggle. With a
+pointer, tap a tab or row control. Drag or scroll to see more rows.
+
+| Group | Rows |
+| --- | --- |
+| Screensaver | Starts after, Camera, Places tour, Real weather, Activity |
+| Display | Fly's eyes, Nervous system, Stats, Stats content, Corner size, Corner opacity, X-ray, Pixels, Vision detail, Frame stats |
+| Controls | Hints, Rumble |
+| About | About Flies, iCloud and transfer |
+
+Real weather appears where the host supplies outside weather. Places tour
+appears when there is more than one place. About Flies
+opens the app's credits and acknowledgements. iCloud and transfer opens
+the sync and transfer controls where available.
 
 <!-- docs-check: base apps/web/src -->
 

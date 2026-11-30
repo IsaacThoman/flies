@@ -18,8 +18,6 @@
 import { sameTarget } from "@fly/ui";
 import type { Hit } from "@fly/ui";
 import type { Gesture } from "./input.ts";
-import type { Dial } from "./tools/hands.ts";
-import { HUD_HITS } from "./ui/hud.ts";
 
 /**
  * How the tool in hand is used on the table: once, where a click or a tap
@@ -41,11 +39,11 @@ export interface PlayTarget {
   unaim(): void;
   /** Uses the tool in hand once, where the hand is. */
   use(): void;
-  /** A tap on something on the HUD, or a swipe along its label (a step of the kind on that label's dial). */
-  pressHud(hit: Hit): void;
-  stepKind(dir: -1 | 1, dial: Dial): void;
-  /** Steps the tool on the shelf (the wheel over it). */
-  stepTool(dir: -1 | 1): void;
+  /** A pointer on the HUD (ui/shell/hud.ts), as the kit's widgets take it: hovering, pressing, lifting (`tap`: it was a tap that ended where it began), or letting go without acting. */
+  hud(type: "hover" | "leave" | "down" | "up" | "cancel", x: number, y: number, hit: Hit | null, tap: boolean): void;
+  /** Whether a swipe or the wheel along this target steps the kind in hand (what's in hand, and its neighbours). */
+  swipes(hit: Hit): boolean;
+  stepKind(dir: -1 | 1): void;
   /** Turns the camera round the fly (radians round, and up). */
   turn(yaw: number, pitch: number): void;
   /** Brings the camera in (under 1) or takes it out, by a factor. */
@@ -66,7 +64,7 @@ const PINCH_ZOOM = 0.01;
 /** A trackpad's scroll: radians round, and up, per CSS pixel, in the same proportion as a drag's. */
 const SCROLL_ROUND = 0.006;
 const SCROLL_UP = (SCROLL_ROUND * DRAG_UP) / DRAG_ROUND;
-/** A swipe along the tool's label this far (design units) steps its kind; and the shelf's wheel steps a tool for this much trackpad scroll. */
+/** A swipe along what's in hand this far (design units) steps its kind; and the wheel over it steps one for this much trackpad scroll. */
 export const LABEL_SWIPE = 36;
 const SHELF_SCROLL = 140;
 /** A scroll over the shelf left alone this long (ms) starts again from nothing. */
@@ -74,7 +72,7 @@ const SHELF_IDLE = 300;
 
 /** What a press is doing, until it lifts. */
 type Grip =
-  /** Down on the HUD: a tap presses it; along the label, a swipe steps the kind. */
+  /** Down on the HUD: a tap presses it; along what's in hand, a swipe steps the kind. */
   | { kind: "hud"; hit: Hit; x: number; y: number; swiped: number; valid: boolean; over: boolean }
   /** Down on the table with a tool used once: a tap uses it; moved, it turns the camera instead. */
   | { kind: "press"; x: number; y: number }
@@ -89,8 +87,6 @@ type Grip =
 
 export class PlayControls {
   #grip: Grip | null = null;
-  /** The shelf names a tool under the pointer without selecting it. */
-  previewTool = -1;
   #shelf = { scrolled: 0, at: -Infinity };
   readonly #design: () => { width: number; height: number };
   readonly #now: () => number;
@@ -98,12 +94,6 @@ export class PlayControls {
   constructor(design: () => { width: number; height: number }, now: () => number = () => performance.now()) {
     this.#design = design;
     this.#now = now;
-  }
-
-  /** The provisional HUD target; no action occurs until an eligible release. */
-  get preview(): Readonly<Hit> | null {
-    const grip = this.#grip;
-    return grip?.kind === "hud" && grip.valid && grip.over && grip.swiped === 0 ? grip.hit : null;
   }
 
   /** A held tool is being held on the table. */
@@ -123,13 +113,11 @@ export class PlayControls {
 
   /** Whatever is pressed now does nothing more until it lifts (the wallpaper took over, a menu opened). */
   spend() {
-    this.previewTool = -1;
     if (this.#grip) this.#grip = { kind: "spent" };
   }
 
   /** Lets go of everything at once, without acting. */
   reset() {
-    this.previewTool = -1;
     this.#grip = null;
   }
 
@@ -143,19 +131,19 @@ export class PlayControls {
     switch (g.type) {
       case "hover": {
         const hit = target.hudAt(g.x, g.y);
-        this.previewTool = hit?.kind === HUD_HITS.tool ? hit.index : -1;
+        target.hud("hover", g.x, g.y, hit, false);
         if (mouse) target.aim(g.x, g.y, !hit);
         return;
       }
       case "leave":
-        this.previewTool = -1;
+        target.hud("leave", 0, 0, null, false);
         target.unaim();
         return;
       case "down": {
         const hit = target.hudAt(g.x, g.y);
-        this.previewTool = hit?.kind === HUD_HITS.tool ? hit.index : -1;
         if (hit) {
           this.#grip = { kind: "hud", hit: { ...hit }, x: g.x * design.width, y: g.y * design.height, swiped: 0, valid: true, over: true };
+          target.hud("down", g.x, g.y, hit, false);
           return;
         }
         // The right and middle buttons turn the camera wherever they are pressed.
@@ -171,7 +159,6 @@ export class PlayControls {
         return;
       }
       case "drag":
-        this.previewTool = -1;
         if (!grip) return;
         if (grip.kind === "tool" || grip.kind === "place") target.aim(g.x, g.y, true);
         else if (grip.kind === "press") {
@@ -186,22 +173,21 @@ export class PlayControls {
         } else if (grip.kind === "hud") {
           if (g.far) grip.valid = false;
           grip.over = sameTarget(grip.hit, target.hudAt(g.x, g.y));
-          if (grip.hit.kind !== HUD_HITS.kind && grip.hit.kind !== HUD_HITS.label) return;
-          // Swiped along the label: the kinds go by as a carousel's would, the next coming from the right.
+          if (!target.swipes(grip.hit)) return;
+          // Swiped along what's in hand: the kinds go by as a carousel's would, the next coming from the right.
           const dx = g.x * design.width - grip.x;
           if (grip.swiped === 0 && Math.abs(dx) <= Math.abs(g.y * design.height - grip.y)) return;
           const steps = Math.trunc(dx / LABEL_SWIPE) - grip.swiped;
           grip.swiped += steps;
-          for (let i = 0; i < Math.abs(steps); i++) target.stepKind(steps < 0 ? 1 : -1, grip.hit.index as Dial);
+          for (let i = 0; i < Math.abs(steps); i++) target.stepKind(steps < 0 ? 1 : -1);
         }
         return;
       case "up":
-        this.previewTool = -1;
         this.#grip = null;
         if (!grip) return;
         if (grip.kind === "hud") {
           const hit = target.hudAt(g.x, g.y);
-          if (g.tap && grip.valid && grip.swiped === 0 && sameTarget(grip.hit, hit)) target.pressHud(grip.hit);
+          target.hud("up", g.x, g.y, hit, g.tap && grip.valid && grip.swiped === 0 && sameTarget(grip.hit, hit));
         } else if (grip.kind === "press") {
           if (g.tap && target.tool() === "once" && !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
           if (!mouse) target.unaim();
@@ -218,13 +204,12 @@ export class PlayControls {
         }
         return;
       case "cancel":
-        this.previewTool = -1;
         if (grip?.kind === "turn") target.holdCamera(false);
+        if (grip?.kind === "hud") target.hud("cancel", 0, 0, null, false);
         this.#grip = null;
         target.unaim();
         return;
       case "pinch":
-        this.previewTool = -1;
         // Two fingers: spread or pinched, nearer or farther; moved together, round.
         if (grip?.kind === "turn") target.holdCamera(false);
         this.#grip = null;
@@ -234,7 +219,6 @@ export class PlayControls {
       case "pinchEnd":
         return;
       case "wheel":
-        this.previewTool = -1;
         this.#wheel(g, target);
         return;
     }
@@ -246,7 +230,7 @@ export class PlayControls {
     target.holdCamera(true);
   }
 
-  /** The wheel, or a trackpad's two fingers: over the shelf, the tools; over the label, the kinds; else the camera, nearer or farther by a wheel's click or a pinch, round and up by a scroll. */
+  /** The wheel, or a trackpad's two fingers: over what's in hand, the kinds; over the rest of the HUD, nothing; else the camera, nearer or farther by a wheel's click or a pinch, round and up by a scroll. */
   #wheel(g: Extract<Gesture, { type: "wheel" }>, target: PlayTarget) {
     const hit = target.hudAt(g.x, g.y);
     if (hit) {
@@ -260,8 +244,7 @@ export class PlayControls {
       if (Math.abs(shelf.scrolled) < SHELF_SCROLL) return;
       const dir = shelf.scrolled > 0 ? 1 : -1;
       shelf.scrolled = 0;
-      if (hit.kind === HUD_HITS.tool) target.stepTool(dir);
-      else if (hit.kind === HUD_HITS.kind || hit.kind === HUD_HITS.label) target.stepKind(dir, hit.index as Dial);
+      if (target.swipes(hit)) target.stepKind(dir);
       return;
     }
     if (g.zoom) target.zoom(Math.exp(g.dy * PINCH_ZOOM));

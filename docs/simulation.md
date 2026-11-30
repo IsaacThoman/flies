@@ -401,7 +401,7 @@ sensors and the other sensory consequences of movement.
 ## The eyes
 
 `apps/web/src/eyes/eyes.ts` and `packages/body/src/vision.ts`. With one fly,
-every 50 ms (Settings → Picture → The fly's eyes: Low is 16×16 views at 20 Hz,
+every 50 ms (Settings → Display → Vision detail, Low is 16×16 views at 20 Hz,
 High 32×32 at 30 Hz, Off sends no light) the world is rendered round the
 fly's head as six 90° views
 of a low-detail layer of the scene (sky, table, fruit and jars, ball, bubbles,
@@ -526,13 +526,13 @@ swings from run to run with where the fly comes to stand (40 throws at midday:
 fireflies are not drawn into the eyes. They do not establish current storm
 response rates.
 
-**View → Fly's eyes** shows the same picture to the player: one dot per facet
+**Camera → Fly's eyes** shows the same picture to the player: one dot per facet
 (the brain's 1,772, or, for a brain without eyes, a stand-in layout labelled as
 such), laid out by where each looks, left eye on the left. It is titled and
 nothing more while it is what the brain is sent; a line under the title says
 so when it isn't (a stand-in, or the eyes off in Settings).
 
-**Fly POV** (`apps/web/src/eyes/inset.ts`) is that picture small, in a
+**Settings → Display → Fly's eyes** (`apps/web/src/eyes/inset.ts`) is that picture small, in a
 corner over the camera's: the same layout and colours, the dots snapped to the
 frame's pixels and widened toward the top and bottom, where the layout spreads
 the facets apart. It says "Fly POV" when it is what the brain is being
@@ -540,7 +540,7 @@ sent, and "A picture it doesn't see" for a brain without eyes, whose eyes are
 then rendered for the picture alone. With the eyes off in Settings it doesn't
 show: rendering them for the picture would bring back the cost that setting
 saves, and it would no longer be what the brain is sent. It never shows on the
-title, over a menu, or while View → Fly's eyes is up.
+loading screen, over another screen, or while Camera → Fly's eyes is up.
 
 ## A light on the table
 

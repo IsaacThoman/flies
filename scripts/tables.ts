@@ -33,7 +33,9 @@ import { FLY_MAX, MAX_FLIES, PROTOCOL, TABLETOP_SCALE, createFlyState, decodeFli
 import type { FlyState, ServerMessage, Spot, TableStart, WireScale } from "@fly/net";
 import { World, WORLDS } from "@fly/world";
 import { startServer as startRooms } from "../apps/server/src/server.ts";
-import { chromiumPath, gpuFlags, readState, startServer, waitFor } from "./play.ts";
+import { disableScreensaver } from "../apps/web/e2e/settings.ts";
+import { pickKind, pickSlot } from "../apps/web/e2e/shell.ts";
+import { chromiumPath, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
 
 /** How fast a fake fly walks its circle, mm/s: as a fly walks. */
 const FAKE_PACE = 8;
@@ -149,22 +151,13 @@ type Tab = {
 const step = (message: string) => console.log(`[${((performance.now() - began) / 1000).toFixed(0)} s] ${message}`);
 const began = performance.now();
 
-/** Steps along the shelf to a tool, one step at a time as the game shows each. */
-async function toTool(page: Page, id: string) {
-  for (let n = 0; n < 12; n++) {
-    const at = (await readState(page)).tool;
-    if (at === id) return;
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, `tool~^(?!${at}$)`, 2000);
-  }
-}
-
 /** One of the things a player does now and then, in turn: sugar at its fly's mouth, the ball, the feather, a puff. */
 async function useTool(tab: Tab, turn: number) {
   const page = tab.page;
   const what = (["feed", "swoop", "feather", "blow"] as const)[turn % 4];
   await page.evaluate(() => (globalThis as unknown as { __fly: { hands: { release(): void } } }).__fly.hands.release());
-  await toTool(page, what);
+  await pickSlot(page, ({ feed: "food", swoop: "ball", feather: "feather", blow: "breeze" } as const)[what]);
+  if (what === "feed") await pickKind(page, "sugar");
   if (what === "feather" || what === "blow") {
     await page.keyboard.down("Enter");
     await page.waitForTimeout(1500);
@@ -267,14 +260,17 @@ async function main() {
     const code = new URL(link).searchParams.get("table")!;
     step(`tab 0 started table ${code}`);
     await Promise.all(tabs.slice(1).map((tab) => tab.page.goto(`${link}&rooms=${roomsUrl}`)));
-    await Promise.all(tabs.map((tab) => waitFor(tab.page, "online=joined,brain=running,screen=title", 120_000)));
+    await Promise.all(tabs.map(async ({ page }) => {
+      await disableScreensaver(page);
+      await waitFor(page, "online=joined,brain=running,screen=play", 120_000);
+      if ((await readState(page)).wallpaper === "true") {
+        await page.keyboard.press("Enter");
+        await waitFor(page, "wallpaper=false");
+      }
+    }));
     step(`${clients} tabs at the table`);
     for (let k = 0; k < fakeCount; k++) fakeFlies.push(await fakeFly(roomsUrl, code, k, fakes));
     if (fakeCount) step(`${fakeCount} fake flies at the table`);
-    // Everyone plays: their hands are out, and their flies are walking about.
-    for (const tab of tabs) await tab.page.keyboard.press("Enter");
-    await Promise.all(tabs.map((tab) => waitFor(tab.page, "screen=play", 10_000)));
-
     sampling = setInterval(() => {
       for (const tab of tabs) readState(tab.page).then((s) => sample(tab, s), () => {});
     }, 100);
@@ -296,7 +292,7 @@ async function main() {
     for (const fake of fakeFlies) fake.close();
     await browser.close();
     await rooms.stop();
-    vite?.kill();
+    if (vite) await stopServer(vite);
   }
 }
 

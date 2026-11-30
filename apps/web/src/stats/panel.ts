@@ -172,9 +172,7 @@ export type StatsLayout = {
  * Where it goes with the deck at each corner. Across the screen from the
  * others, at the same edge, in the width they leave; under them, in their
  * column, where that gives it more room. At a top corner it keeps clear of
- * the caption as what it sees does, and on the left of the menu's button; at
- * the bottom, of the shelf and the label; and, at the top while playing, of
- * the hints under it.
+ * the fly badge and the Home button, and at the bottom of what's in hand.
  */
 export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1, kind: StatsKind = "both"): StatsLayout {
   const a = safeRect(frame);
@@ -183,12 +181,10 @@ export function statsLayout(frame: Frame, hud: HudLayout = hudLayout(frame), siz
   const { margin } = INSET_PANEL;
   const eyesWidth = eyes.rects["top-right"].width, nervesWidth = nerves.rects["top-right"][1].width;
   const others = nerves.across ? eyesWidth + GAP + nervesWidth : Math.max(eyesWidth, nervesWidth);
-  // Where the column of pictures may reach at the top (under the caption unless there's room beside it) and at the bottom.
-  const topFor = (width: number) => (a.w / 2 - 120 - margin - 8 >= width ? a.y + margin : hud.captionY + 23);
-  const floorFor = (width: number) => (hud.shelfLeft > a.x + margin + width ? a.y + a.h - margin : hud.labelY - 25);
-  // While playing it is at the top: clear of the menu's button on the left, and of the hints under each side.
-  const reach = (left: boolean, width: number) => hud.reserveHints ? Math.min(floorFor(width), left ? hud.hintsY - 50 : hud.rightY - 20) : floorFor(width);
-  const topOf = (left: boolean, width: number) => Math.max(topFor(width), left ? hud.menuY + 26 : -Infinity);
+  // Where the column of pictures may reach at the top (under the badge on the left, the Home button on the right) and at the bottom (what's in hand, unless the column is clear of it).
+  const floorFor = (width: number) => (hud.handZone.x > a.x + margin + width ? a.y + a.h - margin : hud.handZone.y - 8);
+  const reach = (_left: boolean, width: number) => floorFor(width);
+  const topOf = (left: boolean, _width: number) => Math.max(a.y + margin, left ? hud.topLeft : hud.topRight);
   // Under the others at the top, as they are when both show, and over them at the bottom.
   const columnTop = (left: boolean) => {
     const c: Corner = left ? "top-left" : "top-right";

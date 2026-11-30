@@ -50,13 +50,13 @@ The planned $0.99 paid price is a submission setting, not a promise in the copy.
 
 ## App Review notes
 
-No account, sign-in, demo credentials or in-app purchases are needed. Launch the app and wait for its locally bundled brain to wake. Choose Play to interact, or Watch to leave the fly as a wallpaper. Open the menu with Back on Apple TV (Escape in the web version); on a phone or tablet use the menu button. Online is an item on that menu/title screen.
+No account, sign-in, demo credentials or in-app purchases are needed. Launch the app and wait for its locally bundled brain to wake. The app opens in Play. To open Home, press Back on Apple TV, press Escape in the browser, or tap the Home button on a phone or tablet. Choose Watch to use the screensaver, or Visit to open Online.
 
 In Online, browse listed rooms or choose New room, enter a name, and create one. You can leave it unlisted and share its room link/code with a second device. Optional passwords lock a room. Online needs internet and the room service to be reachable. A room holds up to eight flies. There is no text, voice or video chat; user-entered room names can be publicly listed. The room creator can remove a fly. The app starts at home, in solo play, and joins no room until you choose one; Go home in Online returns to solo play. Review room service URL: <room service URL>; use the production service configured into the submitted build, not development localhost.
 
 Only WeatherKit-enabled Apple TV builds offer real outside weather. Allow location when prompted and keep real weather enabled in Settings to see it; deny permission or turn it off to use the simulated forecast. WeatherKit failure does not prevent solo play. iPhone and iPad do not request location. Apple Weather's service attribution appears in About after the service responds.
 
-About → Acknowledgements contains the offline third-party notices. Left/right moves between notices, up/down scrolls, Back returns to About. Touch has previous/next and back controls. Privacy is served as a static web page at the privacy URL above.
+Home → Settings → About → About Flies opens About. Acknowledgements contains the offline third-party notices. Left/right moves between notices, up/down scrolls, Back returns to About. Touch has previous/next and back controls. Privacy is served as a static web page at the privacy URL above.
 
 The connectome drives a simplified neuron simulation; body physics, the sustained-flight reflex and visual background are explicit stand-ins, not a claim to reproduce all fly biology. There is deliberately no audio. No place depicts alcohol. Do not submit as a Kids Category app.
 

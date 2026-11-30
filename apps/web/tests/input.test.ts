@@ -140,13 +140,16 @@ test("on the TV the remote's keys are the remote's, as they always were", () => 
 });
 
 test("a keyboard's own keys: the numbers pick tools, R or Home takes the camera back to Follow; held, Q and E turn it, W and S tilt it and + and − zoom it", () => {
-  assert.deepEqual(keyAction("Digit1", "1"), { kind: "tool", index: 0 });
-  assert.deepEqual(keyAction("Numpad8", "8"), { kind: "tool", index: 7 });
+  for (const prefix of ["Digit", "Numpad"]) {
+    for (let slot = 1; slot <= 8; slot++) {
+      assert.deepEqual(keyAction(`${prefix}${slot}`, String(slot)), { kind: "slot", index: slot - 1 });
+    }
+    for (const digit of [0, 9]) assert.equal(keyAction(`${prefix}${digit}`, String(digit)), null);
+  }
   assert.deepEqual(keyAction("KeyR", "r"), { kind: "home" });
   assert.deepEqual(keyAction("Home", "Home"), { kind: "home" });
   assert.equal(keyAction("KeyA", "a"), null);
   // The tenth tool is 0, after 9, as the keys lie.
-  assert.deepEqual(keyAction("Digit0", "0"), { kind: "tool", index: 9 });
   assert.deepEqual(keyAxis("Equal", "+"), { axis: "zoom", dir: -1 });
   assert.deepEqual(keyAxis("Minus", "-"), { axis: "zoom", dir: 1 });
   assert.deepEqual(keyAxis("KeyQ", "q"), { axis: "turn", dir: -1 });
@@ -269,11 +272,13 @@ test("a pad's buttons are the remote's, held directions repeat as the remote's d
   pads.poll(1 / 60, 840, false);
   assert.ok(pads.zoom > 0.45 && pads.zoom < 0.55, `the left, halfway, takes it out half as fast: ${pads.zoom}`);
   buttons[6].value = 0;
-  buttons[11].pressed = true;
+  remote.endFrame();
+  buttons[3].pressed = buttons[11].pressed = true;
   pads.poll(1 / 60, 860, false);
-  assert.equal(pads.home, true, "the right stick pressed in takes the camera back to Follow");
+  assert.deepEqual(remote.presses, [{ button: "playPause", repeat: false }, { button: "down", repeat: false }]);
+  remote.endFrame();
   pads.poll(1 / 60, 880, false);
-  assert.equal(pads.home, false, "once");
+  assert.deepEqual(remote.presses, []);
 });
 
 test("a mouse whose lift was lost (the window lost focus mid-drag) can press again: the old press is cancelled", () => {

@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 import type { Card } from "@fly/ui";
 import { Fingers, canvasPoint, contextFor, gameUp, openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { homeTile } from "./shell.ts";
 import { CATALOG } from "../src/notebook/catalog.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
@@ -17,16 +18,14 @@ url.searchParams.set("alone", "");
 const ordinary = CATALOG.filter(({ rarity, chapter }) => rarity !== "rare" && chapter === "Meals").map(({ id }) => id);
 const errors: string[] = [];
 
-async function toPlaces(page: Page) {
-  if ((await readState(page)).screen === "play") await page.keyboard.press("Escape");
-  await waitFor(page, "screen=title");
-  for (let i = 0; i < 12; i++) {
-    const { focus, ring } = await readState(page);
-    if (focus === "places") break;
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, ring === "false" ? "ring=true" : `focus~^(?!${focus}$)`, 5000);
+async function openPlacesWithKeys(page: Page) {
+  await page.keyboard.press("Escape");
+  let { focus } = await waitFor(page, "screen=home,ring=true");
+  for (let i = 0; i < 3 && focus !== "places"; i++) {
+    await page.keyboard.press("ArrowRight");
+    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
   }
-  await waitFor(page, "focus=places");
+  assert.equal(focus, "places");
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=places");
 }
@@ -67,17 +66,18 @@ try {
   if (values.shots) await mkdir(values.shots, { recursive: true });
   opened = await openGame({ url: url.href, width: 1280, height: 720, steady: true }, undefined, errors);
   const { page, browser } = opened;
-  await waitFor(page, "screen=title,brain=running", 240_000);
+  await waitFor(page, "screen=play,brain=running", 240_000);
   console.log("Opening Places and checking the locked kitchen");
   if (values.shots) await tvLayout(page);
-  await toPlaces(page);
+  await openPlacesWithKeys(page);
   await waitFor(page, "placesFocus=places:picnic,placesLocked~kitchen:7");
   await shot(page, "tv-locked");
   const { uiDraws } = await readState(page);
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "placesFocus=places:kitchen");
   await page.keyboard.press("Enter");
-  await waitFor(page, "screen=places,placesDetail=");
+  await waitForGameTime(page, 0.15);
+  await waitFor(page, "screen=places,placesDetail=,place=picnic,home=picnic,moving=");
   if (values.shots) {
     await waitForGameTime(page, 0.3);
     assert.equal((await readState(page)).uiDraws, uiDraws, "focus springs reuse the postcard atlas");
@@ -105,7 +105,7 @@ try {
   }
   await shot(page, "tv-unlocked");
   await page.keyboard.press("Enter");
-  await waitFor(page, "placesDetail=kitchen,placesFocus=places:travel");
+  await waitFor(page, "placesDetail=kitchen,placesFocus=places:travel,place=picnic,home=picnic,moving=");
   await shot(page, "tv-destination");
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=play,place=kitchen,home=picnic,moving=", 120_000);
@@ -115,7 +115,7 @@ try {
     await page.screenshot({ path: path.join(values.shots, "play-unlock.png") });
   }
 
-  await toPlaces(page);
+  await openPlacesWithKeys(page);
   await waitFor(page, "placesFocus=places:kitchen,home=picnic");
   await shot(page, "tv-away");
   await waitForGameTime(page, 0.65);
@@ -123,7 +123,7 @@ try {
   await page.mouse.click(go.x, go.y);
   await waitFor(page, "screen=play,place=picnic,home=picnic,moving=", 120_000);
 
-  await toPlaces(page);
+  await openPlacesWithKeys(page);
   await page.evaluate(() => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
     const pad = { connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
@@ -142,20 +142,20 @@ try {
   await pad(15, "placesFocus=places:kitchen,device=pad");
   await pad(0, "placesDetail=kitchen,placesFocus=places:travel");
   await pad(0, "screen=play,place=kitchen,home=picnic,moving=");
-  await toPlaces(page);
+  await openPlacesWithKeys(page);
   await page.keyboard.press("Enter");
   await waitFor(page, "placesDetail=kitchen,placesFocus=places:make-home");
   await page.keyboard.press("Enter");
   await waitFor(page, "placesDetail=,place=kitchen,home=kitchen");
   await page.reload();
-  await waitFor(page, "screen=title,place=kitchen,home=kitchen", 120_000);
+  await waitFor(page, "screen=play,place=kitchen,home=kitchen", 120_000);
   if (values.shots) {
     await tvLayout(page);
     await page.evaluate(() => {
       const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
       for (const id of ["windowsill", "greenhouse", "lab", "restaurant"]) notebook.unlock(id);
     });
-    await toPlaces(page);
+    await openPlacesWithKeys(page);
     await shot(page, "tv-collection");
   }
 
@@ -175,8 +175,8 @@ try {
       })));
       await mobile.goto(url.href);
       await gameUp(mobile);
-      await waitFor(mobile, "screen=title,brain=running", 240_000);
-      await toPlaces(mobile);
+      await waitFor(mobile, "screen=play,brain=running", 240_000);
+      await homeTile(mobile, "places", "places");
       await waitFor(mobile, "placesPage=0");
       const fingers = await Fingers.on(mobile);
       await waitForGameTime(mobile, 0.6);

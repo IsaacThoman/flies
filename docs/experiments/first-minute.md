@@ -65,7 +65,8 @@ The local static server serves uncompressed JavaScript. Phone is Chromium's
 iPhone 15 descriptor without CPU throttling, not a physical phone or TV.
 
 The driver photographs navigation +0.5, 2, 5, 10, 20, 40 and 60 seconds,
-records actual capture times, and waits for the title. A separate gated-download
+records actual capture times, and now records `timings.play` when the canvas
+publishes Play with a running brain. A separate gated-download
 e2e checks early exploration and completion/relaunch for mouse, touch and remote.
 Wordless diagrams draw on the existing HUD quad, only for an incomplete lesson.
 Completed lessons omit the diagram and its projection; no extra overlay uploads

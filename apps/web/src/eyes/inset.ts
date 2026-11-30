@@ -55,28 +55,27 @@ export type InsetLayout = {
 export const cornerScale = (a: { w: number }, width: number, size: number) => Math.min(size, (a.w * Math.min(0.5, 0.42 * size)) / width);
 
 /**
- * Where its corners are: in from the safe area's edges, clear of the caption
- * at the top (under it, on a screen too narrow to sit beside it) and of the
- * shelf and the tool's label at the bottom (over them, where the shelf runs
- * under the corner), so the one it keeps to while playing covers nothing.
+ * Where its corners are: in from the safe area's edges, clear of the fly
+ * badge and the Home button at the top and of what's in hand at the bottom
+ * (over it, where it reaches under the corner), so the one it keeps to while
+ * playing covers nothing.
  * `size` is Settings' (OVERLAY_SIZES).
  */
 export function insetLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1): InsetLayout {
   const a = safeRect(frame);
   const { margin } = INSET_PANEL;
   let scale = cornerScale(a, INSET_PANEL.width, size);
-  // Larger, on a short screen it would reach the hint at the bottom right while playing.
-  const beside = (width: number) => a.w / 2 - 120 - margin - 8 >= width;
-  scale = Math.min(scale, ((hud.reserveHints ? hud.rightY - 15 : hud.labelY - 25) - (beside(INSET_PANEL.width * scale) ? a.y + margin : hud.captionY + 23)) / INSET_PANEL.height);
+  // Larger, on a short screen it would reach down to what's in hand.
+  scale = Math.min(scale, (hud.handZone.y - 8 - Math.max(a.y + margin, hud.topClear)) / INSET_PANEL.height);
   const width = INSET_PANEL.width * scale;
   const height = INSET_PANEL.height * scale;
-  const top = beside(width) ? a.y + margin : hud.captionY + 23;
-  const under = hud.shelfLeft > a.x + margin + width;
-  const bottom = under ? a.y + a.h - margin - height : hud.labelY - 25 - height;
+  const under = hud.handZone.x > a.x + margin + width;
+  const bottom = under ? a.y + a.h - margin - height : hud.handZone.y - 8 - height;
   const ppu = pixelsPerUnit(frame);
   const rects = {} as InsetLayout["rects"];
   const origins = {} as InsetLayout["origins"];
   for (const c of CORNERS) {
+    const top = Math.max(a.y + margin, c === "top-left" ? hud.topLeft : hud.topRight);
     const r = { x: c.endsWith("left") ? a.x + margin : a.x + a.w - margin - width, y: c.startsWith("top") ? top : bottom, width, height };
     rects[c] = r;
     origins[c] = { x: Math.round(r.x * ppu.x), y: Math.round(r.y * ppu.y) };

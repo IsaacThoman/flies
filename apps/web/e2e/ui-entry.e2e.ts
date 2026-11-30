@@ -6,6 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { tableCode } from "@fly/net";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import { Fingers, openGame, startServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { homeTile } from "./shell.ts";
 import { fakeFly } from "../../../scripts/tables.ts";
 import type { FakeFly } from "../../../scripts/tables.ts";
 
@@ -22,9 +23,9 @@ try {
   // Manual entry has its own room; automatic joining and adaptive quality are checked separately.
   opened = await openGame({ url: `${served.url}?alone&rooms=${encodeURIComponent(endpoint)}`, device: "iPhone 13", steady: true });
   const { page, errors } = opened;
-  await waitFor(page, "screen=title");
+  await waitFor(page, "screen=play");
   const fingers = await Fingers.on(page);
-  await fingers.tap(await targetOf(page, "row", 3));
+  await homeTile(page, "visit", "online", (point) => fingers.tap(point));
   await waitFor(page, "onlineView=rooms,rooms~Input");
   // Past New room, to Code.
   await fingers.tap(await targetOf(page, "row", 1));

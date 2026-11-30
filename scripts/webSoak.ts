@@ -18,8 +18,12 @@ import { PLACES } from "../apps/web/src/places/catalog.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
 import { TIMES } from "../apps/web/src/scene/light.ts";
 import { WEATHERS } from "@fly/world";
+import { settingsRow } from "../apps/web/e2e/settings.ts";
+import { travelToPlace } from "../apps/web/e2e/places.ts";
+import { clickKit, framing, homeTile, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
+import { SLOTS } from "../apps/web/src/ui/shell/slots.ts";
 import { TOOLS } from "../apps/web/src/tools/hands.ts";
-import { chromiumPath, fullChromiumPath, gameUp, gpuFlags, readState, startServer, waitFor } from "./play.ts";
+import { chromiumPath, fullChromiumPath, gameUp, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
 
 declare global { var __fly: Game; }
 
@@ -92,28 +96,19 @@ export class WorkerHeap {
 }
 
 async function move(page: Page, place: PlaceId) {
-  await page.evaluate((id) => {
-    const g = globalThis.__fly;
-    // Other pages' GPU load must not change the render target used for a place's baseline.
-    g.quality?.reset();
-    // Home there, so the game carries it nowhere else once it is.
-    g.settings.place = id;
-    g.applySettings(false);
-    g.moveTo(id);
-  }, place);
-  await waitFor(page, `place=${place},moving=`, 60_000);
+  // Other pages' GPU load must not change the render target used for a place's baseline.
+  await page.evaluate(() => globalThis.__fly.quality?.reset());
+  await travelToPlace(page, place);
 }
 
-/** `dial`: which of the tool's dials (the Sky's second is its weather). */
-async function choose(page: Page, tool: string, variant: string, dial: 0 | 1 = 0) {
-  await page.evaluate(({ tool, variant, dial }) => {
-    const hands = globalThis.__fly.hands;
-    for (let i = 0; i < 12 && hands.current.id !== tool; i++) hands.stepTool(1);
-    while (hands.stepVariant(-1, false, dial)) { /* Start at the first choice, even after a previous phase. */ }
-    while (hands.variantOf(dial).id !== variant) if (!hands.stepVariant(1, false, dial)) throw Error(`No ${variant} on ${tool}`);
-  }, { tool, variant, dial });
-  await waitFor(page, dial === 1 ? `tool=${tool},sky~/${variant}$` : `tool=${tool},variant=${variant}`);
-  if (tool === "view") await page.evaluate(() => globalThis.__fly.play());
+async function visitKinds(page: Page, use: (tool: typeof TOOLS[number], kind: string) => Promise<void>) {
+  for (const slot of SLOTS) {
+    const state = await pickSlot(page, slot.id);
+    for (const kind of state.kinds.split(" ")) {
+      const chosen = await pickKind(page, kind);
+      await use(TOOLS.find(({ id }) => id === chosen.tool)!, kind);
+    }
+  }
 }
 
 async function canonical(page: Page) {
@@ -123,7 +118,6 @@ async function canonical(page: Page) {
   }
   await page.evaluate(() => {
     const g = globalThis.__fly;
-    g.play();
     g.settings.wallpaperAfter = 0;
     g.settings.eyes = "low";
     g.settings.eyesInset = "always";
@@ -136,9 +130,10 @@ async function canonical(page: Page) {
     g.settings.pixels = "classic";
     g.applySettings();
   });
-  await choose(page, "sky", "noon");
-  await choose(page, "sky", "clear", 1);
-  await choose(page, "view", "follow");
+  await pickSlot(page, "sky");
+  await pickKind(page, "noon");
+  await pickWeather(page, "clear");
+  await framing(page, "follow");
   await page.waitForTimeout(2500);
 }
 
@@ -285,9 +280,7 @@ export async function run(args = process.argv.slice(2)) {
     try {
       await page.goto(url);
       await gameUp(page);
-      await waitFor(page, "brain=running,screen=title", 120_000);
-      await page.keyboard.press("Enter");
-      await waitFor(page, "screen=play");
+      await waitFor(page, "brain=running,screen=play", 120_000);
       await canonical(page);
       console.log(`${name}: GPU ${await page.evaluate(() => {
         const gl = globalThis.__fly.stage.renderer.getContext();
@@ -295,12 +288,11 @@ export async function run(args = process.argv.slice(2)) {
         return debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "unavailable";
       })}`);
       // Upload the persistent, initially hidden tool/eye/blit resources before taking baselines.
-      for (const tool of TOOLS) for (const [dial, variant] of [...tool.variants.map((v) => [0, v] as const), ...(tool.second ?? []).map((v) => [1, v] as const)]) {
-        if (tool.id === "place") continue;
-        await choose(page, tool.id, variant.id, dial);
-        if (variant.id === "inside") await page.waitForTimeout(1500);
+      await visitKinds(page, async (tool, kind) => {
+        if (kind === "inside") await page.waitForTimeout(1500);
         if (["feed", "swoop", "feather", "blow"].includes(tool.id)) await page.keyboard.press("Enter", { delay: 200 });
-      }
+      });
+      for (const weather of TOOLS.find(({ id }) => id === "sky")!.second!) await pickWeather(page, weather.id);
       for (const pixels of ["chunky", "chunkier", "classic"] as const) {
         await page.evaluate((pixels) => { const g = globalThis.__fly; g.settings.pixels = pixels; g.applySettings(); }, pixels);
         await page.waitForTimeout(250);
@@ -353,10 +345,11 @@ export async function run(args = process.argv.slice(2)) {
           for (const place of PLACES) {
             await move(page, place.id);
             for (const weather of WEATHERS) {
-              await choose(page, "sky", weather, 1);
+              await pickSlot(page, "sky");
+              await pickWeather(page, weather);
               await waitFor(page, `weather=${weather}`);
               for (const time of [...TIMES, "clock"]) {
-                await choose(page, "sky", time);
+                await pickKind(page, time);
                 // Let the eased sky/rain and its PMREM rebuilds run, without advancing the clock.
                 for (let i = 0; i < 12; i++) { await page.waitForTimeout(1000); await sample(); }
                 await sample(false, true);
@@ -370,40 +363,44 @@ export async function run(args = process.argv.slice(2)) {
             }
           }
         } else if (p === "tools") {
-          for (const tool of TOOLS) for (const variant of tool.variants) {
-            await choose(page, tool.id, variant.id);
+          await visitKinds(page, async (tool) => {
             await page.keyboard.press("Enter", { delay: tool.hold ? 400 : 40 });
-            if (tool.id === "place") await waitFor(page, `place=${variant.id},moving=`);
             await page.waitForTimeout(100);
             await sample();
-          }
+          });
         } else if (p === "menus") {
-          await page.keyboard.press(" ");
-          await waitFor(page, "screen=title");
-          for (const screen of ["about", "settings", "online"] as const) {
-            await page.evaluate((screen) => globalThis.__fly.open(screen), screen);
-            await waitFor(page, `screen=${screen}`);
-            if (screen === "settings") {
-              for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowUp");
-              for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
-              for (const tab of ["wallpaper", "screen", "picture"]) {
-                await waitFor(page, `tab=${tab},focus=page`);
-                await page.keyboard.press("ArrowDown");
-                await page.keyboard.press("ArrowRight");
-                await page.keyboard.press("ArrowLeft");
-                await sample(false, true);
-                await page.keyboard.press("ArrowUp");
-                if (tab !== "picture") await page.keyboard.press("ArrowRight");
-              }
-            }
-            await sample(false, true);
-            await page.keyboard.press("Escape");
-            await waitFor(page, "screen=title");
-          }
+          await homeTile(page, "settings", "settings");
+          await settingsRow(page, "screensaver", "wallpaperAfter");
+          // Return to Never before leaving Settings, so idle time doesn't change later samples.
+          await page.keyboard.press("ArrowLeft");
+          await page.keyboard.press("ArrowRight");
+          await sample(false, true);
+          await settingsRow(page, "display", "eyesInset");
+          await page.keyboard.press("ArrowLeft");
+          await page.keyboard.press("ArrowRight");
+          await sample(false, true);
+          await settingsRow(page, "controls", "hints");
+          await page.keyboard.press("Enter");
+          await page.keyboard.press("Enter");
+          await sample(false, true);
+          await settingsRow(page, "about", "about");
+          await clickKit(page, "about");
+          await waitFor(page, "screen=about");
+          await sample(false, true);
+          await page.keyboard.press("Escape");
+          await waitFor(page, "screen=settings");
+          await page.keyboard.press("Escape");
+          await waitFor(page, "screen=home");
+          const visits = await page.evaluate(() => globalThis.__fly.canPlayOnline);
+          await homeTile(page, "visit", visits ? "online" : "soon");
+          if (visits) await page.waitForFunction(() => globalThis.__fly.lobbyStatus === "open");
+          await sample(false, true);
+          await page.keyboard.press("Escape");
+          await waitFor(page, "screen=home");
           await page.keyboard.press(" ");
           await waitFor(page, "screen=play");
           await page.keyboard.press("Escape");
-          await waitFor(page, "screen=title");
+          await waitFor(page, "screen=home");
           await page.keyboard.press("Escape");
           await waitFor(page, "screen=play");
         } else if (p === "tables") {
@@ -445,21 +442,30 @@ export async function run(args = process.argv.slice(2)) {
               g.settings.nerves = inset; g.settings.xray = inset; g.applySettings();
             }, { eyes, inset });
             for (const view of ["eyes", "inside", "follow"]) {
-              await choose(page, "view", view);
+              if (view === "follow") await framing(page, view);
+              else {
+                await pickSlot(page, "camera");
+                await pickKind(page, view);
+              }
               await page.waitForTimeout(view === "inside" ? 1500 : 500);
               await sample();
             }
           }
-          for (const shown of ["off", "always", "wallpaper"] as const) for (const kind of ["brain", "day", "both", "signals"] as const) for (const size of ["small", "medium", "large"] as const) for (const opacity of ["full", "soft", "faint"] as const) {
-            await page.evaluate(({ shown, kind, size, opacity }) => {
-              const g = globalThis.__fly;
-              if (shown === "wallpaper") g.watch();
-              g.settings.statsPanel = shown; g.settings.statsKind = kind;
-              g.settings.overlaySize = size; g.settings.overlayOpacity = opacity;
-              g.applySettings();
-            }, { shown, kind, size, opacity });
-            await page.waitForTimeout(500);
-            await sample(false, true);
+          for (const shown of ["off", "always", "wallpaper"] as const) {
+            if (shown === "wallpaper") {
+              await homeTile(page, "watch", "play");
+              await waitFor(page, "wallpaper=true");
+            }
+            for (const kind of ["brain", "day", "both", "signals"] as const) for (const size of ["small", "medium", "large"] as const) for (const opacity of ["full", "soft", "faint"] as const) {
+              await page.evaluate(({ shown, kind, size, opacity }) => {
+                const g = globalThis.__fly;
+                g.settings.statsPanel = shown; g.settings.statsKind = kind;
+                g.settings.overlaySize = size; g.settings.overlayOpacity = opacity;
+                g.applySettings();
+              }, { shown, kind, size, opacity });
+              await page.waitForTimeout(500);
+              await sample(false, true);
+            }
           }
         }
         await sample();
@@ -473,7 +479,7 @@ export async function run(args = process.argv.slice(2)) {
     }
   }
   try {
-    if (phases.includes("tables")) {
+    if (phases.includes("tables") || phases.includes("menus")) {
       rooms = await startRooms({ port: 0, dataDir: null, log: () => {} });
       const at = new URL(url);
       at.searchParams.set("rooms", `ws://127.0.0.1:${rooms.port}/rooms`);
@@ -483,9 +489,12 @@ export async function run(args = process.argv.slice(2)) {
     if (phases.some((p) => p !== "wallpaper")) jobs.push(lane("interaction", interaction));
     if (phases.includes("wallpaper")) for (const place of PLACES.filter((p) => wallpaperPlaces.includes(p.id))) jobs.push(lane(place.id, async (page, sample, phase) => {
       await move(page, place.id);
-      await page.evaluate((id) => { const g = globalThis.__fly; g.settings.place = id; g.settings.eyesInset = "wallpaper"; g.applySettings(); g.watch(); }, place.id);
-      await choose(page, "sky", wallpaperTime);
-      await choose(page, "sky", wallpaperWeather, 1);
+      await page.evaluate(() => { const g = globalThis.__fly; g.settings.eyesInset = "wallpaper"; g.applySettings(); });
+      await pickSlot(page, "sky");
+      await pickKind(page, wallpaperTime);
+      await pickWeather(page, wallpaperWeather);
+      await homeTile(page, "watch", "play");
+      await waitFor(page, "wallpaper=true");
       phase("wallpaper");
       const until = Date.now() + wallpaperMinutes * 60_000;
       while (Date.now() < until) { await sample(); await page.waitForTimeout(Math.min(1000, until - Date.now())); }
@@ -502,7 +511,8 @@ export async function run(args = process.argv.slice(2)) {
       }
     }
   } finally {
-    await browser.close(); server?.kill();
+    await browser.close();
+    if (server) await stopServer(server);
     await rooms?.stop();
     await site?.close();
     if (built) rmSync(built, { recursive: true, force: true });

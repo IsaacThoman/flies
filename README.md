@@ -28,13 +28,14 @@ serving a build and the room server.
 
 ## Playing
 
-Arrows choose tools and their kinds, Enter uses one, and Escape or space
-opens the menu. A mouse or finger points into the world; hold Tickle or Blow
-to use it continuously. [Controls, tools, camera and displays](docs/playing.md)
+Flies opens in Play. Up or Space opens the Ring, Left and Right choose a
+kind in the slot, and Enter uses what's in hand. Escape opens Home. A mouse
+or finger points into the world. Hold to stroke with the Feather or blow
+with the Breeze. [Controls, tools, camera and displays](docs/playing.md)
 cover the remote, keyboard, game pad and touch gestures.
 
 The fly lives at home, alone, until you take it to visit a room open to
-everyone, or to a room of your own, from Online. Each fly's brain stays on
+everyone, or to a room of your own, from Home → Visit. Each fly's brain stays on
 its owner's device. [Online](docs/online.md#playing) explains visiting, making
 a room and going home. [The world](docs/world.md) describes the places,
 weather, food and visitors; [adding a place](docs/places.md) is the authoring

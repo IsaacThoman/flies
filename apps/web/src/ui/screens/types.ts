@@ -15,10 +15,10 @@ import type { PlaceId } from "../../places/catalog.ts";
 import type { Settings } from "../../settings.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 
-/** The settings' tabs. */
-export type SettingsPage = "wallpaper" | "screen" | "picture";
-/** The menu (the title, at launch and from play alike), play, and what the menu opens. */
-export type ScreenId = "title" | "play" | "settings" | "about" | "online" | "journal" | "notebook" | "fly-book" | "places";
+/** The settings' groups. */
+export type SettingsPage = "screensaver" | "display" | "controls" | "about";
+/** Play, Home (the tiles over the world), what Home opens, and a placeholder for what doesn't exist yet. */
+export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "journal" | "notebook" | "fly-book" | "places" | "sync" | "soon";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {
@@ -48,9 +48,9 @@ export interface Shell {
   /** Optional host semantics; called only when menu state changes. */
   menuChanged?(): void;
   readonly settings: Settings;
-  titleActions?(): MenuItem[];
-  titleExtra?(): MenuItem[] | null;
-  titleAction?(id: string): boolean;
+  syncActions?(): MenuItem[];
+  syncPanel?(): MenuItem[] | null;
+  syncAction?(id: string): boolean;
   readonly brain: BrainDriver;
   readonly meter: BrainMeter;
   readonly life: Life;
@@ -69,6 +69,8 @@ export interface Shell {
   /** Opens a screen over the current one. */
   open(screen: ScreenId): void;
   openFlyBook?(slot?: number): void;
+  /** Opens the album, the photos taken for the notebook. */
+  openAlbum?(): void;
   /** Back one screen (leaving the app at the root). */
   back(): void;
   /** Starts playing, or carries on. */

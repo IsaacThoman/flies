@@ -46,8 +46,10 @@ The interaction page waits for `data-moving` to clear between places; climate vi
 weather and all five daylight presets plus the clock, holding each combination
 for 12 seconds, waiting for each weather to arrive, recording every combination,
 and taking a fresh-place checkpoint after every weather. Tools use every variant
-and hold continuous tools; menus visit the menu, about and all three
-settings tabs, repeatedly pausing and resuming. Eyes alternate Off/Low/High,
+and hold continuous tools. The menus phase was written for the former
+shell's title, About and three Settings tabs. The current shell opens in
+Play, with Settings and Visit on Home. The old sequence can time out
+waiting for a screen or tab. Eyes alternate Off/Low/High,
 all eye/nervous-system inset and X-ray settings, the full eye picture, and Inside it.
 They also cycle every stats kind, corner size, opacity and visibility; canonical
 checkpoints keep all three corner pictures on at Medium/Solid. Input and lifecycle behavior
@@ -57,7 +59,7 @@ Tables starts an in-process room server and repeatedly joins a synthetic peer,
 drives its held Blow tool through the real wire, and leaves. The browser's brain
 still uses the ordinary clock; the run does not require brain speed to equal one. Cleanup checkpoints and the fast check catch resources
 retained by remote hands or pooled fly models. The joined model must also remain
-attached to the visible scene after place changes. Menus include Online.
+attached to the visible scene after place changes. The menus phase also exercises the Online screen.
 The fast check lists the real scene actors before and after an arrival with a
 peer present, verifying every retained descendant by identity: the eyes' sky,
 fly and X-ray, bubbles, hands, fireflies, footprints and remote models.

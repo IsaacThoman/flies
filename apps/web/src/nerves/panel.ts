@@ -69,13 +69,13 @@ export function nervesLayout(frame: Frame, hud: HudLayout = hudLayout(frame), si
   const { margin } = INSET_PANEL;
   const { width: W, height: H } = NERVES_PANEL;
   const top = eyes.rects["top-right"].y;
-  const foot = Math.min(eyes.rects["bottom-right"].y + eyes.rects["bottom-right"].height, hud.reserveHints ? hud.rightY - 20 : Infinity);
+  // Down the side no further than what's in hand: the top corner shows while playing.
+  const foot = Math.min(eyes.rects["bottom-right"].y + eyes.rects["bottom-right"].height, hud.handZone.y - 8);
   const eyesHeight = eyes.rects["top-right"].height, eyesWidth = eyes.rects["top-right"].width;
   const full = cornerScale(a, W, size);
   const under = Math.min(full, Math.min(foot - (top + eyesHeight + GAP), eyes.rects["bottom-right"].y - GAP - top) / H);
-  // Beside it, toward the middle: under the caption, where what it sees is level with it.
-  const besideTop = top < hud.captionY + 20 ? hud.captionY + 23 : top;
-  const beside = Math.min(full, (foot - besideTop) / H, (a.w / 2 - margin - eyesWidth - GAP) / W);
+  // Beside it, toward the middle, level with it.
+  const beside = Math.min(full, (foot - top) / H, (a.w / 2 - margin - eyesWidth - GAP) / W);
   const across = under < SMALLEST_UNDER && beside > under;
   const scale = Math.max(0.05, across ? beside : under);
   const width = W * scale, height = H * scale;
@@ -86,9 +86,9 @@ export function nervesLayout(frame: Frame, hud: HudLayout = hudLayout(frame), si
   for (const c of CORNERS) {
     const left = c.endsWith("left"), up = c.startsWith("top");
     const e = eyes.rects[c];
-    const alone = { x: left ? a.x + margin : a.x + a.w - margin - width, y: up ? top : foot - height, width, height };
+    const alone = { x: left ? a.x + margin : a.x + a.w - margin - width, y: up ? e.y : foot - height, width, height };
     const next = across
-      ? { x: left ? e.x + e.width + GAP : e.x - GAP - width, y: up ? besideTop : foot - height, width, height }
+      ? { x: left ? e.x + e.width + GAP : e.x - GAP - width, y: up ? e.y : foot - height, width, height }
       : { x: alone.x, y: up ? e.y + e.height + GAP : e.y - GAP - height, width, height };
     rects[c] = [alone, next];
     origins[c] = [at(alone), at(next)];

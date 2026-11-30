@@ -20,7 +20,7 @@ export class Tile extends Widget {
   readonly label: LabelPill;
   readonly #glow = new Scrim(0.5, 0.92, 1, 0);
   readonly #target = new Target();
-  readonly #labelled: boolean;
+  #labelled: boolean;
   #icon: IconId;
 
   constructor(surface: Surface, id: string, options: TileOptions, parent: Quad | null = null) {
@@ -46,6 +46,16 @@ export class Tile extends Widget {
     if (id === this.#icon) return;
     this.#icon = id;
     this.sprite.image = this.kit.icon(id);
+  }
+
+  /** Its name shows all the time (where nothing hovers to show it: a touch screen), or only on focus and hover. */
+  get labelled() {
+    return this.#labelled;
+  }
+  set labelled(on: boolean) {
+    if (on === this.#labelled) return;
+    this.#labelled = on;
+    this.restyle();
   }
 
   /** Glows once, softly, round its edge: something new is inside. */

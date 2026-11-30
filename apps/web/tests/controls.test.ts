@@ -1,30 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { KIT_HIT } from "@fly/ui";
 import type { Hit } from "@fly/ui";
 import { DRAG_ROUND, DRAG_UP, NOTCH_ZOOM, PlayControls } from "../src/controls.ts";
 import type { PlayTarget, ToolUse } from "../src/controls.ts";
 import type { Gesture } from "../src/input.ts";
-import { HUD_HITS } from "../src/ui/hud.ts";
 
 /**
- * A stand-in for the game: the bottom fifth of the screen is the shelf, the
+ * A stand-in for the game: the bottom fifth of the screen is the HUD, the
  * top third is the air, the rest the table. It writes down what it is asked.
  */
 function rig(tool: ToolUse = "once") {
   const asked: string[] = [];
-  const shelf: Hit = { kind: HUD_HITS.tool, index: 2, value: 0, x: 0, y: 0, w: 0, h: 0 };
+  const hand: Hit = { kind: KIT_HIT, id: "in-hand", index: 2, value: 0, x: 0, y: 0, w: 0, h: 0 };
   const target: PlayTarget = {
     tool: () => tool,
-    hudAt: (_x, y) => (y > 0.8 ? shelf : null),
+    hudAt: (_x, y) => (y > 0.8 ? hand : null),
     aim: (_x, y, follow) => {
       asked.push(`aim${follow ? "" : " (hover)"}`);
       return y > 1 / 3;
     },
     unaim: () => asked.push("unaim"),
     use: () => asked.push("use"),
-    pressHud: (hit) => asked.push(`press ${hit.kind}`),
+    hud: (type, _x, _y, hit, tap) => asked.push(`${type} ${hit?.id ?? "-"}${tap ? " tap" : ""}`),
+    swipes: (hit) => hit.id === "in-hand",
     stepKind: (dir) => asked.push(`kind ${dir}`),
-    stepTool: (dir) => asked.push(`tool ${dir}`),
     turn: (yaw, pitch) => asked.push(`turn ${yaw.toFixed(2)} ${pitch.toFixed(2)}`),
     zoom: (factor) => asked.push(`zoom ${factor.toFixed(3)}`),
     holdCamera: (held) => asked.push(held ? "hold" : "let go"),
@@ -100,22 +100,22 @@ test("a double click or tap in the air takes the camera back to Follow", () => {
   assert.ok(asked.includes("home"));
 });
 
-test("a trackpad: a pinch brings the camera in or out, and a scroll turns it round and up as a drag would; over the shelf the wheel and the trackpad step the tools", () => {
+test("a trackpad: a pinch brings the camera in or out, and a scroll turns it round and up as a drag would; over the carousel the wheel and the trackpad step kinds", () => {
   const { asked, send, tick } = rig();
   send(true, wheel(-6, false, true), wheel(0, false, false, 30), wheel(-30, false), wheel(20, false));
   assert.ok(asked[0].startsWith("zoom 0.9"), `a pinch out brings it in: ${asked}`);
   assert.deepEqual(asked.slice(1), ["turn 0.18 0.00", "turn 0.00 0.10", "turn 0.00 -0.06"], "across: round; fingers down (the content scrolled up): higher, as a drag down; and back");
   asked.length = 0;
-  const overShelf: Gesture = { type: "wheel", x: 0.5, y: 0.9, dx: 0, dy: 100, notch: true, zoom: false };
-  send(true, overShelf);
-  assert.deepEqual(asked, ["tool 1"]);
+  const overHand: Gesture = { type: "wheel", x: 0.5, y: 0.9, dx: 0, dy: 100, notch: true, zoom: false };
+  send(true, overHand);
+  assert.deepEqual(asked, ["kind 1"]);
   asked.length = 0;
-  // A trackpad's small steps over the shelf add up to a tool; left alone, they start again.
-  for (let i = 0; i < 5; i++) send(true, { ...overShelf, dy: 20, notch: false });
+  // A trackpad's small steps over the carousel add up to a kind; left alone, they start again.
+  for (let i = 0; i < 5; i++) send(true, { ...overHand, dy: 20, notch: false });
   assert.deepEqual(asked, []);
   tick(400);
-  for (let i = 0; i < 7; i++) send(true, { ...overShelf, dy: 20, notch: false });
-  assert.deepEqual(asked, ["tool 1"]);
+  for (let i = 0; i < 7; i++) send(true, { ...overHand, dy: 20, notch: false });
+  assert.deepEqual(asked, ["kind 1"]);
 });
 
 test("each click of a mouse wheel is the same step in or out, and nothing else", () => {
@@ -138,10 +138,10 @@ test("two fingers: spread brings the camera in, moved together they turn it; a f
   assert.deepEqual(asked, ["aim", "unaim", "hold", "let go", "unaim", "zoom 0.500", `turn ${(-0.1 * DRAG_ROUND).toFixed(2)} 0.00`]);
 });
 
-test("a tap on the shelf presses it; a press the game spent does nothing more until it lifts", () => {
+test("a tap on the carousel presses it; a press the game spent does nothing more until it lifts", () => {
   const { asked, send, controls } = rig();
   send(false, down(0.5, 0.9, 0, true), up(0.5, 0.9));
-  assert.deepEqual(asked, ["press tool"]);
+  assert.deepEqual(asked, ["down in-hand", "up in-hand tap"]);
   asked.length = 0;
   send(false, down(0.5, 0.6, 0, true));
   controls.spend();
@@ -150,41 +150,23 @@ test("a tap on the shelf presses it; a press the game spent does nothing more un
   assert.equal(controls.pressed, false);
 });
 
-test("a mouse hovering puts the hand under it, but not over the shelf", () => {
+test("a mouse hovering puts the hand under it, but not over the carousel", () => {
   const { asked, send } = rig();
   send(true, { type: "hover", x: 0.5, y: 0.5 }, { type: "hover", x: 0.5, y: 0.9 });
-  assert.deepEqual(asked, ["aim", "aim (hover)"]);
+  assert.deepEqual(asked, ["hover -", "aim", "hover in-hand", "aim (hover)"]);
   asked.length = 0;
-  send(false, { type: "hover", x: 0.5, y: 0.5 });
-  assert.deepEqual(asked, [], "a finger doesn't hover");
-});
-
-
-test("tool names preview on hover or touch without selecting until a tap completes", () => {
-  const { controls, send, asked } = rig();
-  send(true, { type: "hover", x: 0.5, y: 0.9 });
-  assert.equal(controls.previewTool, 2);
-  assert.ok(!asked.includes("press tool"));
-  send(true, { type: "leave" });
-  assert.equal(controls.previewTool, -1);
-  asked.length = 0;
-  send(false, down(0.5, 0.9, 0, true));
-  assert.equal(controls.previewTool, 2);
-  assert.deepEqual(asked, []);
-  send(false, up(0.5, 0.9));
-  assert.deepEqual(asked, ["press tool"]);
-  assert.equal(controls.previewTool, -1);
-  send(false, down(0.5, 0.9, 0, true), { type: "cancel" });
-  assert.equal(controls.previewTool, -1);
+  send(false, { type: "hover", x: 0.5, y: 0.5 }, { type: "leave" });
+  assert.deepEqual(asked, ["hover -", "leave -", "unaim"]);
 });
 
 test("a release over another HUD target cancels, including a boundary crossed within tap slop", () => {
   const { target, send, asked } = rig();
-  target.hudAt = (x) => ({ kind: HUD_HITS.tool, index: x < 0.5 ? 0 : 1, value: 0, x: 0, y: 0, w: 1, h: 1 });
+  target.hudAt = (x) => ({ kind: KIT_HIT, id: "in-hand", index: x < 0.5 ? 0 : 1, value: 0, x: 0, y: 0, w: 1, h: 1 });
   send(false, down(0.499, 0.9, 0, true), up(0.501, 0.9));
-  assert.deepEqual(asked, []);
+  assert.deepEqual(asked, ["down in-hand", "up in-hand"]);
+  asked.length = 0;
   send(false, down(0.4, 0.9, 0, true), up(0.4, 0.9));
-  assert.deepEqual(asked, ["press tool"]);
+  assert.deepEqual(asked, ["down in-hand", "up in-hand tap"]);
 });
 
 test("a non-tap release cannot use a one-shot tool when its final move was lost", () => {
@@ -193,11 +175,11 @@ test("a non-tap release cannot use a one-shot tool when its final move was lost"
   assert.deepEqual(asked, ["aim", "unaim"]);
 });
 
-test("a predominantly vertical drag across a label cannot step its kind", () => {
+test("a predominantly vertical drag across the carousel cannot step its kind", () => {
   const { target, send, asked } = rig();
-  target.hudAt = () => ({ kind: HUD_HITS.label, index: 0, value: 1, x: 0, y: 0, w: 1, h: 1 });
+  target.hudAt = () => ({ kind: KIT_HIT, id: "in-hand", index: 0, value: 1, x: 0, y: 0, w: 1, h: 1 });
   send(false, down(0.4, 0.7, 0, true), drag(0.46, 0.9), up(0.46, 0.9, false));
-  assert.deepEqual(asked, []);
+  assert.deepEqual(asked, ["down in-hand", "up in-hand"]);
 });
 
 test("a world press released over the HUD cannot drop food underneath it", () => {
@@ -206,25 +188,15 @@ test("a world press released over the HUD cannot drop food underneath it", () =>
   assert.deepEqual(asked, ["aim", "unaim"]);
 });
 
-test("HUD press feedback previews an eligible target and clears without acting on drag or cancellation", () => {
-  const { controls, target, send, asked } = rig();
-  const preview = () => controls.preview?.kind ?? null;
-  send(false, down(0.5, 0.81, 0, true));
-  assert.equal(preview(), HUD_HITS.tool);
-  assert.equal(asked.length, 0);
-  send(false, drag(0.5, 0.799, false));
-  assert.equal(preview(), null, "outside the target clears its preview");
-  send(false, drag(0.5, 0.81, false));
-  assert.equal(preview(), HUD_HITS.tool, "returning within tap slop can re-arm it");
-  send(false, drag(0.5, 0.7, true), drag(0.5, 0.81, true));
-  assert.equal(preview(), null, "a drag stays cancelled on returning");
-  send(false, up(0.5, 0.81, false));
-  assert.equal(asked.length, 0);
-  send(false, down(0.5, 0.9, 0, true), { type: "cancel" });
-  assert.equal(preview(), null);
-  assert.ok(!asked.some(a => a.startsWith("press")));
-  controls.gesture(down(0.5, 0.9), target, true);
-  assert.equal(preview(), HUD_HITS.tool, "mouse has the same feedback");
-  controls.spend();
-  assert.equal(preview(), null);
+test("a drag along the carousel steps kinds and cancels activation", () => {
+  const { send, asked } = rig();
+  send(false, down(0.5, 0.9, 0, true), drag(0.4, 0.9), up(0.4, 0.9));
+  assert.deepEqual(asked, ["down in-hand", "kind 1", "kind 1", "up in-hand"]);
+});
+
+test("HUD cancellation lets go without acting and other widgets ignore swipes", () => {
+  const { target, send, asked } = rig();
+  target.swipes = () => false;
+  send(true, down(0.5, 0.9), drag(0.4, 0.9), { type: "cancel" }, up(0.4, 0.9));
+  assert.deepEqual(asked, ["down in-hand", "cancel -", "unaim"]);
 });
