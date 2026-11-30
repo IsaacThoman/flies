@@ -149,6 +149,8 @@ async function buildByDragging(page: Page, fingers?: Fingers) {
   const state = await waitFor(page, "buildMode=on,ringOpen=false");
   // Both cells are in the anchored work area across the tested aspect ratios.
   await waitForGameTime(page, 1.5);
+  // Keep the real fly outside the fixture while its brain and the rest of the table run.
+  await setDown(page, 210, -210, 0);
   const landing = await worldPoint(page, -55, -174);
   const destination = await worldPoint(page, -23, -174);
   for (const [x, y] of [landing, destination]) assert.ok(x > 0.1 && x < 0.9 && y > 0.2 && y < 0.7, `visible work cell ${x}, ${y}`);

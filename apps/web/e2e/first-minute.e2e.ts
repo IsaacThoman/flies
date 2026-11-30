@@ -8,6 +8,7 @@ import type { ChildProcess } from "node:child_process";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, mouseDrag, readState, screenOf, startServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { SLOTS } from "../src/ui/shell/slots.ts";
 import { pickKind, tapSlot } from "./shell.ts";
@@ -192,9 +193,15 @@ try {
             await waitFor(page, "buildAim~^tile-blue ok");
             await page.keyboard.press("Enter");
           } else {
-            const from = await targetOf(page, "kit:palette", state.buildItems.split(" ").indexOf("tile-blue"));
-            if (device === "touch") await fingers.drag(from, [0.5, 0.5]);
-            else await mouseDrag(page, from, [0.5, 0.5]);
+            const targets: Pt[] = [[0.5, 0.5], [0.43, 0.45], [0.57, 0.45]];
+            for (const to of targets) {
+              const from = await targetOf(page, "kit:palette", state.buildItems.split(" ").indexOf("tile-blue"));
+              if (device === "touch") await fingers.drag(from, to);
+              else await mouseDrag(page, from, to);
+              await waitForGameTime(page, 0.15);
+              // Earlier tools can leave food in a cell on this same table.
+              if ((await readState(page)).built === "1") break;
+            }
           }
           await waitFor(page, "built=1");
           await shot("build-used");
