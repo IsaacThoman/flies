@@ -215,15 +215,12 @@ test("a time of day and a weather chosen on the Light and Weather tools come bac
 
 test("what the hints have taught comes back, of the lessons this build has", () => {
   const store = memory();
-  saveLearned({ arrival: true, tools: true, hand: true, feed: true, feather: true }, store);
-  assert.deepEqual(loadLearned(store), { arrival: true, tools: true, hand: true, feed: true, feather: true });
-  // The Sky is taught to one who hadn't used both of the tools it was before.
-  assert.deepEqual(loadLearned(memory({ "flies.learned": JSON.stringify({ light: true, weather: true }) })), { sky: true });
-  assert.deepEqual(loadLearned(memory({ "flies.learned": JSON.stringify({ light: true }) })), {});
-  // A tool since dropped, or a value that isn't a plain yes, is passed over.
-  const old = memory({ "flies.learned": JSON.stringify({ tools: true, lamp: true, swoop: 1, blow: "yes", place: true }) });
-  assert.deepEqual(loadLearned(old), { tools: true, place: true });
-  for (const raw of ["", "{", "null", '["tools"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), {}, raw);
+  saveLearned({ arrival: true, name: true, ring: true, build: true, photo: true, company: true, watch: true }, store);
+  assert.deepEqual(loadLearned(store), { arrival: true, name: true, ring: true, build: true, photo: true, company: true, watch: true });
+  // A lesson since dropped (the tools' old hints), or a value that isn't a plain yes, is passed over.
+  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, tools: true, sky: true, swoop: 1, ring: "yes", photo: true }) });
+  assert.deepEqual(loadLearned(old), { arrival: true, photo: true });
+  for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), {}, raw);
   assert.deepEqual(loadLearned(null), {});
 });
 

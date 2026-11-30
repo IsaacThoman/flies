@@ -1,6 +1,6 @@
 // What the game keeps between launches, in localStorage: the player's
 // settings, the few choices on the shelf worth coming back to, what the
-// button hints have already taught, this device's key and table for
+// game has already taught, this device's key and table for
 // playing with others, and what the player has built in each place. A save from
 // another build, or a broken one, never stops the game: anything that isn't
 // one of today's values is left at its default.
@@ -15,7 +15,7 @@ import type { PixelSize } from "./display.ts";
 import { isPlaceId } from "./places/catalog.ts";
 import type { PlaceId } from "./places/catalog.ts";
 import { DIALS, TOOLS, kindsOf } from "./tools/hands.ts";
-import type { DialId, ToolId } from "./tools/hands.ts";
+import type { DialId } from "./tools/hands.ts";
 
 export type EyesDetail = "off" | "low" | "high";
 /** When something shows over the picture: never, in the wallpaper, or while playing too. */
@@ -269,20 +269,22 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
 }
 
 /**
- * What a hint teaches: going along the shelf ("tools"), or what Select does
- * with a tool (by its id). Once the player has done it, its hint goes, and a
- * later launch doesn't teach it again.
+ * What the game has taught, each by the player doing it, after which it isn't
+ * taught again on any launch: the arrival (the first launch) and the fly's
+ * name; the button that opens the Ring; and the firsts shown in the world as
+ * they are met (game.ts #teach): a piece built, a picture taken, a companion
+ * followed, coming back from the screensaver.
  */
-export type Lesson = "arrival" | "name" | "tools" | "hand" | "ring" | "company" | "watch" | ToolId;
+export const LESSONS = ["arrival", "name", "ring", "build", "photo", "company", "watch"] as const;
+export type Lesson = (typeof LESSONS)[number];
 export type Learned = { [L in Lesson]?: true };
 
-/** What the hints have taught, of the lessons this build has. The Sky is learned by one who used both the tools it was before, Light and Weather. */
+/** What has been taught, of the lessons this build has: anything else an older build kept is passed over. */
 export function loadLearned(store: Storage | null = storage()): Learned {
   const learned: Learned = {};
   const saved = read(store, LEARNED_KEY);
   if (!saved) return learned;
-  for (const lesson of ["arrival", "name", "tools", "hand", "ring", "company", "watch", ...TOOLS.map((t) => t.id)] as Lesson[]) if (saved[lesson] === true) learned[lesson] = true;
-  if (saved.light === true && saved.weather === true) learned.sky = true;
+  for (const lesson of LESSONS) if (saved[lesson] === true) learned[lesson] = true;
   return learned;
 }
 
