@@ -19,6 +19,7 @@ import type { Life } from "../life.ts";
 import type { EyesDetail } from "../settings.ts";
 import { NEAR } from "../stage.ts";
 import type { Stage } from "../stage.ts";
+import { RADIUS, frostedPane, roundedRect } from "@fly/ui";
 import { pictureDots } from "../ui/layout.ts";
 import type { HudLayout } from "../ui/layout.ts";
 
@@ -125,6 +126,10 @@ export class Eyes {
   #cameras = FACES.map(() => new THREE.PerspectiveCamera(90, 1, 0.3, 4000));
   #faceQ = FACES.map((f) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...f.right), new THREE.Vector3(...f.up), new THREE.Vector3(...f.forward).negate())));
   #sky: THREE.Mesh;
+  #glass: THREE.CanvasTexture | null = null;
+  #heading = 0;
+  #glassWidth = 0;
+  #glassHeight = 0;
   picture: { scene: THREE.Scene; camera: THREE.Camera; points: THREE.Points; backing: THREE.Mesh; light: THREE.BufferAttribute; map: EyeMap } | null = null;
   /** Where the picture goes: clip space per radian and its middle, its panel, and how big its dots are for their count. */
   readonly #place = new THREE.Vector4(PICTURE_LAYOUT.azimuth / Math.PI, PICTURE_LAYOUT.elevation / (Math.PI / 2), 0, PICTURE_LAYOUT.lift);
@@ -196,7 +201,37 @@ export class Eyes {
     this.#panel.h = (p.h * 2) / height;
     // Dots as big for the picture's size, in the frame's pixels, as on the TV.
     this.#dotScale = ((dots.azimuth * 2 * Math.PI) / 649.04) * (frame.height / height);
-    if (this.picture) this.#placePicture(this.picture);
+    this.#heading = hud.pictureHeading;
+    this.#glassWidth = p.w;
+    this.#glassHeight = p.h;
+    if (this.picture) {
+      this.#drawGlass();
+      this.#placePicture(this.picture);
+    }
+  }
+
+  #drawGlass() {
+    const texture = this.#glass ??= new THREE.CanvasTexture(document.createElement("canvas"));
+    const canvas = texture.image as HTMLCanvasElement;
+    const w = this.#glassWidth, h = this.#glassHeight;
+    const heading = this.#heading;
+    const width = Math.max(1, Math.ceil(w * 1.5)), height = Math.max(1, Math.ceil(h * 1.5));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+      texture.dispose();
+    }
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const g = canvas.getContext("2d")!;
+    g.setTransform(width / w, 0, 0, height / h, 0, 0);
+    g.clearRect(0, 0, w, h);
+    frostedPane(g, 1, 1, w - 2, h - 2, RADIUS.control);
+    roundedRect(g, 8, heading - 2, w - 16, h - heading - 27, RADIUS.chip);
+    g.fillStyle = "#27393c";
+    g.fill();
+    texture.needsUpdate = true;
   }
 
   #placePicture(picture: NonNullable<Eyes["picture"]>) {
@@ -205,7 +240,7 @@ export class Eyes {
     picture.backing.scale.set(p.w, p.h, 1);
     picture.backing.updateMatrixWorld();
     const n = picture.light.count;
-    (picture.points.material as THREE.ShaderMaterial).uniforms.size.value = Math.max(2, Math.min(7, 200 / Math.sqrt(n)) * this.#dotScale);
+    (picture.points.material as THREE.ShaderMaterial).uniforms.size.value = Math.max(3, Math.min(15, 390 / Math.sqrt(n)) * this.#dotScale);
   }
 
   /** Marks things the eyes should see (the ball, the bubbles, food). */
@@ -448,11 +483,15 @@ export class Eyes {
     // Over the backing: both are in the transparent list, drawn in this order.
     points.renderOrder = 1;
     const scene = new THREE.Scene();
-    const backing = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: "#020a1c", transparent: true, opacity: 0.88, depthTest: false, depthWrite: false }));
+    if (!this.#glass) this.#drawGlass();
+    const backing = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.#glass, transparent: true, depthTest: false, depthWrite: false }));
     scene.add(backing, points);
     scene.matrixWorldAutoUpdate = false;
     points.updateMatrixWorld();
     this.picture?.points.geometry.dispose();
+    if (this.picture) (this.picture.points.material as THREE.Material).dispose();
+    this.picture?.backing.geometry.dispose();
+    if (this.picture) (this.picture.backing.material as THREE.Material).dispose();
     this.picture = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), points, backing, light, map };
     this.#placePicture(this.picture);
     this.#fillPicture();
