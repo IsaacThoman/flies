@@ -3989,9 +3989,7 @@ export class Game implements Shell {
     const sugar = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant]?.id === "sugar");
     this.#holdKind(Math.max(0, sugar));
     this.hands.release();
-    const waitingForRelease = this.#grip?.kind === "spent";
     this.#letGo();
-    if (waitingForRelease) this.#grip = { kind: "spent" };
     const bubble = this.#sugarButton;
     bubble.surface.root.visible = true;
     this.hud.home.icon = "back";
@@ -4253,11 +4251,6 @@ export class Game implements Shell {
       this.#screenGesture(g, this.#offerPointer);
       return;
     }
-    // A gesture that began before the offer appeared can't hit its button on release.
-    if (this.nav.current === "play" && this.#waitingForOffer && !this.ring.isOpen) {
-      if (g.type === "down") this.#grip = { kind: "spent" };
-      return;
-    }
     if (this.nav.current === "photo") {
       if (g.type === "down" && g.button === 2) {
         this.back();
@@ -4279,6 +4272,11 @@ export class Game implements Shell {
       this.#aim.active = false;
       const current = this.nav.current;
       this.#screenGesture(g, current === "play" ? this.ring : current === "notebook" ? this.#notebookScreen : current === "places" ? this.#placesScreen : current === "fly-book" ? null : this.screens[current]);
+      return;
+    }
+    if (this.#waitingForOffer) {
+      // Home and the fly book remain available while world gestures wait for the offer.
+      this.#screenGesture(g, this.hud.surface);
       return;
     }
     if (g.type === "up" && g.tap && this.#showWhy() && !this.#hitAt(g.x, g.y)) {

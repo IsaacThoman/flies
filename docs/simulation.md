@@ -293,8 +293,10 @@ lives (`packages/body/src/motion.ts` unless noted):
 - **Other flies** (`packages/body/src/crowd.ts`, on this device or at a table with others:
   `docs/online.md`). Crowd resolution tries to separate overlapping flies:
   walking into another body can stop or slide the fly, and airborne contact
-  can bounce it away. A blocked correction or subsequent contact can leave overlap. Each device moves only its own
-  flies, out of where it sees the others.
+  can bounce it away. Crossed capsules separate along the shortest way out
+  when the world leaves room. The rendered bodies use those same positions.
+  A blocked correction or subsequent contact can leave overlap. Each device
+  moves only its own flies, out of where it sees the others.
 - **The song's wing.** Singing, it holds out the wing on the side
   of the nearest other fly (else the one it last sang with; a male extends the
   wing nearer the one he courts), vibrating too fast to see as strokes. The

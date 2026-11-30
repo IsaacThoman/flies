@@ -1088,8 +1088,8 @@ export class FlyBook {
     put(this.#kit, this.#memoryLegend, rails + titleW, start, 2 * gaugeW, legend);
     const foot = start + legend + rows;
     put(this.#kit, this.#memoryNote, 0, foot, w, note);
-    const iconSize = strip - 4;
-    const labelW = 100;
+    const labelW = Math.min(100, w * 0.47);
+    const iconSize = unseen ? Math.max(0, Math.min(strip - 4, (w - labelW - SPACE.sm) / unseen)) : 0;
     const stripW = labelW + SPACE.sm + unseen * iconSize;
     const stripX = (w - stripW) / 2;
     this.#memoryUnmetLabel.visible = unseen > 0;
@@ -1098,7 +1098,7 @@ export class FlyBook {
     for (let i = 0; i < SCENTS.length; i++) {
       const sprite = this.#memoryUnmet[i];
       sprite.visible = !met.includes(SCENTS[i][0]);
-      if (sprite.visible) sprite.place(stripX + labelW + SPACE.sm + silhouette++ * iconSize, foot + note + 2, iconSize, iconSize);
+      if (sprite.visible) sprite.place(stripX + labelW + SPACE.sm + silhouette++ * iconSize, foot + note + (strip - iconSize) / 2, iconSize, iconSize);
     }
     put(this.#kit, this.#memoryWires, 0, 0, rails + 1, this.#body);
     this.#memoryWires.visible = rails > 0;

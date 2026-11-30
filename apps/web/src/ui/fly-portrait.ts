@@ -14,7 +14,7 @@ function loadFlyPortrait(ready: () => void) {
 
 function paintFlyPortrait(g: CanvasRenderingContext2D, w: number, h: number, mirrored: boolean, model?: HTMLImageElement) {
   const size = Math.min(w, h);
-  const edge = size * 0.035;
+  const edge = -size * 0.065;
   g.save();
   g.translate((w - size) / 2, (h - size) / 2);
   g.beginPath();
@@ -37,7 +37,6 @@ function paintFlyPortrait(g: CanvasRenderingContext2D, w: number, h: number, mir
   }
   g.restore();
 }
-
 
 const portraits = new WeakMap<Kit, readonly [AtlasImage, AtlasImage]>();
 

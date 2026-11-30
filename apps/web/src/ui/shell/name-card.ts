@@ -284,7 +284,7 @@ export class NameCard {
     this.#portrait.place((w - PORTRAIT) / 2, pad, PORTRAIT, PORTRAIT);
     this.#field.place(pad, pad + PORTRAIT + SPACE.xs, w - 2 * pad, FIELD);
     const by = pad + PORTRAIT + SPACE.xs + FIELD + SPACE.sm;
-    const typeWidth = this.#type.root.visible ? SIZE.pill + SPACE.md : 0;
+    const typeWidth = this.#type.root.visible ? SIZE.pill + SPACE.lg : 0;
     const keepWidth = Math.min(KEEP_WIDTH, w - 2 * pad - typeWidth);
     const x0 = (w - keepWidth - typeWidth) / 2;
     if (typeWidth) this.#type.place(x0, by, SIZE.pill, SIZE.pill);

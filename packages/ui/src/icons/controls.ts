@@ -91,6 +91,7 @@ export const controls = {
     g.beginPath();
     g.arc(50, 28, 17, -Math.PI / 2, Math.PI * 0.8);
     stroke(g, AQUA.fill, 4);
+    line(g, INK.edge, 4, [43, 30, 50, 23, 57, 30]);
   },
   "remote-swipe": (g: Ctx) => {
     box(g, SKY, 12, 21, 76, 58, 17);
