@@ -134,6 +134,24 @@ export class NameCard {
     return this.#typingNow;
   }
 
+  /** The name shown, to keep. */
+  get name() {
+    return this.#name;
+  }
+
+  /** Another name shown (the accessible controls' field), as typing it would. */
+  rename(value: string) {
+    const name = value.trim().slice(0, NAME_MOST);
+    if (!name || this.#typingNow || this.#closing > 0) return;
+    this.#name = name;
+    this.#field.show(name, -1);
+  }
+
+  /** The check: the name shown is kept. */
+  keep() {
+    if (this.isOpen) this.#keepIt();
+  }
+
   /** What has the remote's focus, for scripts. */
   get focusId() {
     return this.surface.focus.current?.id ?? "";

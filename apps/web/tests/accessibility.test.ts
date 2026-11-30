@@ -13,7 +13,7 @@ test("room semantics carry the meaning of dots, occupancy and the lock", () => {
 
 test("focusing a navigation button never activates it", () => {
   let back = 0, retries = 0;
-  const access = new MenuAccess({ accessInput() {}, back() { back++; }, retryBrain() { retries++; } } as unknown as Game);
+  const access = new MenuAccess({ nameCard: { isOpen: false }, accessInput() {}, back() { back++; }, retryBrain() { retries++; } } as unknown as Game);
   access.send({ id: "back", action: "focus" });
   access.send({ id: "retry", action: "focus" });
   assert.equal(back + retries, 0);
@@ -24,7 +24,7 @@ test("focusing a navigation button never activates it", () => {
 test("stale and disabled semantic actions cannot activate a different menu row", () => {
   let actions = 0;
   const access = new MenuAccess({
-    screen: "online", accessInput() {}, menuChanged() {},
+    nameCard: { isOpen: false }, screen: "online", accessInput() {}, menuChanged() {},
     screens: { online: { menu: new Menu([{ id: "room:locked", label: "Locked", kind: "action", disabled: true }]), access() { actions++; } } },
   } as unknown as Game);
   access.send({ id: "room:locked", action: "activate" });
@@ -34,7 +34,7 @@ test("stale and disabled semantic actions cannot activate a different menu row",
 
 
 test("a failed brain is never announced as awake on Home", () => {
-  const game = { loading: false, screen: "home", brain: { status: "failed" }, screens: { home: { focusedId: "", accessItems: () => [] }, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
+  const game = { nameCard: { isOpen: false }, loading: false, screen: "home", brain: { status: "failed" }, screens: { home: { focusedId: "", accessItems: () => [] }, online: { view: "rooms" } }, rooms: [], table: null } as unknown as Game;
   assert.equal(new MenuAccess(game).read().status, "Its brain could not wake");
 });
 
@@ -50,10 +50,24 @@ test("semantic DOM is enabled only by an explicit opt-in", () => {
 test("everyone rooms and multi-fly devices retain meaningful semantics", () => {
   assert.equal(projectItem({ id: "room:all", kind: "action", label: "Everyone", swatch: ["red", "blue"], everyone: true, count: [8, 8] }).name, "Everyone, 8 of 8 flies, Open to everyone");
   const game = {
-    loading: false, screen: "online", here: "picnic", rooms: [],
+    nameCard: { isOpen: false }, loading: false, screen: "online", here: "picnic", rooms: [],
     screens: { online: { view: "room", heading: "Garden", menu: new Menu([]) } },
     table: { joined: true, name: "Garden", code: "abcdefghjk", others: [{ id: 2, colours: ["red", "blue", "green"] }] },
     online: { place: "picnic", room: { locked: false }, mine: [{}, {}], others: { list: [{}, {}, {}] } },
   } as unknown as Game;
   assert.equal(new MenuAccess(game).read().body, `Picnic table, 5 of ${MAX_FLIES} flies, No password`);
+});
+
+test("the name card is the screen while it asks: the name as a field, and Keep", () => {
+  let kept = 0, changed = 0;
+  const card = { isOpen: true, name: "Pip", rename(value: string) { this.name = value; }, keep() { kept++; } };
+  const access = new MenuAccess({ nameCard: card, loading: true, brain: { status: "loading" }, accessInput() {}, menuChanged() { changed++; } } as unknown as Game);
+  const screen = access.read();
+  assert.equal(screen.key, "name");
+  assert.deepEqual(screen.items.map((i) => [i.id, i.kind, i.value ?? ""]), [["name", "field", "Pip"], ["name-keep", "action", ""]]);
+  access.send({ id: "name", action: "value", value: "Bean" });
+  assert.equal(access.read().items[1].name, "Keep Bean");
+  access.send({ id: "name-keep", action: "activate" });
+  assert.equal(kept, 1);
+  assert.equal(changed, 2);
 });

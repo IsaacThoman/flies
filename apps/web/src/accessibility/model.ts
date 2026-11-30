@@ -55,7 +55,9 @@ export class MenuAccess {
 
   read(): AccessibleScreen {
     const g = this.game;
-    if (g.loading) return { key: "loading", name: "Flies", status: g.brain.status === "failed" ? "The brain could not wake. Try again." : "The brain is waking", focus: "retry", items: g.brain.status === "failed" ? [{ id: "retry", kind: "action", name: "Try again" }] : [] };
+    // The fly's name, asked: the name to keep (or edit), and the button that keeps it.
+    if (g.nameCard.isOpen) return { key: "name", name: "Your fly's name", status: "", focus: "name-keep", items: [{ id: "name", kind: "field", name: "Name", value: g.nameCard.name }, { id: "name-keep", kind: "action", name: `Keep ${g.nameCard.name}` }] };
+    if (g.loading) return { key: "loading", name: "Flies", status: g.brain.status === "failed" ? "The brain could not wake. Try again." : g.brain.status === "running" ? "" : "The brain is waking", focus: "retry", items: g.brain.status === "failed" ? [{ id: "retry", kind: "action", name: "Try again" }] : [] };
     const id = g.screen;
     const online = g.screens.online;
     const table = g.table;
@@ -75,6 +77,12 @@ export class MenuAccess {
     const g = this.game;
     if (command.action !== "focus" || !g.wallpaper) g.accessInput();
     if ((command.id === "retry" || command.id === "back") && command.action === "focus") return;
+    if (g.nameCard.isOpen) {
+      if (command.id === "name" && command.action === "value") g.nameCard.rename(String(command.value ?? ""));
+      else if ((command.id === "name" && command.action === "submit") || (command.id === "name-keep" && command.action === "activate")) g.nameCard.keep();
+      g.menuChanged();
+      return;
+    }
     if (command.id === "retry") { g.retryBrain(); g.menuChanged(); return; }
     if (command.id === "back") { g.back(); return; }
     const projected = this.#projected();
