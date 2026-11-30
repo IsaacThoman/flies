@@ -73,6 +73,30 @@ try {
   await waitFor(page, "screen=home,focus=try-0");
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=play,tool=feather,variant=feather");
+  await openHome();
+  await clickKit(page, "try-1");
+  await waitFor(page, "screen=play,tool=feed,variant=honey");
+  await openHome();
+  await clickKit(page, "try-2");
+  await waitFor(page, "screen=play,tool=build");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play,tool=feed");
+
+  await game(page, `(() => {
+    g.notebook.unlock("kitchen");
+    const old = g.notebook.state;
+    g.notebook.apply({ ...old, today: { ...old.today, entries: ["spot:kitchen", "feather:face", "meal:honey"] } });
+  })()`);
+  await openHome();
+  await clickKit(page, "try-0");
+  await waitFor(page, "screen=places,placesDetail=kitchen");
+  assert.equal((await readState(page)).place, "picnic", "Try offers the postcard and leaves travel for the player");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "placesDetail=");
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  await clickKit(page, "play");
+  await waitFor(page, "screen=play");
 
   step("an idle Home wakes into Play, with the wake press spent")
   await openHome();

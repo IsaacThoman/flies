@@ -4,7 +4,7 @@
 // the Apple TV, Back here leaves for the system, as tvOS expects: the host
 // takes it before the game sees it).
 
-import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, Target, Tile, Tween, TYPE, easeInOut, uiPreferences, write } from "@fly/ui";
+import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, Target, Tile, Tween, TYPE, easeInOut, paragraph, uiPreferences, write } from "@fly/ui";
 import type { ButtonOptions, Card, IconId, Kit, Quad, Sprite, Surface } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
@@ -168,7 +168,7 @@ export class HomeScreen extends KitScreen {
       }
     });
     this.#dailyHeading = this.#card("today-title", this.#chrome, (g, w, h) => {
-      write(g, WORDS.today, 0, h / 2, { size: w < 180 ? TYPE.caption : TYPE.label, width: w - 26 });
+      write(g, w < 155 ? WORDS.todayShort : WORDS.today, 0, h / 2, { size: w < 180 ? TYPE.caption : TYPE.label, width: w - 26 });
       if (this.#rows.length) {
         write(g, `${this.#rows.filter((row) => row.checked).length}/${this.#rows.length}`, w, h / 2, { size: TYPE.min, align: "right", ink: "soft" });
       }
@@ -182,8 +182,9 @@ export class HomeScreen extends KitScreen {
           homeIcon(g, entryIcon(row.entry), 0, (h - 24) / 2, 24);
           g.globalAlpha = 1;
         }
-        write(g, row?.entry.name ?? WORDS.empty, row ? 26 : 0, h / 2, {
-          size: w < 120 ? TYPE.min : TYPE.caption, width: w - (row ? 26 : 0),
+        const x = row ? 26 : 0;
+        paragraph(g, row?.entry.name ?? WORDS.empty, x, h / 2, w - x, {
+          size: w < 120 ? TYPE.min : TYPE.caption, lines: 2, leading: 1.1,
         });
       });
       const button = new HomeButton(this.surface, `try-${i}`, { label: WORDS.try, labelSize: TYPE.caption }, this.#chrome);
@@ -376,7 +377,7 @@ export class HomeScreen extends KitScreen {
           description: row.checked ? WORDS.seen : row.entry.hint,
         };
       }
-      if (this.surface.focus.current && !this.surface.focus.current.focusable) this.focusToday();
+      if (this.surface.focus.current && !this.surface.focus.current.focusable) this.#focusFirstSighting();
       if (dayChanged) this.#dailyHeading.invalidate();
       if (dayChanged || countChanged) this.#previews.get("notebook")?.invalidate();
       if (countChanged || lockChanged || ownerChanged) this.#previews.get("lessons")?.invalidate();
@@ -478,6 +479,11 @@ export class HomeScreen extends KitScreen {
   }
 
   focusToday() {
+    this.#focusFirstSighting();
+    this.#dailyGlass.motion().opacity.tune(MOTION.fade).snap(uiPreferences.reduceMotion ? 1 : 0.55).to(1);
+  }
+
+  #focusFirstSighting() {
     this.surface.focusOn(this.#daily.find(({ button }) => button.focusable)?.button ?? this.tile("notebook"));
   }
 

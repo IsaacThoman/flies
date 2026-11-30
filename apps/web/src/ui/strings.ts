@@ -18,6 +18,7 @@ export const STRINGS = {
   },
   homeDaily: {
     today: "Today’s sightings",
+    todayShort: "Today",
     empty: "No new sightings today",
     try: "Try",
     tryEntry: (name: string) => `Try ${name}`,
