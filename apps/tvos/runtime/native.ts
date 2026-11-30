@@ -45,6 +45,8 @@ export interface Native {
   storageGet(key: string): string | null;
   storageSet(key: string, value: string | null): void;
   storageKeys(): string;
+  save?(json: string, done: (reply: string) => void): void;
+  saveNow?(): number;
   randomBytes(out: ArrayBufferView): void;
   /** The game is (or isn't) at its root: Back then leaves the app. */
   setAtRoot(atRoot: boolean): void;

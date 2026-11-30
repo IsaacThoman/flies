@@ -14,7 +14,7 @@ import { Photographer, pictureSize } from "./capture.ts";
 import type { Life } from "../life.ts";
 import type { Moment } from "./moments.ts";
 import { Journal, SMALL } from "./store.ts";
-import type { Adding, Entry, Keeping, Shelf } from "./store.ts";
+import type { Adding, Entry, JournalStorage, Keeping } from "./store.ts";
 
 /** Seconds after a first within which its picture is taken, if a frame shows the fly well. */
 export const MOMENT_WAIT = 10;
@@ -32,7 +32,7 @@ export type Shot = "own" | "moment" | null;
 type Options = { notebook?: Notebook; onOpen?: (journal: Journal) => void };
 
 export class Photos {
-  /** The followed fly owns this local album, including pictures of companions. */
+  /** The followed fly owns this album, including pictures of companions. */
   readonly album: string;
   journal: Journal | null = null;
   keeping: Keeping = SMALL;
@@ -49,14 +49,17 @@ export class Photos {
   taken = 0;
   kept = 0;
 
-  /** Opens the journal kept on `shelf` for `fly`. */
-  constructor(where: Promise<{ shelf: Shelf; keeping: Keeping }>, fly: string, { notebook, onOpen }: Options = {}) {
+  /** Opens the journal for `fly` on the current save store. */
+  constructor(where: Promise<JournalStorage>, fly: string, { notebook, onOpen }: Options = {}) {
     this.album = fly;
     this.#notebook = notebook;
     void where
-      .then(async ({ shelf, keeping }) => {
+      .then(async (where) => {
+        const { keeping } = where;
         this.keeping = keeping;
-        this.journal = await Journal.open(shelf, fly, keeping.budget, notebook);
+        this.journal = "album" in where
+          ? Journal.openAlbum(where.album, fly, keeping.budget, notebook)
+          : await Journal.open(where.shelf, fly, keeping.budget, notebook);
         this.#photographer = new Photographer(keeping.quality);
         onOpen?.(this.journal);
       })
@@ -75,7 +78,7 @@ export class Photos {
     const notebook = this.#notebook;
     if (!journal || !notebook) return false;
     return journal.withPhoto(photoId, ({ assessment }) =>
-      !!assessment?.matches.includes(entryId) && notebook.photograph(entryId, photoId, assessment.score.stars));
+      !!assessment?.matches.includes(entryId) && notebook.photographKept(entryId, photoId, assessment.score.stars));
   }
 
   /** A sighting is already kept by its observer. Only the picture waits for a frame. */

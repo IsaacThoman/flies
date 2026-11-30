@@ -491,6 +491,50 @@ with its GPU. They are historical simulator observations, not measurements of a 
       in the app is offered for saving under flies.isaacthoman.com, and offered again at its door,
       in Safari and in the app.
 
+## Enable iCloud saves
+
+The iCloud build is opt-in. The usual device builds and TestFlight workflow
+use local saves. Both Apple targets use the shipping App ID
+`com.isaacthoman.flies` and the same private CloudKit container.
+
+1. In the existing Apple Developer team, open **Certificates, Identifiers &
+   Profiles → Identifiers → App IDs → com.isaacthoman.flies**. Enable **iCloud**
+   with **CloudKit** and enable **Push Notifications**. Under iCloud's container
+   selection, create or select `iCloud.com.isaacthoman.flies`, associate it with
+   the App ID, and save. An authorized Account Holder or Admin can do this in
+   the portal or through the same app target's Xcode capabilities.
+   [Enable app capabilities](https://developer.apple.com/help/account/identifiers/enable-app-capabilities/)
+   · [Create an iCloud container](https://developer.apple.com/help/account/identifiers/create-an-icloud-container).
+2. Refresh the existing provisioning profiles. Build the phone and tablet app
+   with `FLIES_ICLOUD=1 npm run ios -- build`. Add `IOS_LINKS=1` when the build
+   also needs universal links. For an unsigned compile, use
+   `FLIES_ICLOUD=1 npm run ios -- build --sim --no-sign`.
+   Inspect the signed app's entitlements and embedded provisioning profile.
+   The two Apple targets must have the same resolved KVS identifier and
+   CloudKit container. Check the APS environment against the profile.
+3. Use development builds on an iPhone, iPad and Apple TV with one test Apple
+   Account. Select **Use iCloud** inside Flies. Confirm launch from older
+   saves, a live handoff with the first screen showing where the fly went,
+   handoff after loss of connectivity, progress merge, and a JPEG round trip.
+   Test sign-out and a different account before enabling distribution.
+4. In **CloudKit Console → CloudKit Database → iCloud.com.isaacthoman.flies →
+   Development**, verify the record types exercised by the signed builds
+   (`Roster`, `Fly`, `Notebook`, `Build`, `AlbumEntry`, and `AlbumAsset`).
+   Choose **Deploy Schema Changes** to promote them to
+   Production. TestFlight uses Production. Use separate test data for the
+   distribution check because KVS is shared by identifier.
+   [Deploying a CloudKit schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema).
+5. Archive both platforms with `FLIES_ICLOUD=1` in the same authorized
+   signing environment, and verify the exported entitlements before upload.
+   Publish the matching privacy policy and review answers before release.
+   Provide the cross-device testing instructions in App Review and TestFlight.
+
+App Review can use the same Apple Account on both devices and choose **Use
+iCloud**. To check handoff, open the same fly on the second device, then
+choose **Bring it back** on the first. Take a photo with the Photo tool and
+open the fly's Journal on the other device. **Play locally** returns to
+device-only saves. Web transfer codes omit album pictures and room data.
+
 ## What isn't verified
 
 No iPhone or iPad was connected while this was built. Everything above ran in the simulators

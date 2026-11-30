@@ -1,6 +1,7 @@
 // The fly's journal as it is kept: a small index of entries (its firsts and
 // the player's photos, each with a date) and each one's picture, a JPEG, under
-// a key of its own. Kept on this device only: nothing here is ever sent.
+// a key of its own. A synced album keeps these parts in separate CloudKit
+// fields, so opening a journal does not also fetch all of its pictures.
 //
 // Where it is kept depends on the host. A browser and the iPhone and iPad app
 // have IndexedDB, with room for many pictures. The Apple TV has only
@@ -34,6 +35,8 @@ export type Entry = {
   size: number;
   /** Present on scored player photos. */
   assessment?: PhotoAssessment;
+  /** A synced image may change while keeping its semantic entry ID. */
+  assetDigest?: string;
 };
 
 /** Somewhere strings are kept under keys. Every call may fail: full, blocked or gone. */
@@ -42,6 +45,7 @@ export interface Shelf {
   set(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
   keys(prefix: string): Promise<string[]>;
+  close?(): void;
 }
 
 export type Budget = {
@@ -68,8 +72,8 @@ export const journalKey = (fly: string) => `flies.journal.${fly}`;
 const pictureKey = (journal: string, id: string) => `${journal}/${id}`;
 
 const KINDS: readonly EntryKind[] = ["flight", "meal", "groom", "climb", "escape", "sleep", "place", "notebook", "photo"];
-const JPEG = "data:image/jpeg;base64,";
-const ID = /^[a-z0-9]{1,24}$/;
+export const JPEG = "data:image/jpeg;base64,";
+const ENTRY_ID = /^[a-z0-9]{1,64}$/;
 type PhotoLinks = Pick<Notebook, "hasPhoto" | "forgetPhoto">;
 
 function readAssessment(saved: unknown): PhotoAssessment | undefined {
@@ -87,8 +91,8 @@ export function readEntry(saved: unknown): Entry | null {
   if (!saved || typeof saved !== "object") return null;
   const e = saved as Record<string, unknown>;
   const { id, kind, key, label, at, place, w, h, size } = e;
-  if (typeof id !== "string" || !ID.test(id) || !KINDS.includes(kind as EntryKind)) return null;
-  if (typeof key !== "string" || typeof label !== "string" || typeof place !== "string" || label.length > 40 || place.length > 40) return null;
+  if (typeof id !== "string" || !ENTRY_ID.test(id) || !KINDS.includes(kind as EntryKind)) return null;
+  if (typeof key !== "string" || key.length > 160 || typeof label !== "string" || typeof place !== "string" || label.length > 40 || place.length > 40) return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   if ((kind === "photo") !== (key === "")) return null;
   const pixels = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 4096 ? n : 0);
@@ -137,6 +141,14 @@ function newId(at: number) {
 
 /** What is added: a first, or a photo (no key), and its picture (a JPEG data URL), if it has one. */
 export type Adding = { kind: EntryKind; key: string; label: string; at: number; place: string; picture: { url: string; w: number; h: number } | null; assessment?: PhotoAssessment };
+export interface JournalAlbum {
+  entries(): Entry[];
+  subscribe(listener: () => void): () => void;
+  add(adding: Adding): Promise<Entry | null>;
+  picture(entry: Entry): Promise<string | null>;
+  remove(entry: Entry): Promise<boolean>;
+}
+export type JournalStorage = { shelf: Shelf; keeping: Keeping } | { album: JournalAlbum; keeping: Keeping };
 
 export class Journal {
   /** Oldest first. */
@@ -145,17 +157,25 @@ export class Journal {
   readonly #shelf: Shelf;
   readonly #key: string;
   readonly #links?: PhotoLinks;
+  readonly #album: JournalAlbum | null;
   /** Writes in the order they were asked for. */
   #queue: Promise<unknown> = Promise.resolve();
   /** Moves on each time the entries change, for whoever draws or publishes them. */
   changes = 0;
 
-  private constructor(shelf: Shelf, key: string, budget: Budget, entries: Entry[], links?: PhotoLinks) {
+  private constructor(shelf: Shelf, key: string, budget: Budget, entries: Entry[], links?: PhotoLinks, album: JournalAlbum | null = null) {
     this.#shelf = shelf;
     this.#key = key;
     this.budget = budget;
     this.entries = entries;
     this.#links = links;
+    this.#album = album;
+  }
+
+  static openAlbum(album: JournalAlbum, fly: string, budget: Budget, links?: PhotoLinks): Journal {
+    const journal = new Journal(memoryShelf(), journalKey(fly), budget, album.entries(), links, album);
+    album.subscribe(() => journal.#replace(album.entries()));
+    return journal;
   }
 
   /** The journal kept on `shelf` for `fly`. Whatever of it can't be read is left out, and pictures nothing refers to are cleared away. */
@@ -167,17 +187,7 @@ export class Journal {
     } catch {
       saved = null;
     }
-    const entries: Entry[] = [];
-    const ids = new Set<string>();
-    const keys = new Set<string>();
-    for (const item of Array.isArray(saved) ? saved : []) {
-      const entry = readEntry(item);
-      if (!entry || ids.has(entry.id) || (entry.key && keys.has(entry.key))) continue;
-      ids.add(entry.id);
-      if (entry.key) keys.add(entry.key);
-      entries.push(entry);
-    }
-    entries.sort((a, b) => a.at - b.at);
+    const entries = readEntries(saved);
     const journal = new Journal(shelf, key, budget, entries, links);
     try {
       const prefix = pictureKey(key, "");
@@ -197,6 +207,18 @@ export class Journal {
     return journal;
   }
 
+  #replace(entries: Entry[]) {
+    const old = this.entries;
+    if (old.length === entries.length && entries.every((row, i) => sameEntry(row, old[i]))) return;
+    // The picture screen can hold an entry object while a remote change arrives.
+    const byId = new Map(old.map((entry) => [entry.id, entry]));
+    old.splice(0, old.length, ...entries.map((entry) => {
+      const kept = byId.get(entry.id);
+      return kept && sameEntry(kept, entry) ? kept : entry;
+    }));
+    this.changes++;
+  }
+
   /** Whether a first with this key is in it. */
   has(key: string) {
     return this.entries.some((e) => e.key === key);
@@ -207,6 +229,19 @@ export class Journal {
    * entry as kept, or null for a photo there was no room for.
    */
   add(adding: Adding): Promise<Entry | null> {
+    if (this.#album) {
+      const album = this.#album;
+      return this.#then(async () => {
+        if (adding.key && this.has(adding.key)) return null;
+        const added = await album.add(adding);
+        if (added) this.#replace(album.entries());
+        return added;
+      });
+    }
+    return this.#addLocal(adding);
+  }
+
+  #addLocal(adding: Adding): Promise<Entry | null> {
     return this.#then(async () => {
       if (adding.key && this.has(adding.key)) return null;
       const p = adding.picture;
@@ -246,6 +281,7 @@ export class Journal {
   /** An entry's picture, as a JPEG data URL, or null without one (or one that can't be read, which is then let go). */
   async picture(entry: Entry): Promise<string | null> {
     if (!entry.size) return null;
+    if (this.#album) return this.#album.picture(entry);
     let url: string | null;
     try {
       url = await this.#shelf.get(pictureKey(this.#key, entry.id));
@@ -267,10 +303,14 @@ export class Journal {
   }
 
   /** Runs an attachment in the same order as adds and removals. */
-  withPhoto(id: string, use: (photo: Entry) => boolean): Promise<boolean> {
+  withPhoto(id: string, use: (photo: Entry) => boolean | Promise<boolean>): Promise<boolean> {
     return this.#then(async () => {
       const photo = this.entries.find((e) => e.kind === "photo" && e.id === id && e.size > 0);
       if (!photo) return false;
+      if (this.#album) {
+        const url = await this.#album.picture(photo);
+        return !!url && this.entries.includes(photo) && use(photo);
+      }
       let url: string | null;
       try {
         url = await this.#shelf.get(pictureKey(this.#key, id));
@@ -287,6 +327,13 @@ export class Journal {
   remove(entry: Entry): Promise<void> {
     return this.#then(async () => {
       if (entry.kind !== "photo" || !this.entries.includes(entry)) return;
+      if (this.#album) {
+        if (await this.#album.remove(entry)) {
+          this.#replace(this.#album.entries());
+          this.#links?.forgetPhoto(entry.id);
+        }
+        return;
+      }
       await this.#drop(entry);
     });
   }
@@ -294,6 +341,13 @@ export class Journal {
   /** Everything this journal keeps, gone: for tests and a fly that is no more. */
   clear(): Promise<void> {
     return this.#then(async () => {
+      if (this.#album) {
+        for (const entry of this.entries.slice()) {
+          if (await this.#album.remove(entry) && entry.kind === "photo") this.#links?.forgetPhoto(entry.id);
+        }
+        this.#replace(this.#album.entries());
+        return;
+      }
       for (const e of this.entries.splice(0)) {
         if (e.kind === "photo") this.#links?.forgetPhoto(e.id);
         if (e.size) await this.#shelf.remove(pictureKey(this.#key, e.id)).catch(() => {});
@@ -363,6 +417,34 @@ export class Journal {
   }
 }
 
+function sameEntry(a: Entry, b: Entry) {
+  return a.id === b.id && a.kind === b.kind && a.key === b.key && a.at === b.at && a.place === b.place &&
+    a.label === b.label && a.w === b.w && a.h === b.h && a.size === b.size && a.assetDigest === b.assetDigest &&
+    (a.assessment === b.assessment || JSON.stringify(a.assessment) === JSON.stringify(b.assessment));
+}
+
+function readEntries(saved: unknown): Entry[] {
+  const entries: Entry[] = [];
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  for (const item of Array.isArray(saved) ? saved : []) {
+    const entry = readEntry(item);
+    if (!entry || ids.has(entry.id) || (entry.key && keys.has(entry.key))) continue;
+    ids.add(entry.id);
+    if (entry.key) keys.add(entry.key);
+    entries.push(entry);
+  }
+  return entries.sort((a, b) => a.at - b.at);
+}
+
+/** Read the originals without trimming pictures or removing fallback data. */
+export async function* legacyAlbum(shelf: Shelf, key: string): AsyncGenerator<{ entry: Entry; asset: string | null }> {
+  const text = await shelf.get(key);
+  let saved: unknown;
+  try { saved = JSON.parse(text ?? "null"); } catch { return; }
+  for (const entry of readEntries(saved)) yield { entry, asset: entry.size ? await shelf.get(pictureKey(key, entry.id)) : null };
+}
+
 /** A shelf in localStorage (or anything shaped like it). */
 export function storageShelf(store: Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">): Shelf {
   return {
@@ -410,6 +492,7 @@ export async function indexedShelf(name = "flies-journal"): Promise<Shelf | null
     set: (key, value) => run("readwrite", (s) => s.put(value, key)),
     remove: (key) => run("readwrite", (s) => s.delete(key)),
     keys: async (prefix) => (await run<IDBValidKey[]>("readonly", (s) => s.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}￿`)))).map(String),
+    close: () => db.close(),
   };
 }
 
@@ -423,6 +506,19 @@ export async function journalShelf(): Promise<{ shelf: Shelf; keeping: Keeping }
     // Blocked.
   }
   return { shelf: memoryShelf(), keeping: SMALL };
+}
+
+export async function legacyJournalShelves(): Promise<{ shelves: Shelf[]; complete: boolean }> {
+  const shelves: Shelf[] = [];
+  const indexed = await indexedShelf().catch(() => null);
+  let complete = indexed !== null || typeof indexedDB === "undefined";
+  if (indexed) shelves.push(indexed);
+  try {
+    if (typeof localStorage !== "undefined") shelves.push(storageShelf(localStorage));
+  } catch {
+    complete = false;
+  }
+  return { shelves, complete };
 }
 
 /** A shelf that lasts as long as the app: for tests, and hosts that keep nothing. */

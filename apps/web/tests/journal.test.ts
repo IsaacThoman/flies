@@ -582,6 +582,23 @@ test("the journal with the remote: newest first, the arrows go along and down th
   assert.equal(s.backs, 1);
 });
 
+test("switching albums refreshes the journal even when both albums have the same revision", async () => {
+  const firstAlbum = await Journal.open(memoryShelf(), "fly", SMALL.budget);
+  const otherAlbum = await Journal.open(memoryShelf(), "other", SMALL.budget);
+  await firstAlbum.add(first("flight", 1, 0));
+  await otherAlbum.add(first("groom", 1, 0));
+  assert.equal(firstAlbum.changes, otherAlbum.changes);
+  const view = shell(TV_FRAME, firstAlbum);
+  const screen = new JournalScreen(view);
+  const data: Record<string, string> = {};
+  screen.enter();
+  Object.assign(view, { journal: otherAlbum });
+  screen.update(0);
+  screen.press("select", false);
+  screen.publish(data);
+  assert.equal(data.journalOpen, "groom");
+});
+
 test("captions: a date in a few characters, and at most two words", () => {
   const now = new Date(2026, 10, 17, 12).getTime();
   assert.equal(shortDate(new Date(2026, 10, 3, 9).getTime(), now), "3 Nov");

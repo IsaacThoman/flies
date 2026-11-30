@@ -23,7 +23,12 @@ import { Haptics } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
 import { Company, companionSpot } from "./company.ts";
-import { Remembered, liveAway } from "./fly-record.ts";
+import { Remembered, flyPayload, flySlotKey, liveAway } from "./fly-record.ts";
+import { FlyHandoff } from "./fly-handoff.ts";
+import { icloudOptedIn, saveStore, savedReplica } from "./save-store.ts";
+import { SaveProgress } from "./save-progress.ts";
+import { TRANSFER_CODE_LIMIT, decodeTransfer, encodeTransfer, readTransferFile } from "./transfer.ts";
+import type { Transfer } from "./transfer.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector, VIEWS } from "./camera.ts";
 import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
@@ -42,12 +47,12 @@ import { canHandOn, handOn } from "./journal/hand-on.ts";
 import type { HandedOn } from "./journal/hand-on.ts";
 import { photoSight, scoreFraming } from "./journal/framing.ts";
 import { Photos } from "./journal/photos.ts";
-import { journalShelf } from "./journal/store.ts";
 import type { Entry, Journal } from "./journal/store.ts";
 import { entryForMemory } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
-import { Notebook } from "./notebook/notebook.ts";
+import { NOTEBOOK_KEY, merge, readNotebook } from "./notebook/notebook.ts";
+import type { Notebook } from "./notebook/notebook.ts";
 import type { SightingContext } from "./notebook/notebook.ts";
 import { Witness } from "./notebook/witness.ts";
 import { inApp, inviteLink, invitedTo, newDeviceKey, newTableCode, roomsUrl, share, showInAddress, tableStart, tryProtocolReload } from "./online/invite.ts";
@@ -78,7 +83,7 @@ import { KitView } from "./scene/kit.ts";
 import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
-import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadLearned, loadSettings, loadShelf, loadTableSeat, saveLearned, saveSettings, saveShelf, saveTableSeat, storage } from "./settings.ts";
+import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, read, saveDay, saveLearned, saveShelf, saveTableSeat } from "./settings.ts";
 import type { Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt } from "./tools/aim.ts";
@@ -109,6 +114,7 @@ import { AboutScreen } from "./ui/screens/about.ts";
 import { JournalScreen } from "./ui/screens/journal.ts";
 import { settingsScreen, settingsTab, titleScreen } from "./ui/screens/menus.ts";
 import type { MenuScreen } from "./ui/screens/menu-screen.ts";
+import type { MenuItem } from "@fly/ui";
 import type { Knock, NewRoom, Point, Screen, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
 import { drawStats } from "./ui/stats.ts";
 import { MENU_HITS } from "./ui/menu-view.ts";
@@ -235,7 +241,23 @@ export class Game implements Shell {
   readonly statsPanel = new StatsPanel();
   readonly tally: Tally;
   /** Each of its flies from launch to launch: who it is, and the body it had. */
-  readonly remembered = new Remembered(newDeviceKey);
+  readonly remembered = new Remembered(newDeviceKey, saveStore.legacy);
+  #progress = new SaveProgress(saveStore);
+  #handoff: FlyHandoff | null = null;
+  #cloudWanted = saveStore.native && icloudOptedIn(saveStore.legacy);
+  #appliedEpoch: number | null = null;
+  #cloudView = "";
+  #cloudWhere = "";
+  #cloudIssue = "";
+  readonly #restartBrain: Brains["restart"];
+  #legacyImported = false;
+  #legacyAllowed = true;
+  #transferPanel = false;
+  #transferPending: Transfer | null = null;
+  #transferStatus = "";
+  #transferCode = "";
+  #transferBusy = false;
+  #transferTap = "";
   /** How brightly each part of its nervous system glows, from the brain's region rates. */
   readonly glow: NerveGlow;
   readonly xray = new Xray();
@@ -249,8 +271,8 @@ export class Game implements Shell {
   readonly nav = new Navigator<ScreenId>("title");
   readonly screens: { title: MenuScreen; settings: MenuScreen; about: AboutScreen; online: OnlineScreen; journal: JournalScreen };
   /** The fly's journal of firsts and the player's photos, and the pictures taken for it. */
-  readonly photos: Photos;
-  readonly notebook: Notebook;
+  photos: Photos;
+  notebook: Notebook;
   readonly #witnesses = new Map<Life, Witness>();
   readonly #notebookPeers: Life[] = [];
   readonly #visits: { place: PlaceId; at: number; time: number }[] = [];
@@ -362,7 +384,7 @@ export class Game implements Shell {
   /** The shelf's choices a launch comes back to, as saved. */
   #shelf: ShelfChoices;
   /** What the hints have taught, as saved; and how many times that has changed, for the HUD to redraw. */
-  #learned: Learned = loadLearned();
+  #learned: Learned = loadLearned(saveStore.legacy);
   #taught = 0;
   /** Seconds the held tool has been tickling or blowing. */
   #held = 0;
@@ -408,6 +430,7 @@ export class Game implements Shell {
 
   constructor(canvas: HTMLCanvasElement, remote: Remote, brains: Brains, display: Display, inputs: Inputs) {
     this.canvas = canvas;
+    this.#restartBrain = brains.restart;
     this.remote = remote;
     this.display = display;
     this.devices = inputs.devices;
@@ -415,14 +438,15 @@ export class Game implements Shell {
     this.haptics = new Haptics(this.devices, () => navigator.getGamepads?.() ?? [], typeof navigator.vibrate === "function" ? navigator.vibrate.bind(navigator) : null);
     this.#controls = new PlayControls(() => this.shape.design);
     this.#target = this.#playTarget();
-    this.settings = loadSettings();
+    this.#openHandoff();
+    this.settings = this.#progress.settings();
     // Every launch is at home: a visit, or a room of its own, sits it down where that is once it can.
     this.#here = this.settings.place;
     const scene = SCENES[this.#here];
     const world = new World(scene.place);
-    this.builder = new Builder(world);
+    this.builder = new Builder(world, this.#progress.builds(), (builds) => this.#progress.saveBuilds(builds));
     this.builder.enter(this.#here, scene.place);
-    this.#shelf = loadShelf(Date.now());
+    this.#shelf = loadShelf(Date.now(), saveStore.legacy);
     this.hands = new Hands(world, this.#shelf, (id) => this.notebook.isUnlocked(id));
     // The light and the weather are already as chosen, or as the clock (and an answer kept from the
     // last run, if it is still fresh) has them, when the game appears.
@@ -435,7 +459,7 @@ export class Game implements Shell {
     this.life = new Life(world, brains.first);
     // Its clock keeps the real time of day, whatever light is chosen; its body is as it was last time, the time since lived out (fly-record.ts).
     this.life.rhythm = this.#rhythm();
-    this.remembered.arrive(0, this.life, Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, true);
+    this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, true);
     this.fly = new FlyView(this.stage.scene, world);
     this.maxFlies = brains.another ? Math.min(MAX_OWN, brains.most) : 1;
     // A count chosen where more could live (or by an older build) shows as what lives here.
@@ -445,7 +469,7 @@ export class Game implements Shell {
       brains.another ?? (() => brains.first),
       (c) => {
         c.life.rhythm = this.#rhythm();
-        this.remembered.arrive(c.slot, c.life, Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+        this.remembered.arrive(c.slot, c.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
         if (this.#witnesses.has(this.life)) this.#watchCompanion(c.life, c.slot, Date.now());
       },
       (c) => {
@@ -484,12 +508,27 @@ export class Game implements Shell {
     this.touchLoupe = inputs.pointers ? new TouchLoupe() : null;
     if (this.touchLoupe) this.overlay.scene.add(this.touchLoupe.mesh);
     this.#pictures = [this.inset, this.nerves, this.statsPanel];
-    this.tally = new Tally(this.life, Date.now());
+    this.tally = new Tally(this.life, Date.now(), (date) => loadDay(date, saveStore.legacy), (day) => saveDay(day, saveStore.legacy));
     // The followed fly's journal: its firsts are its own, by its record's id.
     const fly = this.remembered.get(0)!;
-    this.notebook = new Notebook(storage(), fly.id);
+    this.notebook = this.#progress.notebook(fly.id);
     this.builder.isUnlocked = (id) => this.notebook.isUnlocked(id);
-    this.photos = new Photos(journalShelf(), fly.id, { notebook: this.notebook, onOpen: (journal) => this.#openNotebook(journal, fly.id) });
+    this.photos = this.#photosFor(fly.id);
+    this.#progressChanges();
+    if (saveStore.native) saveStore.subscribe((event) => {
+      if (!this.#cloudWanted) return;
+      if (this.#handoff && this.cloudStatus !== "account" && (!event.current.enabled || event.current.replica !== this.#handoff.replica)) {
+        this.#handoff.accountChanged();
+        this.#handoff = null;
+        this.#appliedEpoch = null;
+        this.#reopenProgress();
+        this.#restoreFlyProfile(true);
+      }
+      if (!this.#handoff && !savedReplica(saveStore.legacy) && event.current.enabled && saveStore.bind(event.current.replica)) this.#reopenProgress();
+      if (saveStore.active && !this.#progress.synced) this.#reopenProgress();
+      this.#openHandoff();
+      if (event.ownershipChanged || event.statusChanged) this.#handoff?.changed();
+    });
     this.#notebookArrival(this.#here);
     this.remembered.onMemory = (life, place, at, bytes) => {
       if (this.notebook.state.grants["memory:changed"]) return;
@@ -538,12 +577,12 @@ export class Game implements Shell {
       moveTo: (place) => this.moveTo(place, true),
       onWorld: (settle) => this.#followLight(settle),
     };
-    this.#seat = loadTableSeat(newDeviceKey);
+    this.#seat = loadTableSeat(newDeviceKey, saveStore.legacy);
     [this.#openSocket, this.#app] = tableLines();
     // The Apple TV's host types with its own keyboard screen, not a page's <input>.
     const keyboard = nativeKeyboard();
     const native = !!(globalThis as { __native?: unknown }).__native;
-    this.typing = !this.canPlayOnline ? null : keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
+    this.typing = !this.canPlayOnline && !this.canTransfer ? null : keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
     // Invited to a room, or still at one of its own it was at when it last closed: it sits down there.
     // Otherwise at home, or, on a visit, once the brain is awake, in the room open to everyone it is visiting (AutoJoin), unless opened `?alone` (for checks and scripts).
     if (this.canPlayOnline) {
@@ -553,23 +592,23 @@ export class Game implements Shell {
       if (new URL(location.href).searchParams.has("alone")) this.#auto.stop();
       // A link to a room open to everyone is a visit there, as soon as the brain is awake.
       if (launch.visit) this.#belongIn(launch.visit);
-      if (launch.sit) this.#sit(launch.sit, null);
-      // A phone's keyboard comes up only for a field focused during the tap itself: the frame that handles the tap is too late.
-      if (inputs.pointers) {
-        inputs.pointers.onDown = (x, y) => {
-          const hit = this.#hitAt(x, y);
-          this.#typingHit = hit && { ...hit };
-        };
-        inputs.pointers.onTap = (x, y) => this.#typeOnTap(x, y);
-      }
-      // A link opened while the app runs (a universal link on a phone): this room, leaving any other.
-      window.addEventListener?.(INVITE_EVENT, (event) => {
-        const code = invitedTo(String((event as CustomEvent<unknown>).detail));
-        if (!code || this.online?.code === code) return;
-        this.leaveTable();
-        this.joinRoom(code);
-      });
+      if (launch.sit && !this.#cloudWanted) this.#sit(launch.sit, null);
     }
+    // A phone's keyboard comes up only for a field focused during the tap itself.
+    if (inputs.pointers && this.typing) {
+      inputs.pointers.onDown = (x, y) => {
+        const hit = this.#hitAt(x, y);
+        this.#typingHit = hit && { ...hit };
+      };
+      inputs.pointers.onTap = (x, y) => this.#typeOnTap(x, y);
+    }
+    // A link opened while the app runs (a universal link on a phone): this room, leaving any other.
+    if (this.canPlayOnline) window.addEventListener?.(INVITE_EVENT, (event) => {
+      const code = invitedTo(String((event as CustomEvent<unknown>).detail));
+      if (!code || this.online?.code === code) return;
+      this.leaveTable();
+      this.joinRoom(code);
+    });
   }
 
   get teachingMenu() {
@@ -603,7 +642,7 @@ export class Game implements Shell {
   /** A room open to everyone, chosen by the player (from the list, by its code or its link): the fly visits its series now, and comes back to that room, this launch and later ones, until it goes home. */
   #belongIn(code: string) {
     this.settings.visit = everyoneSeries(code);
-    saveSettings(this.settings);
+    this.#progress.saveSettings(this.settings);
     this.#auto?.at(code);
     this.#auto?.resume();
   }
@@ -611,7 +650,7 @@ export class Game implements Shell {
   /** Online → Go home: out of whatever room it is in, alone, and carried to the place it lives. */
   goHome() {
     this.settings.visit = -1;
-    saveSettings(this.settings);
+    this.#progress.saveSettings(this.settings);
     if (this.online) {
       const quiet = this.#autoOnline;
       this.online.leave();
@@ -627,7 +666,7 @@ export class Game implements Shell {
 
   /** Whether the player may go to a room of their choosing now (`code`, if it is one already made): alone, or in a room open to everyone (or on the way to one), which is left for it. */
   #mayChoose(code?: string) {
-    if (!this.canPlayOnline) return false;
+    if (!this.canPlayOnline || this.#cloudBlocked) return false;
     const online = this.online;
     if (online && !online.everyone && !this.#pending) return false;
     // Left for this room's door: still at it, on the way in.
@@ -685,7 +724,12 @@ export class Game implements Shell {
   #typeOnTap(x: number, y: number) {
     const hit = this.#hitAt(x, y);
     const current = this.nav.current;
-    if (hit?.kind === MENU_HITS.row && sameTarget(this.#typingHit, hit) && current !== "play") (this.screens[current] as Screen).typeNow?.(hit.index, hit.id ?? "");
+    if (hit?.kind !== MENU_HITS.row || !sameTarget(this.#typingHit, hit) || current === "play") return;
+    const id = hit.id ?? "";
+    if (current === "title" && (id === "transfer-paste" || id === "transfer-read" || id === "transfer-file" || id === "transfer-copy")) {
+      this.titleAction(id);
+      this.#transferTap = id;
+    } else (this.screens[current] as Screen).typeNow?.(hit.index, id);
   }
 
   /** The link to the table this device is at. */
@@ -740,7 +784,8 @@ export class Game implements Shell {
 
   /** How many the player keeps, as many as this device can live (less any whose brains wouldn't run). */
   #fliesWanted() {
-    return Math.max(1, Math.min(this.maxFlies - this.company.lost, this.settings.flies));
+    const wanted = Math.max(1, Math.min(this.maxFlies - this.company.lost, this.settings.flies));
+    return this.#handoff ? Math.max(1, Math.min(wanted, this.#handoff.livingCount)) : wanted;
   }
 
   /**
@@ -783,7 +828,7 @@ export class Game implements Shell {
 
   /** The table seats these of this device's flies, in line: as many as it lives, each in its colour. */
   #seated(flies: readonly SeatedFly[]) {
-    this.company.resize(Math.min(this.maxFlies, flies.length) - 1, this.life.pantry);
+    this.company.resize(Math.min(this.#fliesWanted(), flies.length) - 1, this.life.pantry);
     for (const [i, c] of this.company.list.entries()) {
       c.id = flies[i + 1].id;
       c.colour = flies[i + 1].colour;
@@ -841,7 +886,7 @@ export class Game implements Shell {
     this.online = new Online(this.#tableHost, this.#openSocket, roomsUrl(location.href, this.#app), code, this.#seat.key, start, password);
     this.#autoOnline = auto;
     this.#seat.table = code;
-    saveTableSeat(this.#seat);
+    saveTableSeat(this.#seat, saveStore.legacy);
     // A room of the player's own goes in the address, for a reload to come back to; everyone's are anyone's anyway.
     if (everyoneSeries(code) < 0) showInAddress(code);
     this.#lockTools();
@@ -872,7 +917,7 @@ export class Game implements Shell {
     this.#lockTools();
     this.#followLight(true);
     this.#seat.table = null;
-    saveTableSeat(this.#seat);
+    saveTableSeat(this.#seat, saveStore.legacy);
     showInAddress(null);
     this.overlay.dirty = true;
   }
@@ -955,7 +1000,7 @@ export class Game implements Shell {
     // A room open to everyone may not be the one asked for: a reload comes back to the one it is.
     if (online.welcomed && this.#seat.table !== online.code) {
       this.#seat.table = online.code;
-      saveTableSeat(this.#seat);
+      saveTableSeat(this.#seat, saveStore.legacy);
       this.#auto?.at(online.code);
     }
     const ended = online.ended;
@@ -1116,6 +1161,391 @@ export class Game implements Shell {
     if (this.wallpaper) this.#stopWallpaper();
   }
 
+  get canTransfer() {
+    return typeof CompressionStream !== "undefined" && (location.protocol !== "fly:" || saveStore.native);
+  }
+
+  get cloudStatus() {
+    if (!this.#cloudWanted) return "local";
+    return this.#handoff?.state ?? (saveStore.snapshot.enabled ? "account" : "offline");
+  }
+
+  get #cloudBlocked() { return this.#cloudWanted && this.#handoff?.epoch(0) == null; }
+
+  #openHandoff() {
+    if (!this.#cloudWanted || this.#handoff || !saveStore.active) return;
+    const { replica, device } = saveStore.snapshot;
+    const legacyOwner = read(saveStore.legacy, "flies.icloud.legacy-owner")?.replica;
+    this.#legacyAllowed = !legacyOwner || legacyOwner === replica;
+    if (!legacyOwner) {
+      try { saveStore.legacy?.setItem("flies.icloud.legacy-owner", JSON.stringify({ replica })); }
+      catch { this.#legacyAllowed = false; }
+    }
+    const continuous = (globalThis as { __fliesSaveNow?: () => number }).__fliesSaveNow;
+    this.#handoff = new FlyHandoff(replica, device, (request) => saveStore.request(request),
+      (slot) => this.#legacyAllowed ? read(saveStore.legacy, flySlotKey(slot)) : null, continuous ?? (() => performance.now()),
+      Date.now, newDeviceKey, (id) => saveStore.snapshot.replica === replica ? saveStore.snapshot.recovery?.[`Fly:${id}`] : undefined);
+    this.remembered.sync = this.#handoff;
+    this.#handoff.onCheckpoint = (slot) => {
+      const life = slot === 0 ? this.life : this.company.list.find((c) => c.slot === slot)?.life;
+      if (life) this.remembered.save(slot, life, this.#here, Date.now());
+    };
+  }
+
+  #cloudFrame() {
+    const sync = this.#handoff;
+    if (sync) {
+      sync.setCount(this.#cloudBlocked ? 1 : Math.max(1, Math.min(this.maxFlies - this.company.lost, this.settings.flies)));
+      void sync.update();
+    }
+    const epoch = sync?.epoch(0) ?? null;
+    if (epoch !== this.#appliedEpoch) {
+      this.#appliedEpoch = epoch;
+      if (epoch !== null) {
+        this.#restoreFlyProfile(true);
+        this.#keepFlies();
+        if (this.#legacyAllowed && !this.#legacyImported) {
+          this.#legacyImported = true;
+          void this.#progress.importLegacy();
+        }
+      }
+    }
+    const blocked = this.#cloudBlocked;
+    this.fly.root.visible = !blocked;
+    if (blocked) {
+      this.#loading = false;
+      if (this.fly.shadow) this.fly.shadow.visible = false;
+      if (this.online) {
+        this.online.leave();
+        this.#stand("left", true);
+      }
+      if (this.company.list.length) {
+        this.company.resize(0, this.life.pantry);
+        this.#companyChanged();
+      }
+      if (this.wallpaper) this.#stopWallpaper();
+      if (this.nav.current !== "title" && !this.#transferPanel) this.#toMenu();
+    }
+    if (sync && this.company.restrict(sync.livingCount)) this.#companyChanged();
+    const view = this.cloudStatus;
+    const where = (blocked ? sync?.where : sync?.companionAway) ?? "";
+    const issue = saveStore.snapshot.status ?? "";
+    if (view !== this.#cloudView || where !== this.#cloudWhere || issue !== this.#cloudIssue) {
+      this.#cloudView = view;
+      this.#cloudWhere = where;
+      this.#cloudIssue = issue;
+      this.#titleChanged();
+    }
+  }
+
+  #photosFor(id: string) {
+    const photos = new Photos(this.#progress.journal(id), id, { notebook: this.notebook, onOpen: (journal) => {
+      if (this.photos === photos && !this.#cloudBlocked) this.#openNotebook(journal, id);
+    } });
+    return photos;
+  }
+
+  #progressChanges() {
+    this.#progress.onChanged(({ settings, builds }) => {
+      if (settings) {
+        Object.assign(this.settings, settings);
+        this.applySettings(false);
+      }
+      if (builds && this.builder.restore(builds)) this.#rebuilt();
+    });
+  }
+
+  #restoreFlyProfile(resetProgress = false) {
+    const previous = this.remembered.get(0)?.id;
+    this.company.resize(0, this.life.pantry);
+    this.#companyChanged();
+    if (this.#restartBrain) {
+      this.life.restart(this.#restartBrain());
+      this.#loading = !this.#cloudBlocked;
+      this.#awakeAt = -1;
+    }
+    this.life.rhythm = this.#rhythm();
+    const candidate = this.#handoff?.record(0)?.where?.place;
+    if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
+    this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
+    const id = this.remembered.get(0)!.id;
+    if (resetProgress || id !== previous || !this.#witnesses.size) {
+      this.#witnesses.clear();
+      this.#visits.length = 0;
+      this.notebook = this.#progress.notebook(id);
+      this.photos = this.#photosFor(id);
+      this.#notebookArrival(this.#here);
+    }
+    this.#lastNow = -1;
+  }
+
+  #titleChanged() {
+    if (this.nav.current !== "title") return;
+    this.screens.title.enter();
+    this.screens.title.layout(this.shape);
+    this.overlay.dirty = true;
+    this.menuChanged();
+  }
+
+  titleExtra(): MenuItem[] | null {
+    const row = (id: string, label: string, hint?: string): MenuItem => ({ kind: "action", id, label, hint });
+    if (this.#transferPanel) {
+      if (this.#transferPending) {
+        return [
+          row("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace followed fly", "Notebook entries are kept"),
+          row("transfer-add", "Add to empty slot", "Keep the followed fly"),
+          row("transfer-close", "Back"),
+        ].filter((item) => !this.#cloudWanted || item.id !== "transfer-add");
+      }
+      return [
+        ...(this.#transferStatus ? [{ ...row("transfer-status", this.#transferStatus), disabled: true }] : []),
+        ...(this.#transferCode
+          ? [row("transfer-copy", "Copy code"), row("transfer-file", "Export file")]
+          : !this.#cloudBlocked ? [row("transfer-make", "Export followed fly")] : []),
+        row("transfer-paste", "Paste code"),
+        row("transfer-read", "Import file"),
+        row("transfer-close", "Back"),
+      ];
+    }
+    if (this.#cloudBlocked) {
+      const state = this.cloudStatus;
+      const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : "Bring it back";
+      const hint = state === "choice" ? "Local flies stay on this device"
+        : state === "away" ? "On " + (this.#handoff?.where || "another device")
+        : state === "unsupported" ? "Update Flies to open this save"
+        : state === "offline" ? "Waiting for iCloud" : undefined;
+      return [
+        { ...row("icloud-open", label, hint), disabled: state === "unsupported" },
+        row("icloud-local", "Play locally"),
+        ...(this.canTransfer ? [row("transfer-open", "Transfer fly")] : []),
+      ];
+    }
+    return null;
+  }
+
+  titleActions(): MenuItem[] {
+    const other = this.#handoff?.companionAway;
+    const warning = this.#cloudIssue === "quota" ? "iCloud storage full"
+      : this.#cloudIssue === "storage" ? "Save storage full"
+      : this.#cloudIssue === "service" ? "iCloud unavailable" : "";
+    return [
+      ...(other ? [{ kind: "action" as const, id: "icloud-companion", label: "Bring fly back", hint: "On " + other }] : []),
+      ...(this.#cloudWanted && warning ? [{ kind: "action" as const, id: "icloud-retry", label: "Retry sync", hint: warning }] : []),
+      ...(saveStore.native ? [{ kind: "action" as const, id: this.#cloudWanted ? "icloud-local" : "icloud-open",
+        label: this.#cloudWanted ? "Play locally" : "Use iCloud" }] : []),
+      ...(this.canTransfer ? [{ kind: "action" as const, id: "transfer-open", label: "Transfer fly" }] : []),
+    ];
+  }
+
+  titleAction(id: string) {
+    if (id === this.#transferTap) return true;
+    switch (id) {
+      case "icloud-retry":
+        void saveStore.request({ op: "retry" }).then(() => saveStore.refresh()).catch(() => {});
+        return true;
+      case "icloud-companion":
+        this.#handoff?.bringCompanionBack();
+        return true;
+      case "icloud-open":
+        if (this.#handoff && this.cloudStatus === "choice") this.#handoff.useCloud();
+        else if (this.#handoff && this.cloudStatus !== "account") this.#handoff.bringBack();
+        else void this.#useICloud();
+        return true;
+      case "icloud-local":
+        this.#useLocal();
+        return true;
+      case "transfer-open":
+        this.#transferPanel = true;
+        break;
+      case "transfer-close":
+        this.#transferPanel = false;
+        this.#transferPending = null;
+        this.#transferStatus = "";
+        this.#transferCode = "";
+        this.typing?.end();
+        break;
+      case "transfer-make":
+        void this.#exportFly();
+        break;
+      case "transfer-copy":
+        void this.#copyTransfer();
+        break;
+      case "transfer-file":
+        this.#downloadTransfer();
+        break;
+      case "transfer-paste":
+        this.typing?.begin({ id: "transfer-code", kind: "code", label: "Paste fly code", value: "", max: TRANSFER_CODE_LIMIT });
+        break;
+      case "transfer-read":
+        this.#chooseTransferFile();
+        break;
+      case "transfer-add":
+      case "transfer-apply":
+        void this.#importFly(id === "transfer-add");
+        break;
+      default:
+        return false;
+    }
+    this.#titleChanged();
+    return true;
+  }
+
+  async #useICloud() {
+    try { saveStore.legacy?.setItem("flies.icloud", "1"); } catch { return; }
+    const fromLocal = !this.#cloudWanted;
+    if (fromLocal) this.#keepFlies();
+    this.#cloudWanted = true;
+    const opened = await saveStore.refresh();
+    const previous = savedReplica(saveStore.legacy);
+    if (!this.#cloudWanted || !opened.enabled || !saveStore.bind(opened.replica)) return;
+    if (previous && previous !== opened.replica) {
+      this.#legacyAllowed = false;
+      this.#legacyImported = false;
+    }
+    if (this.#handoff?.state === "account") {
+      this.#handoff = null;
+      this.#appliedEpoch = null;
+    }
+    this.#reopenProgress();
+    this.#openHandoff();
+  }
+
+  #useLocal() {
+    if (!this.#cloudWanted) return;
+    this.#keepFlies();
+    const releasing = this.#handoff?.sleep();
+    this.#handoff = null;
+    this.#cloudWanted = false;
+    this.remembered.sync = undefined;
+    this.#appliedEpoch = null;
+    this.#legacyImported = false;
+    try { saveStore.legacy?.setItem("flies.icloud", "0"); } catch { /* Local settings may be unavailable. */ }
+    void saveStore.deactivateAfter(releasing).catch(() => {});
+    this.#reopenProgress();
+    this.#restoreFlyProfile(true);
+    this.fly.root.visible = true;
+    this.#titleChanged();
+  }
+
+  #reopenProgress() {
+    this.#progress.dispose();
+    this.#progress = new SaveProgress(saveStore);
+    Object.assign(this.settings, this.#progress.settings());
+    this.applySettings(false);
+    if (this.builder.restore(this.#progress.builds())) this.#rebuilt();
+    this.#progressChanges();
+  }
+
+  #finishTransferTyping() {
+    if (!this.#transferPanel || !this.typing) return;
+    if (this.typing.active === "transfer-code") return;
+    if (this.typing.take() === "done") void this.#readTransfer(decodeTransfer(this.typing.value));
+  }
+
+  async #readTransfer(candidate: Promise<Transfer>) {
+    try {
+      this.#transferPending = await candidate;
+      this.#transferStatus = "";
+    } catch {
+      this.#transferStatus = "Cannot read this transfer";
+    }
+    this.#titleChanged();
+  }
+
+  #chooseTransferFile() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".flies,text/plain";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (file) void this.#readTransfer(readTransferFile(file));
+    };
+    input.click();
+  }
+
+  async #exportFly() {
+    const fly = this.remembered.get(0);
+    if (!fly || this.#cloudBlocked || this.#transferBusy) return;
+    this.#transferBusy = true;
+    this.#keepFlies();
+    try {
+      this.#transferCode = await encodeTransfer({ fly: { ...flyPayload(fly), at: this.#handoff?.time() ?? fly.at }, notebook: this.notebook.state });
+      this.#transferStatus = "";
+    } catch {
+      this.#transferStatus = "Cannot export this fly";
+    } finally {
+      this.#transferBusy = false;
+      this.#titleChanged();
+    }
+  }
+
+  async #copyTransfer() {
+    try {
+      await navigator.clipboard.writeText(this.#transferCode);
+      this.#transferStatus = "Code copied";
+    } catch {
+      this.#transferStatus = "Use Export file";
+    }
+    this.#titleChanged();
+  }
+
+  #downloadTransfer() {
+    const file = new File([this.#transferCode], "fly.flies", { type: "text/plain" });
+    if (navigator.canShare?.({ files: [file] })) {
+      void navigator.share({ files: [file] }).catch(() => {});
+      return;
+    }
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(file);
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async #importFly(add: boolean) {
+    const transfer = this.#transferPending;
+    if (!transfer || this.#transferBusy) return;
+    this.#transferBusy = true;
+    try {
+      if (this.#cloudWanted) {
+        if (!this.#handoff || !await this.#handoff.importFly(transfer.fly)) throw Error("No free iCloud slot");
+        await this.#progress.importNotebook(transfer.notebook);
+      } else {
+        const store = saveStore.legacy;
+        if (!store) throw Error("No local storage");
+        let slot = 0;
+        if (add) {
+          for (slot = 1; slot < this.maxFlies && store.getItem(flySlotKey(slot)); slot++) { /* Find a vacant slot. */ }
+          if (slot >= this.maxFlies) throw Error("No free slot");
+        }
+        for (let i = 0; i < 4; i++) {
+          if (i !== slot && read(store, flySlotKey(i))?.id === transfer.fly.id) throw Error("Fly already exists");
+        }
+        const before = read(store, NOTEBOOK_KEY);
+        const current = readNotebook(before);
+        if (before && !current) throw Error("Unsupported saved notebook");
+        await saveStore.writeLocal([
+          { key: flySlotKey(slot), value: JSON.stringify(transfer.fly) },
+          { key: NOTEBOOK_KEY, value: JSON.stringify(current ? merge(current, transfer.notebook) : transfer.notebook) },
+        ]);
+        if (slot) {
+          this.settings.flies = Math.max(this.settings.flies, slot + 1);
+          this.#progress.saveSettings(this.settings);
+        }
+        this.#restoreFlyProfile(true);
+      }
+      this.#transferStatus = "Fly imported";
+      this.#transferPending = null;
+    } catch {
+      this.#transferPending = null;
+      this.#transferStatus = "Could not import this fly";
+    } finally {
+      this.#transferBusy = false;
+      this.#titleChanged();
+    }
+  }
+
   get screen(): ScreenId {
     return this.nav.current;
   }
@@ -1129,12 +1559,14 @@ export class Game implements Shell {
 
   /** Back a screen. From play, to the menu; at the menu, back to play, if there has been any (on the Apple TV, Back there leaves the app before it gets here). */
   back() {
+    if (this.#transferPanel) { this.titleAction("transfer-close"); return; }
     if (this.nav.current === "play") this.#toMenu();
     else if (this.nav.pop()) this.#entered();
     else if (this.#played) this.play();
   }
 
   play() {
+    if (this.#cloudBlocked || this.#transferPanel) return;
     this.#played = true;
     this.#learn("arrival");
     this.nav.reset("title");
@@ -1143,6 +1575,7 @@ export class Game implements Shell {
   }
 
   watch() {
+    if (this.#cloudBlocked) return;
     this.play();
     this.#startWallpaper();
   }
@@ -1171,7 +1604,7 @@ export class Game implements Shell {
     }
     // The flies' clocks take a new pace when they are next put right: on the next frame.
     if (this.life?.rhythm && this.life.rhythm.pace !== s.pace) this.#clockAt = 0;
-    if (save) saveSettings(s);
+    if (save) this.#progress.saveSettings(s);
   }
 
   /** The pixels and eyes the player chose, or cheaper ones if this device can't afford them or sustain them. */
@@ -1208,6 +1641,7 @@ export class Game implements Shell {
     this.online?.away(this.#playerNow());
     this.tally.save();
     this.#keepFlies();
+    void this.#handoff?.sleep();
   }
 
   /** Saves each fly as it is now. */
@@ -1222,8 +1656,13 @@ export class Game implements Shell {
     this.#lastNow = -1;
     // Its body lives the time out as it would have (fly-record.ts), from the hour its clock stopped at; the clock is put right on the next frame.
     const sun = this.outside.sunTimes ?? SUMMER;
-    liveAway(this.life, awayMs / 1000, this.life.rhythm?.hours ?? 0, sun);
-    for (const c of this.company.list) liveAway(c.life, awayMs / 1000, c.life.rhythm?.hours ?? 0, sun);
+    if (this.#cloudWanted) {
+      this.#handoff?.wake();
+      void saveStore.refresh();
+    } else {
+      liveAway(this.life, awayMs / 1000, this.life.rhythm?.hours ?? 0, sun);
+      for (const c of this.company.list) liveAway(c.life, awayMs / 1000, c.life.rhythm?.hours ?? 0, sun);
+    }
     this.#clockAt = 0;
     this.online?.wake();
     if (this.online) this.#followLight(awayMs > AWAY_SETTLE_MS);
@@ -1326,7 +1765,7 @@ export class Game implements Shell {
 
   #entered() {
     const current = this.nav.current;
-    if (current !== "online") this.typing?.end();
+    if (current !== "online" && !this.#transferPanel) this.typing?.end();
     if (current !== "play") this.screens[current].enter();
     this.#frameRoom();
     this.#syncCamera();
@@ -1369,6 +1808,10 @@ export class Game implements Shell {
 
   frame(dt: number, now: number) {
     const started = performance.now();
+    if (saveStore.native) saveStore.flushEvents();
+    if (this.#cloudWanted) this.#cloudFrame();
+    if (this.#transferPanel) this.#finishTransferTyping();
+    const living = !this.#cloudBlocked;
     this.time += dt;
     const { life, stage, director, remote } = this;
     if (this.display.update()) this.#applyFrame();
@@ -1377,7 +1820,7 @@ export class Game implements Shell {
     // that can be tried again (in a browser) keeps its failure on screen until it is.
     const brain = this.brain;
     const arriving = arrival(brain);
-    if (!this.#loading && brain.status === "failed" && arriving) {
+    if (living && !this.#loading && brain.status === "failed" && arriving) {
       this.#loading = true;
       this.#awakeAt = -1;
       // A finger already down isn't "Try again".
@@ -1397,12 +1840,13 @@ export class Game implements Shell {
     }
 
     this.#input(dt);
+    this.#transferTap = "";
     this.#placeChoice.update(dt);
     this.#move(dt);
     this.#table(dt);
     this.#buildHere();
-    this.#flock();
-    this.#autoJoin(dt);
+    if (living) this.#flock();
+    if (living) this.#autoJoin(dt);
     this.#browse(dt);
     this.#drawOthers(dt);
     // Going round the places in the screensaver, it moves on during a long one (at home: a room's place is the room's).
@@ -1418,19 +1862,21 @@ export class Game implements Shell {
     this.#moveFinger(dt, playing);
     this.#held = this.hands.stroking || this.hands.blowing ? this.#held + dt : 0;
     if (this.#held > HOLD_TAUGHT) this.#learn(this.hands.current.id);
-    this.#live(dt);
-    this.#feel();
-    this.eyes.beforeStep();
-    life.step(dt, now);
-    this.#record(dt);
-    this.#liveCompany(dt, now);
-    const at = Date.now();
-    this.tally.update(life, at, dt);
-    if (this.remembered.due(dt)) this.#keepFlies();
-    this.#watchNotebook(dt, at);
-    this.photos.update(dt);
-    this.#reactions();
-    this.#paddle(dt);
+    if (living) {
+      this.#live(dt);
+      this.#feel();
+      this.eyes.beforeStep();
+      life.step(dt, now);
+      this.#record(dt);
+      this.#liveCompany(dt, now);
+      const at = Date.now();
+      this.tally.update(life, at, dt);
+      if (this.remembered.due(dt)) this.#keepFlies();
+      this.#watchNotebook(dt, at);
+      this.photos.update(dt);
+      this.#reactions();
+      this.#paddle(dt);
+    }
     const hands = this.hands;
     this.haptics.held(playing && hands.current.id === "feather" ? Math.max(hands.stroke, this.#companyStroke) : 0, hands.blowing ? (hands.variant.id === "strong" ? 1 : 0.55) : 0, dt);
     this.meter.update(life.brain, now);
@@ -1456,8 +1902,10 @@ export class Game implements Shell {
     this.peaks.loom = Math.max(this.peaks.loom * fade, life.sensed.loomLeft, life.sensed.loomRight);
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
     this.glow.update(life.brain.regionRates, dt, rates);
-    this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
-    this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
+    if (living) {
+      this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
+      this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
+    }
     this.online?.send(this.#playerNow());
     director.update(life.body, dt);
     this.#xray(dt);
@@ -1492,7 +1940,7 @@ export class Game implements Shell {
     if (!this.glLost) {
       stage.beginFrame();
       // A picture is of the world alone: the hand's ring is left out of the frame it is taken from.
-      const shot = this.photos.wants(this.time, this.#here, this.#framed);
+      const shot = living && this.photos.wants(this.time, this.#here, this.#framed);
       if (shot) this.handsView.hidePointer();
       stage.render(director.camera, dt);
       if (shot) {
@@ -1528,7 +1976,7 @@ export class Game implements Shell {
       stats.brain = life.brain.state;
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures), this.corners, statsAt, opacity, stats);
       this.why.update(dt, showWhy);
-      this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      if (living) this.eyes.render(dt, showEyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
       stage.renderer.render(this.overlay.scene, this.overlay.camera);
@@ -1593,9 +2041,10 @@ export class Game implements Shell {
   }
 
   #openNotebook(journal: Journal, fly: string) {
+    if (this.#cloudBlocked) return;
     const notebook = this.notebook;
     const now = Date.now();
-    migrateNotebook(notebook, journal.entries, fly, storage(), now);
+    if (!this.#progress.synced) migrateNotebook(notebook, journal.entries, fly, saveStore.legacy, now);
     const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key));
     this.#witnesses.set(this.life, witness);
     for (const visit of this.#visits) witness.arrived(visit.place, visit.at, visit.time);
@@ -1610,6 +2059,7 @@ export class Game implements Shell {
   }
 
   #notebookArrival(place: PlaceId) {
+    if (this.#cloudBlocked) return;
     const at = Date.now();
     if (!this.#witnesses.size) this.#visits.push({ place, at, time: this.time });
     else for (const witness of this.#witnesses.values()) witness.arrived(place, at, this.time);
@@ -1931,7 +2381,7 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#loading && after > 0 && idle > after && (current === "play" || (current === "title" && !this.teachingMenu)) && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
+    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || (current === "title" && !this.teachingMenu)) && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       // Not while a finger or a button is still down on something, however still.
       this.#startWallpaper();
     }
@@ -2046,7 +2496,7 @@ export class Game implements Shell {
     if (hands.view === view || hands.view === "eyes" || !(VIEWS as readonly string[]).includes(hands.view)) return;
     hands.chooseView(view);
     this.#shelf.view = { kind: view, at: Date.now() };
-    saveShelf(this.#shelf);
+    saveShelf(this.#shelf, saveStore.legacy);
     if (hands.current.id === "view") this.#changedAt = this.time;
   }
 
@@ -2152,7 +2602,7 @@ export class Game implements Shell {
     // On a visit, it visits that place's room instead (#autoJoin), carried there at once while it isn't in one; home stays where it was.
     if (this.settings.visit >= 0 && (!online || (online.everyone && this.#autoOnline))) {
       this.settings.visit = seriesFor(hands.place);
-      saveSettings(this.settings);
+      this.#progress.saveSettings(this.settings);
       if (!online) this.moveTo(hands.place);
       this.#learn("place");
       return true;
@@ -2170,7 +2620,7 @@ export class Game implements Shell {
     }
     // At home: it lives there now.
     this.settings.place = hands.place;
-    saveSettings(this.settings);
+    this.#progress.saveSettings(this.settings);
     this.moveTo(hands.place);
     this.#learn("place");
     return true;
@@ -2451,7 +2901,7 @@ export class Game implements Shell {
     for (const id of Object.keys(KEPT) as DialId[]) {
       if (DIALS[id].tool !== tool || DIALS[id].dial !== dial) continue;
       this.#shelf[id] = { kind: this.hands.kindOf(id), at: Date.now() };
-      saveShelf(this.#shelf);
+      saveShelf(this.#shelf, saveStore.legacy);
     }
   }
 
@@ -2460,7 +2910,7 @@ export class Game implements Shell {
     if (this.#learned[lesson]) return;
     this.#learned[lesson] = true;
     this.#taught++;
-    saveLearned(this.#learned);
+    saveLearned(this.#learned, saveStore.legacy);
   }
 
   /** The finger moved on the touch surface: the pointer moves the same way across the screen, staying on the world. */
@@ -2585,6 +3035,7 @@ export class Game implements Shell {
     }
     const { life } = this;
     const s = life.sensed;
+    if (saveStore.native) d.icloud = this.cloudStatus;
     d.screen = this.#loading ? "loading" : this.nav.current;
     d.stack = this.nav.stack.join(">");
     const shown = this.nav.current;

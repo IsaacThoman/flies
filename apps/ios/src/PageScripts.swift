@@ -5,6 +5,12 @@ import UIKit
 enum PageScripts {
   /// The message handler the page's scripts post to.
   static let channel = "host"
+  #if FLIES_ICLOUD
+    static let saveChannel = "fliesSave"
+    static let save = """
+    globalThis.__fliesSave = (json) => webkit.messageHandlers.\(saveChannel).postMessage(json);
+    """
+  #endif
   /// Where a host puts the safe area for the game (`SAFE_AREA_PROPERTY`, packages/contracts/src/screen.ts).
   static let safeAreaProperty = "__flySafeArea"
   /// The page's own background (apps/web/index.html), behind the web view while it loads.

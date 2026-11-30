@@ -23,6 +23,26 @@ Policy URL: <privacy policy URL>. Privacy choices/deletion contact: <contact ema
 
 Sources: [Apple App Privacy details](https://developer.apple.com/app-store/app-privacy-details/) (collection, identifiers, free-form text, IP use and location precision); [Manage App Privacy](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/). Choices above are our conservative interpretation of the audited code, not Apple's certification.
 
+## iCloud release draft
+
+With **Use iCloud**, Apple devices send fly saves, progress, simulated
+journal pictures, a per-install sync identifier, device class and a short
+list of preferences directly to the player's private iCloud services.
+Check that the release keeps those data within the player's account and
+that the developer and its partners have no access to them through the
+app's services. Under Apple's collection definition, this Apple-only flow
+alone would leave the Online disclosures above in place without adding
+developer collection of simulated pictures. Reassess if release changes
+add developer access or a transfer relay.
+[Apple App Privacy details](https://developer.apple.com/app-store/app-privacy-details/).
+
+In App Review and external TestFlight notes, describe how to select **Use
+iCloud** on two devices signed into the same Apple Account, open a fly on
+the second device, bring it back on the first, and verify a photo in Journal.
+**Play locally** remains available when iCloud is unavailable. App Review
+requires no Flies account credentials. Supply the published policy URL
+and the revised policy text for Apple TV.
+
 ## Age-rating questionnaire
 
 | Question/group | Draft answer | Code/content reasoning |
@@ -54,7 +74,7 @@ Network: `apps/web/src/brain/{create,download}.ts`, `offline/sw.ts`, `online/{so
 
 Payload/persistence: `packages/net/src/protocol.ts`; `apps/server/src/{server,tables,table,lock,log}.ts`; `compose.yaml`, `Caddyfile`, `Dockerfile`. `TABLE_IDLE` is 30 days, `LISTED_IDLE` one day, `ADDRESS_KEPT` one hour. Docker logs rotate by bytes, not days. Caddy access logging is enabled.
 
-Local storage: `apps/web/src/settings.ts` (`flies.settings`, `.shelf`, `.learned`, `.table`, `.day`); `quality.ts` (`flies.quality`, and on the Apple TV `flies.warmth`, how each place has warmed it); `journal/store.ts` (`flies.journal.*`, the fly's pictures of the simulated world, in IndexedDB `flies-journal` where there is one, never uploaded); `game.ts` (`flies.reloaded` in sessionStorage); `offline/sw.ts` page cache and `brain/download.ts` data/module caches; native `apps/tvos/src/Host.mm` and Swift weather `UserDefaults`. No cookie-based tracking, advertising identifier, analytics SDK, geolocation in web/iOS, camera or microphone access was found.
+Local storage: `apps/web/src/settings.ts` (`flies.settings`, `.shelf`, `.learned`, `.table`, `.day`); `quality.ts` (`flies.quality`, and on the Apple TV `flies.warmth`, how each place has warmed it); `journal/store.ts` (`flies.journal.*`, the fly's pictures of the simulated world, in IndexedDB `flies-journal` where there is one, with private iCloud sync in opted-in Apple builds); `game.ts` (`flies.reloaded` in sessionStorage); `offline/sw.ts` page cache and `brain/download.ts` data/module caches; native `apps/tvos/src/Host.mm` and Swift weather `UserDefaults`. No cookie-based tracking, advertising identifier, analytics SDK, geolocation in web/iOS, camera or microphone access was found.
 
 <!-- docs-check: base apps/web/src -->
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Pantry, SCENT_DROPS, World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { DINER } from "../../../packages/world/tests/diner.ts";
-import { FLY_LENGTH, MOUTH_AHEAD } from "@fly/body";
+import { FLY_LENGTH, MOUTH_AHEAD, MOUTH_REACH } from "@fly/body";
 import { FEATHER_REACH, FEATHER_REST, FEED_KINDS, POINTER_RETURN, PUFF_RADIUS, PUFF_SPEED, Hands, TOOLS, toolFromWire, toolToWire } from "../src/tools/hands.ts";
 import { FINGER_HALF_WIDTH } from "../src/tools/finger.ts";
 import { SMELL_MEMORY_DATA } from "../src/smell-memory-data.ts";
@@ -47,6 +47,16 @@ test("food landing leaves one event across updates in the same frame", () => {
   hands.clearEvents();
   update(1 / 60);
   assert.equal(hands.events.landed, null, "the next frame does not repeat it");
+});
+
+test("the following Feed hand drops bitter sugar within reach of a resting mouth", () => {
+  const { hands, pantry, update } = setup();
+  hands.variants[hands.tool] = hands.current.variants.findIndex((v) => v.id === "laced");
+  for (let i = 0; i < 120; i++) update(1 / 60);
+  update(0, true);
+  update(0.2);
+  assert.equal(pantry.foods[0]?.kind, "laced");
+  assert.equal(pantry.touching(0, 0, MOUTH_AHEAD * FLY_LENGTH, MOUTH_REACH)?.kind, "laced");
 });
 
 test("throwing while the ball is still active is blocked without another swoop event", () => {

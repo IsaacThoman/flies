@@ -38,9 +38,16 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     let configuration = WKWebViewConfiguration()
     configuration.setURLSchemeHandler(schemeHandler, forURLScheme: BundleSchemeHandler.scheme)
     configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.host, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    #if FLIES_ICLOUD
+      configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.save, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    #endif
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init(nibName: nil, bundle: nil)
     configuration.userContentController.add(WeakMessageHandler(self), name: PageScripts.channel)
+    #if FLIES_ICLOUD
+      let save = SaveBridge(webView: webView, cloudSave: AppDelegate.cloudSave)
+      configuration.userContentController.addScriptMessageHandler(save, contentWorld: .page, name: PageScripts.saveChannel)
+    #endif
     report = Report.fromLaunchArguments(webView: webView, configuration: configuration)
     power.onRunningChange = { [weak self] running in self?.run(running) }
   }

@@ -2,6 +2,17 @@ import UIKit
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+  #if FLIES_ICLOUD
+    static let cloudSave = CloudSave(device: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+      // A silent push can wake the app without opening a scene. CKSyncEngine listens for those pushes itself.
+      Self.cloudSave.foreground()
+      application.registerForRemoteNotifications()
+      return true
+    }
+  #endif
+
   func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
     let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
     configuration.delegateClass = SceneDelegate.self
@@ -43,7 +54,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   // Seen, or not: a scene in the foreground is on screen, focused or not (an iPad's window beside
   // another app's, or under Control Center); iOS moves it to the background when nothing of it
   // can be seen (the home screen, another app over the whole screen, the lock screen).
-  func sceneWillEnterForeground(_ scene: UIScene) { game?.visible = true }
+  func sceneWillEnterForeground(_ scene: UIScene) {
+    #if FLIES_ICLOUD
+      AppDelegate.cloudSave.foreground()
+    #endif
+    game?.visible = true
+  }
   func sceneDidEnterBackground(_ scene: UIScene) { game?.visible = false }
 
   /// For checks, a link that reaches the running app: `-FlyInviteLater <link>` hands it over as iOS
