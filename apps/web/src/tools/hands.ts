@@ -7,7 +7,7 @@
 import type { Contacts, Looming } from "@fly/body";
 import { FLY_HEIGHT, FLY_LENGTH, MOUTH_AHEAD, STEP_UP } from "@fly/body";
 import { BALL_RADIUS, FOODS, SWOOP_SECONDS, createSurface, isScentDrop, swoopAt } from "@fly/world";
-import type { FoodKind, Pantry, PieceKind, Vec3, World } from "@fly/world";
+import type { FoodKind, Pantry, Vec3, World } from "@fly/world";
 import type { View } from "../camera.ts";
 import { FINGER_HALF_WIDTH } from "./finger.ts";
 import { PLACES } from "../places/catalog.ts";
@@ -27,19 +27,6 @@ export const FEED_KINDS: readonly { id: FoodKind; label: string; unlock?: "jam" 
     unlock: isScentDrop(id) ? "scent-drops" : id === "jam" || id === "banana" ? id : undefined,
   }));
 
-/** The Build tool's pieces, by the names they go by on the shelf. */
-const BUILD_PIECES: readonly { id: PieceKind; label: string }[] = [
-  { id: "dish-blue", label: "Blue dish" },
-  { id: "dish-yellow", label: "Yellow dish" },
-  { id: "tile-blue", label: "Blue tile" },
-  { id: "tile-yellow", label: "Yellow tile" },
-  { id: "tile-red", label: "Red tile" },
-  { id: "crumb", label: "Crumb" },
-  { id: "twig", label: "Twig" },
-  { id: "leaf", label: "Leaf" },
-  { id: "ramp", label: "Ramp" },
-  { id: "wall", label: "Wall" },
-];
 export type Tool = {
   id: ToolId;
   name: string;
@@ -72,8 +59,7 @@ export const TOOLS: readonly Tool[] = [
   { id: "feather", name: "Tickle", verb: "Tickle", hold: true, variants: [{ id: "feather", label: "Feather" }] },
   { id: "blow", name: "Blow", verb: "Blow", hold: true, variants: [{ id: "gentle", label: "Gently" }, { id: "strong", label: "Hard" }] },
   { id: "swoop", name: "Swoop", verb: "Throw the ball", hold: false, variants: [{ id: "ball", label: "Beach ball" }] },
-  // The kit's pieces (packages/world/src/kit.ts), then what can be done to those already down.
-  { id: "build", name: "Build", verb: "Place", hold: false, world: true, variants: [...BUILD_PIECES, { id: "turn", label: "Turn" }, { id: "remove", label: "Take away" }, { id: "clear", label: "Clear built" }] },
+  { id: "build", name: "Build", verb: "", hold: false, world: true, variants: [{ id: "build", label: "Build" }] },
   // The time of day, and the weather. "Now" follows the clock, so the wallpaper's light changes with the day outside; the weather's
   // "Now" is the weather outside where the Apple TV can tell it ("Outside"), else wanders as a forecast worked out from the clock would; the others hold.
   { id: "sky", name: "Sky", verb: "", hold: false, world: true, variants: LIGHTS, second: WEATHERS },
@@ -306,7 +292,7 @@ export class Hands {
     return dial === 1 ? kindsOf(this.current, 1)[this.seconds[this.tool]] : this.variant;
   }
 
-  /** The kind's name as shown: the whole-place view is named for what the fly stands on there, and away from home, that building is off. */
+  /** The kind's name as shown: the whole-place view is named for what the fly stands on there. */
   get label(): string {
     return this.labelOf(0);
   }
@@ -314,7 +300,6 @@ export class Hands {
   /** The name of the current tool's kind on a dial: the weather's "Now" is "Outside" when it is the weather outside. */
   labelOf(dial: Dial): string {
     const v = this.variantOf(dial);
-    if (this.current.id === "build" && this.fixed.has("build")) return "Only at home";
     if (this.current.id === "view" && v.id === "table") return `Whole ${this.surface}`;
     return dial === 1 && this.current.id === "sky" && v.id === "now" && this.outside ? "Outside" : v.label;
   }

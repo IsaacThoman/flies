@@ -90,6 +90,18 @@ export const STRINGS = {
     clear: "Clear",
   },
   breeze: { gentle: "Gentle", strong: "Strong" },
+  build: {
+    dishes: "Dishes & tiles",
+    nature: "Nature",
+    walls: "Walls & ramps",
+    blueprints: "Blueprints",
+    turn: "Turn",
+    exit: "Back",
+    undo: "Undo",
+    redo: "Redo",
+    bin: "Remove",
+    away: "Build at home",
+  },
   places: {
     home: "Home",
     here: "Here",
@@ -209,6 +221,7 @@ export const STRINGS = {
     unlocked: "Unlocked",
     kit: {
       "dish-blue": "Blue dish", "dish-yellow": "Yellow dish", "tile-red": "Red tile",
+      "tile-blue": "Blue tile", "tile-yellow": "Yellow tile", crumb: "Crumb",
       leaf: "Leaf", twig: "Twig", ramp: "Ramp", wall: "Wall",
       "blueprint-path": "Path", "blueprint-feeding-station": "Feeding station",
       "blueprint-garden": "Garden", "blueprint-maze": "Maze",

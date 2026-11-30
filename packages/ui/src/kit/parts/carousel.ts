@@ -12,13 +12,14 @@ import { IconBubble } from "./bubble.ts";
 import { LabelPill } from "./pill.ts";
 
 export type CarouselItem = { id: string; icon: IconId; label: string; tint?: Rgb };
-export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number };
+export type CarouselOptions = { items: readonly CarouselItem[]; index: number; visible?: number; strip?: boolean };
 
 type Slot = { bubble: IconBubble; hit: Target; label: LabelPill };
 
 export class Carousel extends Widget {
   readonly #slots: Slot[] = [];
   readonly #neighbours: number;
+  readonly #strip: boolean;
   #items: readonly CarouselItem[] = [];
   #index = -1;
   #pitch = 0;
@@ -27,6 +28,8 @@ export class Carousel extends Widget {
 
   constructor(surface: Surface, id: string, options: CarouselOptions, parent: Quad | null = null) {
     super(surface, id, parent);
+    this.#strip = options.strip ?? false;
+    if (this.#strip) this.root.motion().dx.tune(MOTION.spring.response, MOTION.spring.damping);
     this.#neighbours = Math.max(0, Math.trunc(options.visible ?? 1));
     this.setItems(options.items, options.index);
   }
@@ -62,7 +65,7 @@ export class Carousel extends Widget {
 
   override place(x: number, y: number, w: number, h: number) {
     this.#width = w;
-    const d = Math.min(w / (1 + 1.72 * this.#neighbours), h, SIZE.bubble);
+    const d = Math.min(this.#strip ? w / 3 : w / (1 + 1.72 * this.#neighbours), h, SIZE.bubble);
     return super.place(x + (w - d) / 2, y + (h - d) / 2, d, d);
   }
 
@@ -87,7 +90,7 @@ export class Carousel extends Widget {
 
   protected layout(w: number, h: number) {
     this.ringRadius = h / 2;
-    this.#pitch = Math.min(w + SPACE.xs, Math.max(0, (this.#width - w) / Math.max(1, 2 * this.#neighbours)));
+    this.#pitch = this.#strip ? w + SPACE.xs : Math.min(w + SPACE.xs, Math.max(0, (this.#width - w) / Math.max(1, 2 * this.#neighbours)));
     for (let i = 0; i < this.#items.length; i++) {
       const slot = this.#slots[i];
       slot.bubble.place(0, 0, w, h);
@@ -100,7 +103,7 @@ export class Carousel extends Widget {
 
   protected override restyle() {
     for (let i = 0; i < this.#items.length; i++) {
-      this.#slots[i].label.show(i === this.#index && this.enabled && (this.focused || this.hovered));
+      this.#slots[i].label.show(!this.#strip && i === this.#index && this.enabled && (this.focused || this.hovered));
     }
   }
 
@@ -131,14 +134,24 @@ export class Carousel extends Widget {
   }
 
   #position(snap: boolean) {
+    const capacity = Math.min(this.#items.length, 1 + 2 * this.#neighbours, Math.max(1, Math.floor((this.#width + SPACE.xs) / (this.#pitch || 1))));
+    const start = this.#strip ? Math.max(0, Math.min(this.#index - Math.floor(capacity / 2), this.#items.length - capacity)) : 0;
+    if (this.#strip) {
+      // Keep the first and last pages filled as the focus moves away from the centre.
+      const shift = (this.#index - start - (capacity - 1) / 2) * this.#pitch;
+      const dx = this.root.motion().dx;
+      if (snap) this.root.dx = dx.snap(shift).value;
+      else dx.to(shift);
+    }
     for (let i = 0; i < this.#items.length; i++) {
       const { bubble } = this.#slots[i];
       const root = bubble.root;
       const offset = i - this.#index;
       const distance = Math.abs(offset);
       const x = offset * this.#pitch;
-      const scale = distance === 0 ? 1 : distance === 1 ? 0.72 : 0.6;
-      const opacity = distance === 0 ? 1 : distance <= this.#neighbours && this.#pitch > 0 ? 0.55 / distance : 0;
+      const scale = distance === 0 ? 1 : this.#strip ? 0.88 : distance === 1 ? 0.72 : 0.6;
+      const visible = this.#strip ? i >= start && i < start + capacity : distance <= this.#neighbours && this.#pitch > 0;
+      const opacity = distance === 0 ? 1 : !visible ? 0 : this.#strip ? 0.94 : 0.55 / distance;
       bubble.glass.tint(...(this.#items[i].tint ?? (offset === 0 ? GLASS.chosen : GLASS.body)));
       const m = root.motion();
       if (snap) {

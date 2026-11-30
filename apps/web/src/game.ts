@@ -17,7 +17,7 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { KIT_HIT, Kit, Navigator, UiLayer, sameTarget } from "@fly/ui";
 import type { CarouselItem, GlyphSet, Hit, IconId, KitButton, KitPoint } from "@fly/ui";
-import { BALL_RADIUS, Pantry, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
+import { BALL_RADIUS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
 import type { Piece, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
@@ -89,8 +89,8 @@ import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf
 import type { Learned, Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt } from "./tools/aim.ts";
-import { Builder, buildAction } from "./tools/build.ts";
-import type { Aim } from "./tools/build.ts";
+import { Builder } from "./tools/build.ts";
+import type { Aim, BuildAction } from "./tools/build.ts";
 import { DIALS, Hands, TOOLS } from "./tools/hands.ts";
 import type { Dial, DialId, ToolId } from "./tools/hands.ts";
 import { HandsView } from "./tools/view.ts";
@@ -125,6 +125,7 @@ import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
 import { PlayHud } from "./ui/shell/hud.ts";
 import type { BadgeState } from "./ui/shell/hud.ts";
+import { BuildPalette } from "./ui/shell/build.ts";
 import { Ring } from "./ui/shell/ring.ts";
 import { KitScreen } from "./ui/shell/screen.ts";
 import { SettingsScreen } from "./ui/shell/settings.ts";
@@ -156,6 +157,8 @@ const SWIPE_UP = DRAG_UP / 2;
  * fly starts at 0.7 hungry, so only a fly left hungry past that shows it.
  */
 const HUNGRY = 0.85;
+const BUILD_TOOL = TOOLS.findIndex((t) => t.id === "build");
+const BUILD_SLOT = SLOTS.findIndex((s) => s.id === "build");
 const PHOTO_TOOL = TOOLS.findIndex((t) => t.id === "photo");
 /** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
 const RING_ABOVE = 140;
@@ -219,7 +222,7 @@ const isArrow = (button: RemoteButton) => button === "up" || button === "down" |
 
 /** How a tool is used on the table, by a pointer. */
 function toolUse(id: string): ToolUse {
-  return id === "feed" || id === "swoop" || id === "build" || id === "photo" ? "once" : id === "feather" || id === "blow" ? "hold" : id === "finger" ? "place" : "none";
+  return id === "feed" || id === "swoop" || id === "photo" ? "once" : id === "feather" || id === "blow" ? "hold" : id === "finger" ? "place" : "none";
 }
 
 export class Game implements Shell {
@@ -273,6 +276,22 @@ export class Game implements Shell {
   readonly kit: KitView;
   /** What the Build tool in hand points at this frame, if it is in hand. */
   #buildAim: Aim | null = null;
+  readonly buildPalette: BuildPalette;
+  #beforeBuild = -1;
+  #buildHintsSeen = false;
+  #removing = false;
+  #overBuildBin = false;
+  #buildEdge = false;
+  #buildHover = true;
+  #buildUnlocks = -1;
+  #buildGesture: {
+    kind: "palette" | "piece" | "camera" | "ui";
+    index: number;
+    piece: Readonly<Piece> | null;
+    dragging: boolean;
+    x: number;
+    y: number;
+  } | null = null;
   /** The player's fingertip in the fly's world (the Finger tool), and how it looks. */
   readonly finger: Finger;
   readonly fingerView: FingerView;
@@ -560,6 +579,7 @@ export class Game implements Shell {
     // A piece of the kit is never built into the fingertip, nor onto it.
     this.builder.keepOut = (piece) => this.finger.blocks(piece);
     this.builder.onChange = (restored) => this.#rebuilt(restored);
+    this.builder.onEdit = (removed, added) => this.kit.animateEdit(removed, added, this.time);
     this.fingerView = new FingerView(this.stage.scene);
     this.eyes = new Eyes(this.stage, this.life);
     this.eyes.standIns = this.others;
@@ -629,6 +649,19 @@ export class Game implements Shell {
       soon,
     };
     this.ring = new Ring(this.uiKit);
+    const build = this.buildPalette = new BuildPalette(this.uiKit);
+    build.exit.onActivate = () => this.#leaveBuild();
+    build.turn.onActivate = () => this.#rotateBuild();
+    build.bin.onActivate = () => {
+      if (this.builder.moving) this.#buildResult(this.builder.removeHeld());
+      else this.#removing = !this.#removing;
+    };
+    build.undo.onActivate = () => this.#buildHistory(true);
+    build.redo.onActivate = () => this.#buildHistory(false);
+    build.away.action.onActivate = () => {
+      build.away.close();
+      this.goHome();
+    };
     this.screens.home.paneOf = (id) => {
       const screen = id === "play" || id === "notebook" || id === "fly-book" || id === "places" ? null : this.screens[id];
       return screen instanceof KitScreen ? screen.pane : null;
@@ -1154,8 +1187,8 @@ export class Game implements Shell {
 
   /** The pieces built here are in the world at home, and put away on a visit or at a table (docs/online.md). */
   #buildHere() {
-    const home = this.#atHome;
-    this.builder.setActive(home);
+    if (this.#building && !this.#canBuild) this.#leaveBuild();
+    this.builder.setActive(this.#atHome);
     if (this.hands.fixed !== this.#fixedTools()) this.#lockTools();
   }
 
@@ -1182,26 +1215,111 @@ export class Game implements Shell {
     for (const f of this.hands.falling) f.floor = world.heightAt(f.x, f.z, f.y);
   }
 
-  /** Uses the Build tool where the hand is: sets the piece down, turns it, takes it away, or clears them. */
-  #build() {
-    const hands = this.hands;
-    const action = buildAction(hands.variant.id);
-    const aim = action && !hands.fixed.has("build") ? this.#pointBuild() : null;
-    if (action && aim && this.builder.use(action, this.#fliesAt, this.life.pantry.foods)) {
-      hands.events.built = true;
-      this.#learn("build");
-      this.haptics.feel("drop");
-      return;
-    }
-    hands.events.blocked = true;
-    this.#refuse();
+  get #building() { return this.#beforeBuild >= 0; }
+
+  get #canBuild() {
+    return this.#atHome && this.#here === this.settings.place && !this.#moving;
   }
 
-  /** What the Build tool in hand points at, if it is in hand and building is on here. */
-  #pointBuild(): Aim | null {
+  #enterBuild() {
+    if (!this.#atHome || this.#here !== this.settings.place) {
+      this.buildPalette.away.open({ text: STRINGS.build.away, icon: "place-house", actionLabel: STRINGS.places.goHome, cancel: true });
+      return;
+    }
+    if (!this.#canBuild || this.#building || this.buildPalette.away.isOpen) return;
+    this.#letGo();
+    this.#beforeBuild = this.hands.tool;
+    this.hands.chooseTool(BUILD_TOOL);
+    this.director.enterBuild();
+    this.#buildHover = true;
+    this.#buildHintsSeen = false;
+    this.#buildUnlocks = -1;
+    this.#offerBuild();
+    this.buildPalette.show();
+  }
+
+  #leaveBuild() {
+    if (!this.#building) return;
+    this.#cancelBuildDrag();
+    this.builder.cancelMove();
+    this.hands.chooseTool(this.#beforeBuild);
+    this.#beforeBuild = -1;
+    this.#removing = false;
+    this.#buildAim = null;
+    this.#aim.active = false;
+    this.director.leaveBuild();
+    this.buildPalette.hide();
+    if (this.#buildHintsSeen) this.#learn("build");
+  }
+
+  #pointBuildAction(action: BuildAction): Aim {
     const hands = this.hands;
-    const action = hands.current.id === "build" && !hands.fixed.has("build") ? buildAction(hands.variant.id) : null;
-    return action && this.builder.point(action, hands.pointer, hands.following, this.life.body.position, this.#fliesAt, this.life.pantry.foods);
+    return this.builder.point(action, hands.pointer, hands.following, this.life.body.position, this.#fliesAt, this.life.pantry.foods);
+  }
+
+  #buildAction(placing = false): BuildAction | undefined {
+    if (this.builder.moving) return "move";
+    if (this.#removing && !placing) return "remove";
+    if (!placing && this.#buildGesture?.kind !== "palette" && !this.hands.following && this.builder.target(this.hands.pointer) >= 0) return "pick-up";
+    return this.buildPalette.selected;
+  }
+
+  #pointBuild(): Aim | null {
+    const action = this.#building && this.#buildHover ? this.#buildAction() : undefined;
+    return action ? this.#pointBuildAction(action) : null;
+  }
+
+  #useBuild(placing = false) {
+    if (!this.#canBuild) return;
+    const action = this.#buildAction(placing);
+    if (!action) return;
+    this.#pointBuildAction(action);
+    this.#buildResult(this.builder.use(action, this.#fliesAt, this.life.pantry.foods));
+  }
+
+  #buildResult(ok: boolean) {
+    if (ok) {
+      this.hands.events.built = true;
+      this.haptics.feel("drop");
+    } else {
+      this.hands.events.blocked = true;
+      this.#refuse();
+    }
+  }
+
+  #rotateBuild() {
+    // An eighth of a turn is just a preview until the carried piece lands.
+    const action = this.#buildAction();
+    if (action === "pick-up") this.builder.pickUp(this.builder.target(this.hands.pointer));
+    this.builder.rotateGhost();
+    this.#buildHover = true;
+  }
+
+  #buildHistory(undo: boolean) {
+    this.#buildResult(undo ? this.builder.undo(this.#fliesAt, this.life.pantry.foods) : this.builder.redo(this.#fliesAt, this.life.pantry.foods));
+  }
+
+  #buildPress(button: RemoteButton, repeat: boolean) {
+    if (button === "left" || button === "right") {
+      this.builder.cancelMove();
+      this.#removing = false;
+      this.#buildHover = true;
+      this.buildPalette.step(button === "left" ? -1 : 1);
+    } else if (!repeat) {
+      this.#buildHover = true;
+      switch (button) {
+        case "up": this.#rotateBuild(); break;
+        case "down":
+          this.builder.cancelMove();
+          this.#removing = !this.#removing;
+          break;
+        case "select": this.#useBuild(); break;
+        case "playPause":
+          if (!this.builder.cancelMove()) this.#buildHistory(true);
+          break;
+        case "back": this.#leaveBuild(); break;
+      }
+    }
   }
 
   #lockTools() {
@@ -1313,6 +1431,7 @@ export class Game implements Shell {
     this.#layCorners(true);
     this.hud.layout(this.#hudLayout, frame.design.width, frame.design.height, frame.safe);
     this.ring.layout(frame.design.width, frame.design.height);
+    this.buildPalette.layout(frame, this.devices.pointing);
     for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
     this.#notebookScreen?.layout(frame);
     this.#placesScreen?.layout(frame);
@@ -1904,6 +2023,8 @@ export class Game implements Shell {
   back() {
     if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
     if (this.ring.isOpen) this.ring.close();
+    else if (this.buildPalette.away.isOpen) this.buildPalette.away.close();
+    else if (this.#building) this.#leaveBuild();
     else if (this.nav.current === "play") this.#toHome();
     else if (this.nav.pop()) this.#entered();
     else this.play();
@@ -2113,6 +2234,10 @@ export class Game implements Shell {
 
   #entered() {
     const current = this.nav.current;
+    if (current !== "play") {
+      this.#leaveBuild();
+      this.buildPalette.away.close();
+    }
     if (current !== "fly-book") {
       this.#flyBook?.close();
       this.#bookTyped = false;
@@ -2174,6 +2299,8 @@ export class Game implements Shell {
 
   #startWallpaper() {
     if (this.wallpaper) return;
+    this.#leaveBuild();
+    this.buildPalette.away.close();
     this.wallpaper = true;
     this.hands.release();
     this.#controls.reset();
@@ -2203,6 +2330,7 @@ export class Game implements Shell {
     const brain = this.#primary.life.brain;
     const arriving = arrival(brain);
     if (living && !this.#loading && brain.status === "failed" && arriving) {
+      this.#leaveBuild();
       this.#loading = true;
       this.#awakeAt = -1;
       // A finger already down isn't "Try again".
@@ -2316,7 +2444,7 @@ export class Game implements Shell {
     this.handsView.opacity += ((this.nav.current === "play" && !this.wallpaper && this.hands.current.id !== "photo" ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
     this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt, life.body.position);
     this.#buildAim = playing ? this.#pointBuild() : null;
-    this.kit.update(this.builder, this.#buildAim, this.hands.variant.id === "remove", this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
+    this.kit.update(this.builder, this.#buildAim, this.#removing, this.handsView.opacity, this.time, stage.light, stage.weather, (stage.current.open ?? 1) >= 1);
     this.fingerView.update(this.finger, this.#floorAt);
 
     if (this.#notebookRewards.pending) {
@@ -2429,12 +2557,12 @@ export class Game implements Shell {
 
   /** The player is watching its last seconds played back. */
   #showWhy() {
-    return this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
+    return !this.#building && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
   }
 
   /** The player is looking through the fly's eyes. */
   #showEyes() {
-    return this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
+    return !this.#building && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
   }
 
   #copyEye() {
@@ -2759,7 +2887,7 @@ export class Game implements Shell {
     const { remote, devices } = this;
     const { pointers, keyboard, pads } = this.#inputs;
     const nowMs = performance.now();
-    pads?.poll(dt, nowMs, this.nav.current !== "play" || this.#loading);
+    pads?.poll(dt, nowMs, this.nav.current !== "play" || this.#loading || this.buildPalette.away.isOpen);
     // A press, a finger on the remote, a tap or a click, a key, a pad, a mouse moved as if meant: not a nudge of the desk.
     const pressed = remote.presses.length > 0 || remote.touch.touching || devices.at > this.#seenInput;
     this.#seenInput = devices.at;
@@ -2784,7 +2912,7 @@ export class Game implements Shell {
           pointers.gestures.length = 0;
         }
       }
-    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home") && !this.ring.isOpen && !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
+    } else if (!this.#cloudBlocked && !this.#transferPanel && !this.#loading && after > 0 && idle > after && (current === "play" || current === "home") && !this.ring.isOpen && !this.#grip && !this.#buildGesture && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
       // Not while a finger or a button is still down on something, however still.
       this.#startWallpaper();
     }
@@ -2816,6 +2944,8 @@ export class Game implements Shell {
       const screen = this.nav.current;
       if (screen === "play") {
         if (this.ring.isOpen) this.ring.press(press.button as KitButton, press.repeat);
+        else if (this.buildPalette.away.isOpen) this.buildPalette.away.press(press.button, press.repeat);
+        else if (this.#building) this.#buildPress(press.button, press.repeat);
         else this.#playPress(press.button, press.repeat);
       } else if (press.button === "playPause" && !press.repeat) {
         // Play/Pause plays, or carries on, from anywhere outside Play, as on any TV.
@@ -2842,7 +2972,7 @@ export class Game implements Shell {
       this.#pageSwiped = false;
     }
     const playing = this.nav.current === "play" && !this.wallpaper;
-    if (keyboard && playing) {
+    if (keyboard && playing && !this.#building && !this.buildPalette.away.isOpen) {
       for (const action of keyboard.actions) {
         if (action.kind === "slot") this.#takeSlot(action.index);
         else this.#home();
@@ -2851,10 +2981,18 @@ export class Game implements Shell {
     if (playing && (remote.dx !== 0 || remote.dy !== 0)) {
       // The Ring open, a swipe or the stick points at a slot. A way of looking in hand, the hand has nothing to do, so a swipe turns the camera, as a drag does.
       if (this.ring.isOpen) this.ring.aim(remote.dx, remote.dy);
-      else if (this.hands.current.id === "view" || this.hands.current.id === "photo") this.#turnCamera(-remote.dx * SWIPE_ROUND, -remote.dy * SWIPE_UP);
-      else this.#movePointer(remote.dx, remote.dy);
+      else if (!this.buildPalette.away.isOpen) {
+        if (this.hands.current.id === "view" || this.hands.current.id === "photo") this.#turnCamera(-remote.dx * SWIPE_ROUND, -remote.dy * SWIPE_UP);
+        else {
+          if (this.#building) {
+            this.#buildHover = true;
+            this.#aim.active = false;
+          }
+          this.#movePointer(remote.dx, remote.dy);
+        }
+      }
     }
-    if (playing) this.#steer(dt);
+    if (playing && !this.buildPalette.away.isOpen) this.#steer(dt);
     if (pointers) {
       for (const g of pointers.gestures) this.#gesture(g);
       this.#followAim();
@@ -2881,7 +3019,7 @@ export class Game implements Shell {
     }
     const turning = round !== 0 || up !== 0;
     // Watching Why?, round goes through what was recorded instead, later the way the keys and the stick point (E, right).
-    if (turning && this.hands.view === "why") this.why.scrub((round * dt) / DRAG_ROUND);
+    if (turning && !this.#building && this.hands.view === "why") this.why.scrub((round * dt) / DRAG_ROUND);
     // Let go only when they are let go themselves: a finger or the mouse may be holding the camera too.
     else if (turning) {
       this.director.held = true;
@@ -2898,16 +3036,17 @@ export class Game implements Shell {
    * screen's width, the whole of it.
    */
   #turnCamera(yaw: number, pitch: number) {
-    if (this.hands.view === "why") this.why.scrub(-yaw / DRAG_ROUND);
+    if (this.#building) this.director.turnBy(yaw, pitch);
+    else if (this.hands.view === "why") this.why.scrub(-yaw / DRAG_ROUND);
     else if (this.hands.view !== "eyes") this.director.turnBy(yaw, pitch);
   }
 
   /** The camera brought in or taken out by hand; the View tool shows the view it is nearest. */
   #zoomCamera(factor: number) {
-    if (this.hands.view === "eyes") return;
+    if (!this.#building && this.hands.view === "eyes") return;
     const director = this.director;
     director.zoomBy(factor);
-    this.#viewFollows();
+    if (!this.#building) this.#viewFollows();
   }
 
   /** The View tool names the view the camera is at or nearest, as the hand moves it (not through the fly's eyes or inside it, which it stays on). */
@@ -2945,6 +3084,10 @@ export class Game implements Shell {
   /** Takes a slot of the Ring into the hand (the Ring, or a number key), with the kind it last held. */
   #takeSlot(slot: number) {
     if (slot < 0 || slot >= SLOTS.length) return;
+    if (slot === BUILD_SLOT) {
+      this.#enterBuild();
+      return;
+    }
     this.#slot = slot;
     this.#offer();
     const held = this.#slotHeld[slot];
@@ -2965,16 +3108,12 @@ export class Game implements Shell {
       this.#refuse();
       return;
     }
-    // Into Build, the camera eases up to a builder's view; out of it, back where it was.
-    const building = hands.current.id === "build";
     hands.chooseTool(kind.tool);
     // A camera, after looking through its eyes or inside it: back to the camera's own framing.
     if (id === "photo" && !(FRAMINGS as readonly string[]).includes(hands.view)) {
       hands.chooseView("follow");
       this.#syncCamera();
     }
-    if (!building && id === "build") this.director.enterBuild();
-    else if (building && id !== "build") this.director.leaveBuild();
     this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
     if (hands.variants[kind.tool] !== kind.variant) {
       hands.variants[kind.tool] = kind.variant;
@@ -3024,6 +3163,7 @@ export class Game implements Shell {
       const held = this.#slotHeld[i];
       icons[i] = held.tool >= 0 ? kindsOf(SLOTS[i], () => true).find((k) => k.tool === held.tool && k.variant === held.variant)?.icon ?? SLOTS[i].icon : SLOTS[i].icon;
     }
+    if (!this.#atHome || this.#here !== this.settings.place) icons[BUILD_SLOT] = "place-house";
     let x: number, y: number;
     // For a pointer, above what's in hand, in reach of the thumb that opened it.
     if (pointer) {
@@ -3055,10 +3195,6 @@ export class Game implements Shell {
   /** Uses the tool in hand where the pointer is, as Select does. */
   #useTool() {
     const hands = this.hands;
-    if (hands.current.id === "build") {
-      this.#build();
-      return;
-    }
     if (hands.current.id === "photo") {
       this.#snap();
       return;
@@ -3116,9 +3252,15 @@ export class Game implements Shell {
     return long >= 12 && long <= rows * 0.8;
   }
 
+  get playHitOwner() {
+    if (this.ring.isOpen) return "ring";
+    if (this.buildPalette.away.isOpen) return "build-away";
+    return this.#building ? "build-mode" : "play";
+  }
+
   /** What was drawn under a point on the screen (0 to 1 across and down), if the overlay shows what is current. */
   #hitAt(x: number, y: number): Hit | null {
-    const owner = this.#loading ? "loading" : this.ring.isOpen && this.nav.current === "play" ? "ring" : this.nav.current;
+    const owner = this.#loading ? "loading" : this.nav.current === "play" ? this.playHitOwner : this.nav.current;
     const { width, height } = this.shape.design;
     // Play targets already take a finger; padding them steals taps on the nearby world.
     const slop = this.nav.current === "play" ? 0 : touchSlop(this.shape);
@@ -3144,6 +3286,16 @@ export class Game implements Shell {
       if (g.type === "up" || g.type === "cancel") this.#letGo();
       return;
     }
+    if (this.nav.current === "play" && !this.ring.isOpen) {
+      if (this.buildPalette.away.isOpen) {
+        this.#screenGesture(g, this.buildPalette.away);
+        return;
+      }
+      if (this.#building) {
+        this.#buildPoint(g);
+        return;
+      }
+    }
     if (this.nav.current !== "play" || this.ring.isOpen) {
       this.#aim.active = false;
       const current = this.nav.current;
@@ -3151,6 +3303,117 @@ export class Game implements Shell {
       return;
     }
     this.#controls.gesture(g, this.#target, this.devices.current === "mouse");
+  }
+
+  #cancelBuildDrag() {
+    if (this.#buildGesture?.dragging && this.#buildGesture.kind === "piece") this.builder.cancelMove();
+    this.#buildGesture = null;
+    this.#overBuildBin = this.#buildEdge = false;
+    this.director.held = false;
+    const p = this.#point;
+    p.type = "cancel";
+    p.hit = null;
+    this.buildPalette.surface.point(p);
+  }
+
+  #buildPoint(g: Gesture) {
+    const palette = this.buildPalette;
+    const shape = this.shape;
+    if (g.type === "cancel" || g.type === "pinchEnd") {
+      this.#cancelBuildDrag();
+      return;
+    }
+    if (g.type === "pinch") {
+      this.#aim.active = false;
+      this.#zoomCamera(1 / g.scale);
+      this.#turnCamera(-g.dx * DRAG_ROUND, -g.dy * DRAG_UP);
+      return;
+    }
+    const p = this.#point;
+    const hit = "x" in g ? this.#hitAt(g.x, g.y) : null;
+    p.type = g.type === "leave" ? "hover" : g.type;
+    p.x = "x" in g ? g.x * shape.design.width : 0;
+    p.y = "y" in g ? g.y * shape.design.height : 0;
+    p.dx = p.dy = 0;
+    p.hit = hit;
+    p.tap = g.type === "up" && g.tap;
+    const id = hit?.kind === KIT_HIT ? hit.id : "";
+    if (g.type === "hover" || g.type === "leave") {
+      palette.surface.point(p);
+      if (id === "turn") return;
+      this.#buildHover = g.type === "hover" && !hit && this.#aimAt(g.x, g.y, true);
+      if (!this.#buildHover) this.#aim.active = false;
+      return;
+    }
+    if (g.type === "wheel") {
+      if (hit?.kind === "build-tray" || id === "palette") palette.step(g.dx + g.dy >= 0 ? 1 : -1);
+      else this.#zoomCamera(Math.exp(g.dy * NOTCH_ZOOM / 1000));
+      return;
+    }
+    if (g.type === "down") {
+      if (g.button === 2) {
+        this.#grip = { kind: "spent" };
+        this.#leaveBuild();
+        return;
+      }
+      if (g.button !== 0) return;
+      palette.surface.point(p);
+      const onWorld = !hit && this.#aimAt(g.x, g.y, true);
+      const piece = onWorld && !this.#removing && !this.builder.moving
+        ? this.builder.pieces[this.builder.target(this.hands.pointer)] ?? null : null;
+      this.#buildGesture = {
+        kind: id === "palette" ? "palette" : hit ? "ui" : piece ? "piece" : "camera",
+        index: hit?.index ?? -1, piece, dragging: false, x: g.x, y: g.y,
+      };
+      if (onWorld) this.#buildHover = true;
+      return;
+    }
+    const grip = this.#buildGesture;
+    if (!grip) return;
+    if (g.type === "drag") {
+      if (grip.kind === "ui" || (!g.far && !grip.dragging)) return;
+      if (!grip.dragging) {
+        grip.dragging = true;
+        if (grip.kind === "palette") {
+          this.builder.cancelMove();
+          this.#removing = false;
+          palette.choose(grip.index);
+        } else if (grip.piece && !this.builder.pickUp(this.builder.pieces.indexOf(grip.piece))) {
+          this.#cancelBuildDrag();
+          return;
+        }
+      }
+      this.#overBuildBin = this.builder.moving && id === "bin";
+      if (grip.kind === "camera" && !this.builder.moving) {
+        this.#aim.active = this.#buildHover = false;
+        this.director.held = true;
+        this.#turnCamera(-(g.x - grip.x) * DRAG_ROUND, -(g.y - grip.y) * DRAG_UP);
+      } else {
+        this.#buildHover = !hit && this.#aimAt(g.x, g.y, true);
+        this.#buildEdge = !hit && !this.#buildHover;
+        if (!this.#buildHover) this.#aim.active = false;
+      }
+      grip.x = g.x;
+      grip.y = g.y;
+      return;
+    }
+    if (g.type === "up") {
+      this.#overBuildBin = this.#buildEdge = false;
+      this.director.held = false;
+      p.tap &&= !grip.dragging;
+      palette.surface.point(p);
+      this.#buildGesture = null;
+      if (p.tap && grip.kind === "palette" && id === "palette") {
+        this.builder.cancelMove();
+        this.#removing = false;
+      } else if (grip.dragging && this.builder.moving && id === "bin") {
+        this.#buildResult(this.builder.removeHeld());
+      } else if ((grip.dragging ? grip.kind !== "camera" || this.builder.moving : p.tap && !hit && (grip.kind === "piece" || grip.kind === "camera"))) {
+        this.#buildHover = !hit && this.#aimAt(g.x, g.y, true);
+        if (this.#buildHover) this.#useBuild(grip.kind === "palette");
+        if (grip.dragging) this.builder.cancelMove();
+      }
+    }
   }
 
   /** What the pointer's gestures act on in play. */
@@ -3352,7 +3615,7 @@ export class Game implements Shell {
     world.movingPresent = false;
     // The fingertip goes where the hand points, not under the fly: under a fly it carries, it would follow the fly it moves.
     const finger = this.hands.current.id === "finger";
-    const hit = finger ? world.raycast(this.#ray.ray.origin, this.#ray.ray.direction, this.#hit) : aimAt(world, this.#ray.ray.origin, this.#ray.ray.direction, this.life.body.position, this.#hit);
+    const hit = finger || this.#building ? world.raycast(this.#ray.ray.origin, this.#ray.ray.direction, this.#hit) : aimAt(world, this.#ray.ray.origin, this.#ray.ray.direction, this.life.body.position, this.#hit);
     world.movingPresent = present;
     return hit;
   }
@@ -3362,7 +3625,7 @@ export class Game implements Shell {
     let cursor = "default";
     if (this.devices.current === "mouse" && !this.#loading) {
       if (this.wallpaper) cursor = "none";
-      else if (this.#controls.turning) cursor = "grabbing";
+      else if (this.#controls.turning || this.#buildGesture?.dragging) cursor = "grabbing";
       else if (this.nav.current === "play") cursor = !this.#aim.active || this.hands.current.id === "photo" ? "pointer" : this.#aim.onWorld ? "none" : "grab";
     }
     if (cursor === this.#cursor || !this.canvas.style) return;
@@ -3519,7 +3782,7 @@ export class Game implements Shell {
    * rest; and the screens made of cards, which fade in and out themselves.
    */
   #interface(dt: number) {
-    const playing = !this.#loading && this.nav.current === "play";
+    const playing = !this.#loading && this.nav.current === "play" && !this.#building;
     const hud = this.hud;
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;
@@ -3528,7 +3791,34 @@ export class Game implements Shell {
     hud.update(dt, this.#badge);
     if (!playing && this.ring.isOpen) this.ring.close();
     this.ring.update(dt);
+    this.#buildInterface(dt);
     for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== this.nav.current) screen.update(dt);
+  }
+
+  #offerBuild() {
+    const unlocks = this.notebook.state.unlocks.length;
+    if (unlocks === this.#buildUnlocks) return;
+    this.#buildUnlocks = unlocks;
+    this.buildPalette.offer(this.builder);
+  }
+
+  #buildInterface(dt: number) {
+    const palette = this.buildPalette;
+    if (this.#building) this.#offerBuild();
+    const hints = this.#building && !this.#learned.build && this.settings.hints ? this.glyphs : null;
+    this.#buildHintsSeen ||= !!hints;
+    palette.update(dt, this.devices.pointing, this.builder, this.#removing, this.#overBuildBin, hints);
+    const aim = this.#buildAim;
+    const { width, height } = this.shape.design;
+    if (!aim || aim.showing === "none") {
+      palette.marker(this.#buildEdge, PlacementReason.Edge, this.#aim.x * width, this.#aim.y * height, false);
+      return;
+    }
+    const piece = aim.piece;
+    const ndc = this.#ndc.set(piece.x, piece.y, piece.z).project(this.director.camera);
+    const visible = ndc.z < 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+    const turn = !this.#removing && !this.#buildGesture?.dragging;
+    palette.marker(visible, aim.reason, (ndc.x + 1) * width / 2, (1 - ndc.y) * height / 2, turn);
   }
 
   /** What the HUD shows, from the fly and the hand as they are this frame: only what changed is told to it. */
@@ -3626,7 +3916,12 @@ export class Game implements Shell {
     d.tab = shown === "settings" ? this.screens.settings.tab : "";
     // The Ring, open or not; the slot in hand; and which of this device's flies the camera follows.
     d.ringOpen = String(this.ring.isOpen);
-    d.slot = SLOTS[this.#slot].id;
+    d.slot = this.#building ? "build" : SLOTS[this.#slot].id;
+    d.buildMode = this.#building ? "on" : this.buildPalette.away.isOpen ? "away" : "off";
+    d.buildKind = this.#building ? this.buildPalette.selected ?? "" : "";
+    d.buildItems = this.#building ? this.buildPalette.items : "";
+    d.buildRemoving = String(this.#removing);
+    d.buildReason = this.#buildAim?.reason ?? "";
     d.kinds = this.#kinds.map((k) => TOOLS[k.tool].variants[k.variant].id).join(" ");
     if (shown === "fly-book") d.focus = this.#flyBook?.focusId ?? "";
     d.flyBookPage = shown === "fly-book" ? this.#flyBook?.page ?? "" : "";
@@ -3698,7 +3993,7 @@ export class Game implements Shell {
     d.built = String(this.builder.pieces.length);
     d.building = this.builder.active ? "on" : "off";
     const aim = this.#buildAim;
-    d.buildAim = !aim || aim.showing === "none" ? "" : `${aim.showing === "piece" ? aim.piece.kind : `piece ${aim.target}`} ${aim.ok ? "ok" : "blocked"} ${aim.piece.x.toFixed(1)},${aim.piece.z.toFixed(1)}`;
+    d.buildAim = !aim || aim.showing === "none" ? "" : `${aim.showing === "piece" ? aim.blueprint ?? aim.piece.kind : `piece ${aim.target}`} ${aim.ok ? "ok" : "blocked"} ${aim.piece.x.toFixed(1)},${aim.piece.z.toFixed(1)}`;
     const under = life.body.surface.solid;
     d.standsOn = !life.body.onFeet ? "" : under >= 0 ? life.world.solids[under].name : "floor";
     d.prints = String(this.prints.prints.count(this.time));

@@ -280,6 +280,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** The ghost where a piece will go, or on the piece to turn; and where one won't, or on the piece to take away. */
 const GHOST_OK = new THREE.Color("#9fe8ff");
 const GHOST_NO = new THREE.Color("#ff8f8f");
+const SETTLE = 0.33;
 
 export class KitView {
   readonly group = new THREE.Group();
@@ -294,6 +295,10 @@ export class KitView {
   readonly #ghostMaterial: THREE.MeshBasicMaterial;
   readonly #wet = { value: 0 };
   readonly #snow = { value: 0 };
+  readonly #motion = { value: 1 };
+  #editAt = -Infinity;
+  #landed: readonly Piece[] = [];
+  #popped: readonly Piece[] = [];
   #version = -1;
   #env = -1;
   #wetNow = -1;
@@ -302,11 +307,27 @@ export class KitView {
     parent.add(this.group);
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 1 });
     const wet = this.#wet;
+    const motion = this.#motion;
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uKitWet = wet;
+      shader.uniforms.uKitMotion = motion;
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec2 surface;\nvarying vec2 vSurface;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface;");
+        .replace("#include <common>", "#include <common>\nattribute vec2 surface;\nattribute vec4 editOrigin;\nuniform float uKitMotion;\nvarying vec2 vSurface;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          vSurface = surface;
+          if (editOrigin.w != 0.0 && uKitMotion < 1.0) {
+            float t = uKitMotion;
+            if (editOrigin.w > 0.0) {
+              float squash = cos(t * 11.0) * pow(1.0 - t, 2.0);
+              transformed = editOrigin.xyz + (transformed - editOrigin.xyz)
+                * vec3(1.0 + 0.13 * squash, 1.0 - 0.28 * squash, 1.0 + 0.13 * squash);
+            } else {
+              float pop = 1.0 + 0.21 * sin(11.0 * t);
+              float vanish = 1.0 - smoothstep(0.15, 0.85, t);
+              transformed = editOrigin.xyz + (transformed - editOrigin.xyz) * pop * vanish;
+              transformed.y += 5.0 * sin(t * 1.57);
+            }
+          }`);
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nuniform float uKitWet;\nvarying vec2 vSurface;")
         // Wet, everything shines more, and wood, bark and biscuit darken as they soak it up.
@@ -336,13 +357,26 @@ export class KitView {
     this.group.add(this.#ghost);
   }
 
+  /** Both effects share the merged piece draw, including the last pose of pieces popping away. */
+  animateEdit(removed: readonly Piece[], added: readonly Piece[], time: number) {
+    this.#editAt = time;
+    this.#landed = added;
+    this.#popped = added.length === 0 ? removed : [];
+  }
+
   /**
    * Keeps the pieces drawn as built, and the ghost where the tool points
    * (`aim`, while `ghost` is shown, `opacity` faded with the hand). `outdoors`:
    * the place is in the open air, where rain and snow reach them.
    */
   update(builder: Builder, aim: Aim | null, removing: boolean, opacity: number, time: number, light: Daylight, weather: Weather, outdoors: boolean) {
-    if (builder.version !== this.#version) {
+    this.#motion.value = Math.min(1, Math.max(0, (time - this.#editAt) / SETTLE));
+    const finished = this.#motion.value === 1 && this.#popped.length > 0;
+    if ((finished || this.#landed.length > 0) && (this.#motion.value === 1 || !builder.active)) {
+      this.#popped = [];
+      this.#landed = [];
+    }
+    if (builder.version !== this.#version || finished) {
       this.#version = builder.version;
       this.#rebuild(builder.active ? builder.pieces : []);
     }
@@ -414,13 +448,16 @@ export class KitView {
   #rebuild(pieces: readonly Piece[]) {
     const kinds = kitGeometries();
     let count = 0;
-    for (const p of pieces) count += kinds.get(p.kind)!.attributes.position.count;
+    const drawn = this.#popped.length ? [...pieces, ...this.#popped] : pieces;
+    for (const p of drawn) count += kinds.get(p.kind)!.attributes.position.count;
     const position = new Float32Array(count * 3);
     const normal = new Float32Array(count * 3);
     const color = new Float32Array(count * 3);
     const surface = new Float32Array(count * 2);
+    const editOrigin = new Float32Array(count * 4);
     let at = 0;
-    for (const p of pieces) {
+    for (const p of drawn) {
+      const effect = this.#landed.includes(p) ? 1 : this.#popped.includes(p) ? -1 : 0;
       const g = kinds.get(p.kind)!;
       const a = pieceAngle(p);
       // Turned as the world turns its footprint: +x toward -z.
@@ -438,6 +475,13 @@ export class KitView {
         normal[(at + i) * 3] = nrm[i * 3] * c + nrm[i * 3 + 2] * s;
         normal[(at + i) * 3 + 1] = nrm[i * 3 + 1];
         normal[(at + i) * 3 + 2] = -nrm[i * 3] * s + nrm[i * 3 + 2] * c;
+        if (effect) {
+          const vertex = (at + i) * 4;
+          editOrigin[vertex] = p.x;
+          editOrigin[vertex + 1] = p.y;
+          editOrigin[vertex + 2] = p.z;
+          editOrigin[vertex + 3] = effect;
+        }
       }
       color.set(g.attributes.color.array as Float32Array, at * 3);
       surface.set(g.attributes.surface.array as Float32Array, at * 2);
@@ -448,10 +492,12 @@ export class KitView {
     geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(color, 3));
     geometry.setAttribute("surface", new THREE.BufferAttribute(surface, 2));
+    geometry.setAttribute("editOrigin", new THREE.BufferAttribute(editOrigin, 4));
     geometry.computeBoundingSphere();
+    if (this.#popped.length || this.#landed.length) geometry.boundingSphere!.radius += 7;
     this.built.geometry.dispose();
     this.built.geometry = geometry;
-    this.built.visible = pieces.length > 0;
+    this.built.visible = drawn.length > 0;
 
     // A quad under each, a little bigger than its footprint, on what it stands on.
     const quads = new Float32Array(pieces.length * 18);
