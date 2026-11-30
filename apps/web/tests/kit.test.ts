@@ -62,7 +62,7 @@ test("following the fly, a piece that has no room just in front of it goes on ou
   assert.equal(build("tile-red", -40, -185, false, fly), false);
 });
 
-test("Turn turns the piece under the hand an eighth at a time, and later pieces go down that way; Take away and Clear take them away", () => {
+test("Turn turns the piece under the hand an eighth at a time, and later pieces go down that way; Remove and Clear take them away", () => {
   const { builder, build, world } = setup();
   build("wall", OPEN.x, OPEN.z);
   assert.ok(build("turn", OPEN.x + 5, OPEN.z));

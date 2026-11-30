@@ -110,7 +110,7 @@ clockwise from the top. Number keys **1–8** take these slots in order.
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
 | Camera | Picture, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
-| Build | Blue and yellow dishes, blue, yellow and red tiles, crumb, twig, leaf, ramp, wall, Turn, Take away, Clear built | Set down pieces or work on what's already built. |
+| Build | Blue and yellow dishes, blue, yellow and red tiles, crumb, twig, leaf, ramp, wall, Turn, Remove, Clear built | Set down pieces or work on what's already built. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
 Each slot remembers its kind during play. Raspberry, jam, banana, scent
@@ -165,8 +165,8 @@ turns red where the piece would hit something, go off the edge, land on a
 slope or cover the fly or food. Use Select or tap the world to set it down.
 Food dropped into a dish lies in its well.
 
-The Build slot also holds Turn, Take away and Clear built. Use Turn to turn
-a piece an eighth of a turn, Take away to remove one under the hand, and
+The Build slot also holds Turn, Remove and Clear built. Use Turn to turn
+a piece an eighth of a turn, Remove to take away one under the hand, and
 Clear built to remove all the pieces there. Each place keeps up to 40 pieces
 between launches. You can build when the fly is home.
 The pieces are real to the fly. It stands on them, walks into them and sees

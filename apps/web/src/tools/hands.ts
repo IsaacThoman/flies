@@ -73,7 +73,7 @@ export const TOOLS: readonly Tool[] = [
   { id: "blow", name: "Blow", verb: "Blow", hold: true, variants: [{ id: "gentle", label: "Gently" }, { id: "strong", label: "Hard" }] },
   { id: "swoop", name: "Swoop", verb: "Throw the ball", hold: false, variants: [{ id: "ball", label: "Beach ball" }] },
   // The kit's pieces (packages/world/src/kit.ts), then what can be done to those already down.
-  { id: "build", name: "Build", verb: "Place", hold: false, world: true, variants: [...BUILD_PIECES, { id: "turn", label: "Turn" }, { id: "remove", label: "Take away" }, { id: "clear", label: "Clear built" }] },
+  { id: "build", name: "Build", verb: "Place", hold: false, world: true, variants: [...BUILD_PIECES, { id: "turn", label: "Turn" }, { id: "remove", label: "Remove" }, { id: "clear", label: "Clear built" }] },
   // The time of day, and the weather. "Now" follows the clock, so the wallpaper's light changes with the day outside; the weather's
   // "Now" is the weather outside where the Apple TV can tell it ("Outside"), else wanders as a forecast worked out from the clock would; the others hold.
   { id: "sky", name: "Sky", verb: "", hold: false, world: true, variants: LIGHTS, second: WEATHERS },

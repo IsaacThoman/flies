@@ -480,7 +480,7 @@ export class JournalScreen implements Screen {
     hits.add(SCREEN_HITS.panel, x, y, w, h);
     glassPanel(g, x, y, w, h, 28);
     const pointing = shell.glyphs === null;
-    text(g, "Journal", x + w / 2 + (pointing ? 16 : 0), y + 44, { size: 26, align: "center", color: INK });
+    text(g, STRINGS.home.album, x + w / 2 + (pointing ? 16 : 0), y + 44, { size: 26, align: "center", color: INK });
     if (pointing) {
       const b = backButton(this.#pane, y + 44);
       iconButton(g, b.x, b.y, b.r, "back");
