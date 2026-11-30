@@ -506,6 +506,13 @@ export class WorldHint {
     return this.#shown;
   }
 
+  /** Watch starts with a clear picture, including when a Play hint was visible. */
+  hide() {
+    this.#shown = null;
+    this.root.motion().opacity.snap(0);
+    this.root.visible = false;
+  }
+
   update(dt: number) {
     if (!this.root.visible) return;
     this.#time += dt;

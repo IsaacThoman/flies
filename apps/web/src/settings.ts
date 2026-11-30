@@ -279,21 +279,20 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
 /**
  * What the game has taught, each by the player doing it, after which it isn't
  * taught again on any launch: the arrival (the first launch) and the fly's
- * name; the button that opens the Ring; a companion followed and coming
- * back from Watch (game.ts #teach); and Build mode's own, one step at a time
- * (ui/shell/build.ts).
+ * name; the button that opens the Ring; following a companion (game.ts #teach);
+ * and Build mode's own, one step at a time (ui/shell/build.ts).
  * A hint for a button stays until it has been used twice: once can be an
  * accident, and the second time shows it was meant.
  */
 export const BUILD_LESSONS = ["build-choose", "build-place", "build-turn", "build-pick-up", "build-remove", "build-undo", "build-exit"] as const;
 export type BuildLesson = (typeof BUILD_LESSONS)[number];
-export const LESSONS = ["arrival", "name", "ring", "company", "watch", ...BUILD_LESSONS] as const;
+export const LESSONS = ["arrival", "name", "ring", "company", ...BUILD_LESSONS] as const;
 export type Lesson = (typeof LESSONS)[number];
 export type Learned = { [L in Lesson]?: true };
 /** Times a lesson's action has been done short of learning it. */
 export type Practised = { [L in Lesson]?: number };
-/** The steps of the first launch, and coming back from Watch (shown only as it begins), are learned as they are done; the hints for buttons, at the second use. */
-const ONCE: readonly Lesson[] = ["arrival", "name", "watch"];
+/** The steps of the first launch are learned as they are done; the hints for buttons, at the second use. */
+const ONCE: readonly Lesson[] = ["arrival", "name"];
 const TWICE = 2;
 
 /** What has been taught, of the lessons this build has, and how far along the rest are: anything else an older build kept is passed over. */

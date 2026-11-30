@@ -142,7 +142,7 @@ import { PhotoMode } from "./ui/screens/photo.ts";
 import { FRAMING_INTERVAL, framingHint } from "./ui/screens/photo-model.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
 import { HomeScreen } from "./ui/shell/home.ts";
-import { HINT_SIZE, PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
+import { PlayHud, WakingPill, WorldHint, backGlyph, selectGlyph } from "./ui/shell/hud.ts";
 import { NameCard } from "./ui/shell/name-card.ts";
 import type { BadgeState } from "./ui/shell/hud.ts";
 import { BuildPalette } from "./ui/shell/build.ts";
@@ -468,7 +468,6 @@ export class Game implements Shell {
   frameMsAverage = 0;
   /** The wallpaper: nobody has touched the remote for a while. */
   wallpaper = false;
-  #watchStarted = 0;
   #watchAfterReward = 0;
   /** 0 to 1: how much of the menus and hints show (they fade for the wallpaper). */
   uiAlpha = 1;
@@ -2856,7 +2855,7 @@ export class Game implements Shell {
     this.buildPalette.away.close();
     this.#buildAfterGoingHome = false;
     this.wallpaper = true;
-    this.#watchStarted = this.time;
+    this.#hint.hide();
     this.hands.release();
     this.#controls.reset();
     this.director.startWallpaper();
@@ -2865,7 +2864,6 @@ export class Game implements Shell {
 
   #stopWallpaper() {
     this.wallpaper = false;
-    this.#learn("watch");
     this.#syncCamera();
     // Gone round the places while watched: home for play.
     this.#settlePlace();
@@ -4061,29 +4059,19 @@ export class Game implements Shell {
   /**
    * The one hint at a time, a glyph where its action happens, until it has
    * been done (docs/design.md, "Look", teaching), and never with Hints off:
-   * the arrival's sugar at the hand; and, as it is first
-   * met, following a companion (at its dot, for a pointer), and for a moment
-   * as Watch first begins, coming back from it.
+   * The arrival's sugar at the hand and, when first met, following a
+   * companion (at its dot, for a pointer).
    * Build mode teaches its own steps (ui/shell/build.ts),
    * and Photo mode shows its framing; both with the same glyphs.
    */
   #teach() {
     let icon: IconId | null = null;
     const at = this.#hintAt;
-    if (this.settings.hints && !this.#loading && this.nav.current === "play" && !this.nameCard.isOpen) {
+    if (this.settings.hints && !this.#loading && !this.wallpaper && this.nav.current === "play" && !this.nameCard.isOpen) {
       const a = this.#arrival;
       const hands = this.hands;
       const glyph = selectGlyph(this.devices.current);
-      const { width, height } = this.shape.design;
-      if (this.wallpaper) {
-        // Only a moment as Watch begins, the first time: how to come back. Then the world alone.
-        if (!this.#learned.watch && this.time - this.#watchStarted < 1.8) {
-          icon = glyph;
-          // Low in the middle: WorldHint sits up and to the right of the point it is given.
-          at[0] = width / 2 - HINT_SIZE / 2 - SPACE.lg;
-          at[1] = height - this.shape.safe.bottom - SPACE.lg;
-        }
-      } else if (this.sugarOffer || this.ring.isOpen) {
+      if (this.sugarOffer || this.ring.isOpen) {
         // The offer has its own glyph, and the Ring needs room for its slots.
       } else if (a?.remind && hands.current.id === "feed") {
         icon = glyph;
