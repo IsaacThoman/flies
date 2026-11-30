@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { fullChromiumPath, gpuFlags, readState, waitFor } from "./play.ts";
+import { contextFor, fullChromiumPath, gpuFlags, readState, waitFor } from "./play.ts";
 import { cacheControl, contentType } from "./serve.ts";
 import { SITE_ASSOCIATION } from "./webBuild.ts";
 
@@ -64,7 +64,7 @@ for (const file of files.filter((file) => file.startsWith("brain/"))) {
 
 const browser = await chromium.launch({ executablePath: fullChromiumPath(), args: gpuFlags() });
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const context = await browser.newContext(contextFor({ url: base.href }));
   const page = await context.newPage();
   const errors: string[] = [];
   const elsewhere: string[] = [];
@@ -77,7 +77,7 @@ try {
   await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 80, downloadThroughput: 2_500_000, uploadThroughput: 500_000 });
   console.log("· First visit: real brain download with increasing progress");
   await page.goto(base.href);
-  await waitFor(page, "screen=loading,phase=download,received>0", 30_000);
+  await waitFor(page, "brain=loading,phase=download,received>0", 30_000);
   const progress = new Set<number>();
   for (let i = 0; i < 100; i++) {
     const state = await readState(page);

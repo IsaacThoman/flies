@@ -214,12 +214,7 @@ export function backButton(panel: Rect, headingY: number) {
   return { x: panel.x + 34, y: headingY - 9, r: 17 };
 }
 
-/** Where a shot puts a point on the screen. */
-function spot(frame: Frame, x: number, y: number) {
-  const { width, height } = frame.design;
-  return { across: x / (width / 2) - 1, low: y / (height / 2) - 1 };
-}
-
+/** What the menus' hints take along the foot of the safe area (drawMenuHints). */
 const HINTS_ROOM = 38;
 
 /** Keep the menus clear of button hints; a keyboard already takes that edge. */
@@ -234,14 +229,12 @@ const wordmarkFor = (width: number, most: number) => Math.max(24, Math.min(most,
 
 export type LoadingLayout = {
   wordmark: { x: number; y: number; size: number };
-  /** The brain waking; or, if it can't, why, with "Try again" in it. */
-  panel: Rect;
+  /** Why the brain couldn't wake, with "Try again" in it. */
   failure: Rect;
   retry: Rect;
-  fly: { across: number; low: number };
 };
 
-/** The loading screen: the name at the top, the brain waking in a pane at the bottom (or why it couldn't, and a button to try again), the fly (behind it, already there) out of their way. */
+/** A brain that couldn't wake: the name at the top, why in a pane at the bottom with a button to try again, the world behind them. */
 export function loadingLayout(frame: Frame): LoadingLayout {
   const a = safeRect(frame);
   const under = Math.min(56, a.h * 0.117);
@@ -249,17 +242,14 @@ export function loadingLayout(frame: Frame): LoadingLayout {
     const w = Math.min(width, a.w - 24);
     return { x: a.x + (a.w - w) / 2, y: a.y + a.h - h - under, w, h };
   };
-  const panel = pane(440, 132);
   const failure = pane(520, 150);
   const rw = Math.min(180, failure.w - 40);
   const retry = { x: failure.x + (failure.w - rw) / 2, y: failure.y + failure.h - 46, w: rw, h: 34 };
-  // The name over the taller of the two panes, its letters (from 0.8 of its size above the baseline to a quarter below) clear of it.
+  // The name over the pane, its letters (from 0.8 of its size above the baseline to a quarter below) clear of it.
   const room = failure.y - a.y - 16;
   const size = Math.min(wordmarkFor(a.w, 64), room / 1.05);
   const wordmark = { x: a.x + a.w / 2, y: Math.min(a.y + Math.max(size * 0.9 + 12, a.h * (150 / 480)), failure.y - 8 - size * 0.25), size };
-  // As on the title: on a wide screen to the left; on a tall one between the name and the pane.
-  const fly = a.w >= a.h * 1.2 ? { across: -0.56, low: 0.1 } : spot(frame, wordmark.x, (wordmark.y + panel.y) / 2);
-  return { wordmark, panel, failure, retry, fly };
+  return { wordmark, failure, retry };
 }
 
 /** The room the HUD leaves the fly while playing, between the badge and what's in hand: its share of the height, and where the fly's middle falls in it (a share of the half-height below the middle), about two thirds of the way down. */

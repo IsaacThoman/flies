@@ -64,10 +64,11 @@ contexts block service workers and disable HTTP cache. 4G is 9 Mbps down,
 The local static server serves uncompressed JavaScript. Phone is Chromium's
 iPhone 15 descriptor without CPU throttling, not a physical phone or TV.
 
-The driver photographs navigation +0.5, 2, 5, 10, 20, 40 and 60 seconds,
-records actual capture times, and now records `timings.play` when the canvas
-publishes Play with a running brain. A separate gated-download
-e2e checks early exploration and completion/relaunch for mouse, touch and remote.
+The driver now photographs Arrival at navigation +0.5, 2, 5, 10, 20, 40
+and 60 seconds and records the actual capture times. It keeps the suggested
+name and enters Play if the brain is still waking. It records `timings.play`
+when Play opens and `timings.brainReady` when the brain runs. The Arrival e2e
+covers the gated download and the first meal on keys, remote, mouse and touch.
 Wordless diagrams draw on the existing HUD quad, only for an incomplete lesson.
 Completed lessons omit the diagram and its projection; no extra overlay uploads
 or draw calls are scheduled. Round 1 retained the pre-existing HUD pulse at 10 Hz; the next candidate tests state-driven redraws.

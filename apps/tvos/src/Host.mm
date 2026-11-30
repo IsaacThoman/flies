@@ -347,20 +347,20 @@ NATIVE(N_readFile) {
 NATIVE(N_wake) { [gHost wakeAfter:Num(ctx, argc, argv, 0)]; return JSValueMakeUndefined(ctx); }
 NATIVE(N_now) { return JSValueMakeNumber(ctx, NowMs()); }
 NATIVE(N_log) { HostLog((int)Num(ctx, argc, argv, 0), ToNS(ctx, argv[1])); return JSValueMakeUndefined(ctx); }
-static NSString *const kStorageKey = @"flies.localStorage";
+static NSString *gStorageKey;
 NATIVE(N_storageGet) {
-  NSString *v = [NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey][ToNS(ctx, argv[0])];
+  NSString *v = [NSUserDefaults.standardUserDefaults dictionaryForKey:gStorageKey][ToNS(ctx, argv[0])];
   return v ? MakeString(ctx, v) : JSValueMakeNull(ctx);
 }
 NATIVE(N_storageSet) {
-  NSMutableDictionary *d = [[NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey] mutableCopy] ?: [NSMutableDictionary dictionary];
+  NSMutableDictionary *d = [[NSUserDefaults.standardUserDefaults dictionaryForKey:gStorageKey] mutableCopy] ?: [NSMutableDictionary dictionary];
   NSString *k = ToNS(ctx, argv[0]);
   if (argc < 2 || JSValueIsNull(ctx, argv[1])) [d removeObjectForKey:k]; else d[k] = ToNS(ctx, argv[1]);
-  [NSUserDefaults.standardUserDefaults setObject:d forKey:kStorageKey];
+  [NSUserDefaults.standardUserDefaults setObject:d forKey:gStorageKey];
   return JSValueMakeUndefined(ctx);
 }
 NATIVE(N_storageKeys) {
-  NSArray *keys = [NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey].allKeys ?: @[];
+  NSArray *keys = [NSUserDefaults.standardUserDefaults dictionaryForKey:gStorageKey].allKeys ?: @[];
   return MakeString(ctx, [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:keys options:0 error:nil] encoding:NSUTF8StringEncoding]);
 }
 #if FLIES_ICLOUD
@@ -490,6 +490,9 @@ NATIVE(N_input) {
     _display = display;
     _wwwRoot = [[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"www"] stringByStandardizingPath];
     gHost = self;
+    // An unattended run (the launch config's "storage") keeps a profile of its own, leaving the player's untouched.
+    NSString *storage = config[@"storage"];
+    gStorageKey = [storage isKindOfClass:NSString.class] ? [@"flies.localStorage." stringByAppendingString:storage] : @"flies.localStorage";
     gPretendThermal = [config[@"thermal"] isKindOfClass:NSNumber.class] ? config[@"thermal"] : nil;
     _pending = [NSMutableArray array];
     // Every change of the thermal state, in the log: the stats only sample it every few seconds.

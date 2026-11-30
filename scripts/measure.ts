@@ -94,6 +94,7 @@ const executablePath = values.browser === "chromium" ? chromiumPath() : values.b
 const profile = mkdtempSync(path.join(os.tmpdir(), "fly-measure-"));
 const context = await engine.launchPersistentContext(profile, { headless: true, executablePath, args: values.browser === "chromium" ? gpuFlags() : undefined, viewport: { width: 1280, height: 720 } });
 const page = context.pages()[0] ?? (await context.newPage());
+await page.addInitScript(() => localStorage.setItem("flies.learned", JSON.stringify({ arrival: true, name: true })));
 const errors: string[] = [];
 page.on("pageerror", (error) => errors.push(error.message));
 const report: Record<string, unknown> = { options: values, browser: `${values.browser} ${context.browser()?.version() ?? ""}`.trim(), loadAverage: os.loadavg(), errors };

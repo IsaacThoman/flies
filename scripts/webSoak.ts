@@ -23,7 +23,7 @@ import { travelToPlace } from "../apps/web/e2e/places.ts";
 import { clickKit, framing, homeTile, pickCameraKind, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
 import { SLOTS } from "../apps/web/src/ui/shell/slots.ts";
 import { TOOLS } from "../apps/web/src/tools/hands.ts";
-import { chromiumPath, fullChromiumPath, gameUp, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
+import { chromiumPath, contextFor, fullChromiumPath, gameUp, gpuFlags, readState, startServer, stopServer, waitFor } from "./play.ts";
 
 declare global { var __fly: Game; }
 
@@ -224,7 +224,7 @@ export async function run(args = process.argv.slice(2)) {
   console.log("GPU bytes unavailable in CDP; frameMs is CPU submission, not GPU/display time.");
 
   async function lane(name: string, work: (page: Page, sample: (checkpoint?: boolean, force?: boolean) => Promise<void>, phase: (p: string) => void) => Promise<void>) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const context = await browser.newContext(contextFor({ url }));
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => { if (m.type() === "error") errors.push(`${name}: ${m.text()}`); });

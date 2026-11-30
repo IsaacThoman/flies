@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { build } from "vite";
-import { chromiumPath, gpuFlags, holdSteady, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { chromiumPath, contextFor, gpuFlags, holdSteady, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { serveSite } from "../../../scripts/serve.ts";
 import { PUBLIC_OWNER } from "../tests/privacy-fixture.ts";
 
@@ -50,7 +50,7 @@ try {
 let cuts = 0;
 const site = await serveSite({ dir: out, base: "/some/folder/fly/", cut: (file) => (file.startsWith("brain/connectome.") && cuts++ === 0 ? CUT_AT : null) });
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
-const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+const context = await browser.newContext(contextFor({ url: site.url }));
 await holdSteady(context);
 const page = await context.newPage();
 const errors: string[] = [];
@@ -224,7 +224,7 @@ try {
   console.log(`  ${restored ? "restored from the back-forward cache" : "loaded afresh"}, on ${returned.screen}`);
 
   step("a first visit that loses the network says so, and wakes when it is back");
-  const fresh = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const fresh = await browser.newContext(contextFor({ url: site.url }));
   await holdSteady(fresh);
   const lonely = await fresh.newPage();
   lonely.on("pageerror", (error) => errors.push(error.message));
@@ -239,7 +239,7 @@ try {
   await fresh.close();
 
   step("a browser without WebGL 2 is told so, in the game's own look");
-  const flat = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const flat = await browser.newContext(contextFor({ url: site.url }));
   const blind = await flat.newPage();
   await blind.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext;

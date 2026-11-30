@@ -2,11 +2,56 @@
 
 [Documentation index](../README.md#documentation).
 
-Flies opens in Play as soon as the brain wakes. The fly starts in its home place. Take it to other places in solo play or
-join a shared room. After 20 minutes or more away,
-a small welcome-back card shows a clock, the time away and any current need
-icons when you enter Play. It appears once for that absence and slides away
-by itself.
+Flies opens from black onto the fly in its home place, and eases into Play
+about a second later. There is no loading screen: in a browser, while the
+brain downloads and wakes, the world and the fly are on screen and a small
+pill at the bottom measures the download (a moving bead while the brain is
+built, which can't be measured). The fly waits, doing nothing of its own,
+until its brain runs; the tools work meanwhile. If the brain can't wake, a
+panel says why with **Try again**. Take the fly to other places in solo play
+or join a shared room. After 20 minutes or more away, a small welcome-back
+card shows a clock, the time away and any current need icons when you enter
+Play. It appears once for that absence and slides away by itself.
+
+## Arrival
+
+The first launch (`apps/web/src/arrival.ts`): from black, the picnic table
+at the hour it is, then the camera moves down from the whole place to the
+fly. A card rises with the fly's portrait and a suggested name: Select (or
+a tap on the check) keeps it; the pencil, or a tap on the name, types
+another (the Apple TV's keyboard, a browser's keys, a phone's keyboard).
+Back keeps the name shown. Named before the brain is awake (in a browser on
+a slow connection), the world waits, calm, with the download pill; any press
+goes into Play to look round. Once the brain runs, Play begins and the name
+lands on the badge with a little burst of sparkle. A moment later the Ring
+opens by itself on sugar, beside the fly and clear of it (below it on a tall
+screen), with the button that takes it shown over the sugar (the remote's
+clickpad lit, Enter, A, a tap, or a mouse's button lit). That one press drops
+the sugar at the fly's mouth, and the camera eases round to its side. Closing
+the Ring is fine: the hand holds sugar, and its button shows at the hand
+until the fly has food, and again if ten seconds pass without a meal. Taking
+something else from it is the player going their own way, and the arrival
+ends there.
+
+Whenever its brain makes it eat, its first notebook entry is that meal,
+shown before any other sighting since the launch, once the fly has been
+eating for a moment. Then the way Home is shown once: the Home button glows
+for a pointer, or a small card at the top pairs Back's button with Home's
+icon. The next time Home opens, the Notebook's tile glows once. The corner
+pictures stay away during the arrival and come back six seconds after; other
+prints, the Ring's own button and the picture of what's held beside the hand
+wait 15 seconds.
+
+A fly that is more than a day old, or has eaten in the notebook, has
+arrived: existing players never see this. A fly met before names were
+asked, still with the name it was given, is offered the name card once, a
+moment into Play.
+
+Later firsts are taught as they come, with the same glyph bubble where the
+action is, until it has been done, and never with **Hints** off in Settings:
+the first piece built (at its ghost), the first picture (at the fly), the
+first companion followed (at its dot, for a pointer), and coming back from
+the first screensaver.
 
 ## Home
 
@@ -431,7 +476,7 @@ side the screensaver films from. You can turn and zoom from any framing.
 R, Home or a double-click or tap in the air returns to Follow's distance and
 height, on the same side of the fly.
 
-Behind the loading screen and Home, and in the screensaver, the cameraman
+At the launch, behind Home, and in the screensaver, the cameraman
 films the fly (`apps/web/src/cameraman.ts`). It moves when the fly has turned
 its back for more than a second, something is in the way, or another
 background fits the shot. A spring smooths the movement. When the fly walks

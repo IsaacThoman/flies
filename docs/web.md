@@ -111,8 +111,8 @@ in one batch over one connection, up to the table's eight-fly limit
 
 The module, `brain/fly-brain.0.<hash>.wasm`, is fetched first (it is small)
 and kept the same way as the connectome's parts, in a cache of its own
-(`fly-brain-module`), counted with them on the loading screen ("3.2 / 14.5
-MB"). It isn't gzipped by the build, so a host serves it as it serves any
+(`fly-brain-module`), counted with them by the waking pill at the bottom of Play (its bar is the
+bytes come of the whole). It isn't gzipped by the build, so a host serves it as it serves any
 `.wasm` and may compress it on the way; the worker compiles it from its bytes,
 so the type it is served with doesn't matter. The worker then unzips the
 connectome straight into the module's memory and builds the brain there:
@@ -136,7 +136,7 @@ contents (`scripts/webBuild.ts`), and `apps/web/src/brain/download.ts`:
 - takes each part from the browser's cache (the Cache API, `fly-brain`) when
   it is there, checked against the SHA-256 the build recorded when digest support
   works, and otherwise
-  fetches it, counting the bytes for the loading screen ("3.2 / 14.2 MB");
+  fetches it, counting the bytes for the waking pill;
 - carries a broken or stalled part (nothing for 20 s) on from where it
   stopped, with a range request where the host serves them. It stops after
   four consecutive attempts without new progress, with growing pauses;
@@ -146,9 +146,9 @@ contents (`scripts/webBuild.ts`), and `apps/web/src/brain/download.ts`:
 - tries to delete other part names from that cache on loading. Cleanup can
   fail, and tabs using different builds can keep different parts;
 - runs on without keeping it if the browser's storage is full, and says so
-  in the "Awake · storage full" status.
+  in a "Storage full" note once the brain is awake.
 
-The loading screen says what went wrong in a word or two, with **Try again**
+A brain that can't wake brings up a panel over the world that says what went wrong in a word or two, with **Try again**
 (Select or Enter, a tap or a click): you're offline (and it tries by itself
 when the network is back), the download stopped (it carries on from there),
 the brain isn't on this server, it arrived damaged (fetched again), there
@@ -212,7 +212,7 @@ it catches up, or at the bottom if frames are also behind. The neural model is
 not simplified, but the eyes do sample less detail and refresh less often. The
 governor never chooses Off for the eyes. Hidden tabs, the
 moment a place is
-built and the loading screen are not held
+built and the launch are not held
 against the device. The level it settled at is kept and the next start
 begins a step better. 120 Hz screens are
 capped at the current level's 60 or 30 frames.
@@ -394,7 +394,7 @@ a retained platform capture.
 
 It is named "flies". The installed name is `APP_NAME` in
 `scripts/webBuild.ts`; `apps/web/index.html` also sets the title and social
-metadata, and `ui/wordmark.ts` draws the name on the loading screen.
+metadata, and `ui/wordmark.ts` draws the name over a brain's failure panel.
 
 ## In an iPhone or iPad app
 
