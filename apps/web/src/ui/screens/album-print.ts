@@ -1,7 +1,7 @@
-import { KIT_HIT, Scrim, Target, TYPE, Widget, drawIcon, roundedRect, write } from "@fly/ui";
+import { KIT_HIT, Scrim, Target, TYPE, Widget, drawIcon, measure, roundedRect, write } from "@fly/ui";
 import type { Card, Quad, Surface } from "@fly/ui";
 import type { Entry } from "../../journal/store.ts";
-import { printDate, printIcon } from "./album-model.ts";
+import { printDate, printIcon, printSighting } from "./album-model.ts";
 
 export class AlbumPrint extends Widget {
   readonly #shadow: Scrim;
@@ -107,7 +107,12 @@ export class AlbumPrint extends Widget {
     const stars = entry.assessment?.score.stars ?? 0;
     if (!stars) iconAt(g, printIcon(entry), 20, rim + 2, y - 10);
     for (let i = 0; i < stars; i++) iconAt(g, "star", 16, rim + 1 + 14 * i, y - 8);
-    write(g, printDate(entry.at), w - rim - 3, y, { size: TYPE.min, align: "right", ink: "soft", width: w - 22 - Math.max(20, 14 * stars) });
+    const date = printDate(entry.at);
+    write(g, date, w - rim - 3, y, { size: TYPE.min, align: "right", ink: "soft", width: w - 22 - Math.max(20, 14 * stars) });
+    if (entry.kind !== "photo") {
+      const titleRoom = w - 45 - measure(g, date, TYPE.min);
+      if (titleRoom >= 48) write(g, printSighting(entry)?.name ?? entry.label, rim + 26, y, { size: TYPE.min, width: titleRoom });
+    }
   }
 }
 

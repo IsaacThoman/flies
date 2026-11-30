@@ -235,7 +235,7 @@ export class AlbumScreen implements Screen {
     if (!this.active) return;
     const previous = this.#layout;
     this.#layout = albumLayout(frame);
-    const { x, y, w, h, rows, columns, side } = this.#layout;
+    const { x, y, w, h, rows, columns, side, portrait } = this.#layout;
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     this.#scrim.opacity = side ? 0.14 : 0.34;
     this.#sheet.place(x, y, w, h);
@@ -246,8 +246,9 @@ export class AlbumScreen implements Screen {
     this.#empty.place((w - 66) / 2, h * 0.52 - 36, 66, 66);
     this.#place(this.#emptyText, (66 - w) / 2 + 20, 72, w - 40, 28);
     const tw = Math.min(w - 16, 328);
-    this.#tabs.place((w - tw) / 2, 53, tw, 55);
-    this.#well.place(12, 118, w - 24, Math.max(1, h - 154)).radius = RADIUS.tile;
+    this.#tabs.place((w - tw) / 2, portrait ? 61 : 53, tw, 55);
+    const wellY = portrait ? 126 : 118;
+    this.#well.place(12, wellY, w - 24, Math.max(1, h - wellY - 36)).radius = RADIUS.tile;
     this.#dialog.layout(frame.design.width, frame.design.height, frame.safe);
     this.#toast.layout(frame.design.width, frame.design.height, frame.safe);
     if (!this.#grid || previous.rows !== rows || previous.columns !== columns) this.#makeGrid();
@@ -419,8 +420,9 @@ export class AlbumScreen implements Screen {
   }
 
   #layoutGrid() {
-    const { w, h } = this.#layout;
-    this.#grid?.place(15, 119, w - 30, Math.max(1, h - 164));
+    const { w, h, portrait } = this.#layout;
+    const y = portrait ? 127 : 119;
+    this.#grid?.place(15, y, w - 30, Math.max(1, h - y - 45));
   }
 
   #loadPage() {
@@ -456,6 +458,7 @@ export class AlbumScreen implements Screen {
     print.scale = motion.scale.snap(1).value;
     print.opacity = motion.opacity.snap(1).value;
     this.#gallery.visible = true;
+    this.#caption.visible = !!this.#counter;
     this.#empty.visible = !this.#entries.length;
   }
 
@@ -522,6 +525,7 @@ export class AlbumScreen implements Screen {
     const entry = this.#entry;
     if (!entry) return;
     this.#gallery.visible = false;
+    this.#caption.visible = false;
     this.#viewer.visible = true;
     this.#details.visible = !this.#picker.visible;
     const album = this.#reference?.album ?? this.#host.notebookAlbum;
@@ -583,7 +587,7 @@ export class AlbumScreen implements Screen {
   #layoutViewer() {
     const entry = this.#entry;
     if (!entry) return;
-    const { w, h, portrait } = this.#layout;
+    const { w, h, portrait, tv } = this.#layout;
     const pad = w < 340 ? 16 : 24;
     const bodyW = w - 2 * pad;
     const compact = !portrait && w < 560;
@@ -598,7 +602,8 @@ export class AlbumScreen implements Screen {
     const footer = this.#viewerActions.length ? SIZE.target + 12 : 6;
     const pictureArea = portrait ? Math.max(72, h - bodyY - nav - footer - 182 - (factsHeight - 48)) : h - bodyY - nav - footer - 12;
     const aspect = entry.size && entry.h > 0 ? entry.w / entry.h : 16 / 10;
-    const pW = Math.min(split, Math.max(1, pictureArea - 18) * aspect + 18);
+    // A TV print starts with a 256-pixel capture. Leave it a little more mat around the enlargement.
+    const pW = Math.min(tv ? 348 : split, split, Math.max(1, pictureArea - 18) * aspect + 18);
     const pH = Math.min(pictureArea, (pW - 18) / aspect + 18);
     const align = portrait ? (pictureArea - pH) / 2 : tight ? 0 : Math.min(14, (pictureArea - pH) / 2);
     const pictureY = bodyY + align;
