@@ -28,6 +28,11 @@ type Profile = (typeof atlasProfiles)[number];
 const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
+const rewardCards = new Set([
+  "notebook-reward:flap-open", "notebook-reward:flap-closed", "notebook-reward:envelope-back",
+  "notebook-reward:envelope-front", "notebook-reward:slip", "notebook-reward:paper",
+  "notebook-reward:postmark", "notebook-reward:news",
+]);
 
 const atlasState = (page: Page) => page.evaluate(async () => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -256,14 +261,14 @@ async function soak(page: Page, profile: Profile) {
           remaining.set(name, count - 1);
           return false;
         });
-        // Live activity and journal rewards can introduce icons after round one.
-        // Only the single shared copy of a new icon can explain extra growth.
-        const newIcons = new Set(added.filter((name) => name.startsWith("icon:") && !remaining.has(name)));
+        // First sightings and unlocks can allocate the shared reward cards
+        // lazily. Allow one copy of each newly seen card or icon.
+        const newShared = new Set(added.filter((name) => !remaining.has(name) && (name.startsWith("icon:") || rewardCards.has(name))));
         const growth = names.length - first.length;
-        assert.ok(growth <= newIcons.size + imageGrowthAllowance,
+        assert.ok(growth <= newShared.size + imageGrowthAllowance,
           `atlasImages grew from ${first.length} to ${names.length} (added ${JSON.stringify(added)})`);
         const { atlasEvicted, atlasRepacks, atlasBytes } = last.counters;
-        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new icons=${newIcons.size}`);
+        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new shared images=${newShared.size}`);
       }
     }
   } catch (error) {
