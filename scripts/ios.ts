@@ -16,6 +16,7 @@ const TEAM_ID = process.env.IOS_TEAM_ID || TVOS_TEAM_ID;
 const CONNECTOME = path.join(root, 'packages/brain/data/connectome.bin');
 /** Table links open the app, and AutoFill offers the site's passwords: off unless the App ID has Associated Domains (docs/ios.md). */
 const LINKS = /^(1|true|yes|on)$/i.test(process.env.IOS_LINKS ?? '');
+const ICLOUD = process.env.FLIES_ICLOUD === '1';
 
 const USAGE = `Usage: npm run ios -- [<command>] [options]
 
@@ -39,6 +40,7 @@ Signing uses IOS_TEAM_ID and IOS_BUNDLE_ID, which default to the Apple TV app's
 (TVOS_TEAM_ID, TVOS_BUNDLE_ID: now ${TEAM_ID} and ${BUNDLE_ID}). IOS_LINKS=1 builds in universal
 links and the site's passwords (the Associated Domains entitlement), which signing for a device
 needs the App ID to have the capability for first: see docs/ios.md, "Universal links".
+FLIES_ICLOUD=1 builds in iCloud sync and requires an App ID with iCloud and Push Notifications.
 ROOMS_URL=<url> builds in another room server than the site's.
 
 ${ARCHIVE_USAGE}`;
@@ -61,7 +63,7 @@ function prepare() {
   run('npx', ['vite', 'build', '--outDir', www, '--emptyOutDir', '--logLevel', 'warn']);
   const brain = path.join(www, 'brain');
   if (!existsSync(brain) || !readdirSync(brain).some((f) => f.startsWith('connectome.'))) throw Error('The web build has no brain in it');
-  const env = { ...process.env, IOS_TEAM_ID: TEAM_ID, IOS_BUNDLE_ID: BUNDLE_ID, IOS_LINKS: String(LINKS) };
+  const env = { ...process.env, IOS_TEAM_ID: TEAM_ID, IOS_BUNDLE_ID: BUNDLE_ID, IOS_LINKS: String(LINKS), FLIES_ICLOUD: String(ICLOUD) };
   run('xcodegen', ['generate', '--quiet'], appDir, env);
   return env;
 }
@@ -82,7 +84,8 @@ export function build(options: BuildOptions) {
     ...(options.sim ? [...(options.noSign ? ['CODE_SIGNING_ALLOWED=NO'] : ['CODE_SIGN_IDENTITY=-', 'CODE_SIGN_STYLE=Manual']), 'DEVELOPMENT_TEAM=', 'ARCHS=arm64'] : ['-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration']),
     '-quiet', options.forTesting ? 'build-for-testing' : 'build',
   ], appDir, env);
-  console.log(`Built ${path.relative(root, appPath(options.sim, debug))}${options.forTesting ? ' and its tests' : ''}${LINKS ? ' with universal links' : ''}`);
+  const features = [...(LINKS ? ['universal links'] : []), ...(ICLOUD ? ['iCloud sync'] : [])];
+  console.log(`Built ${path.relative(root, appPath(options.sim, debug))}${options.forTesting ? ' and its tests' : ''}${features.length ? ` with ${features.join(' and ')}` : ''}`);
 }
 
 function launch(target: { sim?: string; device?: string }, debug: boolean, report: string | undefined, rooms: string | undefined) {

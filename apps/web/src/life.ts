@@ -28,8 +28,8 @@ export class Life {
   /** The food it can find: its own place's, or a table's shared with others (`share`). */
   pantry: Pantry;
   readonly body: FlyBody;
-  readonly behavior = new Behavior();
-  readonly senses = new SenseTracker();
+  behavior = new Behavior();
+  senses = new SenseTracker();
   /** How hungry it is and how full its crop, from what it has eaten: the brain is sent the hunger. */
   readonly hunger = new Hunger();
   /** How thirsty it is, from what it has drunk: the brain is sent it. */
@@ -119,6 +119,27 @@ export class Life {
   /** Gives it a new brain, behind the mirror if it is mirrored. */
   rebrain(brain: BrainDriver) {
     this.brain = handed(brain, this.#mirrored);
+  }
+
+  /** A checkpoint supplies the persistent state for a freshly woken simulation. */
+  restart(brain: BrainDriver) {
+    this.brain.dispose();
+    this.rebrain(brain);
+    this.behavior = new Behavior();
+    this.senses = new SenseTracker();
+    const hunger = new Hunger();
+    this.hunger.level = hunger.level;
+    this.hunger.fullness = hunger.fullness;
+    this.thirst.level = new Thirst().level;
+    this.activity = "waiting";
+    this.light = null;
+    this.sweetBite = null;
+    this.#proboscis = 0;
+    this.#sugar = 0;
+    this.#forces.meal = null;
+    this.stimuli.contacts.clear();
+    const { start } = this.world.place;
+    this.setDown(start.x, start.z, start.yaw, start.y);
   }
 
   /** Food accepted by the pantry, now or in a room acknowledgement. */

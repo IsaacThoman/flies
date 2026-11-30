@@ -129,7 +129,16 @@ const SHELF_KEY = "flies.shelf";
 const LEARNED_KEY = "flies.learned";
 const TABLE_KEY = "flies.table";
 
-export type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
+export type Storage = Pick<globalThis.Storage, "getItem" | "setItem"> & Partial<Pick<globalThis.Storage, "removeItem">>;
+
+/** These choices carry across devices. The rest depend on the current screen or session. */
+export const SHARED_SETTINGS = ["pace", "hints", "place"] as const;
+export type SharedSetting = typeof SHARED_SETTINGS[number];
+
+export function isSetting<K extends keyof Settings>(key: K, value: unknown): value is Settings[K] {
+  const valid = VALID[key] as ((value: unknown) => boolean) | undefined;
+  return typeof value === typeof DEFAULT_SETTINGS[key] && (!valid || valid(value));
+}
 
 export function storage(): Storage | null {
   try {
@@ -172,14 +181,13 @@ export function writeText(store: Storage | null, key: string, text: string) {
  * player takes it to visit. Being online then was the default, never a
  * choice, so there is no visit to keep.
  */
-export function loadSettings(store: Storage | null = storage()): Settings {
-  const settings = { ...DEFAULT_SETTINGS };
+export function savedSettings(store: Storage | null): Partial<Settings> {
+  const settings: Partial<Settings> = {};
   const saved = read(store, SETTINGS_KEY);
   if (!saved) return settings;
   for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     const value = saved[key];
-    const valid = VALID[key] as ((value: unknown) => boolean) | undefined;
-    if (typeof value === typeof DEFAULT_SETTINGS[key] && (!valid || valid(value))) (settings as Record<string, unknown>)[key] = value;
+    if (isSetting(key, value)) (settings as Record<string, unknown>)[key] = value;
   }
   if (saved.place === "turns") {
     if (typeof saved.scene === "string" && isPlaceId(saved.scene)) settings.place = saved.scene;
@@ -188,8 +196,20 @@ export function loadSettings(store: Storage | null = storage()): Settings {
   return settings;
 }
 
+export function loadSettings(store: Storage | null = storage()): Settings {
+  return { ...DEFAULT_SETTINGS, ...savedSettings(store) };
+}
+
 export function saveSettings(settings: Settings, store: Storage | null = storage()) {
   write(store, SETTINGS_KEY, settings);
+}
+
+export function saveDeviceSettings(settings: Settings, store: Storage | null) {
+  const saved = read(store, SETTINGS_KEY) ?? {};
+  for (const key of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+    if (!(SHARED_SETTINGS as readonly string[]).includes(key)) saved[key] = settings[key];
+  }
+  write(store, SETTINGS_KEY, saved);
 }
 
 const HOUR = 3_600_000;

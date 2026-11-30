@@ -10,6 +10,10 @@
 #import "WeatherBridge.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <ImageIO/ImageIO.h>
+#if FLIES_ICLOUD
+#import <UIKit/UIKit.h>
+#import "Flies-Swift.h"
+#endif
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
@@ -359,6 +363,56 @@ NATIVE(N_storageKeys) {
   NSArray *keys = [NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey].allKeys ?: @[];
   return MakeString(ctx, [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:keys options:0 error:nil] encoding:NSUTF8StringEncoding]);
 }
+#if FLIES_ICLOUD
+static CloudSave *gCloudSave;  // main thread
+
+NATIVE(N_saveNow) {
+  static const double msPerTick = [] {
+    mach_timebase_info_data_t timebase;
+    mach_timebase_info(&timebase);
+    return (double)timebase.numer / timebase.denom / 1e6;
+  }();
+  return JSValueMakeNumber(ctx, mach_continuous_time() * msPerTick);
+}
+
+NATIVE(N_save) {
+  if (argc != 2 || !JSValueIsString(ctx, argv[0]) || !JSValueIsObject(ctx, argv[1]) ||
+      !JSObjectIsFunction(ctx, (JSObjectRef)argv[1])) {
+    if (exc) *exc = MakeString(ctx, @"Invalid save request");
+    return JSValueMakeUndefined(ctx);
+  }
+  NSString *json = ToNS(ctx, argv[0]);
+  JSObjectRef done = (JSObjectRef)argv[1];
+  JSValueProtect(ctx, done);
+  JSHost *host = gHost;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!gCloudSave) {
+      gCloudSave = [[CloudSave alloc] initWithDevice:@"Apple TV"];
+      [NSNotificationCenter.defaultCenter addObserverForName:CloudSave.didChange object:gCloudSave queue:nil usingBlock:^(NSNotification *note) {
+        [host perform:^(JSGlobalContextRef) { [host callHost:"saveChanged" args:nullptr count:0]; }];
+      }];
+      [UIApplication.sharedApplication registerForRemoteNotifications];
+    }
+    // The visibility handler can request a final checkpoint after the room has closed.
+    UIApplication *app = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    void (^finish)(void) = ^{
+      if (task != UIBackgroundTaskInvalid) [app endBackgroundTask:task];
+      task = UIBackgroundTaskInvalid;
+    };
+    if (app.applicationState != UIApplicationStateActive) task = [app beginBackgroundTaskWithExpirationHandler:finish];
+    [gCloudSave request:json completion:^(NSString *reply) {
+      [host perform:^(JSGlobalContextRef c) {
+        JSValueRef arg = MakeString(c, reply);
+        [host call:done args:&arg count:1];
+        JSValueUnprotect(c, done);
+        dispatch_async(dispatch_get_main_queue(), finish);
+      }];
+    }];
+  });
+  return JSValueMakeUndefined(ctx);
+}
+#endif
 NATIVE(N_randomBytes) {
   size_t len;
   uint8_t *b = BytesOf(ctx, argv[0], &len);
@@ -543,6 +597,9 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
     { "measureText", N_measureText }, { "decodeImage", N_decodeImage }, { "releaseImage", N_releaseImage },
     { "readFile", N_readFile }, { "wake", N_wake }, { "now", N_now }, { "log", N_log },
     { "storageGet", N_storageGet }, { "storageSet", N_storageSet }, { "storageKeys", N_storageKeys },
+#if FLIES_ICLOUD
+    { "save", N_save }, { "saveNow", N_saveNow },
+#endif
     { "randomBytes", N_randomBytes }, { "setAtRoot", N_setAtRoot }, { "ready", N_ready },
     { "registerFont", N_registerFont }, { "input", N_input }, { "thermalState", N_thermalState },
   };
@@ -659,6 +716,9 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
 }
 
 - (void)setHidden:(BOOL)hidden {
+#if FLIES_ICLOUD
+  if (!hidden) [gCloudSave foreground];
+#endif
   [self perform:^(JSGlobalContextRef ctx) {
     JSValueRef arg = JSValueMakeBoolean(ctx, hidden);
     [self callHost:"visibility" args:&arg count:1];

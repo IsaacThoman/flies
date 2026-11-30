@@ -50,6 +50,8 @@ export type NotebookDocument = {
   readonly today: DailySightings | null;
   /** Masks for actual sightings of an assignment, kept until one of that day's assignments is complete. */
   readonly dailyProgress: Readonly<Record<string, number>>;
+  readonly removedPhotos?: readonly string[];
+  readonly photoCandidates?: Readonly<Record<string, readonly PhotoUpgrade[]>>;
 };
 
 type MutableDocument = {
@@ -61,6 +63,8 @@ type MutableDocument = {
   unlocks: string[];
   today: DailySightings | null;
   dailyProgress: Record<string, number>;
+  removedPhotos?: string[];
+  photoCandidates?: Record<string, PhotoUpgrade[]>;
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,6 +74,7 @@ const isToken = (value: unknown): value is string => typeof value === "string" &
 const isID = (value: unknown): value is string => typeof value === "string" && ID.test(value);
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const isStars = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 3;
+const isPhoto = (value: unknown): value is PhotoUpgrade => Array.isArray(value) && isToken(value[0]) && isStars(value[1]);
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const ALL_SIGHTINGS = 0b111;
 
@@ -94,7 +99,7 @@ function readGrant(value: unknown): Grant | null {
   if (!Array.isArray(value)) return null;
   const [at, fly, place, picture, photo] = value;
   if (!isTime(at) || !isToken(fly) || !isPlaceId(place)) return null;
-  const upgrade: PhotoUpgrade | undefined = Array.isArray(photo) && isToken(photo[0]) && isStars(photo[1]) ? [photo[0], photo[1]] : undefined;
+  const upgrade: PhotoUpgrade | undefined = isPhoto(photo) ? [photo[0], photo[1]] : undefined;
   const ref: PictureRef | undefined = isToken(picture) ? [fly, picture] : validPicture(picture) ? picture : undefined;
   return makeGrant(at, fly, place, ref, upgrade);
 }
@@ -115,17 +120,31 @@ function load(saved: Record<string, unknown> | null, seed: string): MutableDocum
   if (saved?.v !== 1) return doc;
   doc.migrated = saved.migrated === true;
   if (saved.grants && typeof saved.grants === "object" && !Array.isArray(saved.grants)) {
-    for (const [id, value] of Object.entries(saved.grants)) {
+    for (const id of Object.keys(saved.grants).sort()) {
       if (!isID(id)) continue;
-      const grant = readGrant(value);
+      const grant = readGrant((saved.grants as Record<string, unknown>)[id]);
       if (grant) doc.grants[id] = grant;
     }
   }
   doc.stamps = ids(saved.stamps);
   doc.unlocks = [...new Set([...STARTER_UNLOCKS, ...ids(saved.unlocks)])];
+  const removed = new Set(Array.isArray(saved.removedPhotos) ? saved.removedPhotos.filter(isToken) : []);
+  if (removed.size) doc.removedPhotos = [...removed].sort();
+  const history = saved.photoCandidates;
+  if (removed.size || history) {
+    const candidates = history && typeof history === "object" ? history as Record<string, unknown> : {};
+    for (const id of Object.keys(doc.grants)) {
+      const entries = candidates[id];
+      const known = Array.isArray(entries) ? entries.filter(isPhoto) : [];
+      const active = doc.grants[id][4];
+      if (active) known.push(active);
+      keepPhotos(doc, id, known, removed);
+    }
+  }
   doc.today = readDaily(saved.today);
   if (saved.dailyProgress && typeof saved.dailyProgress === "object" && !Array.isArray(saved.dailyProgress)) {
-    for (const [key, mask] of Object.entries(saved.dailyProgress)) {
+    for (const key of Object.keys(saved.dailyProgress).sort()) {
+      const mask = (saved.dailyProgress as Record<string, unknown>)[key];
       const [date, ...entries] = key.split("/");
       if (DATE.test(date) && entries.length === 3 && entries.every(isID) && typeof mask === "number" && Number.isInteger(mask) && mask >= 1 && mask <= ALL_SIGHTINGS) {
         doc.dailyProgress[key] = mask;
@@ -133,6 +152,15 @@ function load(saved: Record<string, unknown> | null, seed: string): MutableDocum
     }
   }
   return doc;
+}
+
+export function readNotebook(saved: unknown): NotebookDocument | null {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return null;
+  const document = saved as Record<string, unknown>;
+  if (document.v !== 1 || !isToken(document.seed)) return null;
+  const loaded = load(document, document.seed);
+  derive(loaded);
+  return loaded;
 }
 
 const chapters = new Map<string, string[]>();
@@ -199,10 +227,18 @@ function combineDaily(a: DailySightings | null, b: DailySightings | null): Daily
 export function merge(a: NotebookDocument, b: NotebookDocument): NotebookDocument {
   const doc = empty(a.seed < b.seed ? a.seed : b.seed);
   doc.migrated = a.migrated || b.migrated;
+  const removed = new Set([...a.removedPhotos ?? [], ...b.removedPhotos ?? []]);
+  if (removed.size) doc.removedPhotos = [...removed].sort();
   for (const id of [...new Set([...Object.keys(a.grants), ...Object.keys(b.grants)])].sort()) {
     const first = a.grants[id];
     const second = b.grants[id];
     doc.grants[id] = first && second ? combineGrant(first, second) : makeGrant(...(first ?? second));
+    if (first?.[4] || second?.[4] || a.photoCandidates?.[id] || b.photoCandidates?.[id]) {
+      const available = [...a.photoCandidates?.[id] ?? [], ...b.photoCandidates?.[id] ?? []];
+      if (first?.[4]) available.push(first[4]);
+      if (second?.[4]) available.push(second[4]);
+      keepPhotos(doc, id, available, removed);
+    }
   }
   for (const key of [...new Set([...Object.keys(a.dailyProgress), ...Object.keys(b.dailyProgress)])].sort()) {
     doc.dailyProgress[key] = (a.dailyProgress[key] ?? 0) | (b.dailyProgress[key] ?? 0);
@@ -213,6 +249,26 @@ export function merge(a: NotebookDocument, b: NotebookDocument): NotebookDocumen
   doc.today = today ? { ...today, entries: [...today.entries] } : null;
   derive(doc);
   return doc;
+}
+
+/** Keep the other candidates so a merge can still pick the same result after a deletion. */
+function keepPhotos(doc: MutableDocument, id: string, available: readonly PhotoUpgrade[], removed: ReadonlySet<string>) {
+  const candidates = new Map<string, number>();
+  for (const [photo, stars] of available) {
+    if (!removed.has(photo)) candidates.set(photo, Math.max(stars, candidates.get(photo) ?? 0));
+  }
+  const ordered = [...candidates.entries()].sort(([a], [b]) => compare(a, b));
+  let chosen: PhotoUpgrade | undefined;
+  for (const candidate of ordered) chosen = bestPhoto(chosen, candidate);
+  if (ordered.length > 1) {
+    doc.photoCandidates ??= Object.create(null) as Record<string, PhotoUpgrade[]>;
+    doc.photoCandidates[id] = ordered;
+  } else if (doc.photoCandidates) {
+    delete doc.photoCandidates[id];
+    if (!Object.keys(doc.photoCandidates).length) delete doc.photoCandidates;
+  }
+  const grant = doc.grants[id];
+  doc.grants[id] = makeGrant(grant[0], grant[1], grant[2], grant[3], chosen);
 }
 
 // Hash per entry so the day's order is independent of catalog order and platform locale.
@@ -240,6 +296,7 @@ export function pickSightings(doc: NotebookDocument, date: string, context: Sigh
 
 export class Notebook {
   readonly #store: Storage | null;
+  readonly #onSave: ((document: string) => boolean | Promise<boolean>) | undefined;
   readonly #doc: MutableDocument;
   readonly #listeners = new Set<(id: string) => void>();
   readonly #photographs = new Set<(change: PhotographChange) => void>();
@@ -249,12 +306,34 @@ export class Notebook {
   #latestAt = -1;
   #todayText = "";
 
-  constructor(store: Storage | null, seed: string) {
+  constructor(store: Storage | null, seed: string, onSave?: (document: string) => boolean | Promise<boolean>) {
     const saved = read(store, NOTEBOOK_KEY);
     // An older client can keep a session going without overwriting a newer document.
     this.#store = typeof saved?.v === "number" && saved.v > 1 ? null : store;
+    this.#onSave = typeof saved?.v === "number" && saved.v > 1 ? undefined : onSave;
     this.#doc = load(saved, seed);
     this.#derive(false);
+    this.#trackLatest();
+  }
+
+  /** Apply already reconciled progress before any observer takes another step. */
+  apply(doc: NotebookDocument) {
+    const previous = this.#unlocked;
+    const next = load(doc, doc.seed);
+    delete this.#doc.removedPhotos;
+    delete this.#doc.photoCandidates;
+    Object.assign(this.#doc, next);
+    this.#count = derive(this.#doc);
+    const unlocked = this.#doc.unlocks.filter((id) => !previous.has(id));
+    previous.clear();
+    for (const id of this.#doc.unlocks) previous.add(id);
+    this.#trackLatest();
+    for (const id of unlocked) for (const listener of this.#listeners) listener(id);
+  }
+
+  #trackLatest() {
+    this.#latest = "";
+    this.#latestAt = -1;
     for (const entry of CATALOG) {
       const grant = this.#doc.grants[entry.id];
       if (grant) this.#noteLatest(entry.id, grant[0]);
@@ -335,30 +414,57 @@ export class Notebook {
 
   /** Called when the journal loses a photo, so the original sightings stay. */
   forgetPhoto(id: string) {
+    const removed = this.#onSave && isToken(id) ? new Set(this.#doc.removedPhotos) : undefined;
+    if (removed?.has(id)) return;
+    if (removed) {
+      removed.add(id);
+      this.#doc.removedPhotos = [...removed].sort();
+    }
     const changes: string[] = [];
     for (const [entryId, grant] of Object.entries(this.#doc.grants)) {
-      if (grant[4]?.[0] !== id) continue;
-      this.#doc.grants[entryId] = makeGrant(grant[0], grant[1], grant[2], grant[3]);
-      changes.push(entryId);
+      const candidates = this.#doc.photoCandidates?.[entryId];
+      if (grant[4]?.[0] !== id && !candidates?.some(([photo]) => photo === id)) continue;
+      if (removed) {
+        const available = [...candidates ?? []];
+        if (grant[4]) available.push(grant[4]);
+        keepPhotos(this.#doc, entryId, available, removed);
+      }
+      else this.#doc.grants[entryId] = makeGrant(grant[0], grant[1], grant[2], grant[3]);
+      if (grant[4]?.[0] === id) changes.push(entryId);
     }
-    if (!changes.length) return;
+    if (!changes.length && !removed) return;
     this.#save();
-    for (const entryId of changes) this.#photographChanged(entryId, null);
+    for (const entryId of changes) this.#photographChanged(entryId, this.#doc.grants[entryId][4] ?? null);
   }
 
   /** Records a photo already validated against its capture by Photos.attach. */
   photograph(id: string, picture: string, stars: number) {
+    return this.#photograph(id, picture, stars) === true;
+  }
+
+  /** A synced album holds the image until the notebook has accepted its reference locally. */
+  async photographKept(id: string, picture: string, stars: number) {
+    return this.#photograph(id, picture, stars);
+  }
+
+  #photograph(id: string, picture: string, stars: number) {
     const grant = this.#doc.grants[id];
-    if (!grant || !isToken(picture) || !isStars(stars)) return false;
+    if (!grant || !isToken(picture) || !isStars(stars) || this.#doc.removedPhotos?.includes(picture)) return false;
     const photo = bestPhoto(grant[4], [picture, stars]);
     if (!photo || photo === grant[4] || (grant[4]?.[0] === picture && grant[4][1] === stars)) return false;
-    this.#doc.grants[id] = makeGrant(grant[0], grant[1], grant[2], grant[3], photo);
-    if (!this.#save()) {
-      this.#doc.grants[id] = grant;
-      return false;
-    }
-    this.#photographChanged(id, photo);
-    return true;
+    const next = makeGrant(grant[0], grant[1], grant[2], grant[3], photo);
+    this.#doc.grants[id] = next;
+    const finish = (kept: boolean) => {
+      if (!kept) {
+        if (this.#doc.grants[id] === next) this.#doc.grants[id] = grant;
+        return false;
+      }
+      if (this.#doc.grants[id][4]?.[0] !== picture) return false;
+      this.#photographChanged(id, photo);
+      return true;
+    };
+    const saved = this.#save();
+    return typeof saved === "boolean" ? finish(saved) : saved.then(finish, () => finish(false));
   }
 
   #photographChanged(entryId: string, photo: PhotoUpgrade | null) {
@@ -406,7 +512,7 @@ export class Notebook {
   }
 
   #save() {
-    if (!this.#store) return true;
+    if (!this.#store && !this.#onSave) return true;
     // An ID alone refers to that fly's album. A companion's picture taken for
     // the followed fly's journal also needs the album's record ID.
     const grants = Object.fromEntries(Object.entries(this.#doc.grants).map(([id, grant]) => {
@@ -414,6 +520,7 @@ export class Notebook {
       if (!picture || picture[0] !== fly) return [id, grant];
       return [id, photo ? [at, fly, place, picture[1], photo] : [at, fly, place, picture[1]]];
     }));
-    return write(this.#store, NOTEBOOK_KEY, { ...this.#doc, grants });
+    const document = { ...this.#doc, grants };
+    return this.#onSave ? this.#onSave(JSON.stringify(document)) : write(this.#store, NOTEBOOK_KEY, document);
   }
 }

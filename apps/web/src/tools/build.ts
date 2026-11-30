@@ -5,7 +5,7 @@
 // them into the world, and says where the next one would go. How they look is
 // scene/kit.ts.
 //
-// Builds are the player's own and stay on the device: at a table with others
+// Builds are the player's own: at a table with others
 // every fly has to meet the same world, so there the place is as it is made,
 // and the pieces come back when the fly is alone again (docs/online.md).
 
@@ -107,6 +107,21 @@ export class Builder {
     this.#apply();
   }
 
+  /** Install a synced layout without carrying the previous version's ghost or undo history into it. */
+  restore(saved: Record<string, unknown>) {
+    const changedIn = (id: string) => JSON.stringify(this.#saved[id]) !== JSON.stringify(saved[id]);
+    const changed = changedIn(this.#id);
+    for (const id of this.#history.keys()) if (changedIn(id)) this.#history.delete(id);
+    for (const id of Object.keys(this.#saved)) if (!Object.hasOwn(saved, id)) delete this.#saved[id];
+    Object.assign(this.#saved, saved);
+    if (!changed) return false;
+    this.#restoreHeld();
+    this.#pieces = keptPieces(this.#saved[this.#id], this.base);
+    this.#apply();
+    return true;
+  }
+
+  /** Whether pieces are in the world (alone) or put away (at a table). */
   setActive(active: boolean) {
     if (active === this.active) return;
     this.#restoreHeld();

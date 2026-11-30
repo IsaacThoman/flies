@@ -32,9 +32,34 @@ Operational logs include timestamps, room names when created, short hashes of ro
 
 ## Storage on your device
 
-Local storage keeps settings, recent tool choices and their times, learned button hints, what you have built in each place (never sent to a room), today's fly activity totals, a record of each fly (a random id, when it first arrived, its hunger, crop fullness and sleep need, and where it last stood), a graphics-quality level, and the random device key and last room code used to reconnect. The fly's journal keeps pictures of the simulated world (taken with the Photo tool, or when the fly first does something) and their dates, in IndexedDB in a browser and the iPhone and iPad app and in local storage on Apple TV; they are never uploaded or shared with a room, and leave the device only if you save or share one yourself. The app does not store room passwords itself; your system's password manager may offer to save or fill them. A session-storage flag prevents repeated automatic reloads after an error and lasts for the browser session.
+Local storage keeps settings, recent tool choices and their times, learned button hints, what you have built in each place (never sent to a room), today's fly activity totals, a record of each fly (a random id, when it first arrived, its hunger, crop fullness and sleep need, and where it last stood), a graphics-quality level, and the random device key and last room code used to reconnect. The fly's journal keeps pictures of the simulated world (taken with the Photo tool, or when the fly first does something) and their dates. Local play uses IndexedDB where available and local storage on Apple TV. The room server receives no journal pictures. The app does not store room passwords itself; your system's password manager may offer to save or fill them. A session-storage flag prevents repeated automatic reloads after an error and lasts for the browser session.
 
 The web version uses a service worker and browser caches to keep the page, scripts, images, connectome and WebAssembly simulation available offline. Old page versions and superseded brain parts are removed on update. Cached files and preferences otherwise stay until replaced, evicted by your browser/device, or cleared by you. The native apps keep equivalent preferences in app storage; Apple TV uses UserDefaults for its saved game settings. The iOS shell also keeps its haptics preference locally. Developer test launches can write diagnostic state to a local report log, replaced at each such launch; the app does not upload that log. These local records are not uploaded as analytics. The room key and code are used when reconnecting Online.
+
+## iCloud saves
+
+<!-- Owner draft: publish this section with the release that enables the iCloud build. -->
+
+On an iPhone, iPad or Apple TV build with iCloud support, **Use iCloud**
+keeps a copy of your fly records and saved progress with your Apple Account.
+This includes fly identifiers, body checkpoints and learned simulation
+memory, the notebook, builds, simulated journal pictures, and a few play
+preferences such as home place, pace and hints. A device identifier for sync
+and its device class help the app tell which screen currently holds the fly.
+Apple stores progress and pictures in the private CloudKit database and the
+shared preferences in your iCloud key-value store. The Flies room service
+receives none of this traffic. Apple handles iCloud under
+[Apple's privacy policy](https://www.apple.com/legal/privacy/).
+
+**Play locally** stops iCloud sync on that device. Existing cloud copies
+can remain in your iCloud storage after you opt out or uninstall. Use your
+Apple Account's iCloud storage controls to manage cloud data. Downloaded
+snapshots and pictures may be cached on the device. Apple TV can clear those
+cached copies, including pictures still waiting to upload. Local saves from
+before enabling sync are kept separately. In the browser, a transfer code
+or file that you choose to export contains a fly and notebook progress.
+Anyone with the code can import that data. Share it only with the intended
+recipient.
 
 ## Apple TV weather
 
