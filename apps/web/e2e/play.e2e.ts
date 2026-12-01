@@ -405,7 +405,7 @@ try {
     settings.wallpaperAfter = 0;
   });
   await press("ArrowLeft");
-  await waitFor(page, "wallpaper=false,statsPanel=hidden,slot=food,variant=laced", 3000);
+  await waitWithin(page, `wallpaper=false,statsPanel=hidden,slot=food,variant=${together.variant}`, 3);
 
   step("carried to each place in turn from Places, it lives there, and the frame keeps to its budget");
   // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
