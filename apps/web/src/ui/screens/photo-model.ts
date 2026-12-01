@@ -12,8 +12,8 @@ export function framingHint(score: FramingScore): "hidden" | "searching" | "clos
   return "close";
 }
 
-/** Use the shutter's ranking, skipping any entries this print cannot improve. */
+/** Suggest improvements first, then allow the player to prefer this print. */
 export function photoOffer(print: Entry, notebook: NotebookDocument) {
-  const entry = attachChoices(print, notebook)[0];
+  const entry = attachChoices(print, notebook)[0] ?? attachChoices(print, notebook, true)[0];
   return entry ? { entry, fresh: !notebook.grants[entry.id]?.[4] } : null;
 }

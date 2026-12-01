@@ -20,15 +20,15 @@ test("a sighting with no ranked frame can fall back through its deadline", () =>
 });
 
 test("ranked frames need room, visibility and a clear improvement to replace a held frame", () => {
-  const first: FramingScore = { stars: 2, inFrame: true, fill: 0.13, size: 0.45, facing: 0.5, visibility: 2 / 3, sharpness: 1 };
+  const first: FramingScore = { stars: 2, inFrame: true, fill: 0.13, size: 0.45, facing: 0.5, visibility: 1, sharpness: 1 };
   const best = framingQuality(first);
   assert.equal(rankMomentFrame(first, -Infinity, 0, 0), "hold");
   assert.equal(rankMomentFrame(first, best, 1, 1), null);
   assert.equal(rankMomentFrame({ ...first, facing: 0.6 }, best, 1, 1), null);
-  assert.equal(rankMomentFrame({ ...first, visibility: 1 }, best, 1, 1), "hold");
+  assert.equal(rankMomentFrame({ ...first, size: 0.75 }, best, 1, 1), "hold");
   assert.equal(rankMomentFrame({ ...first, inFrame: false }, -Infinity, 0, 0), null);
   assert.equal(rankMomentFrame({ ...first, size: 0 }, -Infinity, 0, 0), null);
-  assert.equal(rankMomentFrame({ ...first, visibility: 1 / 3 }, -Infinity, 0, 0), null);
+  assert.equal(rankMomentFrame({ ...first, visibility: 2 / 3 }, -Infinity, 0, 0), null);
 });
 
 test("the last hold is reserved for the final second unless an excellent frame can finish earlier", () => {
