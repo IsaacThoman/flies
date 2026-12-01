@@ -248,6 +248,43 @@ try {
     await waitForGameTime(page, 1.5);
     await dropFood(page, () => page.keyboard.press("Enter"));
     await enterCamera(page);
+    await page.evaluate(() => {
+      const host = globalThis as unknown as { __fly: Game; __photoTrace?: unknown[] };
+      if (host.__photoTrace) return;
+      const trace = host.__photoTrace = [];
+      const { __fly: game } = host;
+      const mode = game.photoMode!;
+      const surface = mode.surface;
+      const record = (event: string, value?: unknown) => trace.push([game.time, event, value, surface.showingFocus, surface.focus.current?.id, mode.hasPrint]);
+      const select = surface.focusOn;
+      surface.focusOn = function (widget) {
+        select.call(this, widget);
+        record("focusOn", typeof widget === "string" ? widget : widget?.id);
+      };
+      const show = surface.showFocus;
+      surface.showFocus = function (on) {
+        if (this.showingFocus !== on) record("showFocus", on);
+        show.call(this, on);
+      };
+      const press = mode.press;
+      mode.press = function (button, repeat) {
+        record("press", [button, repeat]);
+        press.call(this, button, repeat);
+      };
+      const point = mode.point;
+      mode.point = function (p) {
+        if (p.type === "down" || p.type === "up") record("point", [p.type, p.hit?.id]);
+        return point.call(this, p);
+      };
+      const update = mode.update;
+      let last = "";
+      mode.update = function (...args) {
+        update.apply(this, args);
+        const d = game.canvas.dataset;
+        const key = [d.screen, d.photoFocus, d.photoReview, d.photoPrint, d.photoReady, d.photoOffer, d.device].join("|");
+        if (last !== key) { last = key; record("state", key); }
+      };
+    });
     await shutterOnBite(page);
     const snapped = await waitForPrint(page);
     const state = await readState(page);
@@ -273,7 +310,9 @@ try {
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "photoFocus=print");
   await waitForGameTime(page, 3.8);
-  assert.equal((await readState(page)).photoReview, "score", "the focused print stays enlarged");
+  const pinnedReview = await readState(page);
+  console.log("PHOTO TRACE", JSON.stringify(await page.evaluate(() => (globalThis as unknown as { __photoTrace: unknown[] }).__photoTrace)));
+  assert.equal(pinnedReview.photoReview, "score", "the focused print stays enlarged");
   await page.keyboard.press("ArrowLeft");
   await waitFor(page, "photoFocus=offer");
   await page.keyboard.press("Enter");
