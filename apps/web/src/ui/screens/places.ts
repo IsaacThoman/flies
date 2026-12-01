@@ -155,13 +155,7 @@ class Postcard extends Widget {
     this.#window.clipChildren = true;
     this.#underlay = this.layer.add(new Group(), this.#window);
     this.#picture = this.card("print", 1, 1, (g, w, h) => {
-      if (this.#state.seal) {
-        if (this.root.w <= 0 || this.root.h <= 0) return;
-        g.save();
-        g.scale(w / this.root.w, h / this.root.h);
-        envelope(g, this.root.w, this.root.h, this.#state, this.#preview);
-        g.restore();
-      }
+      if (this.#state.seal) envelope(g, w, h, this.#state, this.#preview);
       else artwork(g, w, h, this.#state, this.image);
     }, this.#window);
     this.#badge = this.card("badge", 66, 25, (g, w, h) => {

@@ -1,4 +1,4 @@
-import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, drawIcon, measure, paragraph, roundedRect, slideIn, write } from "@fly/ui";
+import { Button, Glass, Group, RADIUS, Scrim, SIZE, SPACE, StampEmblem, Surface, TYPE, drawIcon, lines, measure, paragraph, roundedRect, slideIn, write } from "@fly/ui";
 import type { AtlasImage, Kit, KitPoint, IconId, Sprite } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -164,29 +164,30 @@ export class NotebookDetail {
     this.#frame = frame;
     const safe = safeRect(frame);
     const layer = this.surface.kit.layer;
-    const wide = safe.w >= 420 && safe.w > safe.h;
+    const wide = safe.w >= 420 && safe.w > safe.h && this.#detail?.stamp === undefined;
     const book = notebookLayout(frame);
     const print = !this.#detail || !!this.#detail.facts;
     const stamp = this.#detail?.stamp !== undefined;
     const seal = this.#detail?.seal;
-    const maxWidth = stamp || seal ? 382 : book.side ? Math.min(480, safe.w * 0.66) : wide ? 550 : 360;
-    const maxHeight = seal ? 253 : stamp ? 246 : print ? (wide ? 308 : 465) : wide ? 198 : 256;
+    const maxWidth = stamp || seal ? 382 : wide ? Math.min(550, book.w) : 360;
+    const maxHeight = seal ? 253 : stamp ? 274 : wide ? 308 : print ? 465 : 348;
     const w = Math.max(1, Math.min(maxWidth, safe.w - 24));
     const h = Math.max(1, Math.min(maxHeight, safe.h - 20));
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     const sheetX = book.side ? book.x + book.w - w : safe.x + (safe.w - w) / 2;
     this.#scrim.opacity = book.side ? 0.16 : 0.38;
     this.#sheet.place(sheetX, safe.y + (safe.h - h) * (wide ? 0.5 : 0.78), w, h);
+    this.#paper.invalidate();
     const backing = this.#paper.parent!;
     backing.place(0, 0, w, h);
     layer.resizeCard(this.#paper, w - 4, h - 4);
     this.#paper.place(2, 2, w - 4, h - 4);
-    const width = wide && !stamp ? w * 0.45 : w - 52;
-    const height = stamp ? 78 : wide ? h - 100 : h * 0.41;
+    const width = wide ? w * 0.34 - 12 : w - 52;
+    const height = stamp ? 54 : wide ? h - 125 : print ? Math.min(150, h * (w < 270 ? 0.25 : 0.30)) : 75;
     const image = this.#picture.image;
     const scale = Math.min(width / image.w, height / image.h, this.#openPhoto ? Infinity : this.#detail?.silhouette ? 1.25 : 1.75);
-    const cx = wide && !stamp ? w * 0.257 : w / 2;
-    const cy = stamp ? 55 : wide ? (h - 63) / 2 : height / 2 + (print ? 20 : 10);
+    const cx = wide ? w * 0.19 : w / 2;
+    const cy = wide ? (h - 73) / 2 - 10 : height / 2 + 12;
     const pw = image.w * scale;
     const ph = image.h * scale;
     this.#print.place(cx - pw / 2, cy - ph / 2, pw, ph);
@@ -201,14 +202,16 @@ export class NotebookDetail {
       this.#stars[i].place(cx + 19 * (i - stars / 2), cy + ph / 2 + (this.#openPhoto ? 11 : 2), 19, 19);
     }
     const y = h - SIZE.pill - SPACE.lg;
-    const two = this.#album.root.visible || this.#try.root.visible;
+    this.#try.root.visible = !!this.#detail?.action;
+    const actions = Number(this.#album.root.visible) + Number(this.#try.root.visible);
     const closeW = SIZE.pill;
-    const albumW = Math.min(154, w - closeW - 3 * SPACE.sm);
-    const gap = SPACE.lg;
-    const x = two ? (w - closeW - gap - albumW) / 2 : (w - closeW) / 2;
+    const gap = SPACE.sm;
+    const albumW = Math.min(160, (w - closeW - gap * actions - 2 * SPACE.sm) / Math.max(1, actions));
+    this.#album.icon = actions === 2 && albumW < 120 ? undefined : "home-album";
+    const x = (w - closeW - actions * (gap + albumW)) / 2;
     this.#close.place(x, y, closeW, SIZE.pill);
     this.#album.place(x + closeW + gap, y, albumW, SIZE.pill);
-    this.#try.place(x + closeW + gap, y, albumW, SIZE.pill);
+    this.#try.place(x + closeW + gap + (this.#album.root.visible ? albumW + gap : 0), y, albumW, SIZE.pill);
   }
 
   #paint(g: CanvasRenderingContext2D, w: number, h: number) {
@@ -261,53 +264,63 @@ export class NotebookDetail {
     const stamp = detail.stamp !== undefined;
     const safe = safeRect(this.#frame);
     const wide = !stamp && safe.w >= 420 && safe.w > safe.h;
-    const x = wide ? w * 0.73 : w / 2;
-    const y = stamp ? 109 : wide ? (detail.facts ? h * 0.17 : h * 0.28) : detail.slots ? h * 0.44 : h * 0.46;
-    const width = wide ? w * 0.46 : w - 36;
-    const size = wide || stamp ? TYPE.heading : TYPE.emphasis;
-    const titleH = paragraph(g, detail.title, x, y, width, { size, align: "center", lines: 2, leading: 1.1 });
-    if (detail.note) paragraph(g, detail.note, x, y + titleH / 2 + (wide ? 30 : 24), width,
-      { size: TYPE.label, align: "center", lines: 4, ink: "soft", weight: 400 });
-    const facts = detail.facts;
-    if (facts) {
-      const baseline = y + titleH / 2 + 18;
-      g.strokeStyle = "rgba(52, 109, 139, 0.14)";
-      g.beginPath();
-      for (let i = 0; i < facts.length; i++) {
-        const rule = baseline + i * 26 + 12.5;
-        g.moveTo(x - width / 2 + 4, rule);
-        g.lineTo(x + width / 2 - 4, rule);
+    const x = wide ? w * 0.67 : w / 2;
+    const width = wide ? w * 0.62 - 12 : w - 28;
+    const paperY = this.#paper.y;
+    const printBottom = this.#print.y + this.#print.h;
+    const stars = detail.stars ?? 0;
+    const artBottom = printBottom + (stars ? 34 : this.#openPhoto ? 16 : 0);
+    const first = wide ? 12 : artBottom - paperY + 9;
+    const bodyBottom = h - SIZE.pill - SPACE.lg - 3;
+    const titleSize = h < 275 ? TYPE.label : w < 400 ? TYPE.emphasis : TYPE.heading;
+    const compact = h < 275;
+    const factSize = compact ? TYPE.min : TYPE.caption;
+    const align = "center" as const;
+    const title = lines(g, detail.title, width, titleSize, 3);
+    let y = first;
+    for (const line of title) {
+      write(g, line, x, y + titleSize / 2, { size: titleSize, align });
+      y += titleSize + 1;
+    }
+    y += 6;
+    if (detail.note) {
+      const size = compact ? TYPE.min : TYPE.label;
+      const pitch = size + 3;
+      const rows = lines(g, detail.note, width, size, Math.max(1, Math.floor((bodyBottom - y) / pitch)), 400);
+      for (const line of rows) {
+        write(g, line, x, y + pitch / 2, { size, align, ink: "soft", weight: 400 });
+        y += pitch;
       }
-      g.stroke();
-      for (let i = 0; i < facts.length; i++) write(g, facts[i], x, baseline + i * 26,
-        { size: TYPE.label, width, align: "center", ink: "soft", weight: 400 });
-      if (detail.slots) {
-        const span = width / 3;
-        const slotY = h - SIZE.pill - SPACE.lg - 66;
-        for (let i = 0; i < detail.slots.length; i++) {
-          const cx = x + (i - 1) * span;
-          const done = detail.slots[i];
-          g.save();
-          g.translate(cx - 14, slotY);
-          roundedRect(g, 0, 0, 28, 28, 8);
-          g.fillStyle = done ? "#ddf3eb" : "#e8eef0";
-          g.fill();
-          g.globalAlpha = done ? 1 : 0.34;
-          g.translate(4, 4);
-          drawIcon(g, SLOT_ICONS[i], 20);
-          g.restore();
-          const style = { size: TYPE.min, width: span, align: "center", ink: "soft" } as const;
-          write(g, STRINGS.notebook.observationSlotLabels[i], cx, slotY + 38, style);
-          if (i === 1) write(g, STRINGS.notebook.seenAtNight, cx, slotY + 53, style);
-        }
+    }
+    if (!detail.facts) return;
+    const slotHeight = detail.slots ? compact ? 42 : 62 : 0;
+    const factPitch = factSize + 3;
+    for (const fact of detail.facts) {
+      const max = Math.max(1, Math.floor((bodyBottom - slotHeight - y) / factPitch));
+      for (const line of lines(g, fact, width, factSize, Math.min(2, max), 400)) {
+        write(g, line, x, y + factPitch / 2, { size: factSize, align, ink: "soft", weight: 400 });
+        y += factPitch;
       }
-    } else {
-      g.strokeStyle = "rgba(52, 109, 139, 0.10)";
-      g.beginPath();
-      const y = stamp ? 169.5 : h - 67.5;
-      g.moveTo(x - width / 2, y);
-      g.lineTo(x + width / 2, y);
-      g.stroke();
+    }
+    if (!detail.slots) return;
+    const span = width / 3;
+    const slotY = bodyBottom - slotHeight;
+    const d = compact ? 17 : 26;
+    for (let i = 0; i < detail.slots.length; i++) {
+      const cx = x + (i - 1) * span;
+      const done = detail.slots[i];
+      g.save();
+      g.translate(cx - d / 2, slotY);
+      roundedRect(g, 0, 0, d, d, 6);
+      g.fillStyle = done ? "#ddf3eb" : "#e8eef0";
+      g.fill();
+      g.globalAlpha = done ? 1 : 0.34;
+      g.translate(2, 2);
+      drawIcon(g, SLOT_ICONS[i], d - 4);
+      g.restore();
+      const style = { size: TYPE.min, width: span + 8, align, ink: "soft" } as const;
+      write(g, STRINGS.notebook.observationSlotLabels[i], cx, slotY + d + 7, style);
+      if (i === 1) write(g, STRINGS.notebook.seenAtNight, cx, slotY + d + 21, style);
     }
   }
 }

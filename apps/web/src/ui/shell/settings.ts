@@ -1,4 +1,4 @@
-import { Group, IconBubble, ListRow, MOTION, Panel, SIZE, SPACE, Stepper, Tabs, Toggle, indexOf } from "@fly/ui";
+import { Group, IconBubble, ListRow, MOTION, Panel, SIZE, SPACE, Stepper, Tabs, Toggle, TYPE, indexOf, paragraph } from "@fly/ui";
 import type { Card, Kit, Option, SemanticCommand, TabItem, Widget } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -9,6 +9,11 @@ import type { Point, SettingsPage, Shell } from "../screens/types.ts";
 import { STRINGS } from "../strings.ts";
 import { sheetHeight, sheetWidth } from "../layout.ts";
 import { KitScreen } from "./screen.ts";
+
+const PACE_HELP = {
+  lively: "A longer day with less daytime rest.",
+  natural: "Active around dawn and dusk, with a midday rest.",
+} as const;
 
 const { settings: groups, settingLabels: labels, settingValues: values, framing } = STRINGS;
 const TABS = [
@@ -24,11 +29,13 @@ const SHOWN: readonly Option<Settings["eyesInset"]>[] = [
 ];
 const ROW_GAP = SPACE.sm;
 const ROW_TOP = SPACE.md;
+const NOTE_HEIGHT = 39;
 
 type Row = {
   /** A kit row: one line, or its label over its control where the panel is narrow (a phone held upright). */
   widget: Widget & { heightFor(width: number): number };
   reload?: () => void;
+  note?: Card;
 };
 type BooleanSetting = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -187,10 +194,16 @@ export class SettingsScreen extends KitScreen {
     for (const { id } of TABS) {
       const rows = this.#pages[id];
       let top = ROW_TOP;
-      for (const { widget } of rows) {
+      for (const { widget, note } of rows) {
         const h = widget.heightFor(rowW);
         widget.place(pad + SPACE.sm, top, rowW, h);
-        top += h + ROW_GAP;
+        top += h;
+        if (note) {
+          this.kit.layer.resizeCard(note, rowW, NOTE_HEIGHT);
+          note.place(pad + SPACE.sm, top, rowW, NOTE_HEIGHT);
+          top += NOTE_HEIGHT;
+        }
+        top += ROW_GAP;
       }
     }
     this.#scrollTo(-this.#column.dy, true);
@@ -235,7 +248,8 @@ export class SettingsScreen extends KitScreen {
 
   override update(dt: number) {
     this.#ringClip.clipChildren = this.surface.focus.current?.group === this.tab;
-    const last = this.#pages[this.tab].at(-1)?.widget.root;
+    const item = this.#pages[this.tab].at(-1);
+    const last = item?.note ?? item?.widget.root;
     const remaining = last ? last.y + last.h + this.#column.dy - this.#clip.h : 0;
     this.#edge.visible = remaining > 0;
     this.#edge.opacity = Math.min(1, Math.max(0, remaining / 20));
@@ -261,16 +275,34 @@ export class SettingsScreen extends KitScreen {
   #choice<K extends keyof Settings & keyof typeof labels>(id: K, options: readonly Option<Settings[K]>[]): Row {
     const choices = options.map((option) => option.label);
     const widget = new Stepper(this.surface, id, { label: labels[id], choices, index: indexOf(options, this.shell.settings[id]) }, this.#column);
-    const save = (index: number) => this.#set(id, options[index].value);
+    const note = id === "pace" ? this.kit.layer.card("settings:pace-note", 1, 1, (g, w, h) => {
+      paragraph(g, PACE_HELP[this.shell.settings.pace], SPACE.xs, h / 2, w - 2 * SPACE.xs, {
+        size: TYPE.min, ink: "soft", weight: 400, leading: 1.1, lines: 2,
+      });
+    }, this.#column) : undefined;
+    if (note) note.hittable = false;
+    const explain = () => {
+      if (note) {
+        note.invalidate();
+        widget.semantic = { description: PACE_HELP[this.shell.settings.pace] };
+      }
+    };
+    explain();
+    const save = (index: number) => {
+      this.#set(id, options[index].value);
+      explain();
+    };
     widget.onChange = save;
     const show = (index: number) => {
       widget.onChange = null;
       widget.accessValue(index);
       widget.onChange = save;
+      explain();
     };
     return {
       widget,
       reload: () => show(indexOf(options, this.shell.settings[id])),
+      note,
     };
   }
 
@@ -285,9 +317,10 @@ export class SettingsScreen extends KitScreen {
 
   #showGroup() {
     for (const { id } of TABS) {
-      for (const { widget } of this.#pages[id]) {
+      for (const { widget, note } of this.#pages[id]) {
         widget.group = id;
         widget.root.visible = id === this.tab;
+        if (note) note.visible = widget.root.visible;
       }
     }
     const tab = this.#tabs.widgets[this.#tabs.selected];
@@ -300,12 +333,15 @@ export class SettingsScreen extends KitScreen {
     if (!focus || focus.group !== this.tab) return;
     const height = this.#clip.h;
     const offset = -this.#column.motion().dy.target;
-    this.#scrollTo(Math.max(focus.root.y + focus.root.h + ROW_TOP - height, Math.min(offset, focus.root.y - ROW_TOP)));
+    const note = this.#pages[this.tab].find(({ widget }) => widget === focus)?.note;
+    const bottom = note && height >= focus.root.h + note.h ? note.y + note.h : focus.root.y + focus.root.h;
+    this.#scrollTo(Math.max(bottom + ROW_TOP - height, Math.min(offset, focus.root.y - ROW_TOP)));
   }
 
   #scrollTo(offset: number, snap = false) {
     const rows = this.#pages[this.tab];
-    const last = rows[rows.length - 1]?.widget.root;
+    const item = rows.at(-1);
+    const last = item?.note ?? item?.widget.root;
     const content = (last ? last.y + last.h : 0) + ROW_TOP;
     const dy = -Math.max(0, Math.min(offset, content - this.#clip.h));
     const spring = this.#column.motion().dy;

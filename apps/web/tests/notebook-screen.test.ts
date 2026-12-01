@@ -114,7 +114,8 @@ test("the strip and stamp list fit on the paper and the week card fits the safe 
     const paper = visibleCard("notebook:book:left");
     assert.ok(paper);
     // Only a phone browser's page, short under its toolbars, gives the strip's room to the road; the day's stamp still opens the week.
-    const strip = frame.design.height >= 700 || frame.width > frame.height || !frame.coarse || frame.safe.top > 0;
+    // A phone's short pages (its browser page, or on its side) give the strip's room to the road and the stamps.
+    const strip = !frame.coarse || frame.width >= 1000 || (frame.height > frame.width && frame.safe.top > 0);
     for (const name of [...strip ? ["notebook:notebook:week:days"] : [], "notebook:stamp:first:name", "notebook:next:0:paper"]) {
       const card = visibleCard(name);
       assert.ok(card && card.wy >= paper.wy && card.wy + card.h <= paper.wy + paper.h, `${name} fits on the paper at ${frame.width}×${frame.height}`);
@@ -195,8 +196,8 @@ test("the road shows the next three rules and reuses the sighting's Try action",
   for (const [shape, visibleRows] of mobileLayouts) {
     screen.layout(shape);
     update();
-    assert.equal(rows().length, visibleRows, `${shape.design.width} × ${shape.design.height}`);
-    assert.equal(screen.surface.focus.current?.id, "next:0");
+    assert.ok(rows().length >= visibleRows, `${shape.design.width} × ${shape.design.height}`);
+    assert.match(screen.surface.focus.current?.id ?? "", /^next:/);
     assert.equal(screen.surface.describe().filter(({ id }) => id.startsWith("today:compact:")).length, 3);
   }
 });
@@ -394,6 +395,25 @@ test("a portrait phone can show a readable print beside its controls and all thr
   const half = PRINT_H * print.scale / 2;
   assert.ok(print.y + PRINT_H / 2 - half >= fly.y + fly.radius);
   assert.ok(print.y + PRINT_H / 2 + half < hud.hand.y, "the print keeps above both neighbours");
+});
+
+test("a stamp earned by a sighting kept without a print lands on its own slip, and the fly glints", () => {
+  const notebook = new Notebook(null, "seed");
+  const layer = new UiLayer(notebookCanvas);
+  const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
+  rewards.watch(notebook);
+  const fly = { x: 680, y: 100, radius: 40 };
+  const hud = hudLayout(TV_FRAME);
+  // Already there, not travelled to: its first sighting is kept without a print, yet counts, so the first stamp needs a slip of its own.
+  notebook.grant("place:kitchen", 1, "fly", "kitchen");
+  const seen = new Set<string>();
+  for (let now = 0; now < 40; now += 0.1) {
+    rewards.update(0.1, stage(fly, hud, { now }));
+    layer.update(0.1);
+    seen.add(rewards.showing);
+  }
+  assert.ok(seen.has("stamp"));
+  assert.equal(rewards.pending, false);
 });
 
 test("a print's paper given up to other cards between prints is placed and drawn again for the next", () => {

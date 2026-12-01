@@ -4,7 +4,7 @@
 // the Apple TV, Back here leaves for the system, as tvOS expects: the host
 // takes it before the game sees it).
 
-import { Button, DIM, Glass, Group, KIT_HIT, MOTION, Panel, Scrim, StampEmblem, Target, Tile, Tween, TYPE, easeInOut, measure, paragraph, uiPreferences, write } from "@fly/ui";
+import { Button, DIM, Glass, Group, KIT_HIT, LabelPill, MOTION, Panel, Scrim, StampEmblem, Target, Tile, Tween, TYPE, easeInOut, lines, measure, paragraph, uiPreferences, write } from "@fly/ui";
 import type { ButtonOptions, Card, IconId, Kit, Quad, Sprite, Surface } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
@@ -53,7 +53,8 @@ type HomeHost = Shell & {
 
 type ViewKey = "notebook" | "album" | "places" | "lessons";
 
-const NOTEBOOK_FLAG_ROOM = 13;
+const FLAG_ROOM = 13;
+const namesItsAction = (id: HomeTileId) => id === "visit" || id === "watch";
 const VIEW_KEYS: readonly ViewKey[] = ["notebook", "album", "places", "lessons"];
 const VIEWED: Partial<Record<ScreenId, ViewKey>> = {
   notebook: "notebook", album: "album", places: "places", lessons: "lessons",
@@ -81,6 +82,7 @@ export class HomeScreen extends KitScreen {
   /** The glass a tile grows into its screen as, and shrinks back from. */
   readonly #grower = new Glass();
   readonly #growingArt: Sprite;
+  readonly #growingLabel: LabelPill;
   readonly #grow = new Tween(0);
   readonly #soon: SoonScreen;
   /** Where a screen's pane is, to grow into: null for the whole screen (the game knows its screens). */
@@ -89,6 +91,7 @@ export class HomeScreen extends KitScreen {
   #from = -1;
   #opening: ScreenId | null = null;
   #destination: ScreenId | null = null;
+  #growTile = -1;
   #growArtW = 0;
   #growArtH = 0;
   #x0 = 0;
@@ -169,7 +172,7 @@ export class HomeScreen extends KitScreen {
     this.#footerGlass.solid = true;
     this.#footerGlass.tint(0.84, 0.96, 0.98);
     TILES.forEach((t, i) => {
-      const tile = new Tile(this.surface, t.id, { icon: t.icon, label: STRINGS.home[t.id] }, this.#chrome);
+      const tile = new Tile(this.surface, t.id, { icon: t.icon, label: STRINGS.home[t.id], labelled: namesItsAction(t.id) }, this.#chrome);
       tile.group = "tiles";
       tile.onActivate = () => this.#choose(i);
       this.tiles.push(tile);
@@ -179,8 +182,10 @@ export class HomeScreen extends KitScreen {
       }
     });
     this.#dailyHeading = this.#card("today-title", this.#chrome, (g, w, h) => {
-      const heading = this.#upcoming ? WORDS.tomorrow : w < 155 ? WORDS.todayShort : WORDS.today;
-      write(g, heading, 0, h / 2, { size: w < 180 ? TYPE.caption : TYPE.label, width: w - (this.#day ? 36 : 26) });
+      const heading = this.#upcoming ? WORDS.tomorrow : WORDS.today;
+      paragraph(g, heading, 0, h / 2, w - (this.#day ? 36 : 28), {
+        size: w < 180 ? TYPE.min : TYPE.label, lines: 2, leading: 1,
+      });
       if (!this.#day && this.#rows.length) {
         write(g, `${this.#rows.filter((row) => row.checked).length}/${this.#rows.length}`, w, h / 2, { size: TYPE.min, align: "right", ink: "soft" });
       }
@@ -199,16 +204,18 @@ export class HomeScreen extends KitScreen {
         }
         const row = this.#rows[i];
         if (!row && i > 0) return;
-        const hasIcon = !!row && w >= 75;
+        const text = row?.entry.name ?? WORDS.empty;
+        const size = w < 125 ? TYPE.min : TYPE.caption;
+        const icon = w < 120 ? 18 : 24;
+        const left = icon + 4;
+        const hasIcon = row && w >= 84 && lines(g, text, w - left, size, 2).join(" ") === text;
         if (hasIcon) {
           g.globalAlpha = row.checked ? 1 : 0.58;
-          homeIcon(g, entryIcon(row.entry), 0, (h - 24) / 2, 24);
+          homeIcon(g, entryIcon(row.entry), 0, (h - icon) / 2, icon);
           g.globalAlpha = 1;
         }
-        const x = hasIcon ? 26 : 0;
-        paragraph(g, row?.entry.name ?? WORDS.empty, x, h / 2, w - x, {
-          size: w < 120 ? TYPE.min : TYPE.caption, lines: 2, leading: 1.1,
-        });
+        const x = hasIcon ? left : 0;
+        paragraph(g, text, x, h / 2, w - x, { size, lines: 2, leading: 1.1 });
       });
       const silhouette = layer.sprite(kit.icon("entry-unseen"), this.#chrome);
       silhouette.silhouette = true;
@@ -245,6 +252,7 @@ export class HomeScreen extends KitScreen {
     this.#play.onActivate = () => { if (!this.#opening) this.shell.play(); };
     layer.add(this.#grower, this.surface.root);
     this.#growingArt = layer.sprite(kit.icon(TILES[0].icon), this.#grower);
+    this.#growingLabel = new LabelPill(kit, this.id, "growing-label", this.#grower);
     this.#grower.visible = false;
   }
 
@@ -277,17 +285,19 @@ export class HomeScreen extends KitScreen {
     const footer = 51;
     const row = 39;
     const dailyH = 31 + 3 * row + 4;
-    const gridW = short ? Math.floor(w * 0.56) - pad : w - 2 * pad;
-    const tileW = Math.floor((gridW - 3 * gap) / 4);
+    const gridW = short ? Math.floor(w * 0.64) - pad : w - 2 * pad;
+    const columns = !short && gridW < 265 ? 3 : 4;
+    const rows = Math.ceil(this.tiles.length / columns);
+    const tileW = Math.floor((gridW - (columns - 1) * gap) / columns);
     const gridHeight = short
       ? Math.min(160, usableH - footer - 3 * pad)
       : usableH - dailyH - footer - 4 * pad;
-    const pitch = Math.min(short ? 77 : portrait ? 81 : 96, Math.max(72, Math.floor(gridHeight / 2)));
-    const tileH = pitch - (frame.coarse ? 34 : 40);
-    const dailyY = short ? pad : 2 * pitch + pad;
+    const pitch = Math.min(short ? 77 : portrait ? 81 : 96, Math.max(72, Math.floor(gridHeight / rows)));
+    const tileH = pitch - (frame.coarse ? 35 : 41);
+    const dailyY = short ? pad : rows * pitch + pad - (frame.coarse ? 0 : 4);
     const dailyX = short ? gridW + 2 * pad : pad;
     const dailyW = w - dailyX - pad;
-    const footerY = short ? Math.max(dailyH, 2 * pitch) + 2 * pad : dailyY + dailyH + pad;
+    const footerY = short ? Math.max(dailyH, rows * pitch) + 2 * pad : dailyY + dailyH + pad;
     const h = footerY + footer;
     const x = flyAbove ? (left + right - w) / 2 : right - w;
     const y = flyAbove ? bottom - h : top + (usableH - h) / 2;
@@ -302,20 +312,26 @@ export class HomeScreen extends KitScreen {
     this.#whole.w = w;
     this.#whole.h = h;
     this.tiles.forEach((tile, i) => {
-      tile.label.size = frame.coarse ? TYPE.min : TYPE.label;
-      tile.label.padding = frame.coarse ? 2 : 12;
-      tile.label.height = frame.coarse ? 22 : 30;
-      tile.label.maxWidth = frame.coarse ? tileW + gap : 220;
-      tile.place(pad + (i % 4) * (tileW + gap), pad + Math.floor(i / 4) * pitch, tileW, tileH);
+      tile.label.size = frame.coarse ? TYPE.min : TYPE.caption;
+      tile.label.padding = frame.coarse ? 2 : 7;
+      tile.label.height = frame.coarse ? 22 : 26;
+      tile.label.maxWidth = tileW + gap - 4;
+      const id = TILES[i].id;
+      const label = STRINGS.home[id];
+      const short = id === "notebook" ? STRINGS.homeDaily.notes : id === "settings" ? STRINGS.homeDaily.setup : label;
+      tile.label.text = measure(this.kit.g, label, tile.label.size) + 2 * tile.label.padding > tile.label.maxWidth ? short : label;
+      if (short !== label) tile.semantic = { ...tile.semantic, name: label };
+
+      tile.place(pad + (i % columns) * (tileW + gap), pad + Math.floor(i / columns) * pitch, tileW, tileH);
       const preview = this.#previews.get(TILES[i].id);
       if (preview) {
-        const ribbonRoom = TILES[i].id === "notebook" ? NOTEBOOK_FLAG_ROOM : 0;
+        const ribbonRoom = TILES[i].id !== "fly" ? FLAG_ROOM : 0;
         this.#placeCard(preview, 0, -ribbonRoom, tileW, tileH + ribbonRoom);
       }
     });
     this.#dailyGlass.place(dailyX, dailyY, dailyW, dailyH);
     const inset = dailyW < 145 ? 6 : 9;
-    const tryWidth = dailyW < 145 ? 44 : 52;
+    const tryWidth = short || dailyW < 145 ? 44 : 52;
     this.#placeCard(this.#dailyHeading, dailyX + inset, dailyY, dailyW - 2 * inset, 31);
     // Pressed over the card's corner, as big as the heading lets it be without reaching the first row.
     this.#dayStamp.place(dailyX + dailyW - inset - 44, dailyY - 12, 44, 44);
@@ -350,6 +366,11 @@ export class HomeScreen extends KitScreen {
 
   #paintTile(g: CanvasRenderingContext2D, w: number, h: number, id: HomeTileId) {
     const icon = TILES.find((tile) => tile.id === id)!.icon;
+    g.save();
+    if (id !== "fly" && id !== "notebook") {
+      g.translate(0, FLAG_ROOM);
+      h -= FLAG_ROOM;
+    }
     const size = Math.min(w - 11, h * 0.74);
     if (id === "lessons" && this.#lessonSeal) {
       homeSeal(g, w, h, this.#lessonSeal);
@@ -360,9 +381,9 @@ export class HomeScreen extends KitScreen {
       const caption = w >= 85 ? name : name.split(" ")[0];
       homePrint(g, this.#postcard, w, h, measure(g, caption, TYPE.min) <= w - 8 ? caption : "");
     } else if (id === "notebook") {
-      const tileH = h - NOTEBOOK_FLAG_ROOM;
+      const tileH = h - FLAG_ROOM;
       const s = Math.min(tileH * 0.50, w * 0.38);
-      homeIcon(g, icon, w * 0.28 - s / 2, Math.max(21, NOTEBOOK_FLAG_ROOM + (tileH - s - 16) / 2), s);
+      homeIcon(g, icon, w * 0.28 - s / 2, Math.max(21, FLAG_ROOM + (tileH - s - 16) / 2), s);
       write(g, String(this.#count), w * 0.71, h - 24, { size: TYPE.min, align: "center", width: w * 0.49 });
       const d = Math.min(tileH * 0.28, 16);
       this.#rows.forEach(({ entry, checked }, i) => {
@@ -383,6 +404,7 @@ export class HomeScreen extends KitScreen {
         this.#needs.forEach((need, i) => homeIcon(g, need, w - 19, 5 + i * 15, 15));
       }
     }
+    g.restore();
     if (this.#ribbons.has(id as ViewKey)) homeRibbon(g, w);
   }
 
@@ -597,7 +619,7 @@ export class HomeScreen extends KitScreen {
   labelAll(on: boolean) {
     if (on === this.#touch) return;
     this.#touch = on;
-    for (const t of this.tiles) t.labelled = on;
+    this.tiles.forEach((tile, i) => { tile.labelled = on || namesItsAction(TILES[i].id); });
   }
 
   override show() {
@@ -615,7 +637,7 @@ export class HomeScreen extends KitScreen {
     if (this.#opening) this.#from = -1;
     this.#opening = null;
     this.#grow.snap(0);
-    this.#grower.visible = false;
+    this.#finishGrow();
     this.#scrim.motion().opacity.to(0);
   }
 
@@ -665,6 +687,11 @@ export class HomeScreen extends KitScreen {
       const h = this.#growArtH * scale;
       art.place((grower.w - w) / 2, (grower.h - h) / 2, w, h);
       art.opacity = Math.max(0, 1 - 2.5 * k);
+      const label = this.#growingLabel.root;
+      label.x = (grower.w - label.w) / 2;
+      label.y = Math.min(Math.max(this.#h0, (grower.h + h) / 2) + 8,
+        this.#fallbackPane.y + this.#fallbackPane.h - grower.y - label.h);
+      label.motion().opacity.snap(art.opacity);
       // Growing, the other tiles dim away; shrinking, the glass fades into the tile as it lands.
       const opening = this.#opening !== null;
       // The board fades together so the footer follows the tiles.
@@ -672,7 +699,7 @@ export class HomeScreen extends KitScreen {
       if (g.settled) {
         if (opening) this.#open(this.#opening!);
         else {
-          grower.visible = false;
+          this.#finishGrow();
           this.#chrome.motion().opacity.snap(1);
         }
       }
@@ -726,9 +753,20 @@ export class HomeScreen extends KitScreen {
       if (opening && this.#opening) this.#open(this.#opening);
       return;
     }
+    this.#finishGrow();
     const preview = this.#previews.get(TILES[i].id);
+    (preview ?? this.tiles[i].sprite).visible = false;
+    this.#growTile = i;
     this.#growingArt.image = preview?.image ?? this.kit.icon(TILES[i].icon);
+    const label = this.tiles[i].label;
+    label.root.visible = false;
+    this.#growingLabel.size = label.size;
+    this.#growingLabel.padding = label.padding;
+    this.#growingLabel.height = label.height;
+    this.#growingLabel.maxWidth = label.maxWidth;
+    this.#growingLabel.text = label.text;
     const tile = this.tiles[i].root;
+    this.#growingLabel.placeAt(tile.w / 2, tile.h + 8);
     this.#x0 = this.#chrome.x + tile.x;
     this.#y0 = this.#chrome.y + tile.y;
     this.#w0 = tile.w;
@@ -739,6 +777,16 @@ export class HomeScreen extends KitScreen {
     grower.visible = true;
     const g = this.#grow;
     g.snap(opening ? 0 : 1).to(opening ? 1 : 0, MOTION.grow, easeInOut);
+  }
+
+  #finishGrow() {
+    const i = this.#growTile;
+    if (i >= 0) {
+      (this.#previews.get(TILES[i].id) ?? this.tiles[i].sprite).visible = true;
+      this.tiles[i].label.root.visible = true;
+      this.#growTile = -1;
+    }
+    this.#grower.visible = false;
   }
 
   /** Grown: the screen takes over, and Home, glass and all, fades under it. The album is opened by the game's one way into it. */

@@ -403,7 +403,7 @@ test("Build leaves thumb-sized targets inside the phone's safe area", () => {
     const palette = new BuildPalette(kit);
     palette.layout(frame, true);
     const safe = safeRect(frame);
-    const tray = palette.palette.root.parent!;
+    const tray = palette.palette.root.parent!.parent!;
     assert.ok(palette.palette.root.w * 0.88 >= SIZE.target, "neighbouring pieces are targets too");
     for (const action of [palette.exit, palette.undo, palette.redo, palette.bin]) {
       const { x, y, w, h } = action.root;
