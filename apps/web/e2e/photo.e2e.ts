@@ -258,11 +258,20 @@ try {
   await waitFor(page, "photoReady=true,photoOffer=meal:sugar,photoNew=true");
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "photoFocus=offer");
+  await swipe(page, [0, 0], [0, 0.01]);
   await shot(page, "photo-tv-print");
+  await page.keyboard.press("ArrowRight");
+  await waitFor(page, "photoFocus=print");
+  await waitForGameTime(page, 3.8);
+  assert.equal((await readState(page)).photoReview, "score", "the focused print stays enlarged");
+  await page.keyboard.press("ArrowLeft");
+  await waitFor(page, "photoFocus=offer");
   await page.keyboard.press("Enter");
   const saved = await page.waitForFunction(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.grants["meal:sugar"]?.[4]);
   assert.deepEqual(await saved.jsonValue(), [id, assessment.score.stars]);
   await saved.dispose();
+  const pinned = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.state.photoSelections?.["meal:sugar"]?.[0]);
+  assert.equal(pinned, id);
 
   console.log("The print opens in the Album and the Notebook shows the attached meal");
   await clickKit(page, "photo-print");

@@ -28,8 +28,6 @@ const EXTRA_STAY = 1;
 // Pressed over the photo's far side, its landing swell still inside the lane: the middle of the photo, where the fly is, stays clear.
 const DAY_X = PRINT_W - DAY_STAMP + 6;
 const DAY_Y = 32;
-/** The print shows the middle of the snapshot, magnified: the camera keeps the fly there, and at print size the whole frame makes it a speck. */
-const CROP = 1.9;
 /** A place's postmark: a ring round the place's icon, and its cancel lines across the photo's corner. */
 const POSTMARK_W = 112;
 const POSTMARK_H = 64;
@@ -39,8 +37,6 @@ const GROW = 0.55;
 const STAMP_AFTER = 0.3;
 const STAY = 2.4;
 const LEAVE = 0.55;
-/** How high the print's path bows above the straight line, design units. */
-const ARC = 46;
 const TILT = -0.06;
 
 export type Point = { x: number; y: number };
@@ -69,6 +65,7 @@ export class RewardPrint {
   #caption = "";
   #image: HTMLImageElement | null = null;
   #elapsed = 0;
+  #leaveFloor = 0;
   #fromX = 0;
   #fromY = 0;
   #toX = 0;
@@ -116,7 +113,7 @@ export class RewardPrint {
       g.fill();
       const image = this.#image;
       if (image) {
-        const scale = CROP * Math.max(photoW / image.naturalWidth, PHOTO_H / image.naturalHeight);
+        const scale = Math.min(photoW / image.naturalWidth, PHOTO_H / image.naturalHeight);
         const iw = image.naturalWidth * scale;
         const ih = image.naturalHeight * scale;
         g.save();
@@ -285,9 +282,11 @@ export class RewardPrint {
   }
 
   /** Where the stack it flies into is, this frame. */
-  aim(to: Point) {
+  aim(to: Point, clearance: number) {
     this.#toX = to.x - (this.root.x + PRINT_W / 2);
-    this.#toY = to.y - (this.root.y + PRINT_H / 2);
+    const centreY = this.root.y + PRINT_H / 2;
+    this.#toY = to.y - centreY;
+    this.#leaveFloor = Math.max(0, clearance + PRINT_H * 0.22 * this.size - centreY);
   }
 
   /** Cut short: what it stood for is in the notebook as new. */
@@ -375,7 +374,7 @@ export class RewardPrint {
       const k = t / GROW;
       const e = easeOut(k);
       r.dx = this.#fromX * (1 - e);
-      r.dy = this.#fromY * (1 - e) - ARC * Math.sin(Math.PI * k);
+      r.dy = this.#fromY * (1 - e);
       r.scale = (0.15 + 0.85 * easeOutBack(k)) * this.size;
       r.rotation = TILT * e;
       r.opacity = Math.min(1, k * 4);
@@ -386,11 +385,13 @@ export class RewardPrint {
       r.opacity = 1;
     } else {
       const k = Math.min(1, (t - leave) / LEAVE);
-      const e = k * k * k;
-      r.dx = this.#toX * e;
-      r.dy = this.#toY * e - ARC * 0.5 * Math.sin(Math.PI * k);
-      r.scale = (1 - 0.86 * e) * this.size;
-      r.rotation = TILT * (1 - e);
+      const across = easeOut(Math.min(1, k / 0.78));
+      const up = Math.max(0, (k - 0.65) / 0.35);
+      const tuck = easeOut(k);
+      r.dx = this.#toX * across;
+      r.dy = this.#leaveFloor * across * (1 - up) + this.#toY * up * up;
+      r.scale = (1 - 0.86 * tuck) * this.size;
+      r.rotation = TILT * (1 - tuck);
       r.opacity = k > 0.8 ? (1 - k) / 0.2 : 1;
     }
   }

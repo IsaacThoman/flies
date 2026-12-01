@@ -263,7 +263,7 @@ test("page focus is remembered and a detail returns to the same entry", () => {
 
 type Stage = Parameters<NotebookRewards["update"]>[1];
 function stage(fly: Stage["fly"], hud: Stage["hud"], { show = true, now = 0, frame = TV_FRAME, pictures = [], controls }: Partial<Stage> = {}): Stage {
-  return { show, now, frame, fly, hud, pictures, controls, pointing: false };
+  return { show, now, frame, fly, hud, pictures, controls, pointing: false, holdingFood: true };
 }
 
 /** The print's or envelope's own quad, once it has landed in its lane. */
