@@ -204,10 +204,10 @@ export class LessonsScreen extends KitScreen {
     this.#note.visible = portrait ? body >= 160 : body - valuesW - 6 >= 160;
     if (portrait) {
       this.#placeText(this.#note, inset, h - footer, body, 20);
-      this.#values.place((w - valuesW) / 2, h - footer + 21, valuesW, 29);
+      this.#values.place((w - valuesW) / 2, h - footer + 21, valuesW, SIZE.target);
     } else {
       this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
-      this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, footer - 5);
+      this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, SIZE.target);
     }
   }
 
