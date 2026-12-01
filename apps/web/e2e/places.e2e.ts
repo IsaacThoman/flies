@@ -115,7 +115,15 @@ try {
   await shot(page, "tv-destination");
   await page.keyboard.press("Enter");
   await waitFor(page, "screen=play,place=kitchen,home=picnic,moving=", 120_000);
-  await waitFor(page, "notebookReward=unlock");
+  // The arrival postcard waits for its picture and finishes before the envelope
+  // plays. Both use game time, which advances by at most 100 ms per frame.
+  const arrivalAt = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.time);
+  await (await page.waitForFunction((until) => {
+    const { time, notebookAnnouncement } = (globalThis as unknown as { __fly: Game }).__fly;
+    if (/^Unlocked: (?:.*, )?Lessons(?:,|$)/.test(notebookAnnouncement?.text ?? "")) return true;
+    if (time > until) throw new Error(`The kitchen's Lessons unlock did not play within 20 game seconds. Last reward: ${notebookAnnouncement?.text ?? "none"}`);
+    return false;
+  }, arrivalAt + 20, { timeout: 0 })).dispose();
   if (values.shots) {
     await waitForGameTime(page, 0.5);
     await page.screenshot({ path: path.join(values.shots, "play-unlock.png") });
