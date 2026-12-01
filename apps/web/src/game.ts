@@ -50,6 +50,7 @@ import { Life, NOTABLE_NEEDS, flyNeeds } from "./life.ts";
 import { canHandOn, canSharePhoto } from "./journal/hand-on.ts";
 import { FramingPreview, photoSight, scoreFraming } from "./journal/framing.ts";
 import type { FramingScore, PhotoOcclusion } from "./journal/framing.ts";
+import type { Moment } from "./journal/moments.ts";
 import { Photos } from "./journal/photos.ts";
 import { pictureSize } from "./journal/capture.ts";
 import { Cameraman } from "./cameraman.ts";
@@ -121,6 +122,7 @@ import { FlyBook, flyBookBounds } from "./ui/fly-book.ts";
 import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import type { RewardStage } from "./ui/notebook-rewards.ts";
+import type { RewardLane } from "./ui/shell/reward-lane.ts";
 import { entryIcon, notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
@@ -304,6 +306,19 @@ export class Game implements Shell {
   readonly #notebookRewards = new NotebookRewards(this.uiKit, saveStore.legacy);
   readonly #rewardFly = { x: 0, y: 0, radius: 0 };
   readonly #rewardStage: RewardStage;
+  readonly #reserveCompany = (lane: Pick<RewardLane, "block">) => {
+    const camera = this.director.camera;
+    const { width, height } = this.shape.design;
+    const { count, neighbours } = this.life.crowd;
+    for (let i = 0; i < count; i++) {
+      const p = neighbours[i];
+      const middle = this.#photoAt.set(p.x, p.y + FLY_LENGTH / 4, p.z);
+      const r = pixelsLong(camera, middle, FLY_LENGTH, height) * 0.7;
+      const ndc = middle.project(camera);
+      if (Math.abs(ndc.z) >= 1 || !Number.isFinite(r)) continue;
+      lane.block((ndc.x + 1) * width / 2 - r, (1 - ndc.y) * height / 2 - r, 2 * r, 2 * r);
+    }
+  };
   /** A sighting's snapshot, for its print. */
   readonly #rewardPicture = (entryId: string) => this.#notebookRewards.pictureFor(entryId);
   #notebookScreen: NotebookScreen | null = null;
@@ -541,18 +556,28 @@ export class Game implements Shell {
   /** The journal's changes last published. */
   #journalSeen = -1;
   readonly #finishingPhotos: Photos[] = [];
+  #photoLift = 0;
+  readonly #photoRotation = new THREE.Quaternion();
   readonly #momentEye = new THREE.Vector3();
   readonly #momentRay = new THREE.Vector3();
   #momentCamera: THREE.PerspectiveCamera | null = null;
   #momentCameraman: Cameraman | null = null;
   #momentWorld: Life["world"] | null = null;
   #momentTarget: THREE.WebGLRenderTarget | null = null;
-  /** The best of a few frames for the followed fly's sighting; in Build, its own camera films the first good one, the builder's view left where it is. */
-  readonly #framed = (target: Life | null, ranked: boolean): FramingScore | boolean => {
+  readonly #framed = (target: Life | null, ranked: boolean, moment: Moment, fresh: boolean): FramingScore | boolean => {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
-    if (!ranked || target || this.#building) return this.#framedWell(target);
-    const { life } = this;
-    return this.#photoPreview.score(this.director.camera, this.fly.model, life.world, !life.body.onFeet, 0, this.#foodOcclusion, this.#photoSpeed(), life.body.turnRate, true) ?? false;
+    const life = target ?? this.life;
+    const witness = this.#witnesses.get(life);
+    if (!witness) return false;
+    const camera = this.#building ? this.#frameBuildMoment(life) : this.director.camera;
+    const index = target ? this.#otherLocals.findIndex((c) => c.life === target) : -1;
+    const model = target ? this.others.companyModel(index) : this.fly.model;
+    if (!model) return false;
+    const score = this.#photoPreview.score(camera, model, life.world, !life.body.onFeet, 0,
+      this.#foodOcclusion, target ? 0 : this.#photoSpeed(), life.body.turnRate, true);
+    if (!score || score.visibility < 0.99 || score.fill < 0.075) return false;
+    if (!witness.photoSubject(moment, this.#notebookFrame, this.#photoCompany(camera, life), fresh)) return false;
+    return ranked && !this.#building ? score : true;
   };
   #ndc2 = new THREE.Vector2();
   #ray = new THREE.Raycaster();
@@ -578,6 +603,10 @@ export class Game implements Shell {
   #establishedAt = 0;
   /** A place just arrived at is shown whole, until the camera goes back to the player's own orbit. */
   #establishing = false;
+
+  get #travelBeat() {
+    return !this.wallpaper && !this.online && (this.#moving !== null || this.time < this.#establishedAt);
+  }
   /** Being carried to another place: where, and seconds since the veil began to fall. */
   #moving: { to: PlaceId; t: number; arrived: boolean } | null = null;
   /** Going round the places in the screensaver, if the player chose to. */
@@ -864,7 +893,7 @@ export class Game implements Shell {
     this.#waking = new WakingPill(this.uiKit);
     this.#hint = new WorldHint(this.uiKit);
     this.#hudLayout = hudLayout(display.frame);
-    this.#rewardStage = { show: false, now: 0, frame: this.shape, fly: this.#rewardFly, hud: this.#hudLayout, pictures: this.#pictures, controls: this.hud, pointing: false };
+    this.#rewardStage = { show: false, now: 0, frame: this.shape, fly: this.#rewardFly, hud: this.#hudLayout, pictures: this.#pictures, controls: this.hud, pointing: false, holdingFood: false, reserveCompany: this.#reserveCompany };
     this.#loadingLayout = loadingLayout(display.frame);
     // Nothing points on the Apple TV: nothing to record.
     this.overlay.hits.enabled = !!inputs.pointers;
@@ -2790,6 +2819,7 @@ export class Game implements Shell {
       this.#photoMode.layout(this.shape);
       this.#photoMode.enter(this.devices.pointing);
       this.#photoHintAt = -Infinity;
+      this.#photoLift = 0;
       this.#aim.active = false;
     } else if (this.#photoMode?.surface.root.visible) {
       this.photos.cancelSnap();
@@ -2970,7 +3000,12 @@ export class Game implements Shell {
     const inside = playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside";
     this.#frameRoom(eyes, replaying);
     if (this.#building && !this.#buildGesture && !this.builder.moving) director.keepBuildNear(life.body.position);
+    if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
+      director.endWhole();
+      this.#establishing = false;
+    }
     director.update(life.body, dt, inside);
+    if (this.nav.current === "photo") this.#clearPhotoView(dt);
     this.#xray(dt, inside);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
@@ -2988,7 +3023,7 @@ export class Game implements Shell {
     }
     this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
     if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
-    if (this.wallpaper || eyes || replaying) this.handsView.opacity = 0;
+    if (this.wallpaper || this.#travelBeat || eyes || replaying) this.handsView.opacity = 0;
     else this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
     this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt);
     this.#buildAim = playing ? this.#pointBuild() : null;
@@ -3031,7 +3066,7 @@ export class Game implements Shell {
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
       const full = eyes || replaying || inside || this.#building || this.ring.isOpen || this.nav.current === "photo" || this.lessons.lens.alpha > 0;
       // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
-      const screen = this.#loading || this.#arrival || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
+      const screen = this.#loading || this.#arrival || this.#travelBeat || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
       const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
       const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
@@ -3057,10 +3092,6 @@ export class Game implements Shell {
       stats.day = this.tally.day;
       stats.brain = life.brain.state;
       this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures, subject), this.corners, statsAt, opacity, stats);
-      if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
-        this.director.endWhole();
-        this.#establishing = false;
-      }
       {
         // The arrival holds every print but its first meal's, which goes first, and the rest wait a while after it.
         // Arriving somewhere, the place is seen first, lit; a lesson keeps the screen to itself.
@@ -3075,6 +3106,7 @@ export class Game implements Shell {
         stage.frame = this.shape;
         stage.hud = this.#hudLayout;
         stage.pointing = this.devices.pointing;
+        stage.holdingFood = this.#slot === FOOD_SLOT;
         this.#notebookRewards.update(dt, stage);
         if (this.#notebookRewards.showing) this.#watchAfterReward = this.time + 6;
       }
@@ -3130,12 +3162,12 @@ export class Game implements Shell {
 
   /** The player is watching its last seconds played back. */
   #showWhy() {
-    return !this.#building && this.hands.current.id === "view" && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading;
+    return !this.#building && this.hands.current.id === "view" && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat;
   }
 
   /** The player is looking through the fly's eyes. */
   #showEyes() {
-    return !this.#building && this.hands.current.id === "view" && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper;
+    return !this.#building && this.hands.current.id === "view" && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper && !this.#travelBeat;
   }
 
   #copyEye() {
@@ -3482,6 +3514,16 @@ export class Game implements Shell {
     const idle = (nowMs - Math.max(remote.lastInputAt, devices.at)) / 1000;
     const after = this.settings.wallpaperAfter;
     const current = this.nav.current;
+
+    // Once the veil lifts, let an explicit action take over the shot.
+    if (current === "play" && !this.#moving && this.#travelBeat &&
+      (remote.presses.length || keyboard?.actions.length || pointers?.gestures.some((g) => g.type === "down"))) {
+      this.#establishedAt = this.time;
+      if (this.#establishing) {
+        this.director.endWhole();
+        this.#establishing = false;
+      }
+    }
 
     if (this.wallpaper) {
       if (pressed) {
@@ -4068,7 +4110,7 @@ export class Game implements Shell {
   #teach() {
     let icon: IconId | null = null;
     const at = this.#hintAt;
-    if (this.settings.hints && !this.#loading && !this.wallpaper && this.nav.current === "play" && !this.nameCard.isOpen) {
+    if (this.settings.hints && !this.#loading && !this.wallpaper && !this.#travelBeat && this.nav.current === "play" && !this.nameCard.isOpen) {
       const a = this.#arrival;
       const hands = this.hands;
       const glyph = selectGlyph(this.devices.current);
@@ -4124,44 +4166,127 @@ export class Game implements Shell {
     return Math.max(Math.hypot(v.x, v.y, v.z), carrySpeed) / FLY_LENGTH;
   }
 
+  #clearPhotoView(dt: number) {
+    const { director, life } = this;
+    if (director.pinned || this.#moving) return;
+    const camera = director.camera;
+    const model = this.fly.model;
+    const airborne = !life.body.onFeet;
+    const current = this.#photoPreview.score(camera, model, life.world, airborne, 0, this.#foodOcclusion)!;
+    const clear = current.visibility >= 0.99;
+    if (!current.inFrame || clear && this.#photoLift < 0.01) {
+      this.#photoLift = 0;
+      return;
+    }
+    const at = life.body.position;
+    const focus = this.#momentEye.set(at.x, at.y + FLY_LENGTH * 0.3, at.z);
+    const original = this.#momentRay.copy(camera.position);
+    const dx = original.x - focus.x, dz = original.z - focus.z;
+    const run = Math.hypot(dx, dz);
+    if (run < 0.01) return;
+    const rise = original.y - focus.y;
+    const reach = Math.hypot(run, rise);
+    const pitch = Math.atan2(rise, run);
+    const rotation = this.#photoRotation.copy(camera.quaternion);
+    // Keep the correction while the original view is blocked, then return
+    // gradually to the player's angle once the path clears.
+    const first = clear ? pitch + this.#photoLift * Math.exp(-dt / 0.25)
+      : Math.min(1.5, Math.max(0.65, pitch + Math.max(this.#photoLift, 0.18)));
+    for (let tilt = first; tilt < 1.51; tilt += 0.18) {
+      const k = reach * Math.cos(tilt) / run;
+      camera.position.set(focus.x + k * dx, focus.y + reach * Math.sin(tilt), focus.z + k * dz);
+      camera.lookAt(focus);
+      camera.updateMatrixWorld();
+      const candidate = this.#photoPreview.score(camera, model, life.world, airborne, 0, this.#foodOcclusion)!;
+      if (candidate.inFrame && candidate.visibility >= 0.99) {
+        this.#photoLift = tilt - pitch;
+        return;
+      }
+      if (clear) break;
+    }
+    this.#photoLift = 0;
+    camera.position.copy(original);
+    camera.quaternion.copy(rotation);
+    camera.updateMatrixWorld();
+  }
+
   #scorePhoto(camera: THREE.Camera) {
     const { life, stage } = this;
     return scoreFraming(camera, this.fly.model.photoPose(), life.world, this.#photoSpeed(), life.body.turnRate, stage.veil, this.#foodOcclusion);
   }
 
-  #assessPhoto(camera: THREE.Camera) {
+  #assessPhoto(camera: THREE.PerspectiveCamera) {
     const { life } = this;
     const score = this.#scorePhoto(camera);
     const witness = this.#witnesses.get(life);
     let matches: string[] = [];
     if (witness && !this.#moving && score.visibility >= 0.6 && score.fill >= 0.05) {
-      const visible = photoSight(camera, life.world, this.#foodOcclusion);
-      matches = witness.photoMatches(this.#notebookFrame, (position, peer) => {
-        const p = peer ? this.others.companyPosition(this.#otherLocals.findIndex((c) => c.life === peer)) : position;
-        return !!p && visible({ x: p.x, y: p.y + FLY_LENGTH * 0.3, z: p.z });
-      });
+      matches = witness.photoMatches(this.#notebookFrame, this.#photoCompany(camera, life));
     }
     return { score, matches };
   }
 
-  /** Use the same camera for the visibility check and the resulting print. */
-  #framedWell(target: Life | null): boolean {
-    if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
-    if (target && !this.#witnesses.has(target)) return false;
-    const life = target ?? this.life;
-    const camera = this.#building ? this.#frameBuildMoment(life) : this.director.camera;
+  #photoCompany(camera: THREE.PerspectiveCamera, life: Life) {
+    let sight: ReturnType<typeof photoSight> | undefined;
     const at = life.body.position;
-    const p = this.#photoAt.set(at.x, at.y + FLY_LENGTH * 0.3, at.z);
-    const ndc = this.#ndc.copy(p).project(camera);
-    if (!(Math.abs(ndc.z) < 1 && Math.abs(ndc.x) < 0.8 && Math.abs(ndc.y) < 0.8)) return false;
+    const origin = this.#momentEye.set(at.x, at.y + FLY_LENGTH * 0.3, at.z).project(camera);
     const rows = this.stage.worldRows;
-    const long = pixelsLong(camera, p, FLY_LENGTH, rows);
-    if (long < 12 || long > rows * 0.8) return false;
-    const eye = this.#momentEye.setFromMatrixPosition(camera.matrixWorld);
-    const ray = this.#momentRay.subVectors(p, eye);
-    const distance = ray.length();
-    ray.multiplyScalar(1 / distance);
-    return !life.world.raycast(eye, ray, this.#hit, distance) && !this.#foodOcclusion(eye, ray, distance);
+    const sample = this.#photoAt;
+    return (position: Vec3, peer?: Life) => {
+      let rendered: Vec3 | undefined;
+      let yaw = peer?.body.yaw ?? 0;
+      if (peer) {
+        rendered = peer === this.life ? this.fly.root.position
+          : this.others.companyPosition(this.#otherLocals.findIndex((c) => c.life === peer));
+      } else {
+        // The crowd is sampled before the step. Check where the matching
+        // neighbour is actually drawn in this frame, including online interpolation.
+        let best = (FLY_LENGTH * 0.5) ** 2;
+        for (let i = 0; i < this.#otherLocals.length; i++) {
+          const c = this.#otherLocals[i];
+          if (c.life === life) continue;
+          const p = this.others.companyPosition(i);
+          if (!p) continue;
+          const d = (p.x - position.x) ** 2 + (p.y - position.y) ** 2 + (p.z - position.z) ** 2;
+          if (d >= best) continue;
+          best = d;
+          rendered = p;
+          yaw = c.life.body.yaw;
+        }
+        if (life !== this.life) {
+          const p = this.fly.root.position;
+          const d = p.distanceToSquared(position);
+          if (d < best) {
+            best = d;
+            rendered = p;
+            yaw = this.life.body.yaw;
+          }
+        }
+        for (const other of this.others.list) {
+          if (!other.present) continue;
+          const p = other.position;
+          const d = (p.x - position.x) ** 2 + (p.y - position.y) ** 2 + (p.z - position.z) ** 2;
+          if (d >= best) continue;
+          best = d;
+          rendered = p;
+          yaw = other.state.yaw;
+        }
+      }
+      if (!rendered) return false;
+      sample.set(rendered.x, rendered.y + FLY_LENGTH * 0.3, rendered.z);
+      const ndc = this.#momentRay.copy(sample).project(camera);
+      if (Math.abs(ndc.x) > 0.84 || Math.abs(ndc.y) > 0.84 || Math.abs(ndc.z) >= 1) return false;
+      const long = pixelsLong(camera, sample, FLY_LENGTH, rows);
+      const separation = Math.hypot((ndc.x - origin.x) * this.stage.frame.aspect, ndc.y - origin.y) * rows / 2;
+      if (long < 18 || separation < long * 0.9) return false;
+      const visible = sight ??= photoSight(camera, life.world, this.#foodOcclusion);
+      if (!visible(sample)) return false;
+      // Both ends of the other fly need to read as a distinct silhouette.
+      const dx = Math.sin(yaw) * FLY_LENGTH * 0.34;
+      const dz = Math.cos(yaw) * FLY_LENGTH * 0.34;
+      return visible(sample.set(rendered.x + dx, rendered.y + FLY_LENGTH * 0.3, rendered.z + dz))
+        && visible(sample.set(rendered.x - dx, rendered.y + FLY_LENGTH * 0.3, rendered.z - dz));
+    };
   }
 
   #frameBuildMoment(life: Life) {
@@ -4754,7 +4879,7 @@ export class Game implements Shell {
 
   #overlay(dt: number) {
     const overlay = this.overlay;
-    this.ui.legacy.opacity = this.wallpaper ? 0 : this.uiAlpha;
+    this.ui.legacy.opacity = this.wallpaper || this.nav.current === "play" && this.#travelBeat ? 0 : this.uiAlpha;
     const current = this.#loading ? "loading" : this.nav.current;
     if (current !== this.#lastScreen) {
       this.#lastScreen = current;
@@ -4825,7 +4950,7 @@ export class Game implements Shell {
    * rest; and the screens made of cards, which fade in and out themselves.
    */
   #interface(dt: number) {
-    const playing = !this.wallpaper && !this.#loading && this.nav.current === "play" && !this.#building;
+    const playing = !this.wallpaper && !this.#loading && !this.#travelBeat && this.nav.current === "play" && !this.#building;
     const hud = this.hud;
     hud.surface.root.visible = playing;
     hud.opacity = this.uiAlpha;

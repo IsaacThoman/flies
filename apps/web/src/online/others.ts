@@ -332,6 +332,12 @@ export class OtherFlies {
     return this.#companyViews[index]?.root.position;
   }
 
+  /** The visible articulated model, when it is large enough to replace the stand-in. */
+  companyModel(index: number) {
+    const view = this.#companyViews[index];
+    return view?.root.visible ? view.model : undefined;
+  }
+
   #near(p: Vec3, camera: THREE.Vector3, pixels: number) {
     return this.#size(p, camera, pixels) >= FAR_PIXELS;
   }
