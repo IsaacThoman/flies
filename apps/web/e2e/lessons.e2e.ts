@@ -8,9 +8,13 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { canvasPoint, openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
+import { UNLOCKS } from "../src/notebook/notebook.ts";
 import type { Game } from "../src/game.ts";
 import type { SmellMemoryReading } from "../src/smell-memory.ts";
 import { homeTile } from "./shell.ts";
+
+const lessonCount = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
 
 const banana = (json: string | undefined) => (JSON.parse(json || "null") as SmellMemoryReading[] | null)?.find((r) => r.smell === "banana") ?? null;
 
@@ -42,8 +46,8 @@ try {
   const { page } = run;
   await waitFor(page, "screen=play,brain=running", 180_000);
   await homeTile(page, "lessons", "lessons");
-  await waitFor(page, "lessonsLocked=8");
-  console.log("✓ Lessons wait for the scent drops, at 8 sightings or the kitchen");
+  await waitFor(page, `lessonsLocked=${lessonCount}`);
+  console.log(`✓ Lessons wait for the scent drops, at ${lessonCount} sightings or the kitchen`);
 
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock("scent-drops"));
   await waitFor(page, "lessonsLocked=");

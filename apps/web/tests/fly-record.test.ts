@@ -268,11 +268,10 @@ test("the away recap follows the same need and clock sums as the restored body",
   const after = life("natural", later);
   restore(fly, after, later, SUMMER, "picnic", true, recap);
   assert.ok(Math.abs(recap.slept - 7200) < 1e-8);
-  assert.deepEqual({ ...recap, slept: Math.round(recap.slept) }, { seconds: 7200, hungerRose: true, thirstRose: true, sleepChange: -1, slept: 7200 });
+  assert.deepEqual({ ...recap, slept: Math.round(recap.slept) }, { seconds: 7200, hungerRose: true, thirstRose: true, hunger: after.hunger.level, thirst: after.thirst.level, slept: 7200 });
 
   const changedPace = newRecap();
   restore(fly, life("lively", later), later, SUMMER, "picnic", true, changedPace);
-  assert.equal(changedPace.sleepChange, null);
   assert.equal(changedPace.slept, 0);
 });
 

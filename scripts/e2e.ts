@@ -18,6 +18,7 @@ const groups: Record<string, string> = {
   "tv-safe": "layouts",
   finger: "pointing",
   pointer: "pointing",
+  "day-stamp": "notebook",
   journal: "notebook",
   photo: "notebook",
   remembers: "notebook",

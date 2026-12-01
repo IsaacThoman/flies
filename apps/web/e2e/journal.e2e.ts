@@ -93,6 +93,12 @@ page.on("request", (request) => {
   if ((request.postData() ?? "").includes("/9j/")) sent.push(request.url());
 });
 try {
+  // The offered sugar must be the first sugar sighting. The picnic's spilt
+  // sugar has its own journal key but shares this Notebook entry.
+  await page.evaluate(() => {
+    const { life: { pantry } } = (globalThis as unknown as { __fly: Game }).__fly;
+    for (const food of pantry.foods.slice()) if (food.name === "spilt sugar") pantry.remove(food);
+  });
   await waitFor(page, "screen=play,brain=running", 240_000);
   step("arriving: its first visit to the picnic table is kept with a picture once it has been seen there");
   assert.ok(await journalHas(page, /place:picnic\+/, 30), `no picture of its first visit: ${await journal(page)}`);

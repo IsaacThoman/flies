@@ -4,6 +4,8 @@
 // new. A stamp is pressed onto the next print; an unlock is something to use,
 // so it always comes, in turn, whenever the lane is free.
 
+import type { PieceKind } from "@fly/world";
+import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { NotebookReward } from "../../notebook/notebook.ts";
 
 /** Seconds after its moment that a print may still start: later, it is news in the notebook instead. */
@@ -17,6 +19,8 @@ export type PrintItem = {
   readonly kind: "print";
   readonly sighting: string;
   readonly at: number;
+  readonly day?: NotebookReward["day"];
+  readonly rare?: true;
   /** The snapshot: undefined while it is being taken, null when there is none. */
   picture: HTMLImageElement | null | undefined;
   stamp: string | null;
@@ -26,22 +30,43 @@ export type PrintItem = {
 export type StampItem = { readonly kind: "stamp"; readonly stamp: string; readonly at: number };
 /** What one moment unlocked, in one envelope. */
 export type UnlockItem = { readonly kind: "unlock"; ids: readonly string[]; readonly at: number };
-export type RewardItem = PrintItem | StampItem | UnlockItem;
+export type PieceItem = {
+  readonly kind: "piece";
+  readonly piece: PieceKind;
+  readonly at: number;
+  image: HTMLImageElement | null | undefined;
+};
+export type RewardItem = PrintItem | StampItem | UnlockItem | PieceItem;
+
+function keepsPrint(item: PrintItem) {
+  return !!item.day || item.rare;
+}
 
 export class RewardQueue {
   readonly #items: (PrintItem | UnlockItem)[] = [];
+  readonly #pieces: PieceItem[] = [];
   readonly #stamps: { stamp: string; at: number }[] = [];
 
   get pending() {
-    return this.#items.length > 0 || this.#stamps.length > 0;
+    return this.#items.length > 0 || this.#stamps.length > 0 || this.#pieces.length > 0;
   }
 
   /** A grant as it happened. `quiet` sightings are kept in the book without a print. */
   add(reward: NotebookReward, quiet: boolean, now: number) {
-    if (!quiet) this.#items.push({ kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0 });
+    if (!quiet || reward.day) this.#items.push({
+      kind: "print", sighting: reward.sighting, at: now, picture: undefined, stamp: null, more: 0,
+      ...(reward.day ? { day: reward.day } : {}),
+      ...(ENTRY_BY_ID[reward.sighting]?.rarity === "rare" ? { rare: true } : {}),
+    });
     // A quiet sighting can complete a chapter of quiet things: that stamp is kept in the book. Count milestones still get their press.
-    for (const stamp of reward.stamps) if (!quiet || stamp === "first" || stamp.startsWith("entries:")) this.#stamps.push({ stamp, at: now });
+    for (const stamp of reward.stamps) if (!stamp.startsWith("day:") && (!quiet || stamp === "first" || stamp.startsWith("entries:"))) this.#stamps.push({ stamp, at: now });
     if (reward.unlocks.length) this.#items.push({ kind: "unlock", ids: [...reward.unlocks], at: now });
+  }
+
+  piece(piece: PieceKind, at: number) {
+    const item: PieceItem = { kind: "piece", piece, at, image: undefined };
+    this.#pieces.push(item);
+    return item;
   }
 
   /** Decoding belongs to this queued print, even if another print for the same sighting comes later. */
@@ -66,14 +91,19 @@ export class RewardQueue {
    * earned is pressed onto this print.
    */
   lead(sighting: string) {
+    this.#pieces.length = 0;
     const i = this.#items.findIndex((item) => item.kind === "print" && item.sighting === sighting);
     const first = i >= 0 ? this.#items.splice(i, 1)[0] : null;
-    for (let j = this.#items.length - 1; j >= 0; j--) if (this.#items[j].kind === "print") this.#items.splice(j, 1);
+    for (let j = this.#items.length - 1; j >= 0; j--) {
+      const item = this.#items[j];
+      if (item.kind === "print" && !keepsPrint(item)) this.#items.splice(j, 1);
+    }
     if (first) this.#items.unshift(first);
   }
 
   /** The notebook has been opened: what it shows as new there is not played again. */
   seen() {
+    this.#pieces.length = 0;
     for (let j = this.#items.length - 1; j >= 0; j--) if (this.#items[j].kind === "print") this.#items.splice(j, 1);
     this.#stamps.length = 0;
   }
@@ -81,6 +111,7 @@ export class RewardQueue {
   /** What `next` gave that couldn't be shown after all (no room on screen, or cut short): first again. */
   putBack(item: RewardItem) {
     if (item.kind === "stamp") this.#stamps.unshift({ stamp: item.stamp, at: item.at });
+    else if (item.kind === "piece") this.#pieces.unshift(item);
     else {
       if (item.kind === "print" && item.stamp) this.#stamps.unshift({ stamp: item.stamp, at: item.at });
       if (item.kind === "print") item.stamp = null;
@@ -100,12 +131,18 @@ export class RewardQueue {
 
   /** Another fly's notebook: nothing of this one's is shown. */
   clear() {
+    this.#pieces.length = 0;
     this.#items.length = 0;
     this.#stamps.length = 0;
   }
 
+  clearPieces() {
+    this.#pieces.length = 0;
+  }
+
   /** Lets go of prints too old to belong to their moment; carried stamps are kept for the next. */
   prune(now: number) {
+    while (this.#pieces[0] && now - this.#pieces[0].at > FRESH) this.#pieces.shift();
     for (let j = this.#items.length - 1; j >= 0; j--) {
       const item = this.#items[j];
       if (item.kind === "print" && now - item.at > FRESH) this.#items.splice(j, 1);
@@ -123,11 +160,12 @@ export class RewardQueue {
       first.picture ??= null;
       // Prints from the same few seconds collapse into one stack, its top the latest the player saw.
       for (let j = items.length - 1; j >= 0; j--) {
-        if (items[j].kind !== "print") continue;
+        const item = items[j];
+        if (item.kind !== "print" || keepsPrint(item)) continue;
         items.splice(j, 1);
         first.more++;
       }
-      first.stamp = this.#stamps.shift()?.stamp ?? null;
+      if (!first.day) first.stamp = this.#stamps.shift()?.stamp ?? null;
       return first;
     }
     // A stamp earned by a quiet sighting waits a while for a print to be pressed onto, then lands alone.
@@ -137,6 +175,8 @@ export class RewardQueue {
       return { kind: "stamp", stamp: stamp.stamp, at: stamp.at };
     }
     if (first?.kind === "unlock") return items.shift()!;
-    return null;
+    const piece = this.#pieces[0];
+    if (!piece || (piece.image === undefined && now - piece.at < PICTURE_WAIT)) return null;
+    return this.#pieces.shift()!;
   }
 }

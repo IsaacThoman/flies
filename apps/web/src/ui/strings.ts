@@ -20,6 +20,9 @@ export const STRINGS = {
   },
   homeDaily: {
     today: "Today’s sightings",
+    todayShort: "Today",
+    tomorrow: "Tomorrow",
+    tomorrowSummary: (n: number) => `Tomorrow has ${n} unseen ${n === 1 ? "sighting" : "sightings"}`,
     notes: "Notes",
     setup: "Setup",
     empty: "No new sightings",
@@ -29,8 +32,6 @@ export const STRINGS = {
     fresh: "New",
     play: "Play",
     backToFly: "Back to your fly",
-    lessonsLocked: "Locked",
-    lessonsProgress: (seen: number, required: number) => `${seen} of ${required} sightings`,
     count: (seen: number) => `${seen} sightings`,
   },
   photo: {
@@ -151,8 +152,6 @@ export const STRINGS = {
     ball: "Ball",
     showValues: "Show values",
     hideValues: "Hide values",
-    sightings: "Sightings to open",
-    opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
     waking: "Waking up",
     atHome: "Not at a table",
     /** A lesson's name, under its button while it has focus. */
@@ -189,10 +188,25 @@ export const STRINGS = {
     goHome: "Go home",
     makeHome: "Make home",
     travel: "Travel",
-    opensAt: "Opens at",
-    count: (count: number) => `${count} sightings`,
-    sightings: (count: number) => `Opens at ${count} sightings`,
+  },
+  seals: {
+    next: "Next",
     locked: "Locked",
+    opensWhen: "Opens when",
+    atCount: (count: number, have: number) => `At ${count} sightings · ${have} now`,
+    orAtCount: (count: number, have: number) => `or at ${count} sightings · ${have} now`,
+    progress: (have: number, count: number) => `${have} of ${count} sightings`,
+    description: (moment: string, count: number, have: number) => moment
+      ? `Locked. Opens when: ${moment}, or at ${count} sightings. ${have} now`
+      : `Locked. Opens at ${count} sightings. ${have} now`,
+    eats: (meal: string) => `Eats ${meal}`,
+    atPlace: (place: string) => `At ${place}`,
+    or: "or",
+    /** A place's landmark, named with its place: the seal is often seen before the place is. */
+    landmarks: {
+      "spot:picnic": "On the saucer", "spot:kitchen": "On the kitchen peach", "spot:windowsill": "On the sill's sea glass",
+      "spot:greenhouse": "On the garden trowel", "spot:lab": "On the lab forceps", "spot:restaurant": "On the restaurant menu",
+    } as Readonly<Record<string, string>>,
   },
   framing: { close: "Close", follow: "Follow", wide: "Wide", whole: "Whole place" },
   needs: { hungry: "Hungry", thirsty: "Thirsty", crop: "Full crop", sleepy: "Sleepy", awake: "Awake", asleep: "Asleep" },
@@ -326,6 +340,7 @@ export const STRINGS = {
       today: "Today", meals: "Meals", feet: "Feet", air: "Air", resting: "Rest",
       weather: "Sky", hand: "Hand", together: "Flies", places: "Places", memories: "Scents",
     },
+    compactToday: "Day",
     seen: "Seen",
     earned: "Earned",
     unearned: "To earn",
@@ -335,6 +350,12 @@ export const STRINGS = {
     chapterRule: (chapter: string) => `See every entry in ${chapter}.`,
     placeRule: (place: string) => `See all the sightings for ${place}.`,
     dailyStamp: "A day’s sightings",
+    week: "This week",
+    previousWeek: "Previous week",
+    nextWeek: "Next week",
+    weekDates: (start: string, end: string) => `${start} – ${end}`,
+    rare: "Rare",
+    rareSighting: (name: string) => `Rare sighting: ${name}`,
     dailyRule: "See all three of a day’s sightings.",
     credit: (date: string, fly: string) => `${date} · ${fly}`,
     otherFly: (id: string) => `Fly · ${id.slice(0, 4)}`,
@@ -368,6 +389,8 @@ export const STRINGS = {
     toast: "Welcome",
     print: "Drop print",
     printCaption: "In the air",
+    dayPrint: "Day stamp",
+    rarePrint: "Rare print",
     dialogText: "The notebook keeps your sightings.",
   },
   /** The picture through the fly's eyes: what it is, what it isn't yet, and which side is which. */
@@ -387,6 +410,21 @@ export const STRINGS = {
     if (hours < 36) return `${hours} h`;
     const days = Math.round(hours / 24);
     return `${days} ${days === 1 ? "day" : "days"}`;
+  },
+  returning: {
+    away: (duration: string) => `${duration} away`,
+    slept: (seconds: number) => {
+      const minutes = Math.round(seconds / 60);
+      return minutes < 90 ? `Slept ${minutes} min` : `Slept ${Math.round(minutes / 60)} h`;
+    },
+    nights: "Slept each night",
+    hungry: "Got hungry",
+    thirsty: "Got thirsty",
+    inReach: "In reach",
+    almost: "Almost open",
+    tile: "tile",
+    dish: "dish",
+    onPiece: (name: string) => `On your ${name.toLowerCase()}`,
   },
   /** A lesson in Play and what it shows at its end. */
   lesson: {

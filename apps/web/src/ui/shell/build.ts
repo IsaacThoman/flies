@@ -1,10 +1,13 @@
 import { Button, Carousel, CounterChip, Dialog, Glass, Group, IconBubble, LabelPill, MOTION, SIZE, SPACE, Sprite, Surface, Target, TYPE, popIn, uiPreferences } from "@fly/ui";
 import type { GlyphSet, IconId, Kit } from "@fly/ui";
 import { MAX_PIECES, PIECE_KINDS, PlacementReason } from "@fly/world";
+import { sealOf, UNLOCKS } from "../../notebook/notebook.ts";
+import type { Notebook, Seal } from "../../notebook/notebook.ts";
 import type { BuildLesson } from "../../settings.ts";
 import type { Frame } from "../../display.ts";
 import type { Aim, Builder, BuildItem } from "../../tools/build.ts";
 import { BLUEPRINT_IDS } from "../../tools/blueprints.ts";
+import { sealCount, sealDescription, sealMomentIcon } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.build;
@@ -50,6 +53,8 @@ function groupOf(id: BuildItem) {
   return 0;
 }
 
+const FIRST_BLUEPRINT = UNLOCKS.flatMap(({ ids }) => ids).find((id) => id.startsWith("blueprint-"));
+
 const GROUP_TOTALS = GROUPS.map((_, group) => [...PIECE_KINDS, ...BLUEPRINT_IDS].filter((id) => groupOf(id) === group).length);
 
 export class BuildPalette {
@@ -81,6 +86,9 @@ export class BuildPalette {
   readonly #hint: CounterChip;
   #hintLesson: BuildLesson | null = null;
   #hintWidth = 0;
+  #notebook: Notebook | null = null;
+  #notebookRevision = -1;
+  #blueprintSeal?: Seal;
   #headingSpace = 0;
   readonly #occupied = { x: 0, y: 0, w: 0, h: 0 };
   #nameX = 0;
@@ -177,6 +185,15 @@ export class BuildPalette {
     this.#label();
   }
 
+  updateBlueprintSeal(notebook: Notebook) {
+    if (this.#notebook === notebook && this.#notebookRevision === notebook.revision) return;
+    this.#notebook = notebook;
+    this.#notebookRevision = notebook.revision;
+    const previous = this.#blueprintSeal;
+    this.#blueprintSeal = FIRST_BLUEPRINT ? sealOf(notebook.state, FIRST_BLUEPRINT) : undefined;
+    if (previous?.have !== this.#blueprintSeal?.have || previous?.moment !== this.#blueprintSeal?.moment) this.#tabLabels();
+  }
+
   choose(index: number) {
     this.palette.choose(index);
   }
@@ -242,12 +259,17 @@ export class BuildPalette {
       const full = WORDS[spec.id];
       const count = GROUP_TOTALS[group] - this.#groupCounts[group];
       const sealed = this.#groupCounts[group] === 0;
-      tab.icon = sealed ? "lock" : undefined;
-      tab.label = sealed && tab.fitsLabel(`${full} ${count}`) ? `${full} ${count}`
+      // Sealed blueprints show the moment that opens the next one and the count, where the tab has room.
+      const seal = sealed && spec.id === "blueprints" ? this.#blueprintSeal : undefined;
+      const route = seal && `${spec.short} ${sealCount(seal)}`;
+      const sealFits = !!route && tab.fitsLabel(route);
+      tab.icon = seal && sealFits ? sealMomentIcon(seal) : sealed ? "lock" : undefined;
+      tab.label = route && sealFits ? route
+        : sealed && tab.fitsLabel(`${full} ${count}`) ? `${full} ${count}`
         : sealed && tab.fitsLabel(`${spec.short} ${count}`) ? `${spec.short} ${count}`
         : tab.fitsLabel(full) ? full : spec.short;
       tab.enabled = !sealed;
-      tab.semantic!.description = count > 0 ? `${count} locked` : undefined;
+      tab.semantic!.description = seal ? sealDescription(seal) : count > 0 ? `${count} locked` : undefined;
     }
   }
 
@@ -310,6 +332,7 @@ export class BuildPalette {
     this.#name.maxWidth = portrait && !compactPortrait ? band - chip - gap : band;
     this.#tabLabels();
     this.#label();
+    this.#tabs.forEach((tab, i) => tab.place(i * (tabWidth + 4), -tabHeight - 4, tabWidth, tabHeight));
     const controlsY = portrait ? foot - d : y + (rail - d) / 2;
     const rightEdge = width - right - margin;
     const exitX = compactLandscape ? rightEdge - d : alongside ? x - d - chip - 22 : x;

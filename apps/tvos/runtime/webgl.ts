@@ -755,9 +755,10 @@ export function setOverlaySize(width: number, height: number) {
   overlayHeight = height;
 }
 
-export function beginOverlay() {
+export function beginOverlay(smooth: boolean) {
   drawnThisFrame = true;
-  begin(OP.BEGIN_OVERLAY, 1);
+  const p = begin(OP.BEGIN_OVERLAY, 2);
+  I[p + 1] = +smooth;
   end();
 }
 

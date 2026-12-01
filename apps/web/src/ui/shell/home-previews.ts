@@ -1,5 +1,9 @@
-import { TYPE, drawIcon, roundedRect, write } from "@fly/ui";
+import { CHAPTER_COLOR, TYPE, drawIcon, roundedRect, write } from "@fly/ui";
 import type { IconId } from "@fly/ui";
+import type { Chapter } from "../../notebook/catalog.ts";
+import type { Seal } from "../../notebook/notebook.ts";
+import { drawSealCount, drawSealedEnvelope, sealCountWidth, sealIcon, sealMomentIcon } from "../seals.ts";
+import { unlock } from "../unlock.ts";
 import { STRINGS } from "../strings.ts";
 
 export function homeIcon(g: CanvasRenderingContext2D, id: IconId, x: number, y: number, size: number) {
@@ -24,32 +28,17 @@ export function homePrint(g: CanvasRenderingContext2D, image: HTMLImageElement, 
   if (caption) write(g, caption, w / 2, h - 9, { size: TYPE.min, align: "center", width });
 }
 
-export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, progress: string) {
-  const x = 5;
-  const y = 5;
-  const width = w - 2 * x;
-  const height = h - 2 * y;
-  const paper = g.createLinearGradient(0, y, 0, h);
-  paper.addColorStop(0, "#fff7df");
-  paper.addColorStop(1, "#e7c99c");
-  roundedRect(g, x, y, width, height, 8);
-  g.fillStyle = paper;
-  g.fill();
-  g.save();
-  g.clip();
-  g.beginPath();
-  g.moveTo(x, y);
-  g.lineTo(w / 2, y + height * 0.58);
-  g.lineTo(w - x, y);
-  g.closePath();
-  g.fillStyle = "#fff8e5";
-  g.fill();
-  g.strokeStyle = "#d5b58d";
-  g.stroke();
-  g.restore();
-  const lock = Math.min(24, (height - TYPE.min) * 0.8);
-  homeIcon(g, "lock", w / 2 - lock / 2, y + (height - TYPE.min - lock) / 2, lock);
-  write(g, progress, w / 2, y + height - TYPE.min / 2, { size: TYPE.min, align: "center", width });
+/** A sealed tile: the envelope wears what it holds, and under it the moment that opens it, or the count. */
+export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
+  drawSealedEnvelope(g, unlock(seal.id).icon, 6, 2, w - 12, h - 21);
+  const route = sealCountWidth(g, seal);
+  // A narrow tile keeps the count alone: the moment is named where there is room, on the Lessons screen and in the Notebook.
+  if (!seal.moment || route + 24 > w - 8) {
+    drawSealCount(g, { ...seal, moment: undefined }, w / 2, h - 10);
+    return;
+  }
+  sealIcon(g, sealMomentIcon(seal), w / 2 - route / 2 - 1, h - 10, 18);
+  drawSealCount(g, seal, w / 2 + 10, h - 10);
 }
 
 export function homeRibbon(g: CanvasRenderingContext2D, w: number) {
@@ -65,4 +54,28 @@ export function homeRibbon(g: CanvasRenderingContext2D, w: number) {
   g.fillStyle = "#086d80";
   g.fill();
   write(g, STRINGS.homeDaily.fresh, w - 22, 12, { size: TYPE.min, color: "#fff", align: "center", width: 40 });
+}
+
+/** The next envelope on the road, on one line: what it holds, its name, the moment that opens it, or the count. */
+export function homeNext(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
+  const { name, icon } = unlock(seal.id);
+  const y = h / 2;
+  // Clear of the Try button's focus ring beside it.
+  const right = w - 10;
+  drawSealedEnvelope(g, icon, 0, y - 12, 38, 24);
+  const route = sealCountWidth(g, seal);
+  const momentX = right - route - 14;
+  // Where the name would be cut short, the envelope's own picture says what it holds.
+  if (momentX - 62 >= 80) write(g, name, 46, y, { size: TYPE.min, width: momentX - 62 });
+  if (seal.moment) sealIcon(g, sealMomentIcon(seal), momentX, y, 22);
+  drawSealCount(g, seal, right - route / 2, y);
+}
+
+const CHAPTER_IDS = new Map(Object.entries(STRINGS.chapters).map(([id, name]) => [name as string, id as keyof typeof CHAPTER_COLOR]));
+
+/** A chapter's colour as a sprite tint, a little deeper so a silhouette still reads as a shape. */
+export function chapterTint(chapter: Chapter): [number, number, number] {
+  const hex = CHAPTER_COLOR[CHAPTER_IDS.get(chapter) ?? "meals"];
+  const channel = (i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255 * 0.82;
+  return [channel(0), channel(1), channel(2)];
 }

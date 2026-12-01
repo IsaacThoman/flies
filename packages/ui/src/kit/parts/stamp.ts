@@ -24,6 +24,8 @@ export class StampEmblem extends Widget {
   readonly #squash = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #earned: boolean;
   #approachStrength = 1;
+  #impactScale = 0.86;
+  #sparkleTravel = 1;
 
   protected override describeContents() { return { kind: this.onActivate ? "action" as const : "text" as const, description: this.earned ? "Earned" : "Unearned" }; }
 
@@ -60,8 +62,10 @@ export class StampEmblem extends Widget {
     this.#card.invalidate();
   }
 
-  land(strength = 1) {
+  land(strength = 1, impactScale = 0.86, sparkleTravel = 1) {
     this.#approachStrength = strength;
+    this.#impactScale = impactScale;
+    this.#sparkleTravel = sparkleTravel;
     if (uiPreferences.reduceMotion) {
       this.#fall.snap(1);
       this.#squash.snap(1);
@@ -90,8 +94,8 @@ export class StampEmblem extends Widget {
         return;
       }
       this.#approach(1);
-      this.#squash.snap(0.86).to(1);
-      this.#sparkle?.burst(this.root.w / 2, this.root.h / 2, this.#face.w * 0.42);
+      this.#squash.snap(this.#impactScale).to(1);
+      this.#sparkle?.burst(this.root.w / 2, this.root.h / 2, this.#face.w * 0.42, this.#sparkleTravel);
       dt -= remaining;
     }
     if (!this.#squash.settled) {

@@ -8,7 +8,7 @@ import type { PlaceId } from "../places/catalog.ts";
 import { entryForMoment } from "./catalog.ts";
 import type { NotebookEntry } from "./catalog.ts";
 import { NotebookObserver } from "./observer.ts";
-import type { NotebookContext, VisibleCompany } from "./observer.ts";
+import type { NotebookContext, VisibleCompany, WalkedOntoPiece } from "./observer.ts";
 import type { Notebook } from "./notebook.ts";
 
 type RewardPicture = (entryId: string) => ((picture: Picture | null) => void) | undefined;
@@ -49,7 +49,7 @@ export class Witness {
     this.#moments = new Moments(had);
   }
 
-  watch(context: NotebookContext, dt: number, at: number, time: number) {
+  watch(context: NotebookContext, dt: number, at: number, time: number, walkedOntoPiece?: WalkedOntoPiece) {
     const night = !!context.night;
     if (this.#place !== context.place || this.#night !== night) this.#observed.clear();
     this.#at = at;
@@ -58,7 +58,7 @@ export class Witness {
     this.#night = night;
     this.#moments.watch(this.#life, dt, this.#found, this.#observeMoment);
     this.#keepMoments(at, time, context.place);
-    this.#observer.watch(this.#life, context, dt, this.#emit);
+    this.#observer.watch(this.#life, context, dt, this.#emit, walkedOntoPiece);
   }
 
   /** Most recognizable activity first, then supporting context. The live
