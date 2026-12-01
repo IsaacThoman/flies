@@ -68,7 +68,7 @@ test("place focus opens travel and home actions and returns to the postcard on B
   openPlaces({ open: (id) => assert.equal(id, screen.id) });
   assert.equal(focus(), "places:picnic");
   const locked = screen.accessSurface.describe().find(({ id }) => id === "places:windowsill");
-  assert.equal(locked?.description, `Locked. Opens when: On the kitchen peach or A raindrop, or at ${threshold("windowsill")} sightings. 0 now.`);
+  assert.equal(locked?.description, `Locked. Opens when: On the kitchen peach or A raindrop, or at ${threshold("windowsill")} sightings. 0 now`);
   screen.press("right", false);
   assert.equal(focus(), "places:kitchen");
   screen.press("select", false);

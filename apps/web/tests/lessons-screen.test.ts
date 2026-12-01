@@ -101,7 +101,7 @@ test("the lessons sheet preserves readings through gates and activates the selec
   assert.equal(d.lessonsLocked, String(lessonCount));
   assert.ok(d.lessonsReadings?.startsWith(`${first.smell}:—/—,`));
   assert.equal(access.read().name, "Lessons");
-  assert.equal(access.read().body, `Locked. Opens when: At the kitchen counter, or at ${lessonCount} sightings. 1 now.`);
+  assert.equal(access.read().body, `Locked. Opens when: At the kitchen counter, or at ${lessonCount} sightings. 1 now`);
   const locked = access.read().items.map(({ id }) => id);
   assert.ok(locked.includes("back"));
   access.send({ id: "today", action: "activate" });

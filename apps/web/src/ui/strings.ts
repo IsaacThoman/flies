@@ -190,8 +190,8 @@ export const STRINGS = {
     orAtCount: (count: number, have: number) => `or at ${count} sightings · ${have} now`,
     progress: (have: number, count: number) => `${have} of ${count} sightings`,
     description: (moment: string, count: number, have: number) => moment
-      ? `Locked. Opens when: ${moment}, or at ${count} sightings. ${have} now.`
-      : `Locked. Opens at ${count} sightings. ${have} now.`,
+      ? `Locked. Opens when: ${moment}, or at ${count} sightings. ${have} now`
+      : `Locked. Opens at ${count} sightings. ${have} now`,
     eats: (meal: string) => `Eats ${meal}`,
     atPlace: (place: string) => `At ${place}`,
     or: "or",

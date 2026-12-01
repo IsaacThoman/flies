@@ -296,7 +296,7 @@ test("Home tiles grow before opening their screen, shrink on return, and Watch a
     const locked = home.tile("lessons").describe();
     assert.equal(locked?.name, "Lessons");
     const count = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
-    assert.equal(locked?.description, `Locked. Opens when: At the kitchen counter, or at ${count} sightings. 0 now.`);
+    assert.equal(locked?.description, `Locked. Opens when: At the kitchen counter, or at ${count} sightings. 0 now`);
     assert.equal(locked?.value, `0 of ${count} sightings`);
     home.surface.access({ id: "missing", action: "activate" });
     assert.deepEqual(calls, []);

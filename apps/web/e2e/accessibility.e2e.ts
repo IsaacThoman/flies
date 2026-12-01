@@ -167,7 +167,7 @@ try {
   await waitFor(page, "screen=places");
   const locked = page.getByRole("button", { name: "Kitchen counter", exact: true });
   const kitchenThreshold = UNLOCKS.find(({ ids }) => ids.includes("kitchen"))!.count;
-  assert.match(await locked.getAttribute("aria-description") ?? "", new RegExp(`Locked[.] Opens when: Eats jam, or at ${kitchenThreshold} sightings[.]`));
+  assert.match(await locked.getAttribute("aria-description") ?? "", new RegExp(`Locked[.] Opens when: Eats jam or Asleep, or at ${kitchenThreshold} sightings[.] \\d+ now(?![.][.])`));
   await activate("Kitchen counter");
   await waitFor(page, "placesDetail=kitchen");
   assert.equal(await page.getByRole("button", { name: "Travel", exact: true }).count(), 0);
