@@ -13,8 +13,9 @@
 // A pairing pops the progress bar. Only quads move: nothing here is drawn
 // again while a lesson runs.
 
-import { COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, Sparkle, Surface, TYPE, Widget, press, write } from "@fly/ui";
-import type { Card, IconId, Kit, Quad, Sprite } from "@fly/ui";
+import { Button, COLOR, Gauge, Glass, IconBubble, LabelPill, MOTION, Scrim, SPACE, Sparkle, Surface, TYPE, Widget, press, write } from "@fly/ui";
+import type { Card, GlyphSet, IconId, Kit, Quad, Sprite } from "@fly/ui";
+import type { LensLayout } from "../../nerves/lens.ts";
 import type { LessonKind } from "../../lessons/catalog.ts";
 import { LESSON } from "../../lessons/objective.ts";
 import type { Objective } from "../../lessons/objective.ts";
@@ -35,7 +36,7 @@ const rgb = (hex: string): [number, number, number] => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
-const SPOKEN = STRINGS.lesson.spoken;
+const { spoken: SPOKEN, lens: LENS } = STRINGS.lesson;
 
 export const LESSON_COLOR: Readonly<Record<LessonKind, string>> = { sweet: COLOR.hunger, fright: COLOR.sleep };
 
@@ -53,7 +54,9 @@ export class LessonStrip extends Widget {
   readonly #done: Sprite;
   readonly close: IconBubble;
   readonly #hint: LabelPill;
+  readonly #hintGlyph: Sprite;
   #hintFor = 0;
+  get hintPane() { return this.#hint.root.motion().opacity.target > 0 ? this.#hint.root : null; }
   #hintText = "";
   #fright = false;
   #progressShown = 0;
@@ -97,6 +100,7 @@ export class LessonStrip extends Widget {
     // For a pointer only: the remote, keys and a pad end a lesson with Back, and Select in Play is the hand's.
     surface.focus.remove(this.close);
     this.#hint = new LabelPill(this.kit, surface.owner, "lesson:hint", this.root);
+    this.#hintGlyph = layer.sprite(this.kit.icon("remote-click"), this.#hint.root);
     this.#sparkle = new Sparkle(this.kit, this.root, 8);
     this.root.visible = false;
     this.root.motion().opacity.tune(MOTION.fade);
@@ -157,7 +161,7 @@ export class LessonStrip extends Widget {
   }
 
   /** Once a frame, from the objective. */
-  sync(o: Objective, dt: number, wait: string) {
+  sync(o: Objective, dt: number, wait: string, glyphs: GlyphSet | null = null) {
     // What is happening, for assistive technology, put in words only when it changes.
     const now = (o.smelling ? 1 : 0) | (o.stimulus ? 2 : 0) | (o.dopamine * LESSON.danFull > LESSON.danOn ? 4 : 0);
     if (now !== this.#spoken || (this.#fright && o.share !== this.#progressShown)) {
@@ -192,10 +196,14 @@ export class LessonStrip extends Widget {
     }
     if (!wait && this.#hintFor > 0) this.#hintFor -= dt;
     const hint = wait || this.#hintText;
-    if (this.#hint.text !== hint) {
+    const glyph = wait ? null : glyphs;
+    if (this.#hint.text !== hint || this.#hintGlyph.visible !== !!glyph) {
       this.#hint.text = hint;
-      this.#hint.placeAt(this.#width / 2, H + SPACE.sm);
+      this.#hintGlyph.visible = !!glyph;
+      this.#hint.padding = glyph ? 28 : SPACE.md;
+      this.#placeHint();
     }
+    if (glyph) this.#hintGlyph.image = this.kit.icon(glyph === "remote" ? "remote-click" : glyph === "pad" ? "pad-a" : "key-enter");
     this.#hint.show(!!wait || (this.#hintFor > 0 && this.root.opacity > 0.5));
   }
 
@@ -234,7 +242,12 @@ export class LessonStrip extends Widget {
     this.#width = x;
     this.#glass.place(0, 0, x, h);
     this.#glass.radius = h / 2;
-    this.#hint.placeAt(x / 2, h + SPACE.sm);
+    this.#placeHint();
+  }
+
+  #placeHint() {
+    this.#hint.placeAt(this.#width / 2, H + SPACE.sm);
+    this.#hintGlyph.place(8, 4, 22, 22);
   }
 
   /** Lays it out again at its place, its width following what it shows. */
@@ -248,60 +261,69 @@ export class LessonStrip extends Widget {
   /** Centred on `cx`, its top at `y`, in a screen `room` wide. */
   placeAt(cx: number, y: number, room: number) {
     this.#compact = room < 400;
+    this.#hint.size = this.#compact ? TYPE.min : TYPE.label;
+    this.#hint.maxWidth = Math.min(room, 300);
     this.layout(0, H);
     this.place(Math.round(cx - this.#width / 2), Math.round(y), this.#width, H);
   }
 }
 
-export const LESSON_STRIP_H = H;
-
-/**
- * The brain lens's three rates as bars, over the lens's glass (nerves/lens.ts):
- * the Kenyon cells on the lens's own log scale, and PAM and PPL1 on the
- * display's 20 Hz. Springs move them; nothing is drawn again.
- */
+/** The lens's optically separate kit controls share the brain picture's opacity. */
 export class LensBars {
-  /** Their own, for the lens shows over a lesson's card as well as in Play. */
   readonly surface: Surface;
-  readonly #kc: Gauge;
-  readonly #pam: Gauge;
-  readonly #ppl: Gauge;
-  readonly #all: readonly Gauge[];
+  readonly details: Button;
+  readonly #rates: readonly { meter: Gauge; icon: Sprite; glow: Scrim }[];
 
   constructor(kit: Kit) {
-    const surface = (this.surface = new Surface(kit, "lens"));
-    // The Kenyon cells' bar in the gold their mushroom bodies glow with in the picture; PAM's and PPL1's in their lessons' colours.
-    this.#kc = new Gauge(surface, "lens-kc", { color: COLOR.gold, value: 0 }, null);
-    this.#pam = new Gauge(surface, "lens-pam", { color: LESSON_COLOR.sweet, value: 0 }, null);
-    this.#ppl = new Gauge(surface, "lens-ppl1", { color: LESSON_COLOR.fright, value: 0 }, null);
-    this.#kc.semantic = { name: SPOKEN.kenyon, group: "Brain lens" };
-    this.#pam.semantic = { name: "PAM", group: "Brain lens" };
-    this.#ppl.semantic = { name: "PPL1", group: "Brain lens" };
-    this.#all = [this.#kc, this.#pam, this.#ppl];
-    for (const g of this.#all) {
-      g.root.visible = false;
-      g.root.motion().opacity.tune(MOTION.fade);
+    const surface = (this.surface = new Surface(kit, "play"));
+    const channels = [
+      { id: "kc", label: LENS.smell, name: SPOKEN.kenyon, icon: "food-scent-drops", color: COLOR.gold },
+      { id: "pam", label: LENS.reward, name: "PAM dopamine neurons", icon: "food-sugar", color: LESSON_COLOR.sweet },
+      { id: "ppl1", label: LENS.fright, name: "PPL1 dopamine neurons", icon: "slot-ball", color: LESSON_COLOR.fright },
+    ] as const;
+    this.#rates = channels.map(({ id, label, name, icon, color }) => {
+      const meter = new Gauge(surface, `lens-${id}`, { color, value: 0 });
+      meter.semantic = { name: label, description: name, group: LENS.title };
+      const glow = kit.layer.add(new Scrim(...rgb(color), 0), surface.content);
+      const sprite = kit.layer.sprite(kit.icon(icon), surface.content);
+      return { meter, glow, icon: sprite };
+    });
+    this.details = new Button(surface, "lens-details", { label: LENS.title, labelSize: TYPE.min, iconSize: 17 });
+    this.details.semantic = { name: LENS.details, expanded: false };
+    surface.root.visible = false;
+  }
+
+  place({ x, y, w, stacked, rows }: LensLayout) {
+    this.surface.root.place(x, y, w, 0);
+    this.details.place(6, 4, w - 12, Math.min(30, rows.y - 7));
+    const labelWidth = 106;
+    for (const [i, { meter, icon, glow }] of this.#rates.entries()) {
+      const top = rows.y + i * rows.h;
+      const cy = top + rows.h / 2 - 2;
+      icon.place(rows.x, cy - 8, 16, 16);
+      glow.place(rows.x - 2, cy - 10, 20, 20);
+      glow.radius = 10;
+      const meterBeside = !stacked || rows.h < 20;
+      const meterLeft = meterBeside ? labelWidth : 22;
+      meter.root.visible = rows.w - meterLeft >= 10;
+      meter.place(rows.x + meterLeft, meterBeside ? cy - 3 : top + rows.h - 5, Math.max(1, rows.w - meterLeft), 6);
     }
   }
 
-  /** By the lens's picture: each row's top, its left and width, design units, and whether its name is before it or over it. */
-  place(bars: { x: number; y: number; w: number; row: number; names: "before" | "over" }) {
-    const thick = Math.min(10, bars.row * 0.55);
-    this.#all.forEach((g, i) => g.place(bars.x, bars.y + (i + 1) * bars.row - thick - (bars.names === "over" ? 4 : (bars.row - thick) / 2), bars.w, thick));
+  sync(kc: number, pam: number, ppl: number, alpha: number, glyphs: GlyphSet | null) {
+    const root = this.surface.root;
+    root.visible = alpha > 0;
+    root.opacity = alpha;
+    if (!root.visible) return;
+    this.#setRate(0, kc);
+    this.#setRate(1, pam);
+    this.#setRate(2, ppl);
+    this.details.icon = glyphs === "remote" ? "remote-down" : glyphs === "keys" ? "key-arrows" : glyphs === "pad" ? "pad-dpad" : undefined;
   }
 
-  /** Each a 0 to 1 share, as the lens glows; `alpha` the lens's own. */
-  sync(kc: number, pam: number, ppl: number, alpha: number) {
-    this.#kc.value = kc;
-    this.#pam.value = pam;
-    this.#ppl.value = ppl;
-    for (const g of this.#all) {
-      g.root.visible = alpha > 0.01;
-      g.root.opacity = alpha;
-    }
-  }
-
-  update(dt: number) {
-    this.surface.update(dt);
+  #setRate(i: number, rate: number) {
+    const { meter, glow } = this.#rates[i];
+    meter.value = rate;
+    glow.opacity = Math.min(1, rate) * 0.8;
   }
 }

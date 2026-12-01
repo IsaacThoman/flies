@@ -9,8 +9,8 @@ import * as THREE from "three";
 import { FLY_LENGTH } from "@fly/body";
 import type { FlyBody } from "@fly/body";
 import { uiPreferences } from "@fly/ui";
-import { createSurface } from "@fly/world";
-import type { RayHit, World } from "@fly/world";
+import { BALL_RADIUS, createSurface } from "@fly/world";
+import type { RayHit, Vec3, World } from "@fly/world";
 import { Framing } from "./framing.ts";
 import type { SceneCamera } from "./places/types.ts";
 import { Cameraman } from "./cameraman.ts";
@@ -50,6 +50,14 @@ export class CameraDirector {
   #frameY = 0;
   #frameZoom = 1;
   readonly #flyEye = new THREE.Vector3();
+  readonly #shotPoint = new THREE.Vector3();
+  readonly #approach = new THREE.Vector3();
+  readonly #actionBounds = { left: 0, right: 0, bottom: 0, top: 0 };
+  #lessonMark: Vec3 | null = null;
+  #ballNear: Vec3 | null = null;
+  #lessonPull = 0;
+  #diveWeight = 0;
+  #diveYaw = 0;
   readonly #world: World;
   readonly #sight = new THREE.Vector3();
   readonly #direction = new THREE.Vector3();
@@ -74,6 +82,13 @@ export class CameraDirector {
     this.#screenWidth = width;
     this.#screenHeight = height;
     this.#covered = this.framing.finish();
+  }
+
+  /** The last part of the ball's dive is framed with the fly. Its distant start would make the fly too small to see. */
+  frameLesson(mark: Vec3 | null, ball: { from: Vec3; via: Vec3 } | null) {
+    this.#lessonMark = mark;
+    this.#ballNear = ball?.via ?? null;
+    if (ball) this.#approach.copy(ball.via).lerp(this.#shotPoint.copy(ball.from), 0.12);
   }
 
   /** The screen changed shape. */
@@ -237,24 +252,65 @@ export class CameraDirector {
     } else {
       if (this.#handing === "rig") this.#rig.enter(body, this.#keepOrbit);
       this.#rig.update(body, dt, this.room.lower, this.room.wider);
-      if (inside) this.#clearInside(body);
+      if (this.#ballNear || this.#diveWeight > 0) this.#frameDive(body, dt);
+      else if (inside) this.#clearInside(body);
     }
     this.#handing = null;
     this.#started = true;
     this.#frameFly(body, dt);
   }
 
+  /** Keep the approaching ball on the far side of the fly so it cannot fill the view in front of it. */
+  #frameDive(body: FlyBody, dt: number) {
+    const ball = this.#ballNear;
+    const cam = this.camera, eye = cam.position, p = body.position;
+    const x = eye.x - p.x, y = eye.y - p.y, z = eye.z - p.z;
+    const yaw = Math.atan2(x, z);
+    if (ball && this.#diveWeight === 0) {
+      const bx = p.x - ball.x, bz = p.z - ball.z;
+      const side = x * bz - z * bx < 0 ? -1 : 1;
+      this.#diveYaw = Math.atan2(bx, bz) + side * 0.65;
+    }
+    const target = ball ? 1 : 0;
+    const step = uiPreferences.reduceMotion ? 1 : Math.min(1, dt / (ball ? 0.14 : 0.5));
+    const weight = this.#diveWeight = THREE.MathUtils.clamp(this.#diveWeight + (target ? step : -step), 0, 1);
+    if (!weight) return;
+    const turn = this.#diveYaw - yaw;
+    const around = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * weight;
+    const across = THREE.MathUtils.lerp(Math.hypot(x, z), 78, weight);
+    eye.set(p.x + Math.sin(around) * across, p.y + THREE.MathUtils.lerp(y, 60, weight), p.z + Math.cos(around) * across);
+    this.#clearInside(body);
+  }
+
   #frameFly(body: FlyBody, dt: number) {
     const covered = this.#covered;
-    if (!covered && this.#frameWeight === 0) return;
+    if (!covered && this.#frameWeight === 0 && this.#lessonPull === 0) return;
     const step = uiPreferences.reduceMotion ? 1 : 1 - Math.exp(-dt / 0.16);
     const weight = covered ? 1 : 0;
     this.#frameWeight += (weight - this.#frameWeight) * step;
     if (Math.abs(weight - this.#frameWeight) < 0.001) this.#frameWeight = weight;
     const cam = this.camera;
     const p = body.position;
+    const mark = covered ? this.#lessonMark : null;
+    const ball = covered ? this.#ballNear : null;
+    const action = mark !== null || ball !== null;
     const eye = this.#flyEye.set(p.x, p.y + 0.3 * FLY_LENGTH, p.z).applyMatrix4(cam.matrixWorldInverse);
+    // Pull back before fitting a subject that would straddle the near plane. The player's orbit is still where they left it.
+    if (action || this.#lessonPull > 0) {
+      let pull = 0;
+      if (mark) pull = Math.max(pull, this.#shotPoint.copy(mark).applyMatrix4(cam.matrixWorldInverse).z + 4);
+      if (ball) pull = Math.max(pull, Math.max(
+        this.#shotPoint.copy(ball).applyMatrix4(cam.matrixWorldInverse).z,
+        this.#shotPoint.copy(this.#approach).applyMatrix4(cam.matrixWorldInverse).z) + BALL_RADIUS + 20);
+      this.#lessonPull = Math.max(pull, this.#lessonPull * (1 - step));
+      if (this.#lessonPull > 0.01) {
+        cam.translateZ(this.#lessonPull);
+        cam.updateMatrixWorld();
+        eye.z -= this.#lessonPull;
+      } else this.#lessonPull = 0;
+    }
     let zoom = 1, x = 0, y = 0;
+    const bounds = this.#actionBounds;
     if (covered && -eye.z > cam.near) {
       const free = this.framing.window;
       const width = this.#screenWidth, height = this.#screenHeight;
@@ -275,6 +331,21 @@ export class CameraDirector {
       zoom = building
         ? Math.min(boost, fit, free.w * 0.54 / (Math.abs(flyX) + size), free.h * 0.5 / (Math.abs(flyY) + size))
         : Math.min(16, fit, Math.max(1, preferred / size));
+      let centerX = flyX, centerY = flyY;
+      if (action) {
+        bounds.left = bounds.right = flyX;
+        bounds.bottom = bounds.top = flyY;
+        const factor = pixels * -eye.z;
+        this.#include(eye, FLY_LENGTH * 0.65, factor);
+        if (mark) this.#include(this.#shotPoint.copy(mark).applyMatrix4(cam.matrixWorldInverse), 1.6, factor);
+        if (ball) {
+          this.#include(this.#shotPoint.copy(ball).applyMatrix4(cam.matrixWorldInverse), BALL_RADIUS, factor);
+          this.#include(this.#shotPoint.copy(this.#approach).applyMatrix4(cam.matrixWorldInverse), BALL_RADIUS, factor);
+        }
+        zoom = Math.min(zoom, free.w / (bounds.right - bounds.left), free.h / (bounds.top - bounds.bottom));
+        centerX = (bounds.left + bounds.right) / 2;
+        centerY = (bounds.bottom + bounds.top) / 2;
+      }
       const cx = (2 * free.x + free.w) / width - 1;
       const cy = 1 - (2 * free.y + free.h) / height;
       if (stationary && this.#frameWeight === 1) {
@@ -289,17 +360,40 @@ export class CameraDirector {
       // Keep nearby cells steady as the fly strolls through the work area.
       const slackX = building ? Math.min(free.w * 0.2, (free.w - size * zoom) / 2) : 0;
       const slackY = building ? Math.min(free.h * 0.2, (free.h - size * zoom) / 2) : 0;
-      x = cx - 2 * (flyX * zoom - THREE.MathUtils.clamp(flyX * zoom, -slackX, slackX)) / width;
-      y = cy - 2 * (flyY * zoom - THREE.MathUtils.clamp(flyY * zoom, -slackY, slackY)) / height;
+      x = cx - 2 * (centerX * zoom - THREE.MathUtils.clamp(centerX * zoom, -slackX, slackX)) / width;
+      y = cy - 2 * (centerY * zoom - THREE.MathUtils.clamp(centerY * zoom, -slackY, slackY)) / height;
     }
     this.#frameX += (x - this.#frameX) * step;
     this.#frameY += (y - this.#frameY) * step;
     this.#frameZoom *= Math.pow(zoom / this.#frameZoom, step);
+    if (action && -eye.z > cam.near) {
+      // An abrupt takeoff or turn can outrun the ease. Only correct the axes that would clip.
+      const free = this.framing.window;
+      const w = this.#screenWidth, h = this.#screenHeight;
+      const k = this.#frameZoom = Math.min(this.#frameZoom, free.w / (bounds.right - bounds.left), free.h / (bounds.top - bounds.bottom));
+      this.#frameX = THREE.MathUtils.clamp(this.#frameX, 2 * (free.x - bounds.left * k) / w - 1,
+        2 * (free.x + free.w - bounds.right * k) / w - 1);
+      this.#frameY = THREE.MathUtils.clamp(this.#frameY, 1 - 2 * (free.y + free.h + bounds.bottom * k) / h,
+        1 - 2 * (free.y + bounds.top * k) / h);
+    }
     if (this.#frameWeight === 0) {
       this.#frameX = this.#frameY = 0;
       this.#frameZoom = 1;
     }
     this.#projection(this.#frameX, this.#frameY, this.#frameZoom);
+  }
+
+  /** Conservative projected bounds for a sphere in camera space, in design pixels relative to the center. */
+  #include(p: THREE.Vector3, radius: number, factor: number) {
+    const depth = Math.max(this.camera.near + radius, -p.z);
+    const x = p.x * factor / depth, y = p.y * factor / depth;
+    const spread = radius / (depth - radius);
+    const dx = (factor + Math.abs(x)) * spread, dy = (factor + Math.abs(y)) * spread;
+    const bounds = this.#actionBounds;
+    bounds.left = Math.min(bounds.left, x - dx);
+    bounds.right = Math.max(bounds.right, x + dx);
+    bounds.bottom = Math.min(bounds.bottom, y - dy);
+    bounds.top = Math.max(bounds.top, y + dy);
   }
 
   #projection(x: number, y: number, zoom: number) {

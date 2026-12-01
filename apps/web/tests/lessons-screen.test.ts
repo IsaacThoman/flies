@@ -13,9 +13,11 @@ import { LessonsScreen } from "../src/ui/screens/lessons.ts";
 import type { LessonsHost } from "../src/ui/screens/lessons.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
 import { SmellRow, smellPercent } from "../src/ui/smell-row.ts";
-import { LessonStrip } from "../src/ui/shell/lesson-strip.ts";
+import { LensBars, LessonStrip } from "../src/ui/shell/lesson-strip.ts";
 import { Objective } from "../src/lessons/objective.ts";
-import { Surface } from "@fly/ui";
+import { lensLayout } from "../src/nerves/lens.ts";
+import { hudLayout } from "../src/ui/layout.ts";
+import { Sprite, Surface } from "@fly/ui";
 import { kitRig } from "./shell-rig.ts";
 
 const lessonCount = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
@@ -174,7 +176,7 @@ test("all linked readings fit above the lesson result buttons on a landscape pho
   const before = LESSON_SMELLS.map(({ smell }) => ({ smell, kcs: 1, edges: { sweet: 1, fright: 1 }, sweet: 0.1, fright: 0.1 }));
   const after = before.map((reading) => ({ ...reading, fright: 0.21 }));
   const [smell] = LESSON_SMELLS;
-  const lesson = { kind: "fright", smell, before, after, objective: { ended: "time" },
+  const lesson = { kind: "fright", smell, before, after, objective: { ended: "time", progress: 0, goal: 5 },
     reading: (which: "before" | "after") => which === "before" ? before[0] : after[0] } as unknown as LessonRun;
   const screen = new LessonResultScreen(shell, kit, { lesson, again() {} });
   screen.show();
@@ -185,6 +187,32 @@ test("all linked readings fit above the lesson result buttons on a landscape pho
     const row = screen.surface.widgets.get(`lesson-row:${smell}`)!.root;
     assert.ok(row.visible && row.y + row.h + 20 <= done.y, `${smell} fits above the note and buttons`);
   }
-  assert.match(screen.accessBody ?? "", /Time’s up/);
+  const check = kit.icon("check");
+  assert.ok(!kit.layer.quads.some((quad) => quad instanceof Sprite && quad.image === check && quad.visible),
+    "the timeout card shows neither a completion check nor a smell badge");
+  assert.match(screen.accessBody ?? "", /^Time’s up · 0\/5 ball pairings/);
   assert.match(screen.accessBody ?? "", /Smell-linked wiring changes\./);
+});
+
+test("the lens controls fade with the picture even when their own springs update", () => {
+  const { kit, step } = kitRig();
+  const lens = new LensBars(kit);
+  lens.place(lensLayout(TV_FRAME, hudLayout(TV_FRAME)));
+  lens.sync(0.4, 0, 0.65, 0.3, "remote");
+  step((dt) => lens.surface.update(dt));
+  assert.equal(lens.surface.root.opacity, 0.3);
+  assert.equal(lens.surface.describe().find((item) => item.name === "Fright")?.value, 65);
+  lens.sync(0.4, 0, 0.65, 0, "remote");
+  step((dt) => lens.surface.update(dt));
+  assert.equal(lens.surface.root.visible, false);
+  assert.deepEqual(lens.surface.describe(), []);
+});
+
+test("the lens clears the strip and stays on screen on a short landscape phone", () => {
+  const shape = frameFor(568, 320, undefined, true);
+  const hud = hudLayout(shape, true);
+  const strip = { x: hud.cx - 140, y: hud.topClear, w: 280, h: 52 };
+  const lens = lensLayout(shape, hud, strip);
+  assert.ok(lens.y >= strip.y + strip.h + 38);
+  assert.ok(lens.y + lens.h <= shape.design.height - shape.safe.bottom);
 });
