@@ -312,11 +312,12 @@ shot. Up and Down, the triggers, a pinch or the wheel zoom. The ring on the
 fly warms as it comes into frame, fills more of it, and faces the camera
 with a clear view. Press Select or tap the world to take the picture.
 
-The shutter flashes and the print lands in the viewfinder. Its framing
-criteria and stars appear before the print shrinks to a thumbnail. When the
-photo can improve a notebook entry, its glyph appears beside the book
-button. Use Right to reach the book and print, or tap either. Opening the
-print takes you to that picture in the Album.
+The shutter flashes and the print lands in the viewfinder. It stays large
+for a few seconds with its stars and a short framing note. Focus or hover
+over it to keep it large. When the photo matches a notebook entry, its glyph
+appears beside the book button. Use Right to reach the book and print, or
+tap either. Pin the photo to make it the entry's picture, or open the print
+in the Album to choose from all the entries it shows.
 
 Back returns to the screen that opened Photo mode. In the Ring, focus Camera
 to see its views. Press Up to enter them, then use Left or Right and Select.
@@ -607,8 +608,8 @@ use the wheel to turn the gallery pages.
 
 A print shows its date, place and fly. The stars on your photos reflect
 framing, size, the direction the fly was facing, visibility and steadiness.
-Open a linked notebook entry from the print. **Attach** lets you choose this
-print to represent a sighting it shows.
+Open a linked notebook entry from the print. **Pin photo** lets you choose
+which sighting this print represents.
 
 Two kinds of picture are in it. The player's own, taken in Photo mode,
 and the fly's firsts, each kept once in its life and pictured as it happens:
@@ -622,7 +623,9 @@ felt. A first's picture is taken as the camera films it: the best-framed
 frame of the next two and a half seconds, scored as your own photos are (the
 fly's size, facing, not hidden, steady), or failing that the first frame
 within ten seconds that shows the fly well: in front of the camera, clear of
-the picture's edges, big enough to see, nothing fading over it. Arriving
+the picture's edges, big enough to see, nothing fading over it. The frame
+must still show the activity or subject. A company sighting needs both flies
+visible and distinct. Arriving
 somewhere, the picture waits three
 seconds for the place to be seen. A first with no such frame in time is kept
 with its icon instead. In Build, a separate follow camera frames the fly

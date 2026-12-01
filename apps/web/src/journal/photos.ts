@@ -25,6 +25,7 @@ export const ARRIVAL_DELAY = 3;
 export const ARRIVAL_WAIT = 60;
 type Pending = {
   moment: Moment;
+  subject: Moment;
   at: number;
   place: string;
   due: number;
@@ -93,10 +94,10 @@ export class Photos {
   }
 
   /** A sighting is already kept by its observer. Only the picture waits for a frame. */
-  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void) {
+  record(moment: Moment, at: number, time: number, place: string, target: Life | null, onPicture?: (id: string, picture: Picture) => void, onMissed?: () => void, subject = moment) {
     const arrival = moment.kind === "place";
     this.#pending.push({
-      moment, at, place, target, onPicture, onMissed,
+      moment, subject, at, place, target, onPicture, onMissed,
       due: time + (arrival ? ARRIVAL_DELAY : 0),
       until: time + (arrival ? ARRIVAL_WAIT : MOMENT_WAIT),
       held: null, holds: 0, best: -Infinity, ready: false,
@@ -119,7 +120,7 @@ export class Photos {
   }
 
   /** Before drawing the world, see whether it needs to be drawn without the pointer. */
-  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean) => Frame): Shot {
+  wants(time: number, place: string, frame: (target: Life | null, ranked: boolean, moment: Moment, fresh: boolean) => Frame): Shot {
     this.#shooting = null;
     const pending = this.#pending;
     if (!pending.length && !this.#own) return null;
@@ -128,7 +129,6 @@ export class Photos {
     if (!photographer) return null;
     const busy = photographer.busy;
     if (!busy && this.#own > 0) return this.#shooting = "own";
-    let followed: Frame | null = null;
     for (let i = 0; i < pending.length; i++) {
       const p = pending[i];
       const phase = momentFrame(time, p.due, p.until, p.holds);
@@ -138,7 +138,8 @@ export class Photos {
         return null;
       }
       if (p.place !== place || (phase !== "rank" && phase !== "fallback")) continue;
-      const score = !p.target && phase === "rank" ? (followed ??= frame(null, true)) : frame(p.target, false);
+      const ranked = !p.target && phase === "rank";
+      const score = frame(p.target, ranked, p.subject, time === p.due);
       if (!score) continue;
       const rank = score === true ? "develop" : rankMomentFrame(score, p.best, time - p.due, p.holds);
       if (!rank) continue;

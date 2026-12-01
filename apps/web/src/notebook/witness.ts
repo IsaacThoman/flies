@@ -76,6 +76,34 @@ export class Witness {
     return ids;
   }
 
+  /** A print must still show the activity or context named by its entry. */
+  photoSubject(moment: Moment, context: Pick<NotebookContext, "place" | "kit" | "peers">, visible: VisibleCompany, fresh: boolean) {
+    if (moment.kind === "place") return true;
+    const key = moment.key.startsWith("notebook:") ? moment.key.slice(9) : moment.key;
+    if (moment.kind === "climb") {
+      const { body, world } = this.#life;
+      return body.onFeet && world.solids[body.surface.solid]?.name === moment.label;
+    }
+    if (moment.kind === "meal") return this.#moments.photoKeys(this.#life).includes(key);
+    if (this.photoMatches(context, visible).includes(key)) return true;
+    // A social print needs both subjects even on the exact frame that granted it.
+    if (key === "company:bump") return fresh && this.#observer.photoEntries(this.#life, context, visible)
+      .some(({ id }) => id === "company:near");
+    // Motion over time has no still frame of its own.
+    if (!fresh) return false;
+    const { activity, body } = this.#life;
+    switch (key) {
+      case "escape":
+      case "takeoff:forward":
+      case "takeoff:backward":
+      case "ledge": return !body.onFeet && body.events.tookOff;
+      case "backing": return activity === "backing";
+      case "walk":
+      case "edge": return activity === "walking";
+      default: return false;
+    }
+  }
+
   arrived(place: PlaceId, at: number, time: number, night = false) {
     this.#moments.arrived(place, placeInfo(place).name, this.#found);
     this.#keepMoments(at, time, place);
@@ -113,7 +141,7 @@ export class Witness {
       photos.record(
         { kind: moment?.kind === "place" ? "place" : "notebook", key: `notebook:${entry.id}`, label: entry.name },
         at, time, place, this.#followed ? null : this.#life,
-        onPicture, onMissed,
+        onPicture, onMissed, moment,
       );
     }
   }
