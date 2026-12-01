@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Kit, UiLayer } from "@fly/ui";
-import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
+import { measureUi } from "./ui-budget.ts";
 import { TV_FRAME } from "../src/display.ts";
 import { FlyBook } from "../src/ui/fly-book.ts";
 import type { FlyBookSnapshot } from "../src/ui/fly-book.ts";
 import { blankCanvas } from "./canvas.ts";
 
 const DT = 1 / 60;
-const FRAMES = 6_400;
-const SAMPLES = 5;
+const FRAMES = 8_000;
 
 test("the TV fly book keeps its portrait on the atlas within the UI frame budget", async (t) => {
   const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
@@ -18,8 +17,13 @@ test("the TV fly book keeps its portrait on the atlas within the UI frame budget
   layer.legacy.visible = false;
   const kit = new Kit(layer, make);
   const book = new FlyBook(kit, null, { close() {}, rename() {}, follow() {}, rest() {}, add() {} });
+  // Keep the profile's age from rolling over during the harness's idle wait.
+  const now = Date.now;
+  const opened = now();
+  Date.now = () => opened;
+  t.after(() => { Date.now = now; });
   const snapshot: FlyBookSnapshot = {
-    flies: [{ slot: 0, name: "Clover", born: Date.now() - 3 * 86400_000, mirrored: false, colour: "#ffd21f", followed: true }],
+    flies: [{ slot: 0, name: "Clover", born: opened - 3 * 86400_000, mirrored: false, colour: "#ffd21f", followed: true }],
     home: "Picnic",
     maxFlies: 3,
     met: [],
@@ -38,23 +42,11 @@ test("the TV fly book keeps its portrait on the atlas within the UI frame budget
   assert.equal(portraits.length, 2, "the profile and roster share one picture per orientation");
   assert.ok(portraits.every((image) => image.draws === 1));
   const draws = layer.atlas.draws;
-  const ms = await measureBudget(t, () => {
-    const times: number[] = [];
-    const references: number[] = [];
-    for (let s = 0; s < SAMPLES; s++) {
-      const meter = new CpuMeter();
-      for (let lap = 0; lap < 4; lap++) {
-        for (let i = 0; i < FRAMES / 4; i++) frame();
-        meter.lap();
-      }
-      times.push(meter.ms / FRAMES);
-      references.push(...meter.references);
-    }
-    const value = median(times);
-    t.diagnostic(`Fly book profile and portrait: ${value.toFixed(4)} M5 Pro CPU ms per frame`);
-    return { value, references, samples: [times] };
+  for (let i = 120; i < FRAMES * 4; i++) frame();
+  const ms = await measureUi(t, frame, FRAMES, "Fly book profile and portrait").finally(() => {
+    assert.equal(layer.atlas.draws, draws, "an open profile performs no atlas repaints");
   });
-  assert.equal(layer.atlas.draws, draws, "an open profile performs no atlas repaints");
   if (ms === undefined) return;
-  assert.ok(ms < 0.071, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.071`);
+  // Leave headroom above the initial hosted high of 0.01590 ms.
+  assert.ok(ms < 0.020, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.020`);
 });
