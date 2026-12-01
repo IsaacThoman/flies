@@ -185,6 +185,8 @@ export const CONTENDED = "machine too busy to measure";
 type Measurement<T> = {
   value: T;
   references: readonly number[];
+  /** The M5 Pro baseline for the primary reference. */
+  m5ProMs?: number;
   /** Different loads can scale differently on the same machine, so judge each on its own. */
   extraReferences?: readonly { references: readonly number[]; m5ProMs: number }[];
   /** One series per cost metric; deterministic repetitions of the same work. */
@@ -207,8 +209,8 @@ function referenceContention(references: readonly number[], m5ProMs: number, ci:
   return null;
 }
 
-function contention<T>({ references, extraReferences = [], samples = [] }: Measurement<T>, ci: boolean, others: number): string | null {
-  const calibrations = [{ references, m5ProMs: REFERENCE_MS }, ...extraReferences];
+function contention<T>({ references, m5ProMs = REFERENCE_MS, extraReferences = [], samples = [] }: Measurement<T>, ci: boolean, others: number): string | null {
+  const calibrations = [{ references, m5ProMs }, ...extraReferences];
   if (calibrations.some(({ m5ProMs }) => !Number.isFinite(m5ProMs) || m5ProMs <= 0)) throw Error("Invalid CPU measurement: M5 Pro baselines must be finite and positive");
   for (const series of [...calibrations.map((calibration) => calibration.references), ...samples]) {
     if (!series.length || series.some((sample) => !Number.isFinite(sample) || sample <= 0)) throw Error("Invalid CPU measurement: samples must be finite and positive");

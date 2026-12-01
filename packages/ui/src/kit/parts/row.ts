@@ -6,14 +6,14 @@ import type { IconId } from "../../icons/index.ts";
 import { uiPreferences } from "../../preferences.ts";
 import type { Direction } from "../focus.ts";
 import { GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
-import { measure, write } from "../type.ts";
+import { measure, paragraph, write } from "../type.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Kit, KitPoint, Surface } from "../widget.ts";
 import { SlideTrack } from "./slide-track.ts";
 
 const ROW_ICON = 28;
 const ROW_CHEVRON = 24;
-const STEPPER_BUTTON = 32;
+const STEPPER_BUTTON = SIZE.target;
 const SLIDER_WIDTH = 208;
 const STACKED_HEIGHT = SIZE.row + 34;
 
@@ -54,7 +54,13 @@ abstract class Row extends Widget {
     this.layer.add(this.#target, this.root).is(KIT_HIT, 0, 0, id);
     this.#iconId = icon;
     this.#icon = icon ? this.layer.sprite(this.kit.icon(icon), this.root) : null;
-    this.#label = this.card("label", 1, 1, (g, w, h) => write(g, this.#text, 0, h / 2, { size: TYPE.body, width: w }));
+    this.#label = this.card("label", 1, 1, (g, w, h) => {
+      if (h >= TYPE.body && measure(g, this.#text, TYPE.body) <= w) {
+        write(g, this.#text, 0, h / 2, { size: TYPE.body });
+      } else {
+        paragraph(g, this.#text, 0, h / 2, w, { size: TYPE.min, lines: h >= 32 ? 2 : 1, leading: 1.08 });
+      }
+    });
     this.#label.hittable = false;
   }
 
@@ -105,7 +111,7 @@ abstract class Row extends Widget {
     this.#target.place(0, 0, w, h);
     const lane = this.stacked ? h / 2 : h;
     // Leave extra room below the second line for the focus ring.
-    const first = this.stacked ? Math.max(0, lane - SPACE.xs) : lane;
+    const first = this.stacked ? Math.max(Math.min(lane, TYPE.min + 2), lane - SPACE.xs) : lane;
     const icon = Math.min(ROW_ICON, first);
     this.#icon?.place(SPACE.lg, (first - icon) / 2, icon, icon);
     const x = this.labelX;

@@ -46,6 +46,24 @@ async function journalHas(page: Page, entry: RegExp, seconds: number) {
     await waitForGameTime(page, 0.2);
   }
 }
+
+/** The sighting and the queued shutter each write a separate print. */
+async function mealPrints(page: Page) {
+  const until = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.time + 8);
+  const result = await page.waitForFunction((until) => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const entries = game.journal?.entries;
+    const meal = entries?.find((entry) => entry.key === "meal:sugar");
+    const shot = entries?.find((entry) => entry.kind === "photo");
+    if (meal?.size && shot?.assessment) return { photo: { id: shot.id, ...shot.assessment } };
+    return game.time >= until ? { photo: null } : undefined;
+  }, until, { timeout: 240_000 });
+  try {
+    return (await result.jsonValue())!.photo;
+  } finally {
+    await result.dispose();
+  }
+}
 /** The fly can add other firsts between these pictures. Look for the wanted one in the viewer. */
 async function openPicture(page: Page, key: string) {
   const entries = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.journal?.entries.length ?? 0);
@@ -103,8 +121,8 @@ try {
     };
   });
   const countBeforeMeal = Number((await readState(page)).notebookCount);
-  let ate = false;
-  for (let drop = 1; drop <= 8 && !ate; drop++) {
+  let scored: Awaited<ReturnType<typeof mealPrints>> = null;
+  for (let drop = 1; drop <= 8 && !scored; drop++) {
     await page.evaluate(() => {
       const { hands, life } = (globalThis as unknown as { __fly: Game }).__fly;
       hands.release();
@@ -113,11 +131,11 @@ try {
     });
     await waitForGameTime(page, 1.5);
     await dropFood(page, () => page.keyboard.press("Enter"));
-    ate = await journalHas(page, /meal:sugar\+/, 8);
+    scored = await mealPrints(page);
     const s = await readState(page);
-    console.log(`  drop ${drop}: sweet ${s.sweet}, feed ${s.feed}, meals ${s.meals}${ate ? ", kept in the journal" : ""}`);
+    console.log(`  drop ${drop}: sweet ${s.sweet}, feed ${s.feed}, meals ${s.meals}${scored ? ", sighting and photo kept" : ""}`);
   }
-  assert.ok(ate, `eight drops of sugar and no first meal kept: ${await journal(page)}`);
+  assert.ok(scored, `eight drops of sugar without both the sighting and a photo: ${await journal(page)}`);
   await waitFor(page, `notebookCount>${countBeforeMeal}`);
   const meal = await page.evaluate(() => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
@@ -157,12 +175,6 @@ try {
   await waitFor(page, "screen=notebook");
 
   step("the Album offers a scored picture of the actual bite for the sugar entry");
-  const scored = await page.evaluate(() => {
-    const game = (globalThis as unknown as { __fly: Game }).__fly;
-    const photo = game.journal?.entries.find((entry) => entry.kind === "photo");
-    return photo?.assessment ? { id: photo.id, ...photo.assessment } : null;
-  });
-  assert.ok(scored, "a photo was taken while the fly ate");
   assert.equal(scored.matches[0], "meal:sugar");
   assert.ok(scored.score.inFrame && scored.score.stars >= 2, JSON.stringify(scored.score));
   await clickKit(page, "notebook:album");
@@ -191,7 +203,13 @@ try {
   await waitFor(page, "screen=photo");
   await page.keyboard.press("ArrowUp");
   await waitForGameTime(page, 1);
-  await page.keyboard.press("Enter");
+  // Queue Select once the photographer is idle, before an automatic print can take it.
+  await page.waitForFunction(() => {
+    const { photos } = (globalThis as unknown as { __fly: Game }).__fly;
+    if (!photos.canSnap) return false;
+    for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter" }));
+    return true;
+  });
   assert.ok(await journalHas(page, /photo\+.*photo\+/, 10), `no second photo: ${await journal(page)}`);
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=play");

@@ -1,5 +1,5 @@
 import type { RemoteButton, WeatherAttribution } from "@fly/contracts";
-import { Button, IconBubble, Panel, SIZE, SPACE, Scrim, TYPE, setType, write } from "@fly/ui";
+import { Button, IconBubble, Panel, SIZE, SPACE, Scrim, TYPE, measure, setType, write } from "@fly/ui";
 import type { Card, Kit } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import NOTICES from "../notices.json" with { type: "json" };
@@ -63,7 +63,9 @@ export class AboutScreen extends KitScreen {
     const parent = this.#panel.root;
     const layer = kit.layer;
     this.#title = layer.card("about:title", 1, 1, (g, w, h) => {
-      write(g, this.#notice < 0 ? COPY.title : COPY.notices, 0, h / 2, { size: w < 280 ? TYPE.emphasis : TYPE.heading, width: w });
+      const label = this.#notice < 0 ? COPY.title : COPY.notices;
+      const size = measure(g, label, TYPE.emphasis) > w ? TYPE.caption : w < 280 ? TYPE.emphasis : TYPE.heading;
+      write(g, label, 0, h / 2, { size, width: w });
     }, parent);
     this.#page = layer.card("about:page", 1, 1, (g, w) => {
       const start = Math.floor(this.#offset / LINE);
@@ -80,7 +82,7 @@ export class AboutScreen extends KitScreen {
 
     this.#backButton = new IconBubble(this.surface, "back", { icon: "back" }, parent);
     this.#backButton.onActivate = () => this.#back();
-    this.#acknowledgements = new Button(this.surface, "acknowledgements", { label: COPY.notices }, parent);
+    this.#acknowledgements = new Button(this.surface, "acknowledgements", { label: COPY.notices, labelSize: TYPE.caption }, parent);
     this.#acknowledgements.onActivate = () => this.#showNotice(0);
     this.#previous = new Button(this.surface, "previous-notice", { icon: "chevron-left" }, parent);
     this.#previous.semantic = { name: "Previous acknowledgement" };
@@ -149,8 +151,8 @@ export class AboutScreen extends KitScreen {
     if (button === "up" || button === "down") this.#scroll(this.#offset + (button === "up" ? -3 : 3) * LINE);
     else if (!repeat) {
       if (button === "left" || button === "right") this.#turn(button === "left" ? -1 : 1);
-      else if (button === "select" && this.#notice < 0) this.#showNotice(0);
-      else if (button === "back" || button === "select") this.#back();
+      else if (button === "select") this.surface.focus.current?.onActivate?.(0);
+      else if (button === "back") this.#back();
     }
   }
 
@@ -190,6 +192,7 @@ export class AboutScreen extends KitScreen {
     this.#offset = reading ? this.#aboutOffset : 0;
     this.#acknowledgements.root.visible = reading;
     this.#previous.root.visible = this.#next.root.visible = this.#counter.visible = !reading;
+    this.surface.focusOn(reading ? this.#acknowledgements : this.#backButton);
     if (reading !== wasReading) this.#title.invalidate();
     if (!reading) this.#counter.invalidate();
     this.#wrapPage();

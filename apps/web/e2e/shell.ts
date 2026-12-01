@@ -152,12 +152,18 @@ export async function tapSlot(page: Page, slot: SlotId, tap: Tap) {
   return waitFor(page, `slot=${slot},ringOpen=false`);
 }
 
+/** Steps to the next kind in hand. An unlock can add a kind while it does: the kind aimed at is found again by name, where it is now. */
 export async function tapNextKind(page: Page, tap: Tap, dir: -1 | 1 = 1) {
   const state = await readState(page);
   const kinds = state.kinds.split(" ");
-  const i = (kinds.indexOf(state.variant) + dir + kinds.length) % kinds.length;
-  await tap(await targetOf(page, "kit:in-hand", i));
-  return waitFor(page, `variant=${kinds[i]}`);
+  const wanted = kinds[(kinds.indexOf(state.variant) + dir + kinds.length) % kinds.length];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = (await readState(page)).kinds.split(" ");
+    await tap(await targetOf(page, "kit:in-hand", now.indexOf(wanted)));
+    const after = await waitFor(page, `variant~^(?!${state.variant}$)`).catch(() => readState(page));
+    if (after.variant === wanted) return after;
+  }
+  return waitFor(page, `variant=${wanted}`);
 }
 
 export async function framing(page: Page, wanted: (typeof FRAMINGS)[number]) {

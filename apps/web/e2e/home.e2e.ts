@@ -16,6 +16,7 @@ import { clickKit, pickSlot, tapNextKind } from "./shell.ts";
 import { LABEL_SWIPE } from "../src/controls.ts";
 import type { Game } from "../src/game.ts";
 import { PLACES } from "../src/places/catalog.ts";
+import { LEVELS } from "../src/quality.ts";
 import { TOOLS } from "../src/tools/hands.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
@@ -100,36 +101,12 @@ try {
 
   step("an idle Home wakes into Play, with the wake press spent")
   await openHome();
-  await game(page, "g.settings.wallpaperAfter = 1");
+  // Put the fly on a clear part of the table so a meal can't postpone Watch.
+  await game(page, "(g.life.setDown(-40, -190, 0), g.settings.wallpaperAfter = 1)");
   await waitFor(page, "wallpaper=true,screen=play");
   await game(page, "g.settings.wallpaperAfter = 0");
   await page.keyboard.press("Escape");
   await waitFor(page, "wallpaper=false,screen=play");
-
-  step("touch returns to the fly in both orientations and on a tablet")
-  for (const [device, landscape] of [["iPhone 15", false], ["iPhone 15", true], ["iPad Pro 11", true]] as const) {
-    const context = await opened.browser.newContext(contextFor({ url, device, landscape }));
-    try {
-      await holdSteady(context);
-      const touch = await context.newPage();
-      await touch.goto(url);
-      await waitFor(touch, "brain=running,screen=play", 120_000);
-      const fingers = await Fingers.on(touch);
-      const home = async () => {
-        await fingers.tap(await targetOf(touch, "kit:home"));
-        await waitFor(touch, "screen=home");
-        await waitForGameTime(touch, 0.45);
-      };
-      await home();
-      await fingers.tap(await targetOf(touch, "kit:play"));
-      await waitFor(touch, "screen=play");
-      await home();
-      await fingers.tap(landscape && device === "iPad Pro 11" ? [0.06, 0.55] : [0.45, 0.12]);
-      await waitFor(touch, "screen=play");
-    } finally {
-      await context.close();
-    }
-  }
 
   step("the remote: the Sky slot, Right through every time of day, Select round every weather");
   await pickSlot(page, "sky");
@@ -193,6 +170,33 @@ try {
   await waitFor(page, "wallpaper=true");
   await waitForGameTime(page, 6);
   assert.deepEqual([(await readState(page)).place, (await readState(page)).moving], ["picnic", ""], "staying home, it goes nowhere");
+
+  await page.close();
+
+  step("touch returns to the fly in both orientations and on a tablet")
+  for (const [device, landscape] of [["iPhone 15", false], ["iPhone 15", true], ["iPad Pro 11", true]] as const) {
+    const context = await opened.browser.newContext(contextFor({ url, device, landscape }));
+    try {
+      await holdSteady(context, LEVELS.length - 1);
+      const touch = await context.newPage();
+      await touch.goto(url);
+      await waitFor(touch, "brain=running,screen=play", 120_000);
+      const fingers = await Fingers.on(touch);
+      const home = async () => {
+        await fingers.tap(await targetOf(touch, "kit:home"));
+        await waitFor(touch, "screen=home");
+        await waitForGameTime(touch, 0.45);
+      };
+      await home();
+      await fingers.tap(await targetOf(touch, "kit:play"));
+      await waitFor(touch, "screen=play");
+      await home();
+      await fingers.tap(landscape && device === "iPad Pro 11" ? [0.06, 0.55] : [0.45, 0.12]);
+      await waitFor(touch, "screen=play");
+    } finally {
+      await context.close();
+    }
+  }
 
   assert.deepEqual(errors, []);
   console.log("home e2e passed");
