@@ -177,11 +177,12 @@ function shutterOnBite(page: Page) {
     const original = game.frame;
     const until = game.time + 8;
     let fired = false;
+    const probe = globalThis as unknown as { __movedPhoto?: boolean; __forceProbeBite?: boolean };
     game.frame = function (...args) {
       if (this.time >= until || this.nav.current !== "photo") {
         director.pinned = null;
         this.frame = original;
-      } else if (!fired && life.sweetBite?.name.toLowerCase() === "sugar" && photos.state.startsWith("idle")) {
+      } else if (!fired && (probe.__movedPhoto ? probe.__forceProbeBite : life.sweetBite?.name.toLowerCase() === "sugar") && photos.state.startsWith("idle")) {
         // A close view from where the fly actually is keeps the bite legible.
         const { x, y, z } = life.body.position;
         const yaw = life.body.yaw + 1.4;
@@ -285,6 +286,22 @@ try {
         if (last !== key) { last = key; record("state", key); }
       };
     });
+    if (drop === 1) await page.evaluate(() => {
+      const { journal } = (globalThis as unknown as { __fly: Game }).__fly;
+      const add = journal!.add;
+      journal!.add = async function (adding) {
+        if (adding.kind === "photo") {
+          this.add = add;
+          await new Promise<void>((resolve) => Object.assign(globalThis, { __releasePreviousPhoto: resolve }));
+        }
+        return add.call(this, adding);
+      };
+    });
+    if (drop === 2) await page.evaluate(() => {
+      const probe = globalThis as unknown as { __movedPhoto?: boolean; __releasePreviousPhoto?: () => void };
+      probe.__movedPhoto = !!probe.__releasePreviousPhoto;
+      probe.__releasePreviousPhoto?.();
+    });
     await shutterOnBite(page);
     const snapped = await waitForPrint(page);
     const state = await readState(page);
@@ -309,9 +326,13 @@ try {
   await shot(page, "photo-tv-print");
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "photoFocus=print");
+  await page.evaluate(() => Object.assign(globalThis, { __forceProbeBite: true }));
   await waitForGameTime(page, 3.8);
   const pinnedReview = await readState(page);
-  console.log("PHOTO TRACE", JSON.stringify(await page.evaluate(() => (globalThis as unknown as { __photoTrace: unknown[] }).__photoTrace)));
+  console.log("PHOTO TRACE", JSON.stringify(await page.evaluate(() => {
+    const { __photoTrace, __movedPhoto } = globalThis as unknown as { __photoTrace: unknown[]; __movedPhoto: boolean };
+    return { __photoTrace, __movedPhoto };
+  })));
   assert.equal(pinnedReview.photoReview, "score", "the focused print stays enlarged");
   await page.keyboard.press("ArrowLeft");
   await waitFor(page, "photoFocus=offer");
