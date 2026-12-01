@@ -384,7 +384,7 @@ try {
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: { settings: { statsPanel: string } } }).__fly.settings.statsPanel = "always";
   });
-  const stats = await waitFor(page, "statsPanel=top-left,eyesInset=top-right,nerves=top-right", 5000);
+  const stats = await waitWithin(page, "statsPanel=top-left,eyesInset=top-right,nerves=top-right", 5);
   const counted = /walked ([\d.]+) meals (\d+) takeoffs (\d+) flown ([\d.]+) groomed ([\d.]+)/.exec(stats.day);
   assert.ok(counted, `its day: ${stats.day}`);
   // A fresh browser: today is this run, counted once.
@@ -394,7 +394,7 @@ try {
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: { settings: { statsPanel: string } } }).__fly.settings.statsPanel = "wallpaper";
   });
-  await waitFor(page, "statsPanel=hidden", 3000);
+  await waitWithin(page, "statsPanel=hidden", 3);
   await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.watch());
   const together = await waitFor(page, "wallpaper=true,statsPanel~^(top|bottom)-(left|right)$,eyesInset~^(top|bottom)-(left|right)$");
   assert.equal(together.statsPanel.split("-")[0], together.eyesInset.split("-")[0], "at the same edge as the others");

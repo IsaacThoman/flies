@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
-import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { openGame, readState, startServer, stopServer, waitFor } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { testGamepad } from "./gamepad.ts";
 import { clickKit, homeTile, revealFlyBookFocus } from "./shell.ts";
 
 /** Locate the engine's current target and tap it through the browser's normal input path. */
@@ -55,21 +56,11 @@ try {
   assert.equal((await readState(page)).flyName, "Cloverseed");
   console.log("✓ A name is confirmed and kept across reloads");
 
-  await page.evaluate(() => {
-    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
-    Object.defineProperty(navigator, "getGamepads", { value: () => [{ connected: true, mapping: "standard", buttons, axes: [0, 0, 0, 0] }] });
-    window.addEventListener("book-pad-right", (e) => { buttons[15].pressed = (e as CustomEvent<boolean>).detail; });
-    window.dispatchEvent(new Event("gamepadconnected"));
-  });
-  const right = (detail: boolean) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent("book-pad-right", { detail })), detail);
-  await waitForGameTime(page, 0.1);
-  await right(true);
-  await waitFor(page, "device=pad");
-  await right(false);
-  await waitForGameTime(page, 0.1);
-  await right(true);
+  const tapPad = await testGamepad(page);
+  await tapPad(15);
+  await waitFor(page, "device=pad,flyBookPage=profile");
+  await tapPad(15);
   await waitFor(page, "flyBookPage=needs");
-  await right(false);
   console.log("✓ A standard gamepad can turn the book's pages");
 
   await click(page, "fly-book-tab:companions");

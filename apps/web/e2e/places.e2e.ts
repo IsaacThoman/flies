@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 import type { Card } from "@fly/ui";
 import { Fingers, canvasPoint, contextFor, gameUp, openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { testGamepad } from "./gamepad.ts";
 import { homeTile } from "./shell.ts";
 import { CATALOG } from "../src/notebook/catalog.ts";
 import { UNLOCKS } from "../src/notebook/notebook.ts";
@@ -129,9 +130,8 @@ try {
   await waitFor(page, "screen=play,place=picnic,home=picnic,moving=", 120_000);
 
   await openPlacesWithKeys(page);
-  await page.evaluate(() => {
-    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
-    const pad = { connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
+  const tapPad = await testGamepad(page);
+  const pad = { connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
     const { __fly: game } = globalThis as unknown as { __fly: Game };
     Object.defineProperty(navigator, "getGamepads", { value: () => [pad] });
     // A slow UI wait can outlast the D-pad's repeat delay. Give the game
@@ -152,7 +152,7 @@ try {
   });
   await waitForGameTime(page, 0.1);
   const pad = async (button: number, condition: string) => {
-    await page.evaluate((i) => (window as unknown as { tapTestPad(i: number): Promise<void> }).tapTestPad(i), button);
+    await tapPad(button);
     await waitFor(page, condition);
     await waitForGameTime(page, 0.1);
   };
