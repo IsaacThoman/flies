@@ -519,7 +519,7 @@ test("the incoming day emblem stays below the fly badge", () => {
   const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
   rewards.watch(notebook);
   notebook.grant(last, at + 3, "fly", "picnic");
-  rewards.picture(last, null);
+  rewards.pictureFor(last)!(null);
   const hud = hudLayout(TV_FRAME);
   const fly = { x: 680, y: 100, radius: 40 };
   let pressed = false;
@@ -542,7 +542,7 @@ test("a rare print uses the larger size when the reward lane can fit it", () => 
   const rewards = new NotebookRewards(new Kit(layer, notebookCanvas));
   rewards.watch(notebook);
   notebook.grant("finger:board", 1, "fly", "picnic");
-  rewards.picture("finger:board", null);
+  rewards.pictureFor("finger:board")!(null);
   const fly = { x: 680, y: 100, radius: 40 };
   const hud = hudLayout(TV_FRAME);
   for (let now = 0; now <= 2; now += 1 / 60) rewards.update(1 / 60, stage(fly, hud, { now }));

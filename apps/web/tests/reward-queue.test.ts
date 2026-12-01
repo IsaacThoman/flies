@@ -114,8 +114,8 @@ test("only the completing sighting carries the day stamp, including after a lane
   const day = { stamp: "day:2026-11-30", entries: ["rain", "meal:honey", "feather:face"] };
   queue.add(moment("meal:honey", ["first"]), false, 0);
   queue.add({ ...moment("feather:face", [day.stamp]), day }, false, 1);
-  queue.picture("meal:honey", null);
-  queue.picture("feather:face", null);
+  queue.awaitPicture("meal:honey")!(null);
+  queue.awaitPicture("feather:face")!(null);
   const earlier = queue.next(2);
   assert.equal(earlier?.kind === "print" && earlier.stamp, "first");
   assert.equal(earlier?.kind === "print" && earlier.day, undefined);
@@ -128,7 +128,7 @@ test("only the completing sighting carries the day stamp, including after a lane
 
   queue.add({ ...moment("feather:face", [day.stamp]), day }, false, 4);
   queue.add(moment("meal:honey"), false, 4 + FRESH);
-  queue.picture("meal:honey", null);
+  queue.awaitPicture("meal:honey")!(null);
   const later = queue.next(5 + FRESH);
   assert.equal(later?.kind === "print" && later.stamp, null);
   assert.equal(later?.kind === "print" && later.day, undefined);
@@ -138,7 +138,7 @@ test("a rare print keeps its own frame when other sightings share a stack", () =
   const queue = new RewardQueue();
   for (const sighting of ["feather:face", "finger:board", "rain"]) {
     queue.add(moment(sighting), false, 0);
-    queue.picture(sighting, null);
+    queue.awaitPicture(sighting)!(null);
   }
   const stacked = queue.next(1);
   assert.equal(stacked?.kind === "print" && stacked.more, 1);
@@ -151,7 +151,7 @@ test("a repeat build print has its own lifetime and never takes a stamp", () => 
   const piece = queue.piece("ramp", 0);
   queue.add(moment("climb", ["first"]), false, 0.5);
   piece.image = null;
-  queue.picture("climb", null);
+  queue.awaitPicture("climb")!(null);
   const sighting = queue.next(1);
   assert.equal(sighting?.kind === "print" && sighting.stamp, "first");
   assert.equal(queue.next(1.1), piece);
