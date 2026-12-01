@@ -88,7 +88,11 @@ export function fullChromiumPath(): string | undefined {
 export function gpuFlags() {
   if (process.platform === "darwin") return ["--use-angle=metal"];
   const flags = ["--ignore-gpu-blocklist", "--enable-gpu"];
-  if (process.platform === "linux" && process.env.CI === "true") flags.push("--use-angle=swiftshader", "--enable-unsafe-swiftshader");
+  if (process.platform === "linux" && process.env.CI === "true") {
+    // Use SwiftShader for WebGL only. Running the whole browser on it can
+    // stall navigation while Chromium synchronously destroys the old context.
+    flags.push("--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader");
+  }
   return flags;
 }
 
