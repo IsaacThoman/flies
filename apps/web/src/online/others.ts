@@ -245,6 +245,8 @@ export class OtherFlies {
 
   /** Draws the sampled visiting flies and this device's flies at their current poses. */
   draw(now: number, dt: number, camera: THREE.Vector3, pixels: number, followed: FlyBody) {
+    const alone = this.company.length === 0 && this.list.length === 0;
+    if (alone && !this.#eyeCount && !this.#farCount && !this.#shadowCount) return;
     this.#hiddenAt = -1;
     this.#eyeCount = this.#farCount = this.#shadowCount = 0;
     const company = this.company;
@@ -327,7 +329,7 @@ export class OtherFlies {
       this.#standIn(o.position, s.yaw, o.up, eyes, !o.near, true);
     }
     // Last, so that while its own eyes look round it is simply left off the end: alone, they draw no flies at all.
-    this.#standIn(followed.position, followed.yaw, followed.up, true, false, false);
+    if (!alone) this.#standIn(followed.position, followed.yaw, followed.up, true, false, false);
     commit(this.#eyes, this.#eyeCount);
     commit(this.#far, this.#farCount);
     commit(this.#shadows, this.#shadowCount);
