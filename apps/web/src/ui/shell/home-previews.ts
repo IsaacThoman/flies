@@ -31,11 +31,12 @@ export function homePrint(g: CanvasRenderingContext2D, image: HTMLImageElement, 
 /** A sealed tile: the envelope wears what it holds, and under it the moment that opens it, or the count. */
 export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
   drawSealedEnvelope(g, unlock(seal.id).icon, 6, 2, w - 12, h - 21);
-  if (!seal.moment) {
-    drawSealCount(g, seal, w / 2, h - 10);
+  const route = sealCountWidth(g, seal);
+  // A narrow tile keeps the count alone: the moment is named where there is room, on the Lessons screen and in the Notebook.
+  if (!seal.moment || route + 24 > w - 8) {
+    drawSealCount(g, { ...seal, moment: undefined }, w / 2, h - 10);
     return;
   }
-  const route = sealCountWidth(g, seal);
   sealIcon(g, sealMomentIcon(seal), w / 2 - route / 2 - 1, h - 10, 18);
   drawSealCount(g, seal, w / 2 + 10, h - 10);
 }
@@ -59,12 +60,15 @@ export function homeRibbon(g: CanvasRenderingContext2D, w: number) {
 export function homeNext(g: CanvasRenderingContext2D, w: number, h: number, seal: Seal) {
   const { name, icon } = unlock(seal.id);
   const y = h / 2;
+  // Clear of the Try button's focus ring beside it.
+  const right = w - 10;
   drawSealedEnvelope(g, icon, 0, y - 12, 38, 24);
   const route = sealCountWidth(g, seal);
-  const momentX = w - route - 14;
-  write(g, name, 46, y, { size: TYPE.min, width: Math.max(1, momentX - 62) });
+  const momentX = right - route - 14;
+  // Where the name would be cut short, the envelope's own picture says what it holds.
+  if (momentX - 62 >= 80) write(g, name, 46, y, { size: TYPE.min, width: momentX - 62 });
   if (seal.moment) sealIcon(g, sealMomentIcon(seal), momentX, y, 22);
-  drawSealCount(g, seal, w - route / 2, y);
+  drawSealCount(g, seal, right - route / 2, y);
 }
 
 const CHAPTER_IDS = new Map(Object.entries(STRINGS.chapters).map(([id, name]) => [name as string, id as keyof typeof CHAPTER_COLOR]));
