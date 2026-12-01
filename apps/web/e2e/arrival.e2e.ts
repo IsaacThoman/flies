@@ -166,17 +166,26 @@ async function run() {
         const opened = await waitFor(page, "screen=arrival,arrival=name,nameCard=open");
         let name = opened.flyName;
         assert.ok(name, "the fly has a suggested name");
-        await page.waitForFunction(() => {
-          const { atlas } = (globalThis as unknown as { __fly: Game }).__fly.ui;
+        // The frame that publishes the name can precede the portrait's first
+        // visible atlas draw, especially when software rendering stretches frames.
+        const portraitUntil = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.time + 2);
+        const portrait = await page.waitForFunction((until) => {
+          const game = (globalThis as unknown as { __fly: Game }).__fly;
+          const { atlas } = game.ui;
           const icon = atlas.images.find((image) => image.name.startsWith("fly:portrait:") && image.shown === atlas.frame);
-          if (!icon || icon.page < 0) return false;
-          const { data } = atlas.pages[icon.page].g.getImageData(icon.px, icon.py, icon.pw, icon.ph);
-          // The portrait has coloured pixels over its neutral medallion, even while the PNG loads.
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i + 3] > 200 && data[i] - data[i + 2] > 50) return true;
+          if (icon && icon.page >= 0) {
+            const { data } = atlas.pages[icon.page].g.getImageData(icon.px, icon.py, icon.pw, icon.ph);
+            for (let i = 0; i < data.length; i += 4) {
+              if (data[i + 3] > 200 && data[i] - data[i + 2] > 50) return "painted";
+            }
           }
-          return false;
-        }, undefined, { timeout: 5_000 });
+          return game.time >= until ? "missing" : null;
+        }, portraitUntil, { timeout: 60_000 });
+        try {
+          assert.equal(await portrait.jsonValue(), "painted", "the name card shows the painted portrait");
+        } finally {
+          await portrait.dispose();
+        }
         if (shots) {
           await waitForGameTime(page, 0.6);
           await shot(page, `${device}/name`);
