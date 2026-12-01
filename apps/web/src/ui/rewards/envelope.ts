@@ -1,7 +1,7 @@
 // An unlock (docs/design.md, "Rewards"): a sealed envelope drops into the
 // lane, its flap opens, a slip with the new thing slides out with a burst of
 // sparkle, and then the thing itself leaves the slip for where it is used
-// (what's in hand, or the notebook's stack for a place or a lesson), ready.
+// (the food in hand, Build, or a tile on Home), ready.
 // Drawn back to front so the slip is hidden inside until the flap is open:
 // the open flap, the back, the slip, the front pocket, the closed flap.
 
@@ -187,6 +187,10 @@ export class RewardEnvelope {
     this.root.place(x, y, ENVELOPE_W, ENVELOPE_H);
   }
 
+  get approachingHandover() {
+    return this.#elapsed >= RISE_FROM + RISE + STAY - 0.25;
+  }
+
   /** Where the `i`th new thing goes, this frame (design units). */
   aim(i: number, to: Point) {
     this.#to[i].x = to.x;
@@ -249,8 +253,11 @@ export class RewardEnvelope {
       const sy = this.#slip.dy + icon.y;
       item.place(sx, sy, icon.w, icon.h);
       const to = this.#to[i];
-      item.dx = (to.x - (r.x + sx + icon.w / 2)) * e;
-      item.dy = (to.y - (r.y + sy + icon.h / 2)) * e - (reduce ? 0 : 40 * Math.sin(Math.PI * fly));
+      const cx = r.w / 2, cy = r.h;
+      const startX = r.x + cx + (sx + icon.w / 2 - cx) * r.scale;
+      const startY = r.y + cy + (sy + icon.h / 2 - cy) * r.scale;
+      item.dx = (to.x - startX) / r.scale * e;
+      item.dy = (to.y - startY) / r.scale * e;
       item.scale = 1 - 0.35 * e;
     }
   }
