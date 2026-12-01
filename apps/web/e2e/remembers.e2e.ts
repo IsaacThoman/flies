@@ -61,7 +61,11 @@ try {
   bytes.writeUInt32LE(1, 20);
   bytes.writeUInt32LE(banana.sweet[0], MEMORY.header);
   const spot = await page.evaluate(() => {
-    const life = (globalThis as unknown as { __fly: Game }).__fly.life;
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const { life } = game;
+    // Hold the fixture while Chromium starts the reload. The pagehide handler
+    // still saves that body through the same path a player uses.
+    game.frame = () => {};
     const start = life.world.place.start;
     // Halfway from where it starts to the middle of the table, and a fly's length or two across.
     const x = start.x / 2 + 4;
