@@ -176,16 +176,25 @@ export async function waitFor(page: Page, spec: string, timeout = 60_000) {
 
 /**
  * Waits for the canvas's state to match within `seconds` of the game's time, however long that
- * takes on the clock: for what the brain chooses to do in its own time (a fly landing).
+ * takes on the clock while the game is running: for what the brain chooses to do in its own time.
  */
 export async function waitWithin(page: Page, spec: string, seconds: number) {
   const conditions = parseConditions(spec);
   const time = () => page.evaluate(() => (globalThis as unknown as { __fly: { time: number } }).__fly.time);
-  const until = (await time()) + seconds;
+  let last = await time();
+  const until = last + seconds;
+  let advancedAt = performance.now();
   for (;;) {
     const state = await readState(page);
     if (conditions.every((c) => c(state))) return state;
-    if ((await time()) > until) throw new Error(`No ${spec} within ${seconds} s of game time: ${JSON.stringify(state)}`);
+    const now = await time();
+    if (now > until) throw new Error(`No ${spec} within ${seconds} s of game time: ${JSON.stringify(state)}`);
+    if (now !== last) {
+      last = now;
+      advancedAt = performance.now();
+    } else if (performance.now() - advancedAt > 60_000) {
+      throw new Error(`Game time stopped at ${last} s waiting for ${spec}: ${JSON.stringify(state)}`);
+    }
     await page.waitForTimeout(100);
   }
 }

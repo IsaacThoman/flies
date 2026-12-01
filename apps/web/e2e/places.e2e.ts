@@ -123,7 +123,7 @@ try {
     if (/^Unlocked: (?:.*, )?Lessons(?:,|$)/.test(notebookAnnouncement?.text ?? "")) return true;
     if (time > until) throw new Error(`The kitchen's Lessons unlock did not play within 20 game seconds. Last reward: ${notebookAnnouncement?.text ?? "none"}`);
     return false;
-  }, arrivalAt + 20, { timeout: 0 })).dispose();
+  }, arrivalAt + 20, { timeout: 240_000 })).dispose();
   if (values.shots) {
     await waitForGameTime(page, 0.5);
     await page.screenshot({ path: path.join(values.shots, "play-unlock.png") });

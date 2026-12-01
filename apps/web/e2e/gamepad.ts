@@ -11,14 +11,30 @@ export async function testGamepad(page: Page) {
     Object.defineProperty(navigator, "getGamepads", { value: () => [pad] });
     // A slow UI wait can outlast the D-pad's repeat delay. Give the game
     // exactly one frame with the button held and one to observe its release.
-    Object.assign(window, { tapTestPad: (i: number) => new Promise<void>((resolve) => {
+    Object.assign(window, { tapTestPad: (i: number) => new Promise<void>((resolve, reject) => {
       const frame = game.frame;
+      const released = { pressed: false, value: 0 };
+      const restore = () => {
+        clearTimeout(watchdog);
+        buttons[i] = released;
+        game.frame = frame;
+      };
+      const watchdog = setTimeout(() => {
+        restore();
+        reject(new Error(`The game did not finish a tap on gamepad button ${i}`));
+      }, 60_000);
       buttons[i] = { pressed: true, value: 1 };
       game.frame = (dt, now) => {
-        frame.call(game, dt, now);
-        if (buttons[i].pressed) buttons[i] = { pressed: false, value: 0 };
+        try {
+          frame.call(game, dt, now);
+        } catch (error) {
+          restore();
+          reject(error);
+          throw error;
+        }
+        if (buttons[i].pressed) buttons[i] = released;
         else {
-          game.frame = frame;
+          restore();
           resolve();
         }
       };
