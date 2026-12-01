@@ -407,6 +407,21 @@ try {
   await press("ArrowLeft");
   await waitWithin(page, `wallpaper=false,statsPanel=hidden,slot=food,variant=${together.variant}`, 3);
 
+  step("carried to each place in turn from Places, it lives there, and the frame keeps to its budget");
+  // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
+  // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
+  await pixels("chunkier");
+  for (const place of PLACES.slice(1)) {
+    await travelToPlace(page, place.id);
+    const arrived = await readState(page);
+    assert.equal(arrived.prints, "0", "its prints are left behind where it was");
+    const living = await waitWithin(page, "mode~standing|walking,calls>0", 60);
+    assert.ok(Number(living.calls) < MAX_CALLS, `${place.id}: ${living.calls} draws`);
+    assert.ok(Number(living.triangles) < MAX_TRIANGLES, `${place.id}: ${living.triangles} triangles`);
+  }
+  await travelToPlace(page, PLACES[0].id);
+  await pixels("classic");
+
   step("the weather outside: on Now it is what the Apple TV says, called Outside, and too old an answer goes back to the forecast");
   const before = await readState(page);
   assert.equal(before.outside, "none", "a browser can't tell the weather outside");
@@ -521,23 +536,6 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.settings")!).flies), 3);
   await chooseFlies(page, 1);
   await waitFor(page, "flies=1,company=,crowd=0");
-
-  // The place tour stresses one WebGL context across all locations. Run it
-  // after the persistence checks to keep SwiftShader teardown out of those checks.
-  step("carried to each place in turn from Places, it lives there, and the frame keeps to its budget");
-  // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
-  // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
-  await pixels("chunkier");
-  for (const place of PLACES.slice(1)) {
-    await travelToPlace(page, place.id);
-    const arrived = await readState(page);
-    assert.equal(arrived.prints, "0", "its prints are left behind where it was");
-    const living = await waitWithin(page, "mode~standing|walking,calls>0", 60);
-    assert.ok(Number(living.calls) < MAX_CALLS, `${place.id}: ${living.calls} draws`);
-    assert.ok(Number(living.triangles) < MAX_TRIANGLES, `${place.id}: ${living.triangles} triangles`);
-  }
-  await travelToPlace(page, PLACES[0].id);
-  await pixels("classic");
 
   step(`the frame's budget: at most ${maxCalls} draws and ${maxTriangles.toLocaleString("en-US")} triangles`);
   assert.ok(maxCalls > 0 && maxCalls < MAX_CALLS, `${maxCalls} draws`);
