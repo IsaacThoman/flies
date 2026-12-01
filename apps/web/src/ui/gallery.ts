@@ -459,7 +459,7 @@ export class Gallery {
         { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { rare: true });
       else sample.play(STRINGS.food.honey, "food-honey", null, "stamp-today", null, 0,
         { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { day: ["piece-leaf", "slot-feather", "food-honey"] });
-      sample.aim({ x: effectW * 0.84, y: effectH * 0.28 });
+      sample.aim({ x: effectW * 0.84, y: effectH * 0.28 }, 0);
     };
     buttons[3].onActivate = () => playSample(false);
     buttons[4].onActivate = () => playSample(true);
