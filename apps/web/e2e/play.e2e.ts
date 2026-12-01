@@ -448,7 +448,58 @@ try {
   step("a reload: the settings, the view, the light and the weather as they were left, Food in hand, and the hints for what was used gone");
   // The first rendered state and a running brain are the readiness signals.
   // Leave the browser's resource-load event out of the software-rendered gate.
-  await page.reload({ waitUntil: "commit" });
+  const pageCdp = await page.context().newCDPSession(page);
+  const browserCdp = await browser.newBrowserCDPSession();
+  const started = performance.now();
+  const log = (event: string, what?: unknown) => console.log("RELOAD", Math.round(performance.now() - started), event, what);
+  const trace: { name: string; dur?: number; ts: number; pid: number; tid: number }[] = [];
+  page.on("console", (message) => { if (message.text().startsWith("reload:")) log("page", message.text()); });
+  page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) log("framenavigated", frame.url()); });
+  page.on("crash", () => log("page crash"));
+  pageCdp.on("Page.frameNavigated", ({ frame }) => { if (!frame.parentId) log("CDP frame", { url: frame.url, loader: frame.loaderId }); });
+  pageCdp.on("Network.requestWillBeSent", (event) => { if (event.type === "Document") log("document request", event.request.url); });
+  pageCdp.on("Network.responseReceived", (event) => { if (event.type === "Document") log("document response", event.response.status); });
+  pageCdp.on("Network.loadingFailed", (event) => { if (event.type === "Document") log("document failed", event.errorText); });
+  await pageCdp.send("Page.enable");
+  await pageCdp.send("Network.enable");
+  browserCdp.on("Tracing.dataCollected", ({ value }) => {
+    for (const event of value) if (event.dur >= 50_000) trace.push({ name: event.name, dur: event.dur, ts: event.ts, pid: event.pid, tid: event.tid });
+  });
+  await page.addInitScript(() => console.log("reload:new document", performance.timeOrigin));
+  await page.evaluate(() => {
+    const { __fly: game } = globalThis as unknown as { __fly: Game };
+    const save = game.sleep;
+    game.sleep = function () {
+      const began = performance.now();
+      console.log("reload:sleep start", began);
+      try { return save.call(this); }
+      finally { console.log("reload:sleep end", performance.now() - began); }
+    };
+    addEventListener("pagehide", () => console.log("reload:pagehide", performance.now()), { capture: true });
+    addEventListener("visibilitychange", () => console.log("reload:visibility", document.visibilityState, performance.now()), { capture: true });
+    new PerformanceObserver((entries) => {
+      for (const task of entries.getEntries()) if (task.duration >= 500) console.log("reload:longtask", task.startTime, task.duration);
+    }).observe({ type: "longtask", buffered: true });
+    console.log("reload:old state", game.stage.worldRows, game.stage.worldSamples, game.frameMsAverage, performance.timeOrigin, performance.now());
+  });
+  await browserCdp.send("Tracing.start", { categories: "devtools.timeline,blink.user_timing,loading", transferMode: "ReportEvents" });
+  try {
+    log("page.reload start");
+    const checkServerAt = performance.now();
+    const checkServer = fetch(page.url(), { signal: AbortSignal.timeout(5000) })
+      .then(async (response) => { await response.arrayBuffer(); log("Vite responds", { status: response.status, ms: Math.round(performance.now() - checkServerAt) }); })
+      .catch((error: unknown) => log("Vite error", String(error)));
+    await page.reload({ waitUntil: "commit" });
+    log("page.reload committed");
+    await checkServer;
+  } finally {
+    const done = new Promise<void>((resolve) => browserCdp.once("Tracing.tracingComplete", () => resolve()));
+    await browserCdp.send("Tracing.end");
+    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 3000))]);
+    log("trace longest tasks (50ms+)", trace.sort((a, b) => b.dur! - a.dur!).slice(0, 20));
+    await pageCdp.detach();
+    await browserCdp.detach();
+  }
   await gameUp(page, 90_000);
   await waitFor(page, "brain=running,screen=play", 90_000);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false, "rumble stays off after reloading");
