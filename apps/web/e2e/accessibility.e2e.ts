@@ -165,6 +165,15 @@ try {
 
   await activate("Places");
   await waitFor(page, "screen=places");
+  // This scene needs a sealed place even if the live fly has already earned
+  // Kitchen during the earlier audit steps.
+  const notebookBeforePlaces = await page.evaluate(() => {
+    const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
+    const previous = structuredClone(notebook.state);
+    notebook.apply({ ...previous, grants: {}, unlocks: [], stamps: [] });
+    return previous;
+  });
+  await waitFor(page, "placesLocked~kitchen:");
   const locked = page.getByRole("button", { name: "Kitchen counter", exact: true });
   const kitchenThreshold = UNLOCKS.find(({ ids }) => ids.includes("kitchen"))!.count;
   assert.match(await locked.getAttribute("aria-description") ?? "", new RegExp(`Locked[.] Opens when: Eats jam or Asleep, or at ${kitchenThreshold} sightings[.] \\d+ now(?![.][.])`));
@@ -179,6 +188,9 @@ try {
   await audit("postcard");
   await activate("Close postcard");
   await waitFor(page, "placesDetail=");
+  await page.evaluate((previous) => {
+    (globalThis as unknown as { __fly: Game }).__fly.notebook.apply(previous);
+  }, notebookBeforePlaces);
   await activate("Back");
 
   await activate("Album");
