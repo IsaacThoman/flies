@@ -67,6 +67,23 @@ let stepAt = performance.now();
 const step = (name: string) => { console.log(`STEP ${((performance.now() - stepAt) / 1000).toFixed(2)} s ${currentStep}`); stepAt = performance.now(); currentStep = name; console.log(`· ${name}`); };
 let failed = false;
 
+async function visitPlaces() {
+  step("carried to each place in turn from Places, it lives there, and the frame keeps to its budget");
+  // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
+  // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
+  await pixels("chunkier");
+  for (const place of PLACES.slice(1)) {
+    await travelToPlace(page, place.id);
+    const arrived = await readState(page);
+    assert.equal(arrived.prints, "0", "its prints are left behind where it was");
+    const living = await waitWithin(page, "mode~standing|walking,calls>0", 60);
+    assert.ok(Number(living.calls) < MAX_CALLS, `${place.id}: ${living.calls} draws`);
+    assert.ok(Number(living.triangles) < MAX_TRIANGLES, `${place.id}: ${living.triangles} triangles`);
+  }
+  await travelToPlace(page, PLACES[0].id);
+  await pixels("classic");
+}
+
 try {
   step("the first drawn frame lifts the native splash, once");
   assert.equal((await readState(page)).ready, "true", "the first published game state is ready");
@@ -408,20 +425,7 @@ try {
   await press("ArrowLeft");
   await waitWithin(page, `wallpaper=false,statsPanel=hidden,slot=food,variant=${together.variant}`, 3);
 
-  step("carried to each place in turn from Places, it lives there, and the frame keeps to its budget");
-  // Each place is built a part a frame with everything in it drawn, and a software GPU draws a frame of
-  // it at full size in seconds: built in the biggest pixels, it is a tenth of that.
-  await pixels("chunkier");
-  for (const place of PLACES.slice(1)) {
-    await travelToPlace(page, place.id);
-    const arrived = await readState(page);
-    assert.equal(arrived.prints, "0", "its prints are left behind where it was");
-    const living = await waitWithin(page, "mode~standing|walking,calls>0", 60);
-    assert.ok(Number(living.calls) < MAX_CALLS, `${place.id}: ${living.calls} draws`);
-    assert.ok(Number(living.triangles) < MAX_TRIANGLES, `${place.id}: ${living.triangles} triangles`);
-  }
-  await travelToPlace(page, PLACES[0].id);
-  await pixels("classic");
+  if (process.env.FLIES_RELOAD_PROBE !== "travel-last") await visitPlaces();
 
   step("the weather outside: on Now it is what the Apple TV says, called Outside, and too old an answer goes back to the forecast");
   const before = await readState(page);
@@ -478,16 +482,10 @@ try {
     };
     addEventListener("pagehide", (event) => {
       const start = performance.now();
-      if (!event.persisted) {
-        if (probe === "gpu" || probe === "both") {
-          const renderer = game.stage.renderer;
-          renderer.forceContextLoss();
-          renderer.dispose();
-        }
-        if (probe === "worker" || probe === "both") {
-          game.brain.dispose();
-          game.company.dispose();
-        }
+      if (!event.persisted && (probe === "finish" || probe === "resources")) {
+        const gl = game.stage.renderer.getContext() as WebGL2RenderingContext;
+        if (probe === "finish") gl.finish();
+        else (globalThis as unknown as { __freeGl(gl: WebGL2RenderingContext): void }).__freeGl(gl);
       }
       console.log("reload:pagehide", probe, event.persisted, performance.now() - start);
     });
@@ -495,9 +493,9 @@ try {
     new PerformanceObserver((entries) => {
       for (const task of entries.getEntries()) if (task.duration >= 500) console.log("reload:longtask", task.startTime, task.duration);
     }).observe({ type: "longtask", buffered: true });
-    console.log("reload:old state", game.stage.worldRows, game.stage.worldSamples, game.frameMsAverage, performance.timeOrigin, performance.now());
+    console.log("reload:old state", game.stage.worldRows, game.stage.worldSamples, game.frameMsAverage, performance.timeOrigin, performance.now(), JSON.stringify(game.stage.cost));
   }, process.env.FLIES_RELOAD_PROBE);
-  await browserCdp.send("Tracing.start", { categories: "devtools.timeline,blink.user_timing,loading,blink,gpu,v8,renderer.scheduler,viz,mojom,disabled-by-default-ipc.flow", transferMode: "ReportEvents" });
+  await browserCdp.send("Tracing.start", { categories: "devtools.timeline,blink.user_timing,loading,blink,gpu,v8,renderer.scheduler,viz,mojom,navigation,disabled-by-default-ipc.flow", transferMode: "ReportEvents" });
   try {
     log("page.reload start");
     const checkServerAt = performance.now();
@@ -602,6 +600,8 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.settings")!).flies), 3);
   await chooseFlies(page, 1);
   await waitFor(page, "flies=1,company=,crowd=0");
+
+  if (process.env.FLIES_RELOAD_PROBE === "travel-last") await visitPlaces();
 
   step(`the frame's budget: at most ${maxCalls} draws and ${maxTriangles.toLocaleString("en-US")} triangles`);
   assert.ok(maxCalls > 0 && maxCalls < MAX_CALLS, `${maxCalls} draws`);

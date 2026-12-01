@@ -88,7 +88,7 @@ export function fullChromiumPath(): string | undefined {
 export function gpuFlags() {
   if (process.platform === "darwin") return ["--use-angle=metal"];
   const flags = ["--ignore-gpu-blocklist", "--enable-gpu"];
-  if (process.platform === "linux" && process.env.CI === "true") flags.push("--use-angle=swiftshader", "--enable-unsafe-swiftshader");
+  if (process.platform === "linux" && process.env.CI === "true") flags.push(process.env.FLIES_RELOAD_PROBE === "webgl-fallback" ? "--use-angle=swiftshader-webgl" : "--use-angle=swiftshader", "--enable-unsafe-swiftshader");
   return flags;
 }
 
@@ -430,8 +430,43 @@ const CLOCK_SHIFT = ((((MORNING - start.getHours() - start.getMinutes() / 60 - s
  * screensaver bring it themselves.
  */
 export const holdSteady = (context: BrowserContext, quality = 0, { visit = null as number | null } = {}) =>
-  context.addInitScript(([quality, shift, visit]) => {
+  context.addInitScript(([quality, shift, visit, probe]) => {
     (globalThis as { __quality?: number }).__quality = quality;
+    if (probe === "resources") {
+      const types = ["Buffer", "Framebuffer", "Program", "Renderbuffer", "Sampler", "Shader", "Texture", "TransformFeedback", "VertexArray"] as const;
+      const proto = WebGL2RenderingContext.prototype as unknown as Record<string, (value?: unknown) => unknown>;
+      const states = new WeakMap<WebGL2RenderingContext, Map<string, Set<unknown>>>();
+      for (const type of types) {
+        const create = proto["create" + type];
+        const remove = proto["delete" + type];
+        proto["create" + type] = function (value) {
+          const resource = create.call(this, value);
+          const gl = this as unknown as WebGL2RenderingContext;
+          let state = states.get(gl);
+          if (!state) states.set(gl, state = new Map(types.map((t) => [t, new Set()])));
+          if (resource) state.get(type)?.add(resource);
+          return resource;
+        };
+        proto["delete" + type] = function (resource) {
+          states.get(this as unknown as WebGL2RenderingContext)?.get(type)?.delete(resource);
+          return remove.call(this, resource);
+        };
+      }
+      Object.assign(globalThis, { __freeGl: (gl: WebGL2RenderingContext) => {
+        const state = states.get(gl);
+        if (!state) return;
+        gl.finish();
+        gl.useProgram(null);
+        for (const [type, resources] of state) {
+          const start = performance.now();
+          const count = resources.size;
+          for (const resource of resources) proto["delete" + type].call(gl, resource);
+          gl.finish();
+          console.log("reload:dispose", type, count, performance.now() - start);
+        }
+      } });
+    }
+
     try {
       // apps/web/src/settings.ts's key; the rest of what was saved stays as it was.
       const saved = JSON.parse(localStorage.getItem("flies.settings") ?? "{}") as Record<string, unknown>;
@@ -451,7 +486,7 @@ export const holdSteady = (context: BrowserContext, quality = 0, { visit = null 
       }
     }
     globalThis.Date = Shifted as DateConstructor;
-  }, [quality, CLOCK_SHIFT, visit] as const);
+  }, [quality, CLOCK_SHIFT, visit, process.env.FLIES_RELOAD_PROBE] as const);
 
 /**
  * The browser context for a window of a size, or a device (a phone, a tablet) held either way. Its

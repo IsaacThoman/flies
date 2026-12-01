@@ -26,8 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cleanup: [baseline, gpu, worker, both]
-        sample: [1, 2, 3]
+        cleanup: [finish, resources, travel-last, webgl-fallback]
+        sample: [1, 2]
     # Pinned: ubuntu-latest became 26.04, where the pinned Playwright has no Chromium build.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
