@@ -446,8 +446,10 @@ try {
   await waitFor(page, "screen=home,atRoot=true,eyesInset=hidden,nerves=hidden");
 
   step("a reload: the settings, the view, the light and the weather as they were left, Food in hand, and the hints for what was used gone");
-  await page.reload();
-  await gameUp(page);
+  // The first rendered state and a running brain are the readiness signals.
+  // Leave the browser's resource-load event out of the software-rendered gate.
+  await page.reload({ waitUntil: "commit" });
+  await gameUp(page, 90_000);
   await waitFor(page, "brain=running,screen=play", 90_000);
   assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.haptics.enabled), false, "rumble stays off after reloading");
   const again = await waitFor(page, "screen=play");
@@ -527,7 +529,7 @@ try {
     assert.equal(c.brain, "running");
     assert.equal(c.crowd, 2, "each fly meets the other two");
   }
-  await page.reload();
+  await page.reload({ waitUntil: "commit" });
   await disableScreensaver(page);
   await waitFor(page, "brain=running,screen=play", 120_000);
   await companyAwake(page, 3);
