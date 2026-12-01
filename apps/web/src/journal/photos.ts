@@ -30,7 +30,6 @@ type Pending = {
   until: number;
   target: Life | null;
   complete: (picture: Picture | null) => void;
-  preview?: true;
   held: HeldFrame | null;
   holds: number;
   best: number;
@@ -107,7 +106,7 @@ export class Photos {
   preview(time: number, place: string, target: Life, complete: (picture: Picture | null) => void) {
     if (!this.#photographer || this.#photographer.busy) return complete(null);
     this.#pending.push({
-      place, target, complete, preview: true, due: time, until: time + 0.15,
+      place, target, complete, due: time, until: time + 0.15,
       held: null, holds: 0, best: -Infinity, ready: false,
     });
   }
