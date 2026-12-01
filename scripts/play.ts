@@ -85,13 +85,12 @@ export function fullChromiumPath(): string | undefined {
 }
 
 /** Select the software renderer explicitly on Linux CI so it matches local CI reproductions. */
-export function gpuFlags() {
+export function gpuFlags(swiftShaderWebglOnly = false) {
   if (process.platform === "darwin") return ["--use-angle=metal"];
   const flags = ["--ignore-gpu-blocklist", "--enable-gpu"];
   if (process.platform === "linux" && process.env.CI === "true") {
-    // Use SwiftShader for WebGL only. Running the whole browser on it can
-    // stall navigation while Chromium synchronously destroys the old context.
-    flags.push("--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader");
+    const angle = swiftShaderWebglOnly ? "swiftshader-webgl" : "swiftshader";
+    flags.push(`--use-angle=${angle}`, "--enable-unsafe-swiftshader");
   }
   return flags;
 }
@@ -410,7 +409,7 @@ export async function screenOf(page: Page, what: "fly" | "hand"): Promise<Pt> {
   }, what)) as Pt;
 }
 
-export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean; arrival?: boolean };
+export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean; arrival?: boolean; swiftShaderWebglOnly?: boolean };
 
 /**
  * The local hour every page's clock reads when the run starts: just after sunrise, when a fly is up and about
@@ -476,7 +475,7 @@ export async function openGame(options: OpenOptions, own: (stop: () => Promise<v
   const { url, headed = false } = options;
   // Playwright kills a pending launch's process group on process exit too. The CLI's
   // signal deadline below reaches that hook even before launchServer returns ownership.
-  const launched = await chromium.launchServer({ headless: !headed, executablePath: headed ? process.env.CHROMIUM_PATH || fullChromiumPath() : chromiumPath(), args: gpuFlags(), handleSIGINT: false, handleSIGTERM: false });
+  const launched = await chromium.launchServer({ headless: !headed, executablePath: headed ? process.env.CHROMIUM_PATH || fullChromiumPath() : chromiumPath(), args: gpuFlags(options.swiftShaderWebglOnly), handleSIGINT: false, handleSIGTERM: false });
   let stopping: Promise<void> | undefined;
   const stop = () => stopping ??= launched.kill();
   own(stop);

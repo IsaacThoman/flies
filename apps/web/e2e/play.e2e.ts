@@ -40,7 +40,9 @@ if (!url) {
   server = started.server;
 }
 
-const { browser, page, errors } = await openGame({ url, steady: true });
+// Play tours every place in one context before reloading. Limiting SwiftShader
+// to WebGL keeps Chromium's synchronous context teardown from stalling reload.
+const { browser, page, errors } = await openGame({ url, steady: true, swiftShaderWebglOnly: true });
 let maxCalls = 0;
 let maxTriangles = 0;
 const watch = setInterval(() => {
