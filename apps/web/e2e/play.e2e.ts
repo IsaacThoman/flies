@@ -41,10 +41,19 @@ if (!url) {
 }
 
 const { browser, page, errors } = await openGame({ url, steady: true });
+const timing = new Map<string, { frame: number[]; window: number[] }>();
 let maxCalls = 0;
 let maxTriangles = 0;
 const watch = setInterval(() => {
+  const step = currentStep;
   readState(page).then((s) => {
+    const frame = Number(s.frameMs), window = Number(s.windowMs);
+    if (frame > 0 && window > 0) {
+      const bucket = timing.get(step) ?? { frame: [], window: [] };
+      bucket.frame.push(frame);
+      bucket.window.push(window);
+      timing.set(step, bucket);
+    }
     maxCalls = Math.max(maxCalls, Number(s.calls) || 0);
     maxTriangles = Math.max(maxTriangles, Number(s.triangles) || 0);
   }, () => {});
@@ -549,6 +558,10 @@ try {
   if (errors.length) console.error("page errors:\n" + errors.join("\n"));
 } finally {
   clearInterval(watch);
+  const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  for (const [step, { frame, window }] of timing) {
+    console.log("PLAY_TIMING", JSON.stringify({ step, samples: frame.length, frameMs: median(frame), windowMs: median(window) }));
+  }
   await browser.close();
   if (server) await stopServer(server);
 }
