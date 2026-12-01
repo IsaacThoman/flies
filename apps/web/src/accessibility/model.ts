@@ -158,6 +158,8 @@ export class MenuAccess {
       if (activate) g.accessFollow(Number(command.id.slice("follow:".length)));
     } else if (surface?.owner === "play" && command.id === "lesson-mark") {
       if (activate) g.accessUseLessonMark();
+    } else if (surface?.owner === "play" && command.id === "lens-details") {
+      if (activate) g.lessons.toggleDetails();
     } else if (surface?.owner === "play" && command.id === "lesson-close") {
       if (activate) g.lessons.stop();
     } else if ((surface?.owner === "play" || surface?.owner === "sugar-offer") && command.id === "open-ring") {

@@ -459,3 +459,49 @@ test("sheets and lenses reframe the fly without taking over the player's orbit o
   settle(director, body, 2);
   assert.ok(director.camera.projectionMatrix.equals(projection), "closing restores the full projection");
 });
+
+test("a fright lesson fits the fly, mark and the end of the ball's approach as the camera turns", () => {
+  const width = 854, height = 480;
+  const director = new CameraDirector(world, width / height, picnic.camera);
+  const body = fakeBody(world, -8, -8, 0.6);
+  const { framing } = director;
+  framing.begin(width, height, { left: 36, right: 36, top: 27, bottom: 27 });
+  framing.block(42, 86, 178, 240);
+  framing.block(300, 28, 255, 86);
+  framing.block(270, 360, 300, 120);
+  director.frameFor(width, height);
+  director.setView("close");
+  const mark = { x: body.position.x + 3, y: body.position.y, z: body.position.z + 3 };
+  const ball = {
+    via: { x: mark.x + 25, y: mark.y + 13, z: mark.z + 21 },
+    from: { x: mark.x + 215, y: mark.y + 70, z: mark.z + 245 },
+  };
+  const approach = new THREE.Vector3().copy(ball.via).lerp(ball.from, 0.12);
+  const { x, y, w, h } = framing.window;
+  const fits = (point: THREE.Vector3Like) => {
+    const at = project(director.camera, point);
+    const screenX = (at.x + 1) * width / 2;
+    const screenY = (1 - at.y) * height / 2;
+    assert.ok(screenX >= x && screenX <= x + w && screenY >= y && screenY <= y + h && Math.abs(at.z) < 1,
+      `subject at ${screenX.toFixed(1)}, ${screenY.toFixed(1)} stays inside the shot`);
+  };
+
+  director.frameLesson(mark, null);
+  settle(director, body, 1);
+  fits(mark);
+  fits(middleOf(body));
+  director.frameLesson(mark, ball);
+  for (let i = 0; i < 70; i++) {
+    director.turnBy(0.12, 0);
+    director.update(body, 1 / 60);
+    fits(mark);
+    fits(middleOf(body));
+    fits(ball.via);
+    fits(approach);
+    if (i >= 9) {
+      const eye = director.camera.position, p = body.position;
+      assert.ok((eye.x - p.x) * (ball.via.x - p.x) + (eye.z - p.z) * (ball.via.z - p.z) < 0,
+        "the camera films the fly from the side away from the ball");
+    }
+  }
+});

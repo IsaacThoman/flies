@@ -33,6 +33,13 @@ const SMALL_ROW = 38;
 /** Room under the smell's row for what the reading is doing (being read, a tiny change, none), kept whether or not it shows so nothing moves when it does. */
 const STATUS = 38;
 const LEGEND = 18;
+const PAIRINGS = 22;
+
+function pairingSummary(run: LessonRun) {
+  const { progress, goal, ended } = run.objective;
+  const count = run.kind === "fright" ? WORDS.ballProgress(progress, goal) : WORDS.sugarProgress(progress, goal);
+  return ended === "time" ? `${WORDS.timeUp} · ${count}` : count;
+}
 
 /** How much the taught group's reading moved, in its own units (0 to 1), or null without both readings. */
 export function taughtChange(run: Pick<LessonRun, "kind" | "reading">): number | null {
@@ -90,6 +97,7 @@ export class LessonResultScreen extends KitScreen {
   /** The lesson came to its end, rather than running out of time or being stopped. */
   readonly #complete: Sprite;
   readonly #legend: Card;
+  readonly #pairings: Card;
   readonly #rows: Map<string, SmellRow> = new Map();
   readonly #also: Card;
   readonly #note: Card;
@@ -115,6 +123,9 @@ export class LessonResultScreen extends KitScreen {
     // The lesson as the strip showed it: the smell, plus sugar or the ball.
     this.#plus = layer.card("lesson:plus", 18, 40, (g, w, h) => write(g, "+", w / 2, h / 2, { size: TYPE.heading, ink: "soft", align: "center" }), pane);
     this.#complete = layer.sprite(kit.icon("check"), pane);
+    this.#pairings = layer.card("lesson:pairings", 1, 1, (g, w, h) =>
+      write(g, this.#run ? pairingSummary(this.#run) : "", w / 2, h / 2, { size: TYPE.min, align: "center", width: w }), pane);
+    this.#pairings.hittable = false;
     // Over the gauges of the rows under it, wherever those put them, in the fly book's words.
     this.#legend = layer.card("lesson:legend", 1, 1, (g, w, h) => {
       const { name, gauge } = smellRowGauges(w, ROW, true);
@@ -128,7 +139,7 @@ export class LessonResultScreen extends KitScreen {
       this.#rows.set(smell.smell, row);
     }
     this.#also = layer.card("lesson:also", 1, 1, (g, w, h) => write(g, WORDS.linked, 0, h / 2, { size: TYPE.min, ink: "soft", width: w }), pane);
-    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, w < 212 ? STRINGS.memoryWiringShort : STRINGS.memoryWiring, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
+    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, w < 212 ? STRINGS.memoryWiringShort : STRINGS.memoryWiring, w / 2, h / 2, { size: w < 235 ? TYPE.min : TYPE.caption, ink: "soft", align: "center", width: w }), pane);
     this.#also.hittable = this.#note.hittable = false;
     this.#status = layer.card("lesson:status", 1, 1, (g, w, h) =>
       write(g, this.#statusText, w / 2, h / 2, { size: TYPE.label, align: "center", ink: "soft", width: w }), pane);
@@ -154,17 +165,18 @@ export class LessonResultScreen extends KitScreen {
     const { a, upright, margin, w, x } = lessonResultLayout(frame);
     const linked = this.#linked.length;
     const room = a.h - 2 * margin;
-    const full = 58 + LEGEND + ROW + STATUS + (linked ? 22 + linked * (SMALL_ROW + 6) : 0) + 34 + 62;
+    const full = 58 + PAIRINGS + LEGEND + ROW + STATUS + (linked ? 22 + linked * (SMALL_ROW + 6) : 0) + 34 + 62;
     const compact = !upright && full > room;
     const columns = compact && linked > 1 ? 2 : 1;
     const header = compact ? 42 : 58;
-    const rowHeight = compact ? 36 : ROW;
+    const rowHeight = compact ? 38 : ROW;
     const status = compact ? 22 : STATUS;
     const linkedHeader = compact ? 16 : 22;
     const linkedGap = compact ? 4 : 6;
     const note = compact ? 20 : 34;
     const footer = compact ? 46 : 62;
-    const fixed = header + LEGEND + rowHeight + status + (linked ? linkedHeader : 0) + note + footer;
+    const count = compact ? 19 : PAIRINGS;
+    const fixed = header + count + LEGEND + rowHeight + status + (linked ? linkedHeader : 0) + note + footer;
     const rows = Math.ceil(linked / columns);
     const linkedHeight = compact && rows ? Math.min(31, Math.max(20, (room - fixed) / rows - linkedGap)) : SMALL_ROW;
     const h = Math.min(room, fixed + rows * (linkedHeight + linkedGap));
@@ -178,7 +190,9 @@ export class LessonResultScreen extends KitScreen {
     this.#plus.place(cx - 9, iconY, 18, icon);
     this.#kindIcon.place(cx + 9, iconY, icon, icon);
     this.#complete.place(cx + 9 + icon + SPACE.sm, (header - 24) / 2, 24, 24);
-    let top = header;
+    this.kit.layer.resizeCard(this.#pairings, inner, count);
+    this.#pairings.place(SPACE.lg, header, inner, count);
+    let top = header + count;
     this.kit.layer.resizeCard(this.#legend, inner, LEGEND);
     this.#legend.place(SPACE.lg, top, inner, LEGEND);
     top += LEGEND;
@@ -245,16 +259,16 @@ export class LessonResultScreen extends KitScreen {
   get accessBody() {
     const run = this.#run;
     if (!run) return undefined;
-    const timedOut = run.objective.ended === "time";
-    if (this.#shown !== "after") return timedOut ? `${WORDS.timeUp}. ${WORDS.reading}.` : WORDS.reading;
+    const count = pairingSummary(run);
+    if (this.#shown !== "after") return `${count}. ${WORDS.reading}.`;
     const line = (smell: string) => {
       const find = (all: readonly SmellMemoryReading[] | null | undefined) => all?.find((r) => r.smell === smell) ?? null;
       const before = find(run.before), after = find(run.after);
       const name = STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell;
       return `${name}. ${STRINGS.flyBook.sweet} ${roundedSmellPercent(before?.sweet ?? null)} to ${roundedSmellPercent(after?.sweet ?? null)}. ${STRINGS.lessons.ball} ${roundedSmellPercent(before?.fright ?? null)} to ${roundedSmellPercent(after?.fright ?? null)}.`;
     };
-    const status = timedOut ? WORDS.timeUp : changeWords(taughtChange(run));
-    return [line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.memoryWiring].filter(Boolean).join(" ");
+    const status = changeWords(taughtChange(run));
+    return [`${count}.`, line(run.smell.smell), status ? `${status}.` : "", ...this.#linked.map(line), STRINGS.memoryWiring].filter(Boolean).join(" ");
   }
 
   /** What tests read. */
@@ -276,7 +290,8 @@ export class LessonResultScreen extends KitScreen {
     if (run !== this.#run) {
       this.#run = run;
       this.#shown = "none";
-      this.#statusText = run?.objective.ended === "time" ? WORDS.timeUp : WORDS.reading;
+      this.#statusText = WORDS.reading;
+      this.#pairings.invalidate();
       this.#status.invalidate();
       this.#linked = [];
       if (run) {
@@ -291,7 +306,7 @@ export class LessonResultScreen extends KitScreen {
     const row = this.#rows.get(run.smell.smell)!;
     if (this.#shown === "none" && run.before !== undefined) {
       this.#shown = "before";
-      row.set(run.reading("before"), true);
+      row.set(run.reading("before"), false);
     }
     if (this.#shown !== "after" && run.after !== undefined && run.before !== undefined) {
       this.#shown = "after";
@@ -304,12 +319,12 @@ export class LessonResultScreen extends KitScreen {
       this.#complete.visible = run.objective.ended === "done";
       this.#again.enabled = this.#done.enabled = true;
       const change = taughtChange(run);
-      const status = run.objective.ended === "time" ? WORDS.timeUp : changeWords(change);
+      const status = changeWords(change);
       this.#statusText = status ?? "";
       this.#status.invalidate();
       if (this.#frame) this.layout(this.#frame);
       // A reading that went up, by enough to see, earns a sparkle; one that went back down is shown as plainly as any other number.
-      if (change !== null && change >= TINY) {
+      if (run.objective.ended === "done" && change !== null && change >= TINY) {
         const r = row.root;
         this.#sparkle.burst(r.x + r.w * 0.7, r.y + r.h / 2, 40);
       }

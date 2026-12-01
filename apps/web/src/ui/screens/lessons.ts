@@ -44,6 +44,9 @@ export class LessonsScreen extends KitScreen {
   readonly #today: Button;
   readonly #legends: readonly (readonly [Card, Card])[];
   readonly #note: Card;
+  readonly #caption: LabelPill;
+  #captionX = 0;
+  #captionY = 0;
   readonly #values: Button;
   #showValues = false;
   readonly #host: LessonsHost;
@@ -97,8 +100,8 @@ export class LessonsScreen extends KitScreen {
       row: new SmellRow(surface, `scent-${scent.smell}`, scent, parent, WORDS.ball),
       buttons: LESSON_KINDS.map((kind) => {
         const name = MEMORY.smells[scent.smell as keyof typeof MEMORY.smells] ?? scent.smell;
-        const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true, label: WORDS[kind](name) }, parent);
-        button.semantic = { group: name };
+        const button = new IconBubble(surface, `${scent.smell}:${kind}`, { ...ACTIONS[kind], jelly: true }, parent);
+        button.semantic = { group: name, name: WORDS[kind](name) };
         button.onActivate = () => {
           if (host.notebook.isUnlocked(LESSONS_UNLOCK) && host.lessonReady() === "ready") host.startLesson(scent.smell, kind);
         };
@@ -115,6 +118,7 @@ export class LessonsScreen extends KitScreen {
       this.#values.semantic!.expanded = this.#showValues;
       for (const { row } of this.#rows) row.showValues(this.#showValues);
     };
+    this.#caption = new LabelPill(kit, this.id, "action-caption", parent);
     this.#syncState();
   }
 
@@ -146,13 +150,16 @@ export class LessonsScreen extends KitScreen {
 
   override update(dt: number) {
     if (!this.surface.root.visible) return false;
-    if (this.shown) this.#refresh();
+    if (this.shown) {
+      this.#refresh();
+      this.#syncCaption();
+    }
     return super.update(dt);
   }
 
   layout(frame: Frame) {
     const locked = !!this.#state.seal;
-    const { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, footer } = lessonsLayout(frame, locked);
+    const { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, caption, footer } = lessonsLayout(frame, locked);
     const inset = narrow ? 4 : portrait || short ? 10 : 20;
     const body = w - 2 * inset;
     const target = portrait || short ? SIZE.target : 42;
@@ -167,6 +174,7 @@ export class LessonsScreen extends KitScreen {
     this.#placeText(this.#heading, inset + target + 10, 0, Math.max(1, body - target - 10), header);
     if (!locked && this.#state.ready !== "ready") this.#status.placeAt(w - inset - this.#status.width / 2, (header - SIZE.labelPill) / 2);
 
+    this.#caption.root.visible = !locked;
     if (locked) {
       this.#lockGlass.place(inset, header, body, banner - 4);
       this.#placeText(this.#lockFace, inset, header, body, banner - 4);
@@ -193,10 +201,20 @@ export class LessonsScreen extends KitScreen {
         buttons[i].place(actionX + i * (target + actionGap), top + (row - diameter) / 2, target, diameter);
       }
     }
+    this.#captionX = w / 2;
+    this.#captionY = h - footer - caption + (caption < SIZE.labelPill ? 0 : 2);
+    this.#caption.height = Math.min(SIZE.labelPill, caption);
+    this.#caption.size = short ? TYPE.min : TYPE.label;
+    this.#caption.placeAt(this.#captionX, this.#captionY);
     const valuesW = 96;
-    this.#note.visible = body - valuesW - 6 >= 160;
-    this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
-    this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, footer - 5);
+    this.#note.visible = portrait ? body >= 160 : body - valuesW - 6 >= 160;
+    if (portrait) {
+      this.#placeText(this.#note, inset, h - footer, body, 20);
+      this.#values.place((w - valuesW) / 2, h - footer + 21, valuesW, SIZE.target);
+    } else {
+      this.#placeText(this.#note, inset, h - footer, body - valuesW - 6, footer);
+      this.#values.place(w - inset - valuesW, h - footer + 2, valuesW, SIZE.target);
+    }
   }
 
   publish(data: DOMStringMap) {
@@ -267,6 +285,22 @@ export class LessonsScreen extends KitScreen {
         button.enabled = canStart;
       }
     }
+  }
+
+  #syncCaption() {
+    for (const { buttons } of this.#rows) {
+      for (const button of buttons) {
+        if (!this.#state.canStart || (!button.focused && !button.hovered)) continue;
+        const name = button.semantic!.name!;
+        if (name !== this.#caption.text) {
+          this.#caption.text = name;
+          this.#caption.placeAt(this.#captionX, this.#captionY);
+        }
+        this.#caption.show(true);
+        return;
+      }
+    }
+    this.#caption.show(false);
   }
 
   #focusFirst() {

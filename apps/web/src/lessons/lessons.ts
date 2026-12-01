@@ -5,12 +5,11 @@
 // brain for its memory; everything it shows comes from those.
 
 import { KENYON_CELLS_RATE, PAM_SWEET_RATE, PPL1_FRIGHT_RATE } from "@fly/brain";
-import type { WidgetSemantics } from "@fly/ui";
-import { SIZE, SPACE } from "@fly/ui";
+import type { GlyphSet, KitPoint, WidgetSemantics } from "@fly/ui";
 import { kcGlow } from "../nerves/lens.ts";
 import type { BrainLens } from "../nerves/lens.ts";
 import type { LensBars, LessonStrip } from "../ui/shell/lesson-strip.ts";
-import { LESSON_COLOR, LESSON_STRIP_H } from "../ui/shell/lesson-strip.ts";
+import { LESSON_COLOR } from "../ui/shell/lesson-strip.ts";
 import type { Frame, Pixels } from "../display.ts";
 import type { HudLayout } from "../ui/layout.ts";
 import type { LessonKind } from "./catalog.ts";
@@ -39,8 +38,7 @@ export class Lessons {
   readonly #lens: BrainLens;
   readonly #bars: LensBars;
   #resultShown = false;
-  #layout: { frame: Frame; hud: HudLayout; pixels: Pixels; beside: boolean } | null = null;
-  #settlingLens = false;
+  #layout: { frame: Frame; hud: HudLayout; pixels: Pixels } | null = null;
   /** The fly and the place the lesson began with: it is for them alone. */
   #fly: LessonFly | null = null;
   #place = "";
@@ -67,17 +65,35 @@ export class Lessons {
     this.#mark = mark;
     this.#lens = lens;
     this.#bars = bars;
+    bars.details.onActivate = () => this.toggleDetails();
   }
 
   get stripPane() { return this.#strip.root.visible ? this.#strip.root : null; }
+
+  get hintPane() { return this.#strip.hintPane; }
 
   get lens() {
     return this.#lens;
   }
 
-  /** The brain lens's three rates, for assistive technology, while it shows: it is drawn apart from Play's own surface. */
+  toggleDetails() {
+    if (!this.running) return;
+    this.#setDetails(!this.#bars.details.semantic!.expanded);
+  }
+
+  #setDetails(on: boolean) {
+    this.#bars.details.semantic!.expanded = on;
+    this.#bars.details.glass.jelly = on;
+    this.#lens.details(on);
+  }
+
+  point(point: KitPoint) {
+    this.#bars.surface.point(point);
+  }
+
+  /** The brain lens is drawn apart from Play's own surface. */
   accessItems() {
-    return this.#lens.alpha > 0 ? this.#bars.surface.describe() : [];
+    return this.running && this.#lens.alpha > 0 ? this.#bars.surface.describe() : [];
   }
 
   /** At the top in the middle, level with the badge where there's room beside it, else under it; the lens beside the fly. */
@@ -85,20 +101,9 @@ export class Lessons {
     const half = this.#strip.widest / 2 || 160;
     const beside = hud.badge.x + hud.badge.w + 8 < hud.cx - half && hud.home.x - 8 > hud.cx + half;
     this.#strip.placeAt(hud.cx, beside ? hud.badge.y - 3 : hud.topClear, hud.width);
-    this.#layout = { frame, hud, pixels, beside };
-    this.#layoutLens();
-  }
-
-  #layoutLens() {
-    if (!this.#layout) return;
-    const { frame, hud, pixels, beside } = this.#layout;
-    // The result has its own card. The lens can use the space the strip leaves.
-    const topClear = beside ? hud.topClear : this.#settlingLens ? frame.safe.top
-      : hud.topClear + LESSON_STRIP_H + SPACE.sm + SIZE.labelPill + SPACE.sm;
-    // On a narrow phone, the result and the lens share an upright stack.
-    const compact = this.#settlingLens && frame.aspect < 0.85 && frame.design.width < 380;
-    this.#lens.layout(frame, { ...hud, topClear }, pixels, compact ? 0.65 : undefined);
-    this.#bars.place(this.#lens.layoutNow.bars);
+    this.#layout = { frame, hud, pixels };
+    this.#lens.layout(frame, hud, pixels, this.#strip.root);
+    this.#bars.place(this.#lens.layoutNow);
   }
 
   /** Whether a lesson is under way in the world (not yet at its card). */
@@ -119,7 +124,12 @@ export class Lessons {
     this.#pairing = false;
     this.#pairings = 0;
     this.#announcement = "";
+    this.#setDetails(false);
     this.#strip.begin(run.smell.icon, kind, STRINGS.flyBook.smells[smell as keyof typeof STRINGS.flyBook.smells] ?? smell);
+    if (this.#layout) {
+      const { frame, hud, pixels } = this.#layout;
+      this.layout(frame, hud, pixels);
+    }
   }
 
   /** Back in Play: the lesson ends here, and its card shows what it taught so far. */
@@ -142,22 +152,24 @@ export class Lessons {
 
   /**
    * Once a frame, after the nervous system's live glow. `playing`: Play is
-   * current and the world is the fly's own. `pointing`: a pointer, which can
+   * current and the world is the fly's own. `glyphs`: null for a pointer, which can
    * close the strip. A lesson running when another fly is followed, the fly
    * is carried somewhere else or sits at a table with others is given up.
    */
-  update(dt: number, playing: boolean, pointing: boolean, fly: LessonFly, place: string, atTable: boolean, markInView: boolean) {
+  update(dt: number, playing: boolean, glyphs: GlyphSet | null, fly: LessonFly, place: string, atTable: boolean, markInView: boolean) {
     const live = this.run?.phase === "running" || this.run?.phase === "settling";
+    if (!live && (!this.run || this.#resultShown) && !this.#strip.root.visible && !this.#mark.mesh.visible && this.#lens.alpha === 0) return;
     if (live) {
       if (!this.#place) this.#place = place;
       if (fly !== this.#fly || place !== this.#place || atTable) this.abandon();
     }
     const run = this.run;
-    const running = run?.phase === "running";
+    const wasRunning = run?.phase === "running";
     // Settling goes on under its card: the world, not Play, is what it waits on.
     if (run && (playing || run.phase === "settling")) run.update(dt);
-    this.#strip.closable = pointing;
-    if (run && running) {
+    const running = run?.phase === "running";
+    this.#strip.closable = !glyphs;
+    if (run && wasRunning) {
       const objective = run.objective;
       if (objective.pairing && (run.kind === "fright" || !this.#pairing)) {
         this.#pairings++;
@@ -167,23 +179,17 @@ export class Lessons {
       this.#pairing = objective.pairing;
       const wait = !fly.body.onFeet ? STRINGS.lesson.waitLand
         : !markInView ? STRINGS.lesson.waitView : run.canUseMark ? "" : STRINGS.lesson.waitBall;
-      this.#strip.sync(objective, dt, wait);
+      this.#strip.sync(objective, dt, wait, glyphs);
     } else this.#strip.end();
-    this.#mark.show(running && fly.body.onFeet && markInView ? run.mark : null, LESSON_COLOR[run?.kind ?? "sweet"]);
+    this.#mark.show(running && playing && fly.body.onFeet ? run.mark : null, LESSON_COLOR[run?.kind ?? "sweet"]);
     this.#mark.update(dt);
-    // The lens stays while it settles, beside the card: what the smell going away sets firing shows too.
-    const settling = run?.phase === "settling" || run?.phase === "reading";
-    if (settling !== this.#settlingLens && (settling || running)) {
-      this.#settlingLens = settling;
-      this.#layoutLens();
-    }
-    this.#lens.show((running && playing) || settling);
+    // Keep the picture and its controls on the same fade when the result takes over.
+    this.#lens.show(running && playing);
     const rates = this.#game.rates();
     this.#lens.update(dt, rates);
-    if (this.#lens.alpha > 0) {
-      this.#bars.sync(kcGlow(rates?.[RATES.kc] ?? 0), (rates?.[RATES.sweet] ?? 0) / LESSON.danFull, (rates?.[RATES.fright] ?? 0) / LESSON.danFull, this.#lens.alpha);
-      this.#bars.update(dt);
-    } else this.#bars.sync(0, 0, 0, 0);
+    this.#bars.sync(kcGlow(rates?.[RATES.kc] ?? 0), (rates?.[RATES.sweet] ?? 0) / LESSON.danFull,
+      (rates?.[RATES.fright] ?? 0) / LESSON.danFull, this.#lens.alpha, glyphs);
+    if (this.#lens.alpha > 0) this.#bars.surface.update(dt);
     if (run && run.phase !== "running" && !this.#resultShown) {
       this.#resultShown = true;
       this.#game.showResult();
