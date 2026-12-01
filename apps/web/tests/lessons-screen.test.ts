@@ -53,8 +53,8 @@ test("the lessons sheet leaves room for the fly on TV, tablet and phone", () => 
   }
   const landscape = frameFor(852, 393, { top: 0, bottom: 21, left: 59, right: 59 }, true);
   const compact = lessonsLayout(landscape, false);
-  assert.equal(compact.columns, 1);
-  assert.ok(compact.row >= 28);
+  assert.equal(compact.columns, 2);
+  assert.ok(compact.row >= 36);
   assert.ok(compact.y + compact.h < landscape.design.height - landscape.safe.bottom);
   assert.equal(lessonsLayout(landscape, true).rows, 0);
   assert.equal(lessonsLayout(frameFor(320, 568, undefined, true), false).narrow, true);

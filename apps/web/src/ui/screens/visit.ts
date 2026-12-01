@@ -1,7 +1,7 @@
 import { CODE_ALPHABET, CODE_LENGTH, EVERYONE, MAX_FLIES, PASSWORD_MAX, ROOM_NAME_MAX, everyoneSeries, isTableCode, roomName } from "@fly/net";
-import { sheetWidth } from "../layout.ts";
+import { phoneLayout, sheetWidth } from "../layout.ts";
 import type { RoomWire } from "@fly/net";
-import { Button, Dialog, ListRow, MOTION, Panel, SIZE, Scrim, Stepper, Toggle, TYPE, slideIn, write } from "@fly/ui";
+import { Button, Dialog, ListRow, MOTION, Panel, SIZE, Scrim, Stepper, Toggle, TYPE, measure, slideIn, write } from "@fly/ui";
 import type { Card, IconId, Kit, Widget } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { SemanticCommand, WidgetSemantics } from "@fly/ui";
@@ -80,7 +80,9 @@ export class VisitScreen extends KitScreen {
     kit.layer.add(this.#shade, this.surface.content);
     this.#panel = new Panel(this.surface, "panel");
     this.#title = kit.layer.card("visit:title", 1, 1, (g, w, h) => {
-      write(g, this.heading, 0, h / 2, { size: w < 230 ? TYPE.emphasis : TYPE.heading, width: w });
+      const status = this.view === "rooms" ? this.#lobbyMessage() : "";
+      write(g, this.heading, 0, h / 2 - (status ? 9 : 0), { size: w < 230 ? TYPE.emphasis : TYPE.heading, width: w });
+      if (status) write(g, status, 0, h / 2 + 14, { size: TYPE.caption, ink: "soft", width: w });
     }, this.#panel.root);
     this.#title.hittable = false;
     this.#dialog = new Dialog(kit, this.id, this.surface.root);
@@ -137,6 +139,11 @@ export class VisitScreen extends KitScreen {
 
   #unavailable() {
     return !this.shell.canPlayOnline || this.#lobby === "version" || this.#lobby === "lost" || this.#lobby === "stale";
+  }
+
+  #lobbyMessage() {
+    return this.#lobby === "version" ? "Update needed" : this.#lobby === "stale" ? "Reconnecting…" :
+      this.#unavailable() ? "Room server offline" : "";
   }
 
   #failure(note: Failure) {
@@ -238,6 +245,7 @@ export class VisitScreen extends KitScreen {
     this.#content = this.#subtitle = null;
     this.#rows = [];
     this.#title.invalidate();
+    this.#panel.semantic = undefined;
     const back = this.#button("back", "Back", () => this.backVisit(), "back", false, false);
     back.label = "";
     if (this.view === "rooms") this.#browse();
@@ -269,7 +277,7 @@ export class VisitScreen extends KitScreen {
 
   #defaultFocus() {
     switch (this.view) {
-      case "rooms": return this.#firstJoinable() ?? "new";
+      case "rooms": return this.#firstJoinable() ?? (this.#unavailable() ? "back" : "new");
       case "directory": return this.#rows[0] ?? "back";
       case "new": return "name";
       case "code": return `key:${DIGITS[0]}`;
@@ -288,6 +296,7 @@ export class VisitScreen extends KitScreen {
     const existing = this.#controls.get(id);
     const button = existing instanceof Button ? existing : new Button(this.surface, id, { label, icon, primary, labelSize: size }, this.#panel.root);
     button.label = label;
+    button.enabled = true;
     button.onActivate = action;
     this.#track(button, access ? undefined : { name: label });
     return button;
@@ -295,7 +304,8 @@ export class VisitScreen extends KitScreen {
 
   #label(text: string) {
     this.#subtitle = this.kit.layer.card("visit:subtitle", 1, 1, (g, w, h) => {
-      write(g, text, 0, h / 2, { size: TYPE.label, ink: "soft", width: w });
+      const size = measure(g, text, TYPE.label) <= w ? TYPE.label : measure(g, text, TYPE.caption) <= w ? TYPE.caption : TYPE.min;
+      write(g, text, 0, h / 2, { size, ink: "soft", width: w });
     }, this.#panel.root);
     this.#subtitle.hittable = false;
   }
@@ -304,30 +314,32 @@ export class VisitScreen extends KitScreen {
     const rooms = this.#rooms ?? [];
     const everyone = rooms.find((r) => r.code === EVERYONE);
     const unavailable = this.#unavailable();
-    this.#button("new", "Make a table", () => {
+    const make = this.#button("new", "Make a table", () => {
       if (!this.#beforeJoin()) return;
       this.#draft = { name: suggestName(), listed: true, password: "", place: this.shell.here };
       this.#locked = false;
       this.#show("new", "name");
     }, undefined, true, true, TYPE.caption);
-    this.#button("code", "Join with a code", () => {
+    const code = this.#button("code", "Join with a code", () => {
       if (!this.#beforeJoin()) return;
       this.#code = "";
-      this.#show("code", `key:${DIGITS[0]}`);
+      this.#show("code", "");
     }, undefined, false, true, TYPE.caption);
+    make.enabled = code.enabled = !unavailable;
+    if (unavailable) this.#panel.semantic = { kind: "text", name: this.#lobbyMessage() };
     if (this.shell.visiting && !this.#looking) this.#button("home", "Go home", () => this.#goHome(), undefined, false, true, TYPE.caption);
     this.#postcard(`room:${EVERYONE}`, "Everyone’s table",
       everyone && isPlaceId(everyone.place) ? everyone.place : this.shell.here,
       everyone && !unavailable ? flyCount(everyone.flies) : "", true,
-      () => { if (this.#beforeJoin()) this.#join(EVERYONE); });
+      unavailable ? undefined : () => this.#join(EVERYONE));
     for (const place of PLACES) {
       const room = rooms.find((r) => r.everyone && r.place === place.id && everyoneSeries(r.code) > 0);
       const id = `room:${room?.code ?? place.id}`;
       this.#postcard(id, place.name, place.id, room && !unavailable ? flyCount(room.flies) : "", false,
-        room ? () => { if (this.#beforeJoin()) this.#join(room.code); } : undefined);
+        room && !unavailable ? () => this.#join(room.code) : undefined);
     }
     if (!this.#inlineDirectory(this.#frame)) {
-      this.#button("directory", "Public tables", () => this.#show("directory"));
+      this.#button("directory", "Public tables", () => this.#show("directory"), undefined, false, false, TYPE.caption);
       return;
     }
     this.#directory();
@@ -337,7 +349,8 @@ export class VisitScreen extends KitScreen {
     const { design, safe } = frame;
     const w = design.width - safe.left - safe.right;
     const h = design.height - safe.top - safe.bottom;
-    return w >= 564 && h >= SHORT && !this.#side(frame);
+    const inner = design.height > design.width ? w - 36 : sheetWidth(w, 14, 696) - 36;
+    return inner >= 500 && h >= SHORT && !this.#side(frame);
   }
 
   #side(frame: Frame) {
@@ -347,18 +360,18 @@ export class VisitScreen extends KitScreen {
   }
 
   #pageSize(frame = this.#frame) {
-    return frame.design.height - frame.safe.top - frame.safe.bottom < SHORT ? 2 : 3;
+    const h = frame.design.height - frame.safe.top - frame.safe.bottom;
+    return this.view === "room" && h < 282 ? 1 : h < SHORT ? 2 : 3;
   }
 
   #directory() {
     const perPage = this.#pageSize();
     const directory = (this.#rooms ?? []).filter((r) => !r.everyone);
-    const status = this.#lobby;
     const unavailable = this.#unavailable();
     this.#directoryPage = Math.min(this.#directoryPage, Math.max(0, Math.ceil(directory.length / perPage) - 1));
-    this.#label(status === "version" ? "Update needed" : status === "stale" ? "Reconnecting…" :
-      unavailable ? "Room server offline" : !this.#rooms ? "Finding public tables…" :
-      !directory.length ? "No player tables listed" : this.view === "directory" ? "" : "Public tables");
+    if (unavailable && this.view === "rooms") return;
+    this.#label(this.#lobbyMessage() || (!this.#rooms ? "Finding public tables…" :
+      !directory.length ? "No public tables" : this.view === "directory" ? "" : "Public tables"));
     if (unavailable) return;
     for (const room of directory.slice(this.#directoryPage * perPage, (this.#directoryPage + 1) * perPage)) this.#listed(room);
     this.#pager(this.#directoryPage, directory.length, (page) => {
@@ -442,11 +455,11 @@ export class VisitScreen extends KitScreen {
       this.#locked = value;
       this.#showPassword();
     };
-    this.#track(locked);
+    this.#track(locked, { name: "Require password" });
     this.#field("password", "Password");
     const listed = new Toggle(this.surface, "listed", { label: "List publicly", value: this.#draft.listed }, this.#panel.root);
     listed.onChange = (value) => { this.#draft.listed = value; this.shell.menuChanged?.(); };
-    this.#track(listed);
+    this.#track(listed, { name: "List publicly" });
     this.#button("create", "Create", () => {
       this.#finishTyping();
       if (!this.#beforeJoin()) return;
@@ -501,8 +514,10 @@ export class VisitScreen extends KitScreen {
       this.#label(table.disconnect ? "Reconnecting…" : "On the way to the table…");
       return;
     }
-    this.#label(`${placeInfo(table.place).name} · ${flyCount(table.flies)}`);
-    this.#content = this.kit.layer.card("visit:invite", 1, 1, (g, w, h) => paintInvite(g, w, h, table.code, table.link), this.#panel.root);
+    const total = `${placeInfo(table.place).name} · ${flyCount(table.flies)}`;
+    this.#label(total);
+    this.#panel.semantic = { kind: "text", name: total };
+    this.#content = this.kit.layer.card("visit:invite", 1, 1, (g, w, h) => paintInvite(g, w, h, table.code, phoneLayout(this.#frame) ? "" : table.link), this.#panel.root);
     this.#content.hittable = false;
     if (this.shell.canShare) this.#button("share", this.#copied ? "Link copied" : "Share the link", () => void this.#share(table.code), undefined, true, true, TYPE.caption);
 
@@ -517,14 +532,15 @@ export class VisitScreen extends KitScreen {
       const held = this.#controls.get(id);
       const existing = held instanceof VisitLine && style === this.#lineStyle.get(id);
       if (held && !existing) this.surface.drop(held);
-      const row = existing ? held : new VisitLine(this.surface, this.#panel.root, id, flyCount(other.colours.length), "", other.colours,
+      const count = flyCount(other.colours.length);
+      const row = existing ? held : new VisitLine(this.surface, this.#panel.root, id, count, "Guest", other.colours,
         { remove: table.starting, readOnly: !table.starting });
       this.#lineStyle.set(id, style);
       row.onActivate = table.starting ? () => {
         if (this.shell.table?.others.includes(other)) this.shell.removeFly(other.id);
       } : null;
       this.#rows.push(id);
-      this.#track(row, table.starting ? { id, kind: "action", name: `Remove player ${other.id}, ${flyCount(other.colours.length)}` } : { kind: "text", name: flyCount(other.colours.length) });
+      this.#track(row, table.starting ? { id, kind: "action", name: `Remove player ${other.id}, ${count}` } : { kind: "text", name: `Guest, ${count}` });
     }
     this.#pager(this.#tablePage, others.length, (page) => {
       this.#tablePage = page;
@@ -580,7 +596,7 @@ export class VisitScreen extends KitScreen {
     else if (widget instanceof ListRow) {
       const letters = id === "password" ? Array.from(value, () => "•") : [...value];
       if (caret >= 0) letters.splice(caret, 0, "│");
-      widget.value = letters.join("") || "Tap to type";
+      widget.value = letters.join("") || (this.#landscapePhone() ? "Type" : "Tap to type");
     }
     item.value = value;
     const join = this.#controls.get("join");
@@ -694,7 +710,9 @@ export class VisitScreen extends KitScreen {
     if (button === "back" && !repeat) { this.backVisit(); return; }
     const before = this.focusedId;
     if (this.view === "new" && this.surface.showingFocus && (button === "up" || button === "down")) {
-      const order = ["name", "place", "locked", "password", "listed", "create"].filter((id) => this.#controls.get(id)?.focusable);
+      const ids = this.#landscapePhone() ? ["name", "locked", "place", "password", "listed", "create"] :
+        ["name", "place", "locked", "password", "listed", "create"];
+      const order = ids.filter((id) => this.#controls.get(id)?.focusable);
       const at = order.indexOf(before);
       if (at >= 0) {
         const target = order[at + (button === "down" ? 1 : -1)];
@@ -735,35 +753,43 @@ export class VisitScreen extends KitScreen {
     this.surface.showFocus(true);
   }
 
+  #landscapePhone() {
+    return phoneLayout(this.#frame) && this.#frame.design.width > this.#frame.design.height;
+  }
+
   override layout(frame: Frame) {
     const inlineChanged = this.#inlineDirectory(frame) !== this.#inlineDirectory(this.#frame);
     const pagingChanged = this.#pageSize(frame) !== this.#pageSize();
+    const phone = phoneLayout(frame);
+    const phoneChanged = phone !== phoneLayout(this.#frame);
     this.#frame = frame;
-    if (this.shown && ((inlineChanged && this.view === "rooms") || pagingChanged)) { this.#refresh(); return; }
+    if (this.shown && ((inlineChanged && this.view === "rooms") || (phoneChanged && this.view === "room") || pagingChanged)) { this.#refresh(); return; }
     const { design, safe } = frame;
     const availableW = design.width - safe.left - safe.right;
     const availableH = design.height - safe.top - safe.bottom;
     const portrait = design.height > design.width;
     const pad = portrait ? 10 : 18;
-    const margin = portrait ? 8 : 14;
+    const compactKeypad = this.#landscapePhone() && this.view === "code";
+    const margin = portrait || compactKeypad ? 8 : 14;
     const side = this.#side(frame);
     const preferred = side ? 500 : this.view === "rooms" || this.view === "room" ? 696 : this.view === "code" ? 566 : 476;
-    const w = portrait ? Math.min(preferred, Math.max(1, availableW - 2 * margin)) : sheetWidth(availableW, margin, preferred);
+    const w = portrait || phone ? Math.min(preferred, Math.max(1, availableW - 2 * margin)) : sheetWidth(availableW, margin, preferred);
     const inner = w - 2 * pad;
     const wide = inner >= 500;
     const inline = this.#inlineDirectory(frame);
     const short = availableH < SHORT;
     const perPage = this.#pageSize(frame);
-    const keyCols = inner >= 420 ? 8 : inner >= 276 ? 7 : inner >= 235 ? 6 : 5;
+    const keyCols = compactKeypad ? Math.max(5, Math.min(11, Math.floor((inner + 1) / 36))) :
+      inner >= 420 ? 8 : inner >= 276 ? 7 : inner >= 220 ? 6 : 5;
     const keyRows = Math.ceil(DIGITS.length / keyCols);
     const roomWide = !portrait && inner >= (short ? 300 : 412);
     const hasPager = this.#controls.has("next");
     const rosterHeight = this.#rows.length * 44 + (hasPager ? 38 : 0);
-    const directoryHeight = Math.max(140, 84 + this.#rows.length * 54 + (hasPager ? 37 : 0));
+    const directoryHeight = Math.max(140, 84 + this.#rows.length * 54 + (phone || hasPager ? 37 : 0));
     const ideal = this.view === "rooms" ? wide || !portrait ? 420 : 454 :
       this.view === "directory" ? directoryHeight :
-      this.view === "room" ? (this.#table?.joined ? roomWide ? 360 : 385 + rosterHeight : 200) :
-        this.view === "code" ? 182 + keyRows * 49 : this.view === "new" ? this.#locked ? 387 : 330 : 208;
+      this.view === "room" ? (this.#table?.joined ? phone ? (roomWide ? Math.max(240, 162 + rosterHeight) : 242 + rosterHeight) : roomWide ? 360 : 385 + rosterHeight : 200) :
+        this.view === "code" ? 182 + keyRows * 49 : this.view === "new" ? (this.#locked ? 387 : 330) + (phone && portrait ? 24 : 0) : 208;
     const h = Math.min(ideal, availableH - (portrait ? Math.max(2 * margin, Math.min(56, availableH * 0.1)) : 2 * margin));
     const x = safe.left + (portrait ? Math.round((availableW - w) / 2) : availableW - w - margin);
     const y = safe.top + (portrait ? availableH - h - margin : Math.round((availableH - h) / 2));
@@ -777,15 +803,16 @@ export class VisitScreen extends KitScreen {
       this.kit.layer.resizeCard(node, w, h);
       node.place(x, y, w, h);
     };
-    const top = short ? 58 : 64;
+    const top = short ? 54 : 64;
     const foot = h - SIZE.pill - pad;
     const pillGap = wide ? 25 : 8;
     const pillInset = wide && this.view === "rooms" ? 10 : 0;
-    const pair = (inner - 2 * pillInset - pillGap) / 2;
-    card(this.#title, pad + 2, 12, w - 2 * pad - SIZE.target - 13, 48);
-    put("back", w - pad - SIZE.target, 17, SIZE.target, SIZE.target);
-    const browseCode = this.view === "rooms" ? this.#controls.get("code") : null;
-    if (browseCode instanceof Button) browseCode.label = pair < 126 ? "Join by code" : "Join with a code";
+    const backRoom = phone ? SIZE.target + (this.view === "room" ? 20 : 8) : 0;
+    const footer = inner - backRoom;
+    const pair = (footer - 2 * pillInset - pillGap) / 2;
+    const fieldLane = compactKeypad ? Math.min(210, inner / 2) : 0;
+    card(this.#title, pad + 2, 8, inner - (compactKeypad ? fieldLane + 8 : phone ? 2 : SIZE.target + 13), 48);
+    put("back", w - pad - SIZE.target, phone ? foot + 4 : 14, SIZE.target, SIZE.target);
     // A landscape software keyboard can leave room for just the active field.
     const compactEdit = availableH < 260 ? this.#editing : null;
     for (const [id, widget] of this.#controls) {
@@ -793,6 +820,7 @@ export class VisitScreen extends KitScreen {
         id !== "password" || this.view !== "new" || this.#locked;
     }
     if (compactEdit) {
+      put("back", w - pad - SIZE.target, 14, SIZE.target, SIZE.target);
       put(compactEdit, pad, Math.min(top, Math.max(0, h - 50)), inner, Math.min(48, h));
       return;
     }
@@ -800,23 +828,24 @@ export class VisitScreen extends KitScreen {
     if (this.view === "directory") {
       card(this.#subtitle, pad, top, inner, 28);
       this.#rows.forEach((id, index) => put(id, pad, top + index * 54, inner, 48));
-      this.#placePager(pad, foot + 4, inner);
+      this.#placePager(pad, foot + 4, footer);
     } else if (this.view === "rooms") {
-      const split = short && inner >= 300;
-      const left = wide || split ? Math.round(inner * 0.59) : inner;
+      const split = !inline && !portrait && inner >= 300;
+      const left = split ? Math.round(inner * (phone ? 0.65 : 0.59)) : wide ? Math.round(inner * 0.59) : inner;
       const columnGap = wide ? 28 : 16;
       const right = wide || split ? inner - left - columnGap : inner;
       const rightX = wide || split ? pad + left + columnGap : pad;
-      const cols = left >= 270 ? 3 : 2;
+      const cols = split || left >= 270 ? 3 : 2;
       const galleryRows = Math.ceil(PLACES.length / cols);
       const cellW = Math.floor((left - (cols - 1) * 8) / cols);
-      const footerRows = Number(!inline) + Number(this.#controls.has("home"));
+      const hasHome = this.#controls.has("home");
+      const footerRows = Number(!inline) + Number(hasHome);
       const heroGap = wide ? 16 : 8;
-      const artSpace = foot - top - footerRows * 40 - galleryRows * 8 - heroGap;
-      const hero = Math.max(54, Math.min(96, artSpace * 0.38));
-      const cellH = split ? Math.min(71, Math.floor((foot - top - galleryRows * 8) / galleryRows)) :
-        Math.max(48, Math.min(86, (artSpace - hero) / galleryRows));
-      put(`room:${EVERYONE}`, split ? rightX : pad, top, split ? right : left, split ? 66 : hero);
+      const artSpace = foot - top - footerRows * 40 - (galleryRows - 1) * 8 - heroGap - 8;
+      const hero = Math.max(48, Math.min(96, artSpace - galleryRows * 48, artSpace * 0.38));
+      const cellH = split ? Math.min(71, Math.floor((foot - top - 8 - (galleryRows - 1) * 8) / galleryRows)) :
+        Math.max(44, Math.min(86, (artSpace - hero) / galleryRows));
+      put(`room:${EVERYONE}`, split ? rightX : pad, top, split ? right : left, split ? hasHome ? 64 : 88 : hero);
       const printY = split ? top : top + hero + heroGap;
       PLACES.forEach((place, index) => {
         const room = this.#rooms?.find((r) => r.everyone && r.place === place.id && everyoneSeries(r.code) > 0);
@@ -830,24 +859,66 @@ export class VisitScreen extends KitScreen {
       const rowH = Math.min(50, Math.max(36, Math.floor((directoryBottom - dirY - 35 - (page ? 37 : 0)) / perPage) - rowGap));
       this.#rows.forEach((id, index) => put(id, rightX, dirY + 31 + index * (rowH + rowGap), right, rowH));
       if (page) this.#placePager(rightX, dirY + 31 + perPage * (rowH + rowGap), right);
-      put("directory", split ? rightX : pad, foot - 40, split ? right : inner, 36);
-      put("home", split ? rightX : pad, foot - (!inline ? 80 : 40), split ? right : wide ? left : inner, 36);
-      put("new", pad + pillInset, foot, pair, SIZE.pill);
-      put("code", pad + pillInset + pair + pillGap, foot, pair, SIZE.pill);
+      const compactFooter = phone && !inline;
+      const actionY = compactFooter && !split ? foot - 40 : foot;
+      const actionWidth = compactFooter ? ((split ? left : inner) - pillGap) / 2 : pair;
+      const browseCode = this.#controls.get("code");
+      const directoryWidth = split ? right - (compactFooter ? backRoom : 0) : compactFooter ? footer : inner;
+      put("directory", split ? rightX : pad, compactFooter ? foot + 4 : foot - 40, directoryWidth, SIZE.target);
+      const directory = this.#controls.get("directory");
+      if (directory instanceof Button) directory.label = directory.fitsLabel("Public tables") ? "Public tables" : "Public";
+      put("home", split ? rightX : pad, foot - (!inline && !split ? 80 : 40), split ? right : wide ? left : inner, SIZE.target);
+      const actionHeight = actionY < foot ? SIZE.target : SIZE.pill;
+      put("new", pad + pillInset, actionY, actionWidth, actionHeight);
+      put("code", pad + pillInset + actionWidth + pillGap, actionY, actionWidth, actionHeight);
+      if (browseCode instanceof Button) browseCode.label = browseCode.fitsLabel("Join with a code") ? "Join with a code" : "Join by code";
     } else if (this.view === "new") {
-      const ids = this.#locked ? ["name", "place", "locked", "password", "listed"] : ["name", "place", "locked", "listed"];
-      const rowH = Math.min(SIZE.row, Math.floor((foot - top - 4) / ids.length) - 5);
-      ids.forEach((id, index) => put(id, pad, top + index * (rowH + 5), inner, rowH));
-      put("create", pad, foot, inner, SIZE.pill);
+      const locked = this.#controls.get("locked");
+      const listed = this.#controls.get("listed");
+      const compactForm = this.#landscapePhone();
+      const colGap = 12;
+      const colW = compactForm ? Math.ceil(inner / 2) : inner;
+      if (locked instanceof Toggle) locked.label = colW < 230 ? "Password" : "Require password";
+      if (listed instanceof Toggle) listed.label = colW < 210 ? "Public" : "List publicly";
+      if (compactForm) {
+        const formY = top - 4;
+        const formH = foot - formY;
+        const nameH = Math.min(SIZE.row, Math.floor(formH / 3) + 6);
+        const rowH = Math.min(SIZE.row, Math.floor((formH - nameH) / 2));
+        const nameW = inner - colW - colGap;
+        const x = pad + nameW + colGap;
+        put("name", pad, formY, nameW, nameH);
+        put("locked", x, formY, colW, nameH);
+        put("place", pad, formY + nameH + 2, inner, rowH);
+        const last = formY + nameH + rowH + 4;
+        put("password", pad, last, nameW, rowH);
+        put("listed", x, last, colW, rowH);
+      } else {
+        const ids = this.#locked ? ["name", "place", "locked", "password", "listed"] : ["name", "place", "locked", "listed"];
+        const place = this.#controls.get("place");
+        const remaining = ids.length - 1;
+        const room = foot - top - remaining * 5;
+        const preferredPlaceH = place instanceof Stepper ? place.heightFor(inner) : SIZE.row;
+        const placeH = Math.min(preferredPlaceH, Math.max(SIZE.row, room - remaining * SIZE.target));
+        const rowH = Math.min(SIZE.row, Math.floor((room - placeH) / remaining));
+        let y = top;
+        for (const id of ids) {
+          const row = id === "place" ? placeH : rowH;
+          put(id, pad, y, inner, row);
+          y += row + 5;
+        }
+      }
+      put("create", pad, foot + (compactForm ? 4 : 0), footer, compactForm ? 40 : SIZE.pill);
     } else if (this.view === "door") {
       put("password", pad, top, inner, SIZE.row);
-      put("join", pad, foot, inner, SIZE.pill);
+      put("join", pad, foot, footer, SIZE.pill);
     } else if (this.view === "code") {
-      put("code", pad, top, inner, 48);
-      const gap = 4;
-      const kw = Math.floor((inner - (keyCols - 1) * gap) / keyCols);
-      const keypadY = top + 55;
-      const kh = Math.min(49, Math.floor((foot - keypadY - 6) / keyRows) - gap);
+      put("code", compactKeypad ? pad + inner - fieldLane : pad, compactKeypad ? 12 : top, compactKeypad ? fieldLane : inner, compactKeypad ? 36 : 48);
+      const gap = compactKeypad ? 1 : portrait ? 2 : 4;
+      const keysWidth = inner + (phone ? 8 : 0);
+      const kw = (keysWidth - (keyCols - 1) * gap) / keyCols;
+      const keypadY = compactKeypad ? top : top + 52;
+      const kh = Math.min(49, Math.floor((foot - keypadY - (keyRows - 1) * gap - 4) / keyRows));
       DIGITS.forEach((key, index) => {
         const row = Math.floor(index / keyCols);
         const cells = Math.min(keyCols, DIGITS.length - row * keyCols);
@@ -858,22 +929,24 @@ export class VisitScreen extends KitScreen {
       put("join", pad + pair + pillGap, foot, pair, SIZE.pill);
     } else {
       card(this.#subtitle, pad, top - 4, inner, 28);
-      const actions = ["share", "rooms", "home"].filter((id) => this.#controls.has(id));
+      const phoneStack = phone && !roomWide && !!this.#content && this.#controls.has("share") && this.#controls.has("rooms");
+      const actions = ["share", "rooms", "home"].filter((id) => this.#controls.has(id) && (!phoneStack || id !== "home"));
       const inviteY = top + (short ? 21 : 29);
       const hasRows = this.#rows.length > 0;
       const shareW = roomWide ? Math.floor(inner * 0.43) : inner;
       const page = this.#controls.has("next");
       const rowH = short ? 36 : 40;
       const peopleH = this.#rows.length * (rowH + 4) + (page ? 38 : 0);
-      const inviteH = Math.min(roomWide ? 246 : 225, Math.max(84, foot - inviteY - (roomWide ? 6 : peopleH + 9)));
+      const inviteH = phone ? 46 : Math.min(roomWide ? 246 : 225, Math.max(84, foot - inviteY - (roomWide ? 6 : peopleH + 9)));
       card(this.#content, pad, inviteY, shareW, inviteH);
       const peopleX = roomWide ? pad + shareW + 16 : pad;
       const peopleY = roomWide ? inviteY : inviteY + inviteH + 4;
       const peopleW = roomWide ? inner - shareW - 16 : inner;
       if (hasRows) this.#rows.forEach((id, index) => put(id, peopleX, peopleY + index * (rowH + 4), peopleW, rowH));
       if (page) this.#placePager(peopleX, peopleY + this.#rows.length * (rowH + 4), peopleW);
-      const actionW = (inner - 7 * (actions.length - 1)) / actions.length;
-      actions.forEach((id, index) => put(id, pad + index * (actionW + 7), foot, actionW, SIZE.pill));
+      const actionW = ((phoneStack ? inner : footer) - 7 * (actions.length - 1)) / actions.length;
+      actions.forEach((id, index) => put(id, pad + index * (actionW + 7), phoneStack ? foot - 42 : foot, actionW, phoneStack ? SIZE.target : SIZE.pill));
+      if (phoneStack) put("home", pad, foot, footer, SIZE.pill);
       const share = this.#controls.get("share");
       if (share instanceof Button && !this.#copied) share.label = actionW < 125 ? "Share link" : "Share the link";
       const browse = this.#controls.get("rooms");

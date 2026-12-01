@@ -249,15 +249,22 @@ test("a removed participant's reused seat cannot inherit its old target", () => 
   assert.deepEqual(did, ["remove 1"]);
 });
 
-test("the offline and departure dialogs preserve the route back to solo play", () => {
+test("Visit recovers after the lobby reopens or a table closes", () => {
   const { screen, state, step, settle } = world();
   state.lobbyStatus = "lost";
   step();
+  const describe = () => screen.accessSurface.describe();
+  assert.equal(describe().find((item) => item.id === "panel")?.name, "Room server offline");
+  for (const id of ["new", "code", `room:${EVERYONE}`]) {
+    assert.equal(describe().find((item) => item.id === id)?.disabled, true);
+  }
   screen.access({ id: "new", action: "activate" });
-  assert.equal(screen.note, "offline");
-  screen.access({ id: "dialog-action", action: "activate" });
-  settle();
+  assert.equal(screen.view, "rooms");
+  assert.equal(screen.note, "");
   state.lobbyStatus = "open";
+  step();
+  assert.equal(describe().find((item) => item.id === "panel"), undefined);
+  assert.equal(describe().find((item) => item.id === "new")?.disabled, undefined);
   for (const failure of ["unknown", "removed"] as const) {
     state.ended = failure;
     step();
@@ -270,7 +277,7 @@ test("the offline and departure dialogs preserve the route back to solo play", (
 });
 
 test("the keypad stays inside the safe area, with its last row clear of Join", () => {
-  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames()]) {
+  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames(), ["a small phone on its side", frameFor(568, 320, undefined, true)] as const]) {
     const { screen } = world(true, frame);
     screen.access({ id: "code", action: "activate" });
     const panel = screen.pane!;
@@ -351,7 +358,7 @@ test("the native keyboard completes a focused Visit code field", () => {
 });
 
 test("Visit keeps postcards and paging clear of action targets across screen shapes", () => {
-  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames()]) {
+  for (const [name, frame] of [["TV", TV_FRAME] as const, ...frames(), ["a small phone on its side", frameFor(568, 320, undefined, true)] as const]) {
     const { screen, shell, state, step } = world(true, frame);
     state.lobbyStatus = "open";
     state.rooms = [EVERYONE_ROOM, ...ROOMS, { ...ROOMS[0], code: "dddddddddd" }];

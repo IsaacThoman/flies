@@ -8,8 +8,8 @@ import { TV_FRAME } from "../src/display.ts";
 import type { Frame } from "../src/display.ts";
 import { blankCanvas } from "./canvas.ts";
 
-export function kitRig(frame: Frame = TV_FRAME) {
-  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
+export function kitRig(frame: Frame = TV_FRAME, canvas = blankCanvas) {
+  const make = (width: number, height: number) => ({ width, height, getContext: () => canvas() });
   const layer = new UiLayer(make);
   const kit = new Kit(layer, make);
   const { width, height } = frame.design;
@@ -31,11 +31,13 @@ export function kitRig(frame: Frame = TV_FRAME) {
 }
 
 
-export function homeRig(shell: Shell, kit: Kit, homeJournal: ConstructorParameters<typeof HomeScreen>[0]["homeJournal"] = null) {
+export function homeRig(shell: Shell, kit: Kit, homeJournal: ConstructorParameters<typeof HomeScreen>[0]["homeJournal"] = null, fill?: (notebook: Notebook) => void) {
+  const notebook = new Notebook(null, "home-test");
+  fill?.(notebook);
   const host = {
     ...shell,
     here: "picnic" as const,
-    notebook: new Notebook(null, "home-test"),
+    notebook,
     notebookAlbum: "home-test",
     homeJournal,
     homeBadge: { name: "Pip", activity: "walking" as const, colour: "#43a8be", needs: [], companions: [] },

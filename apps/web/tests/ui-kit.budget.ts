@@ -6,12 +6,13 @@ import {
   Sparkle, Stepper, Surface, Tile, Toast, Toggle, UiLayer, press,
 } from "@fly/ui";
 import type { IconId, KitButton, ToastOptions } from "@fly/ui";
-import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
+import { measureUi } from "./ui-budget.ts";
 import { blankCanvas } from "./canvas.ts";
 
 const DT = 1 / 60;
-const FRAMES = 6_400;
-const SAMPLES = 5;
+// A multiple of the focus, carousel, control, sparkle and toast periods.
+const FRAMES = 6_720;
+const FOCUS_WARMUP = 2_000;
 const ICONS = ["food-sugar", "food-honey", "food-water", "food-berry", "food-coffee", "food-banana", "food-jam", "food-laced"] as const;
 const FOODS = ICONS.map((icon) => ({ id: icon, icon, label: icon.slice(5) }));
 const WELCOME: ToastOptions = { icon: "clock-away", icons: ["need-hungry", "need-sleepy"] };
@@ -71,19 +72,19 @@ function screen() {
     frame() {
       const at = nextFrame++;
       if (at % 20 === 0) surface.press(FOCUS_STEPS[nextFocus++ % FOCUS_STEPS.length]);
-      if (at % 33 === 0) {
+      if (at % 32 === 0) {
         if (carousel.index === 0) carouselRight = true;
         else if (carousel.index === FOODS.length - 1) carouselRight = false;
         carousel.arrow(carouselRight ? "right" : "left", false);
       }
-      if (at % 42 === 0) {
+      if (at % 40 === 0) {
         for (const gauge of gauges) gauge.value = 1 - gauge.value;
         toggle.value = !toggle.value;
         slider.value = 1 - slider.value;
         for (const bubble of bubbles) press(bubble.root);
       }
       if (at % 96 === 0) sparkle.burst(742, 420, 20);
-      if (at % 180 === 0) toast.show(WELCOME);
+      if (at % 160 === 0) toast.show(WELCOME);
       toast.update(DT);
       surface.update(DT);
       layer.update(DT);
@@ -94,7 +95,7 @@ function screen() {
 test("a moving full screen of kit widgets stays within budget and keeps its atlas clean", async (t) => {
   const ui = screen();
   const visited = new Set<string>();
-  for (let i = 0; i < 2_000; i++) {
+  for (let i = 0; i < FOCUS_WARMUP; i++) {
     ui.frame();
     const id = ui.surface.focus.current?.id;
     if (id) visited.add(id);
@@ -103,28 +104,15 @@ test("a moving full screen of kit widgets stays within budget and keeps its atla
   assert.deepEqual(visited, new Set(cells), "the remote traverses the whole grid");
   const draws = ui.layer.atlas.draws;
   for (const page of ui.layer.atlas.pages) page.uploaded();
-  const ms = await measureBudget(t, () => {
-    const times: number[] = [];
-    const references: number[] = [];
-    for (let s = 0; s < SAMPLES; s++) {
-      const meter = new CpuMeter();
-      for (let lap = 0; lap < 4; lap++) {
-        for (let i = 0; i < FRAMES / 4; i++) ui.frame();
-        meter.lap();
-      }
-      times.push(meter.ms / FRAMES);
-      references.push(...meter.references);
+  for (let i = FOCUS_WARMUP; i < FRAMES * 3; i++) ui.frame();
+  const ms = await measureUi(t, ui.frame, FRAMES, "UI kit frame").finally(() => {
+    assert.equal(ui.layer.atlas.draws, draws, "animation leaves the painted atlas unchanged");
+    for (const page of ui.layer.atlas.pages) {
+      assert.equal(page.full, false);
+      assert.equal(page.dirtyCount, 0);
     }
-    const value = median(times);
-    t.diagnostic(`UI kit frame median: ${value.toFixed(4)} M5 Pro CPU ms`);
-    return { value, references, samples: [times] };
   });
-  assert.equal(ui.layer.atlas.draws, draws, "animation leaves the painted atlas unchanged");
-  for (const page of ui.layer.atlas.pages) {
-    assert.equal(page.full, false);
-    assert.equal(page.dirtyCount, 0);
-  }
   if (ms === undefined) return;
-  // Provisional baseline: median 0.0441 ms across three attempts on a contended host.
-  assert.ok(ms < 0.071, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.071`);
+  // Leave headroom above the initial hosted high of 0.05735 ms.
+  assert.ok(ms < 0.073, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.073`);
 });
