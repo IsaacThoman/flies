@@ -47,8 +47,9 @@ export function homeSeal(g: CanvasRenderingContext2D, w: number, h: number, prog
   g.strokeStyle = "#d5b58d";
   g.stroke();
   g.restore();
-  homeIcon(g, "lock", w / 2 - 12, h / 2 - 17, 24);
-  write(g, progress, w / 2, h - 14, { size: TYPE.min, align: "center", width });
+  const lock = Math.min(24, (height - TYPE.min) * 0.8);
+  homeIcon(g, "lock", w / 2 - lock / 2, y + (height - TYPE.min - lock) / 2, lock);
+  write(g, progress, w / 2, y + height - TYPE.min / 2, { size: TYPE.min, align: "center", width });
 }
 
 export function homeRibbon(g: CanvasRenderingContext2D, w: number) {

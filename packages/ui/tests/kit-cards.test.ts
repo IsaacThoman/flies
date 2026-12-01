@@ -56,7 +56,8 @@ for (const screen of [TV, PHONE]) {
     const { width, height, safe } = screen;
     const dialog = new Dialog(kit, "screen");
     dialog.layout(width, height, safe);
-    dialog.open({ icon: "need-hungry", text: "You can put food on the table and watch what the fly decides to do next." });
+    const copy = "You can put food on the table and watch what the fly decides to do next.";
+    dialog.open({ icon: "need-hungry", text: copy });
     const panel = dialog.action.root.parent;
     assert.ok(panel);
     inside(panel, width, height, safe);
@@ -85,7 +86,7 @@ for (const screen of [TV, PHONE]) {
     layer.update(DT);
     const card = child(layer, panel, Card);
     const text = writtenOn(layer.atlas.pages[card.image.page].g).filter((line) => line.size === TYPE.body);
-    assert.ok(text.length > 0 && text.length <= 3);
+    assert.equal(text.map(({ text }) => text).join(" "), copy);
     assert.ok(text.every((line) => line.align === "center" && line.width <= card.w));
   });
 }
@@ -96,14 +97,15 @@ test("larger text is measured and drawn within a narrow dialog's safe area", () 
   uiPreferences.textScale = 1.2;
   try {
     dialog.layout(PHONE.width, PHONE.height, PHONE.safe);
-    dialog.open({ icon: "need-hungry", text: "You can put food on the table and watch what the fly decides to do next." });
+    const copy = "You can put food on the table and watch what the fly decides to do next.";
+    dialog.open({ icon: "need-hungry", text: copy });
     const panel = dialog.action.root.parent;
     assert.ok(panel);
     inside(panel, PHONE.width, PHONE.height, PHONE.safe);
     layer.update(DT);
     const card = child(layer, panel, Card);
     const text = writtenOn(layer.atlas.pages[card.image.page].g).filter((line) => line.size === TYPE.body * 1.2);
-    assert.ok(text.length > 0 && text.length <= 3);
+    assert.equal(text.map(({ text }) => text).join(" "), copy);
     assert.ok(text.every((line) => line.width <= card.w));
   } finally {
     uiPreferences.textScale = 1;

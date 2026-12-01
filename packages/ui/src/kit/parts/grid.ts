@@ -53,6 +53,7 @@ export class Grid extends Widget {
   #dragX: number | null = null;
   #dragY = 0;
   #swiped = false;
+  #pageDotsEnabled = true;
   onPage: ((page: number) => void) | null = null;
 
   constructor(surface: Surface, id: string, options: GridOptions, parent: Quad | null = null) {
@@ -72,6 +73,12 @@ export class Grid extends Widget {
     this.#previous = this.#chevron(-1);
     this.#next = this.#chevron(1);
     this.setCount(options.count);
+  }
+
+  /** The caption may use the centre of the pager while it is showing. */
+  showPageDots(on: boolean) {
+    this.#pageDotsEnabled = on;
+    this.#dots.visible = on && this.pages > 1 && this.#options.showDots !== false;
   }
 
   get perPage() { return this.#perPage; }
@@ -204,7 +211,7 @@ export class Grid extends Widget {
     this.#viewport.place(0, 0, w, bodyHeight);
     this.#background.place(0, 0, w, bodyHeight);
     this.#dots.place(0, bodyHeight + (dotsBelow ?? 0), w, dotsHeight);
-    this.#dots.visible = this.pages > 1 && this.#options.showDots !== false;
+    this.showPageDots(this.#pageDotsEnabled);
     for (let p = 0; p < this.pages; p++) {
       const page = this.#pages[p];
       page.root.place(p * this.#stride, 0, this.#stride, bodyHeight);

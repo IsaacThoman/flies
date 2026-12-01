@@ -37,7 +37,7 @@ export class SyncScreen extends KitScreen {
       const detail = this.#view?.detail ?? "";
       const compact = h < HERO_H;
       paragraph(g, title, 0, h * (detail ? 0.29 : 0.5), w, { size: compact || w < 240 ? TYPE.emphasis : TYPE.heading, lines: 2, leading: 1.05 });
-      if (detail) paragraph(g, detail, 0, h * 0.73, w, { size: compact ? TYPE.min : TYPE.caption, ink: "soft", lines: 2, leading: 1.08 });
+      if (detail) paragraph(g, detail, 0, h * 0.76, w, { size: TYPE.min, ink: "soft", lines: compact ? 2 : 3, leading: 1.08 });
     }, root);
     this.#copy.hittable = false;
     this.#back = new IconBubble(this.surface, "back", { icon: "back" }, root);

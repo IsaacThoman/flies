@@ -10,7 +10,7 @@
 //     to the same place: what its looming detectors and its giant fibre
 //     make of each (and of the ball, for comparison) is printed; whether it
 //     takes off is the brain's. What the game owes it is asserted: its eyes
-//     look every frame while the finger comes at it fast;
+//     prioritize a fresh render while the finger comes at it fast;
 // (c) set down on the finger, the fly is lifted and carried with it, staying
 //     on (if its brain takes off, it took off: that try is counted and another
 //     made, at most five; so too if it walks off its edge), feeling the wind
@@ -35,7 +35,7 @@ import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime 
 import type { Game } from "../src/game.ts";
 import { pickSlot } from "./shell.ts";
 import { FAST } from "../src/tools/finger.ts";
-import { FLY_HEIGHT } from "@fly/body";
+import { FLY_HEIGHT, RHYTHM } from "@fly/body";
 
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
@@ -48,11 +48,12 @@ if (!url) {
 const step = (what: string) => console.log(`- ${what}`);
 const { browser, page, errors } = await openGame({ url: `${url}${url.includes("?") ? "&" : "?"}alone`, steady: true });
 
-type Drive = { x: number; z: number; speed: number; tx: number; tz: number } | null;
+type Drive = { x: number; z: number; speed: number; tx: number; tz: number; waitForRead: boolean } | null;
 /** What the brain did while watched: its eyes' looming detectors' highest rate (Hz, either eye), the loom the body sent, and its giant fibre's escape command. */
 /** ...and how fast the finger slid across the table (mm/s, its height left out: it hops over what it meets). */
-type Peak = { looming: number; loom: number; escape: number; watching: boolean; fast: number; looked: number; slide: number };
-type Hooked = { __fly: Game; __drive: Drive; __spot: { x: number; z: number; yaw: number }; __peak: Peak; __hold: boolean };
+type Peak = { looming: number; loom: number; escape: number; watching: boolean; fast: number; available: number; looked: number; slide: number };
+type Carry = { wind: number; result: { stayed: boolean; x: number; y: number; z: number } | null };
+type Hooked = { __fly: Game; __drive: Drive; __spot: { x: number; z: number; yaw: number }; __peak: Peak; __hold: boolean; __carry?: Carry };
 
 const press = async (key: string, times = 1) => {
   for (let i = 0; i < times; i++) {
@@ -69,14 +70,15 @@ const setFly = () => page.evaluate(() => {
   const s = g.__spot;
   g.__fly.life.setDown(s.x, s.z, s.yaw, 1e-3);
 });
-const handTo = (ahead: number, left: number, speed: number) => page.evaluate(([ahead, left, speed]) => {
+const handTo = (ahead: number, left: number, speed: number, watchCarry = false) => page.evaluate(([ahead, left, speed, waitForRead, watchCarry]) => {
   const g = globalThis as unknown as Hooked;
   const s = g.__spot;
   const p = g.__fly.hands.pointer;
   const tx = s.x + Math.sin(s.yaw) * ahead + Math.cos(s.yaw) * left;
   const tz = s.z + Math.cos(s.yaw) * ahead - Math.sin(s.yaw) * left;
-  g.__drive = { x: speed === Infinity ? tx : p.x, z: speed === Infinity ? tz : p.z, speed, tx, tz };
-}, [ahead, left, speed] as const);
+  g.__drive = { x: speed === Infinity ? tx : p.x, z: speed === Infinity ? tz : p.z, speed, tx, tz, waitForRead };
+  if (watchCarry) g.__carry = { wind: 0, result: null };
+}, [ahead, left, speed, Number.isFinite(speed) && speed > FAST, watchCarry] as const);
 const drivenThere = () => page.waitForFunction(() => {
   const d = (globalThis as unknown as Hooked).__drive;
   return !d || (d.x === d.tx && d.z === d.tz);
@@ -90,6 +92,14 @@ const fingerDown = async (down: boolean) => {
 try {
   await waitFor(page, "brain=running", 180_000);
   await waitFor(page, "screen=play");
+
+  // Keep the fly's eye readbacks at full detail. The spectator's view only
+  // needs to render, so it can use cheaper world pixels in software.
+  await page.evaluate(() => {
+    const { __fly: game } = globalThis as unknown as Hooked;
+    game.settings.pixels = "chunkier";
+    game.applySettings();
+  });
 
   step("midday and clear, so the finger is seen against a bright table and sky");
   // The Sky: Select steps its weather, Left and Right its time of day.
@@ -120,10 +130,14 @@ try {
     if (!best) throw new Error("no clear spot on the table");
     g.__spot = best;
     const frame = game.frame.bind(game);
-    let seen = 0;
+    let submittedAt = -1;
     game.frame = (dt: number, now: number) => {
+      const pending = submittedAt === game.eyes.updates;
       const d = g.__drive;
-      if (d) {
+      // A fast approach can cross the entire urgent range in one slow frame.
+      // Start it with no earlier readback still in flight.
+      if (d && (!d.waitForRead || !pending)) {
+        d.waitForRead = false;
         const dx = d.tx - d.x;
         const dz = d.tz - d.z;
         const left = Math.hypot(dx, dz);
@@ -145,6 +159,20 @@ try {
         world.movingPresent = present;
       }
       frame(dt, now);
+      const carry = g.__carry;
+      if (carry && !carry.result && d) {
+        const { body, sensed } = game.life;
+        // The finger moves before the body steps. A fly it carried can walk off
+        // in that same frame, so check where the fly ended the frame as well.
+        const stayed = game.finger.carries(body) && body.onFeet && game.finger.isFinger(body.surface.solid);
+        carry.wind = Math.max(carry.wind, Number(sensed.wind.toFixed(3)));
+        if (!stayed || (d.x === d.tx && d.z === d.tz)) {
+          const { x, y, z } = body.position;
+          carry.result = { stayed, x, y, z };
+        }
+      }
+      const submitted = game.eyes.costCalls > 0;
+      if (submitted) submittedAt = game.eyes.updates;
       const peak = g.__peak;
       if (peak.watching) {
         const life = game.life;
@@ -155,12 +183,12 @@ try {
         peak.slide = Math.max(peak.slide, Math.hypot(game.finger.velocity.x, game.finger.velocity.z));
         if (game.finger.urgent(life.body.position)) {
           peak.fast++;
-          if (game.eyes.updates !== seen) peak.looked++;
+          if (!pending && !game.stage.reflected) peak.available++;
+          if (submitted) peak.looked++;
         }
       }
-      seen = game.eyes.updates;
     };
-    g.__peak = { looming: 0, loom: 0, escape: 0, watching: false, fast: 0, looked: 0, slide: 0 };
+    g.__peak = { looming: 0, loom: 0, escape: 0, watching: false, fast: 0, available: 0, looked: 0, slide: 0 };
     // Held where it was set down (its brain running on) until let go: the same scene for every look and every approach.
     g.__hold = false;
     const body = game.life.body;
@@ -207,13 +235,13 @@ try {
   assert.ok(differ > withIt.length * 0.03, `the finger is in its eyes' picture: ${differ} facets`);
 
   step("(b) slid at it fast and slowly: what its looming detectors and its giant fibre make of it");
-  type Approach = { speed: number; bearing: number; looming: number; loom: number; escape: number; tookOff: boolean; fast: number; looked: number; slide: number };
+  type Approach = Peak & { speed: number; bearing: number; tookOff: boolean };
   const approaches: Approach[] = [];
   /** Watches the brain from now until `done`: its peaks, and the frames the finger moved fast near it with how many pictures its eyes took then. */
   const watch = async (done: () => Promise<unknown>) => {
     await page.evaluate(() => {
       const g = globalThis as unknown as Hooked;
-      g.__peak = { looming: 0, loom: 0, escape: 0, watching: true, fast: 0, looked: 0, slide: 0 };
+      g.__peak = { looming: 0, loom: 0, escape: 0, watching: true, fast: 0, available: 0, looked: 0, slide: 0 };
       g.__hold = false;
     });
     await done();
@@ -282,10 +310,12 @@ try {
     console.log(`  from ${bearing}°: looming detectors ${median(f.map((a) => a.looming)).toFixed(1)} Hz fast, ${median(sl.map((a) => a.looming)).toFixed(1)} Hz slow; escape ${median(f.map((a) => a.escape)).toFixed(2)} fast, ${median(sl.map((a) => a.escape)).toFixed(2)} slow; took off ${f.filter((a) => a.tookOff).length} of ${f.length} fast, ${sl.filter((a) => a.tookOff).length} of ${sl.length} slow`);
   }
   console.log(`  the ball: looming detectors ${thrown.looming.toFixed(1)} Hz, escape ${thrown.escape.toFixed(2)}`);
-  // What the brain makes of it is the brain's. What the game owes it: while the finger comes at it fast, its eyes look every frame.
+  // Test when the eyes submit a render. Readbacks may finish several frames
+  // later, and the game skips submitting during an active read or reflections.
+  assert.ok(fast.some((a) => a.available > 0), "at least one approach gives the eyes a free frame");
   for (const a of fast) {
     assert.ok(a.fast > 0, "the finger moved fast near it");
-    assert.ok(a.looked >= a.fast * 0.5, `its eyes took ${a.looked} pictures in the ${a.fast} frames the finger came at it fast`);
+    assert.ok(a.looked >= a.available * 0.5, `its eyes submitted ${a.looked} pictures in ${a.available} free frames during the approach`);
   }
   // Slid slowly, it never slides fast (it may hop up quickly over something it meets, which counts as fast while it does).
   for (const a of slow) assert.ok(a.slide < FAST, `slid at up to ${a.slide.toFixed(0)} mm/s`);
@@ -311,22 +341,16 @@ try {
     const from = await page.evaluate(() => ({ ...(globalThis as unknown as Hooked).__fly.life.body.position }));
     await fingerDown(false);
     await waitFor(page, "fingerHeight>5.9", 10_000);
-    await handTo(20, -40, 40);
-    let stayed = true;
-    let wind = 0;
-    let lifted = 0;
-    while (true) {
-      const s = await state();
-      if (s.onFinger !== "yes") stayed = false;
-      wind = Math.max(wind, Number(s.wind));
-      if (!stayed) break;
-      const done = await page.evaluate(() => { const d = (globalThis as unknown as Hooked).__drive; return !d || (d.x === d.tx && d.z === d.tz); });
-      if (done) break;
-      await waitForGameTime(page, 0.1);
-    }
-    const to = await page.evaluate(() => ({ ...(globalThis as unknown as Hooked).__fly.life.body.position }));
+    await handTo(20, -40, 40, true);
+    const observed = await page.waitForFunction(() => {
+      const carry = (globalThis as unknown as Hooked).__carry;
+      return carry?.result ? { result: carry.result, wind: carry.wind } : null;
+    }, null, { timeout: 60_000 }).then((result) => result.jsonValue());
+    assert.ok(observed);
+    const { result: to, wind } = observed;
+    const { stayed } = to;
     // Over the table (level here, at 0), on the lifted finger: it may walk about on the finger meanwhile, up its back or down its side.
-    lifted = to.y;
+    const lifted = to.y;
     const moved = Math.hypot(to.x - from.x, to.z - from.z);
     const tookOff = (await num("takeoffs")) > takeoffs;
     // Off it without a take-off is its brain walking it over the edge, and falling: the brain's choice as much as a take-off.
@@ -377,19 +401,28 @@ try {
     await drivenThere();
     await waitFor(page, "fingerSpeed<1", 20_000);
     await waitForGameTime(page, 3);
-    // Its clock at 01:00 (the game sets every fly's clock from the real hour now and then: not this one, for now), still five minutes.
-    await page.evaluate(() => {
-      const g = globalThis as unknown as Hooked;
-      const r = g.__fly.life.rhythm!;
-      r.setTime(1);
-      r.setTime = () => {};
-      r.still = 300;
-      g.__hold = false;
+    // Give the brain a night clock and a full day's sleep pressure.
+    const until = await page.evaluate(() => {
+      const { __fly: game } = globalThis as unknown as Hooked;
+      const rhythm = game.life.rhythm!;
+      rhythm.setTime(1);
+      rhythm.setTime = () => {};
+      rhythm.pressure = 1;
+      return game.time + 20;
     });
-    await waitForGameTime(page, 4);
-    const before = await state();
-    if (before.activity !== "sleeping") {
-      console.log(`  try ${attempt}: not asleep (${before.activity})`);
+    // Let the brain come to rest before advancing the stillness counter. Walking resets it.
+    const result = await page.waitForFunction(([until, still]) => {
+      const { __fly: game } = globalThis as unknown as Hooked;
+      const { activity, rhythm } = game.life;
+      if (activity === "sleeping" || game.time >= until) return activity;
+      if (activity === "resting" && rhythm!.still < still) rhythm!.still = still;
+      return false;
+    }, [until, RHYTHM.still] as const, { timeout: 120_000 });
+    const before = await result.jsonValue();
+    await result.dispose();
+    await hold(false);
+    if (before !== "sleeping") {
+      console.log(`  try ${attempt}: not asleep (${before})`);
       continue;
     }
     await fingerDown(true);

@@ -45,17 +45,35 @@ export function lines(g: Ctx, value: string, width: number, size: number, maxLin
   const words = value.split(/\s+/).filter(Boolean);
   let line = "";
   for (let i = 0; i < words.length; i++) {
-    const next = line ? `${line} ${words[i]}` : words[i];
-    if (line && g.measureText(next).width > width) {
-      if (out.length === maxLines - 1) {
-        out.push(fit(g, `${line} ${words.slice(i).join(" ")}`, width, size, weight));
-        return out;
+    let word = words[i];
+    const next = line ? `${line} ${word}` : word;
+    if (g.measureText(next).width <= width) {
+      line = next;
+      continue;
+    }
+    if (out.length === maxLines - 1) {
+      out.push(fit(g, [line, ...words.slice(i)].filter(Boolean).join(" "), width, size, weight));
+      return out;
+    }
+    if (line) out.push(line);
+    // A long unbroken word still needs to fit its card when it spans a line.
+    while (g.measureText(word).width > width && out.length < maxLines - 1) {
+      let prefix = "";
+      for (const char of word) {
+        if (g.measureText(prefix + char).width > width) break;
+        prefix += char;
       }
-      out.push(line);
-      line = words[i];
-    } else line = next;
+      if (!prefix) break;
+      out.push(prefix);
+      word = word.slice(prefix.length);
+    }
+    if (g.measureText(word).width > width) {
+      out.push(fit(g, [word, ...words.slice(i + 1)].join(" "), width, size, weight));
+      return out;
+    }
+    line = word;
   }
-  if (line) out.push(g.measureText(line).width > width ? fit(g, line, width, size, weight) : line);
+  if (line) out.push(line);
   return out;
 }
 
