@@ -71,6 +71,8 @@ export type ServerOptions = {
   log?: Log;
   /** How often (ms) browsing connections are told the listed rooms: LIST_EVERY, unless a test can't wait that long. */
   listEvery?: number;
+  /** Wall clock for table turns and persistence. Defaults to Date.now. */
+  wall?: () => number;
 };
 
 export type RoomServer = {
@@ -158,7 +160,7 @@ export const isHello = (hello: Extract<ClientMessage, { type: "hello" }>) =>
 export async function startServer(options: ServerOptions): Promise<RoomServer> {
   const write = options.log ?? log;
   const started = performance.now();
-  const tables = new Tables({ now: () => performance.now() - started, wall: () => Date.now(), log: (event, fields) => write("info", event, fields) });
+  const tables = new Tables({ now: () => performance.now() - started, wall: options.wall ?? Date.now, log: (event, fields) => write("info", event, fields) });
   const file = options.dataDir ? path.join(options.dataDir, "tables.json") : null;
   if (file) {
     const kept = await tables.load(file);
