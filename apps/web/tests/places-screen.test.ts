@@ -10,22 +10,28 @@ import { PlacesScreen, openPlaces } from "../src/ui/screens/places.ts";
 import { blankCanvas } from "./canvas.ts";
 
 const savedHome = "greenhouse";
+const threshold = (id: PlaceId) => UNLOCKS.find(({ ids }) => ids.includes(id))!.count;
 
 test("place envelopes follow ordinary sighting thresholds and honour existing homes and unlocks", () => {
   const notebook = new Notebook(null, "fly");
-  const locked = () => Object.fromEntries(placeCards(notebook, savedHome, "picnic").map((card) => [card.id, card.locked]));
-  assert.deepEqual(locked(), { picnic: 0, kitchen: 6, windowsill: 13, greenhouse: 0, lab: 24, restaurant: 30 });
+  const locked = () => Object.fromEntries(placeCards(notebook.state, savedHome, "picnic").map((card) => [card.id, card.seal?.count ?? 0]));
+  assert.deepEqual(locked(), {
+    picnic: 0, kitchen: threshold("kitchen"), windowsill: threshold("windowsill"),
+    greenhouse: 0, lab: threshold("lab"), restaurant: threshold("restaurant"),
+  });
   const tied = new Set(UNLOCKS.flatMap((rule) => rule.after ?? []));
   const ordinary = CATALOG.filter(({ id, rarity, quiet }) => rarity !== "rare" && !quiet && !tied.has(id));
-  for (const { id } of ordinary.slice(0, 5)) notebook.grant(id, 1, "fly", "picnic");
-  notebook.grant(CATALOG.find(({ rarity }) => rarity === "rare")!.id, 1, "fly", "picnic");
+  for (const { id } of ordinary.slice(0, threshold("kitchen") - 2)) notebook.grant(id, 1, "fly", "picnic");
+  notebook.grant(CATALOG.find(({ rarity, quiet }) => rarity === "rare" && !quiet)!.id, 1, "fly", "picnic");
   notebook.grant("walk", 1, "fly", "picnic");
-  assert.equal(locked().kitchen, 6);
-  notebook.grant(ordinary[5].id, 1, "fly", "picnic");
+  const kitchen = placeCards(notebook.state, savedHome, "picnic").find(({ id }) => id === "kitchen")!.seal;
+  assert.equal(kitchen?.moment?.id, "meal:jam");
+  assert.equal(kitchen.have, threshold("kitchen") - 1);
+  notebook.grant(ordinary[threshold("kitchen") - 2].id, 1, "fly", "picnic");
   assert.equal(locked().kitchen, 0);
   notebook.unlock("lab");
   assert.equal(locked().lab, 0);
-  const cards = placeCards(notebook, savedHome, "picnic");
+  const cards = placeCards(notebook.state, savedHome, "picnic");
   assert.equal(cards.find(({ home }) => home)?.id, savedHome);
   assert.equal(cards.find(({ here }) => here)?.id, "picnic");
 });
@@ -62,9 +68,7 @@ test("place focus opens travel and home actions and returns to the postcard on B
   openPlaces({ open: (id) => assert.equal(id, screen.id) });
   assert.equal(focus(), "places:picnic");
   const locked = screen.accessSurface.describe().find(({ id }) => id === "places:windowsill");
-  assert.equal(locked?.disabled, true);
-  assert.equal(locked.description, "Locked. Opens at 13 sightings");
-  assert.equal(screen.accessSurface.access({ id: locked.id, action: "activate" }), false);
+  assert.equal(locked?.description, `Locked. Opens when: On the kitchen peach or A raindrop, or at ${threshold("windowsill")} sightings. 0 now`);
   screen.press("right", false);
   assert.equal(focus(), "places:kitchen");
   screen.press("select", false);
@@ -78,6 +82,11 @@ test("place focus opens travel and home actions and returns to the postcard on B
   screen.press("right", false);
   assert.equal(focus(), "places:windowsill");
   screen.press("select", false);
+  assert.equal(focus(), "places:close");
+  assert.match(screen.accessBody ?? "", /Opens when: On the kitchen peach/);
+  assert.deepEqual(screen.accessSurface.describe().map(({ name }) => name), ["Close postcard"]);
+  for (let i = 0; i < 90; i++) paint();
+  screen.press("back", false);
   assert.equal(focus(), "places:windowsill");
   assert.deepEqual(events, []);
   screen.press("left", false);

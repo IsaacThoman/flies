@@ -7,6 +7,7 @@ import type { AtlasImage, BookEntry, Box, ButtonOptions, IconId, KitPoint, TabIt
 import type { Display } from "../display.ts";
 import type { Gesture, Press } from "../input.ts";
 import { pageCanvas } from "./cards.ts";
+import { PRINT_H, PRINT_W, RARE_SCALE, RewardPrint } from "./rewards/print.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.gallery;
@@ -435,6 +436,8 @@ export class Gallery {
       ["reward-dialog", { icon: "home-notebook", label: WORDS.dialog }],
       ["reward-toast", { icon: "clock-away", label: WORDS.toast }],
       ["reward-print", { icon: "home-album", label: WORDS.print }],
+      ["reward-day", { icon: "stamp-today", label: WORDS.dayPrint }],
+      ["reward-rare", { icon: "star", label: WORDS.rarePrint }],
     ] as const;
     const buttons = actions.map(([id, option]) => new Button(surface, id, option, root));
     const widths = actions.map(([, option]) => Button.widthFor(kit, option));
@@ -444,12 +447,31 @@ export class Gallery {
     const toast = new Toast(kit, OWNER, effects);
     // PrintDrop brings its own reusable Sparkle burst at the point of landing.
     const print = new PrintDrop(kit, OWNER, {}, effects);
+    const sample = new RewardPrint(kit, effects, "gallery:reward");
+    let effectW = 0;
+    let effectH = 0;
+    const playSample = (rare: boolean) => {
+      const x = (effectW - PRINT_W) / 2;
+      const y = (effectH - PRINT_H) / 2;
+      const fit = Math.min(1, effectW / ((PRINT_W + 26) * RARE_SCALE), effectH / ((PRINT_H + 26) * RARE_SCALE));
+      sample.size = fit * (rare ? RARE_SCALE : 1);
+      if (rare) sample.play(WORDS.printCaption, "act-flying", null, null, null, 0,
+        { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { rare: true });
+      else sample.play(STRINGS.food.honey, "food-honey", null, "stamp-today", null, 0,
+        { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { day: ["piece-leaf", "slot-feather", "food-honey"] });
+      sample.aim({ x: effectW * 0.84, y: effectH * 0.28 }, 0);
+    };
+    buttons[3].onActivate = () => playSample(false);
+    buttons[4].onActivate = () => playSample(true);
     buttons[0].onActivate = () => {
       this.#pointerTarget = "";
       this.#dialog.open({ text: WORDS.dialogText, icon: "home-notebook" });
     };
     buttons[1].onActivate = () => toast.show(WELCOME);
-    buttons[2].onActivate = () => print.drop({ icon: "act-flying", color: COLOR.aqua, caption: WORDS.printCaption });
+    buttons[2].onActivate = () => {
+      sample.stop();
+      print.drop({ icon: "act-flying", color: COLOR.aqua, caption: WORDS.printCaption });
+    };
     return {
       root,
       layout(w, h) {
@@ -457,12 +479,20 @@ export class Gallery {
         const top = wide ? 20 : SPACE.md;
         const height = SIZE.pill;
         const buttonW = Math.max(...widths);
-        const bandH = wide ? height : 3 * height + 2 * SPACE.md;
+        const columns = wide ? buttons.length : Math.max(1, Math.min(3, Math.floor((w + SPACE.sm) / (buttonW + SPACE.sm))));
+        const bandH = Math.ceil(buttons.length / columns) * (height + SPACE.md) - SPACE.md;
         if (wide) placeRow(buttons, widths, (w - rowWidth) / 2, top, height, SPACE.lg);
-        else for (let i = 0; i < buttons.length; i++) buttons[i].place((w - buttonW) / 2, top + i * (height + SPACE.md), buttonW, height);
+        else for (let i = 0; i < buttons.length; i++) {
+          const count = Math.min(columns, buttons.length - Math.floor(i / columns) * columns);
+          const width = count * buttonW + (count - 1) * SPACE.sm;
+          buttons[i].place((w - width) / 2 + i % columns * (buttonW + SPACE.sm), top + Math.floor(i / columns) * (height + SPACE.md), buttonW, height);
+        }
         const ew = Math.min(w, 440);
         const y = top + bandH + SPACE.lg;
-        const eh = Math.min(260, h - y);
+        const eh = Math.max(1, Math.min(260, h - y));
+        effectW = ew;
+        effectH = eh;
+        sample.stop();
         effects.place((w - ew) / 2, y, ew, eh);
         const toastTop = eh - SPACE.xl - print.root.h / 2 - height / 2 - SPACE.lg;
         toast.layout(ew, eh, { left: 0, right: ew / 2, top: toastTop, bottom: 0 });
@@ -472,6 +502,7 @@ export class Gallery {
       update(dt) {
         toast.update(dt);
         print.update(dt);
+        sample.update(dt);
       },
     };
   }

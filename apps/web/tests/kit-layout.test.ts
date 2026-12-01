@@ -8,7 +8,8 @@ import { PICNIC, World } from "@fly/world";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import { insetLayout } from "../src/eyes/inset.ts";
 import { Journal, SMALL, memoryShelf } from "../src/journal/store.ts";
-import { LESSON_SMELLS } from "../src/lessons/catalog.ts";
+import { newRecap } from "../src/fly-record.ts";
+import { LESSON_SMELLS, LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
 import type { LessonRun } from "../src/lessons/run.ts";
 import { lensLayout } from "../src/nerves/lens.ts";
 import { nervesLayout } from "../src/nerves/panel.ts";
@@ -50,8 +51,7 @@ import { auditLayout } from "./kit-layout-audit.ts";
 import { NotebookDetail } from "../src/ui/screens/notebook-detail.ts";
 import { SyncScreen } from "../src/ui/screens/sync.ts";
 import { NameCard } from "../src/ui/shell/name-card.ts";
-import { ENTRY_BY_ID } from "../src/notebook/catalog.ts";
-import { ReturnCard } from "../src/ui/shell/return-card.ts";
+import { ReturnCard, returnStory } from "../src/ui/shell/return-card.ts";
 import { STRINGS } from "../src/ui/strings.ts";
 
 const safe = safeRect(TV_FRAME);
@@ -105,11 +105,6 @@ test("TV layout rectangles stay in title safe", () => {
 });
 
 const longestName = "Montgomery Chrysanthemum";
-const recapSightings = ["meal:sugar", "takeoff:forward", "spot:picnic"].map((id) => {
-  const entry = ENTRY_BY_ID[id];
-  assert.ok(entry, id);
-  return entry;
-});
 
 const profiles = [
   ["TV 1920×1080", TV_FRAME],
@@ -221,6 +216,10 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     const update = (dt: number) => screen.update(dt);
     screen.enter();
     settle("Notebook / Today", update);
+    assert.equal(screen.accessSurface.access({ id: "next:0", action: "activate" }), true);
+    settle("Notebook / seal", update, 55, screen.accessSurface.root);
+    screen.closeDetail();
+    settle("Notebook / Today again", update);
     if (phoneLayout(frame)) {
       const back = screen.accessSurface.widgets.get("notebook:back")!.root;
       assert.ok(back.wy >= safeRect(frame).y + safeRect(frame).h * 2 / 3);
@@ -259,7 +258,7 @@ for (const [profile, frame] of profiles) describe(profile, () => {
   });
 
   test("Places and its postcard detail keep their quads inside the safe area", () => {
-    const { kit, settle } = rig();
+    const { kit, layer, settle } = rig();
     const notebook = new Notebook(null, "seed");
     notebook.unlock("kitchen");
     const screen = new PlacesScreen(kit, {
@@ -271,17 +270,34 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     screen.press("right", false);
     screen.press("select", false);
     settle("Places / postcard", (dt) => screen.update(dt), 55, screen.accessSurface.root);
+    screen.closeDetail();
+    settle("Places / list again", (dt) => screen.update(dt));
+    // A phone's grid pages the postcards: turn to the page with a sealed one.
+    const open = () => ["windowsill", "greenhouse", "lab", "restaurant"].some((id) => screen.accessSurface.access({ id: `places:${id}`, action: "activate" }));
+    let sealed = open();
+    if (!sealed && screen.accessSurface.access({ id: "places:grid:next", action: "activate" })) {
+      // Only the sealed postcard's detail is checked here: the grid's later pages are the list's own.
+      for (let i = 0; i < 55; i++) {
+        screen.update(1 / 60);
+        layer.update(1 / 60);
+      }
+      sealed = open();
+    }
+    assert.ok(sealed, "a sealed postcard opens");
+    settle("Places / sealed postcard", (dt) => screen.update(dt), 55, screen.accessSurface.root);
   });
 
   test("Lessons and lesson result keep their quads inside the safe area", () => {
     const { kit, shell, start, settle } = rig();
-    let unlocked = false;
+    const notebook = new Notebook(null, "seed");
     const lessons = new LessonsScreen(shell, kit, {
-      notebook: { isUnlocked: () => unlocked, toward: 5, revision: 3 },
+      notebook,
       smellMemory: () => null, metSmells: () => [], lessonReady: () => "ready", startLesson: noop, showToday: noop,
     });
     start(lessons);
-    unlocked = true;
+    assert.match(lessons.accessBody, /At the kitchen counter/);
+    settle("Lessons sealed", (dt) => lessons.update(dt));
+    notebook.unlock(LESSONS_UNLOCK);
     settle("Lessons unlocked", (dt) => lessons.update(dt));
     lessons.hide();
     const result = lessonResultLayout(frame);
@@ -431,8 +447,10 @@ for (const [profile, frame] of profiles) describe(profile, () => {
     dialog.close();
     const recap = new ReturnCard(kit, layer.add(new Group()));
     recap.layout(hudLayout(frame, true));
-    recap.show({ seconds: 26000, hungerRose: true, thirstRose: true, slept: 6400, sleepChange: -1 },
-      recapSightings);
+    const notebook = new Notebook(null, "fly");
+    notebook.watchDay("2026-09-28", today, 1_790_582_400_000);
+    recap.show(returnStory({ ...newRecap(), seconds: 26000, hungerRose: true, thirstRose: true, hunger: 0.9, thirst: 0.9, slept: 6400 },
+      notebook.state, "2026-09-28", today));
     settle("Return sheet", (dt) => recap.update(dt, true), 55, recap.root);
   });
 });

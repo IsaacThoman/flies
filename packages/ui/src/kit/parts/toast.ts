@@ -147,7 +147,7 @@ export class Sparkle {
     }
   }
 
-  burst(x: number, y: number, radius = 0) {
+  burst(x: number, y: number, radius = 0, travelScale = 1) {
     if (uiPreferences.reduceMotion) return;
     this.root.place(x, y, 0, 0);
     this.root.visible = true;
@@ -155,8 +155,9 @@ export class Sparkle {
     for (let i = 0; i < this.#particles.length; i++) {
       const p = this.#particles[i];
       const m = p.sprite.motion();
-      m.dx.snap(p.x * radius).to(p.x * (radius + p.travel));
-      m.dy.snap(p.y * radius).to(p.y * (radius + p.travel));
+      const edge = radius + p.travel * travelScale;
+      m.dx.snap(p.x * radius).to(p.x * edge);
+      m.dy.snap(p.y * radius).to(p.y * edge);
       m.rotation.snap(0).to(i % 2 ? 0.52 : -0.52);
       m.scale.snap(1).to(0.55);
     }

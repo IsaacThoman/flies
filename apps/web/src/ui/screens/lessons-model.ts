@@ -1,13 +1,16 @@
 import { SIZE } from "@fly/ui";
 import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
-import { LESSON_SMELLS, LESSONS_SIGHTINGS } from "../../lessons/catalog.ts";
+import { LESSON_SMELLS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import { sealOf } from "../../notebook/notebook.ts";
+import type { NotebookDocument } from "../../notebook/notebook.ts";
 import { safeRect, sheetHeight, sheetWidth } from "../layout.ts";
 
 export type LessonReadiness = "ready" | "brain" | "table";
 
-export function lessonsState(unlocked: boolean, ready: LessonReadiness) {
-  return { locked: unlocked ? "" : String(LESSONS_SIGHTINGS), ready, canStart: unlocked && ready === "ready" };
+export function lessonsState(doc: NotebookDocument, ready: LessonReadiness) {
+  const seal = sealOf(doc, LESSONS_UNLOCK);
+  return { seal, ready, canStart: !seal && ready === "ready" };
 }
 
 export function lessonsLayout(frame: Frame, locked: boolean) {

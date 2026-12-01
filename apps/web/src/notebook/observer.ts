@@ -31,6 +31,7 @@ type PlaceContext = Pick<NotebookContext, "place" | "kit">;
 export type VisibleCompany = (point: Vec3, peer?: Life) => boolean;
 
 type Emit = (entry: NotebookEntry) => void;
+export type WalkedOntoPiece = (kind: PieceKind, entry: NotebookEntry | undefined) => void;
 
 const BY_PIECE = new Map<PieceKind, NotebookEntry>();
 const BY_SPOT = new Map<PlaceId, NotebookEntry>();
@@ -77,7 +78,7 @@ export class NotebookObserver {
   #launched = false;
   #powered = false;
 
-  watch(life: Life, context: NotebookContext, dt: number, emit: Emit) {
+  watch(life: Life, context: NotebookContext, dt: number, emit: Emit, walkedOntoPiece?: WalkedOntoPiece) {
     if (!(dt > 0)) return;
     const { body } = life;
     const { x, y, z } = body.position;
@@ -115,7 +116,13 @@ export class NotebookObserver {
     const onto = life.walkedOnto;
     if (this.#onFinger && onto >= 0 && onto === body.surface.solid) this.#emit(ENTRY_BY_ID["finger:board"], emit);
     if (this.#carried) this.#emit(ENTRY_BY_ID["finger:ride"], emit);
-    if (onFeet && (onto >= 0 || body.events.landed)) this.#emit(this.#support(life, context, onto >= 0 ? onto : body.surface.solid), emit);
+    if (onFeet && (onto >= 0 || body.events.landed)) {
+      const solid = onto >= 0 ? onto : body.surface.solid;
+      const piece = this.#piece(life, context, solid);
+      const entry = piece ? BY_PIECE.get(piece.kind) : this.#fixedSupport(life, context, solid);
+      if (piece && onto >= 0 && !placed) walkedOntoPiece?.(piece.kind, entry);
+      this.#emit(entry, emit);
+    }
 
     if (body.events.jumped) {
       this.#emit(life.intent.takeOffAhead > 0 ? ENTRY_BY_ID["takeoff:forward"] : ENTRY_BY_ID["takeoff:backward"], emit);
@@ -171,18 +178,20 @@ export class NotebookObserver {
   }
 
   #support(life: Life, context: PlaceContext, solid: number) {
-    if (solid < 0) return;
-    const world = life.world;
-    // The place's fixed solids are always first. A fixed crumb can share
-    // its name with a piece, but can never be indexed as one.
-    const base = world.place.solids.length - context.kit.length;
-    if (solid >= base) {
-      const piece = context.kit[solid - base];
-      return piece && BY_PIECE.get(piece.kind);
-    }
+    const piece = this.#piece(life, context, solid);
+    return piece ? BY_PIECE.get(piece.kind) : this.#fixedSupport(life, context, solid);
+  }
+
+  #piece(life: Life, context: PlaceContext, solid: number): Piece | undefined {
+    // Fixed solids can share a piece's name, but always come before the build.
+    const base = life.world.place.solids.length - context.kit.length;
+    if (solid >= base) return context.kit[solid - base];
+  }
+
+  #fixedSupport(life: Life, context: PlaceContext, solid: number) {
     const spot = BY_SPOT.get(context.place);
     const detector = spot?.detector;
-    if (detector?.kind === "support" && world.solids[solid]?.name === detector.solid) return spot;
+    if (detector?.kind === "support" && life.world.solids[solid]?.name === detector.solid) return spot;
   }
 
   #weather(context: NotebookContext, emit: Emit) {
