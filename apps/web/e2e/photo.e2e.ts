@@ -178,7 +178,9 @@ function shutterOnBite(page: Page) {
     const until = game.time + 8;
     let fired = false;
     game.frame = function (...args) {
-      if (this.time >= until || this.nav.current !== "photo") {
+      // A previous attempt can finish saving after this one opens. Once a
+      // print is visible, Select belongs to the focused review control.
+      if (this.time >= until || this.nav.current !== "photo" || game.photoMode?.hasPrint) {
         director.pinned = null;
         this.frame = original;
       } else if (!fired && life.sweetBite?.name.toLowerCase() === "sugar" && photos.state.startsWith("idle")) {
