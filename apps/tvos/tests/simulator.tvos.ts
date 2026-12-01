@@ -93,6 +93,7 @@ type Report = {
   readback: { ok: boolean; reads: number; meanMs: number; maxMs: number; frameMs: number; plainFrameMs: number } | null;
   readbackAsync: { ok: boolean; reads: number; meanMs: number; meanFrames: number; frameMs: number } | null;
   layers: { target: boolean; screen: boolean } | null;
+  worldAa: { max: number; samples: number; layers: boolean; mixed: number; error: number } | null;
   clipping: { renderer: string; wrong: number; pixels: number } | null;
   halfFloat: boolean | null;
   storage: boolean | null; fetched: string | null;
@@ -217,6 +218,9 @@ try {
   assert.ok(r.readbackAsync?.ok, `readRenderTargetPixelsAsync: ${JSON.stringify(r.readbackAsync)}`);
   // The game's two passes: the depth clear between them, on a render target and on the screen.
   assert.deepEqual(r.layers, { target: true, screen: true }, 'the table pass draws over the backdrop pass');
+  if (r.worldAa) {
+    assert.ok(r.worldAa.layers && r.worldAa.mixed > 0 && r.worldAa.error === 0, `multisampled world passes: ${JSON.stringify(r.worldAa)}`);
+  }
   assert.equal(r.halfFloat, true, 'an RGBA16F render target (reflections) renders and keeps values over 1');
   // Clipping is the GPU's. Apple's software renderer, which the simulator draws with, loses some
   // of the triangles it clips; any other renderer must get every pixel.

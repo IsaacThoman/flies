@@ -222,7 +222,8 @@ desktop browser; capture date, workload and comparison machine are unknown.
   targets, never `FloatType`. No timer queries, no
   transform feedback, no `KHR_parallel_shader_compile`: a shader compiles the first time it's
   drawn, which stalls that frame; warm materials up (`renderer.compile`) while the splash is up.
-  `antialias: true` requests up to 4x MSAA, bounded by the GPU's sample limit; the game's look wants `false`.
+  `antialias: true` requests up to 4× MSAA, bounded by the GPU's sample limit. The game uses
+  `false` on the context and multisamples its Classic world target separately.
   Fences (`fenceSync`, `clientWaitSync`, `getSyncParameter`) are real.
 - **2D canvas**: CoreGraphics. Paths, `roundRect`, `Path2D`, fills and strokes, gradients
   (linear, radial, conic), patterns, line dashes, shadows, clipping, every
