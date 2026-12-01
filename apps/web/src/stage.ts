@@ -64,6 +64,11 @@ export type FrameCost = { calls: number; triangles: number; textures: number; ge
 
 /** The world target's color and depth attachments must agree on an exact sample count. */
 export function worldSamples(gl: WebGL2RenderingContext) {
+  // Software rasterizers can advertise multisampling, but resolving the world
+  // every frame costs far more CPU time than drawing a single sample.
+  const debug = gl.getExtension("WEBGL_debug_renderer_info");
+  const renderer = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+  if (typeof renderer === "string" && /swiftshader|llvmpipe|softpipe/i.test(renderer)) return 0;
   const color: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.SRGB8_ALPHA8, gl.SAMPLES);
   const depth: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES);
   return color.find((samples) => samples > 1 && samples <= 4 && depth.includes(samples)) ?? 0;
@@ -92,6 +97,7 @@ export class Stage {
   #envLight = { zenith: new THREE.Color(), horizon: new THREE.Color(), ground: new THREE.Color(), sun: new THREE.Color(), direction: new THREE.Vector3() };
   #worldTarget: THREE.WebGLRenderTarget | null = null;
   #worldSamples = 0;
+  #antialias = true;
   #blit: { scene: THREE.Scene; camera: THREE.OrthographicCamera; material: THREE.MeshBasicMaterial } | null = null;
   #veil: { scene: THREE.Scene; material: THREE.MeshBasicMaterial };
   /** The canvas is bigger than the frame, for the UI: the world is copied out of its corner into `#up` and scaled up. */
@@ -146,7 +152,7 @@ export class Stage {
     quad.frustumCulled = false;
     this.#veil = { scene: new THREE.Scene().add(quad), material: veil };
     this.#worldSamples = worldSamples(renderer.getContext() as WebGL2RenderingContext);
-    this.setPixels(this.pixels);
+    this.#rebuildWorldTarget();
     this.#applyLight();
   }
 
@@ -280,7 +286,7 @@ export class Stage {
     this.#envDirty = true;
     this.#envAge = 1;
     this.#worldSamples = worldSamples(this.renderer.getContext() as WebGL2RenderingContext);
-    this.setPixels(this.pixels);
+    this.#rebuildWorldTarget();
   }
 
   /** The screen changed shape: the frame (and the chunkier world's, if it is) follows. Nothing in the world is built again. */
@@ -362,7 +368,7 @@ export class Stage {
   }
 
   get worldSamples() {
-    return this.pixels === "classic" ? this.#worldSamples : 0;
+    return this.pixels === "classic" && this.#antialias ? this.#worldSamples : 0;
   }
 
   /** The world and alternate-camera prints use the same coverage and color format. */
@@ -377,8 +383,15 @@ export class Stage {
     return this.pixels === "classic" ? THREE.LinearFilter : THREE.NearestFilter;
   }
 
-  setPixels(pixels: PixelSize) {
+  setPixels(pixels: PixelSize, antialias: boolean) {
+    const samples = this.worldSamples;
+    const changed = pixels !== this.pixels;
     this.pixels = pixels;
+    this.#antialias = antialias;
+    if (changed || samples !== this.worldSamples) this.#rebuildWorldTarget();
+  }
+
+  #rebuildWorldTarget() {
     this.#worldTarget?.dispose();
     this.#worldTarget = null;
     const up = this.#up?.texture;
@@ -386,8 +399,8 @@ export class Stage {
       up.minFilter = up.magFilter = this.#upscaleFilter();
       up.needsUpdate = true;
     }
-    if (pixels === "classic" && this.worldSamples === 0) return;
-    const { width, height } = worldSize(this.frame, pixels);
+    if (this.pixels === "classic" && this.worldSamples === 0) return;
+    const { width, height } = worldSize(this.frame, this.pixels);
     this.#worldTarget = this.createWorldTarget(width, height);
     if (!this.#blit) {
       const material = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false });

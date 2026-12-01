@@ -212,8 +212,9 @@ costs can still vary.
 
 Settings → Display → Pixels uses up to four hardware coverage samples per
 world pixel in Classic, at the same frame dimensions. The renderer selects a
-sample count supported by both the color and depth attachments. Linear
-upscaling also works on devices without multisampling. Chunky and Chunkier
+sample count supported by both the color and depth attachments. Software
+renderers such as SwiftShader and llvmpipe use a single sample. Classic
+keeps linear upscaling at either sample count. Chunky and Chunkier
 use one sample and render at a half or a third of the frame each way (on the
 TV 320×240 or 214×160). Adaptive quality uses those same modes when it needs
 to save work. Resizing or turning the screen lays the frame and every layout
@@ -357,7 +358,7 @@ soak command are in [docs/apple-tv.md](apple-tv.md).
 
 In a browser the game watches its own pace (`apps/web/src/quality.ts`): frames
 falling behind, or the brain running slower than real time, and it draws less
-(the eyes' finer detail, then 30 frames a second, then bigger pixels, then the
+(multisampling and the eyes' finer detail, then 30 frames a second, then bigger pixels, then the
 eyes refreshing half as often, then bigger pixels still), never more than
 Settings asks for, and never at the brain's expense. `docs/web.md` has the
 measurements. On the Apple TV it is held instead to what the TV can sustain as

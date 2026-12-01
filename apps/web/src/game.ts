@@ -2608,7 +2608,7 @@ export class Game implements Shell {
     const warm = this.warmth?.current;
     let pixels = limit ? cheaperPixels(s.pixels, limit.pixels) : s.pixels;
     if (warm) pixels = cheaperPixels(pixels, warm.pixels);
-    if (pixels !== this.stage.pixels) this.stage.setPixels(pixels);
+    this.stage.setPixels(pixels, limit?.antialias ?? true);
     this.eyes.detail = limit ? cheaperEyes(s.eyes, limit.eyes) : s.eyes;
     this.eyes.rate = limit?.eyesRate ?? 1;
     this.#qualitySeen = this.quality?.changes ?? 0;
