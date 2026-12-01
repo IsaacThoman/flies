@@ -121,20 +121,24 @@ try {
   await waitForGameTime(page, 0.5);
   await shot("notebook-today");
   // A phone browser's short page gives the week's strip to the road: the day's stamp in the list opens the same week.
-  const drawn = (id: string) => page.evaluate((id) => {
+  const drawn = (id: string, index?: number) => page.evaluate(([id, index]) => {
     const { ui } = (globalThis as unknown as { __fly: Game }).__fly;
     return ui.quads.some((quad) => {
       const q = quad as import("@fly/ui").Card;
       if (!("hits" in q) || q.culled || q.wOpacity < 0.05) return false;
-      for (let n = 0; n < q.hits.count; n++) if (q.hits.get(n)?.kind === "kit" && q.hits.get(n)?.id === id) return true;
+      for (let n = 0; n < q.hits.count; n++) {
+        const hit = q.hits.get(n);
+        if (hit?.kind === "kit" && hit.id === id && (index === null || hit.index === index)) return true;
+      }
       return false;
     });
-  }, id);
+  }, [id, index ?? null] as const);
   if (await drawn("notebook:week")) await clickKit(page, "notebook:week");
   else {
     assert.ok(!tv, "the TV's notebook shows the week's strip");
-    for (let i = 0; i < 25 && !await drawn("stamp:day"); i++) {
-      await clickKit(page, "stamps:next");
+    // The day's stamp is the list's last: page on while there is a next page.
+    for (let i = 0; i < 25 && await drawn("stamps", 1); i++) {
+      await clickKit(page, "stamps", 1);
       await waitForGameTime(page, 0.4);
     }
     await clickKit(page, "stamp:day");
