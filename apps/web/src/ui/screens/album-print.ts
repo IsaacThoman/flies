@@ -1,4 +1,4 @@
-import { KIT_HIT, Scrim, Target, Widget, drawIcon, roundedRect } from "@fly/ui";
+import { KIT_HIT, Scrim, Target, TYPE, Widget, drawIcon, measure, roundedRect, write } from "@fly/ui";
 import type { Card, IconId, Quad, Surface } from "@fly/ui";
 import type { Entry } from "../../journal/store.ts";
 import { printDate, printIcon, printTitle } from "./album-model.ts";
@@ -146,6 +146,11 @@ export class AlbumPrint extends Widget {
     const stars = this.#revealStars ? entry.assessment?.score.stars ?? 0 : 0;
     iconAt(g, this.#style === "preview" ? this.#previewGlyph : printIcon(entry), 19, rim + 2, y - 10);
     const start = w - rim - 3 - 14 * stars;
+    if (this.#style === "thumbnail" && entry.kind !== "photo") {
+      const title = printTitle(entry);
+      const x = rim + 25;
+      if (measure(g, title, TYPE.min) <= start - x) write(g, title, x, y, { size: TYPE.min });
+    }
     for (let i = 0; i < stars; i++) iconAt(g, "star", 16, start + 14 * i, y - 8);
   }
 }

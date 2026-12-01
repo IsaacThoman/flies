@@ -11,6 +11,8 @@ import { NotebookObserver } from "./observer.ts";
 import type { NotebookContext, VisibleCompany } from "./observer.ts";
 import type { Notebook } from "./notebook.ts";
 
+type RewardPicture = (entryId: string) => ((picture: Picture | null) => void) | undefined;
+
 /** Each local fly keeps its own observation windows. The notebook credits the earliest witness. */
 export class Witness {
   readonly #moments: Moments;
@@ -21,7 +23,7 @@ export class Witness {
   readonly #life: Life;
   readonly #fly: string;
   readonly #followed: boolean;
-  readonly #pictured: ((entryId: string, picture: Picture | null) => void) | undefined;
+  readonly #rewardPicture: RewardPicture | undefined;
   #at = 0;
   #time = 0;
   #place: PlaceId = "picnic";
@@ -36,14 +38,14 @@ export class Witness {
   };
   readonly #emit = (entry: NotebookEntry) => this.note(entry, this.#at, this.#time, this.#place);
 
-  /** `pictured` hears of each new sighting's snapshot, once it is kept (null: it was kept without one). */
-  constructor(notebook: Notebook, photos: Photos, life: Life, fly: string, followed: boolean, had: Iterable<string> = [], pictured?: (entryId: string, picture: Picture | null) => void) {
+  /** `rewardPicture` binds the snapshot to the print while the sighting is fresh. */
+  constructor(notebook: Notebook, photos: Photos, life: Life, fly: string, followed: boolean, had: Iterable<string> = [], rewardPicture?: RewardPicture) {
     this.#notebook = notebook;
     this.#photos = photos;
     this.#life = life;
     this.#fly = fly;
     this.#followed = followed;
-    this.#pictured = pictured;
+    this.#rewardPicture = rewardPicture;
     this.#moments = new Moments(had);
   }
 
@@ -126,12 +128,12 @@ export class Witness {
     const granted = entry && notebook.grant(entry.id, at, fly, place);
     if (entry && place === this.#place) notebook.observe(entry.id, place, this.#night);
     const photos = this.#photos;
-    const pictured = this.#pictured;
+    const pictured = entry && granted ? this.#rewardPicture?.(entry.id) : undefined;
     const onPicture = entry && granted ? (id: string, picture: Picture) => {
       notebook.linkPicture(entry.id, fly, at, [photos.album, id]);
-      pictured?.(entry.id, picture);
+      pictured?.(picture);
     } : undefined;
-    const onMissed = entry && granted && pictured ? () => pictured(entry.id, null) : undefined;
+    const onMissed = pictured ? () => pictured(null) : undefined;
     if (moment && this.#followed) {
       // Older journals still keep their own first per food, including grouped meals.
       photos.record(moment, at, time, place, null, onPicture, onMissed);

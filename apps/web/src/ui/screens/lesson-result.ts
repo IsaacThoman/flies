@@ -128,14 +128,14 @@ export class LessonResultScreen extends KitScreen {
       this.#rows.set(smell.smell, row);
     }
     this.#also = layer.card("lesson:also", 1, 1, (g, w, h) => write(g, WORDS.linked, 0, h / 2, { size: TYPE.min, ink: "soft", width: w }), pane);
-    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, STRINGS.memoryWiring, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
+    this.#note = layer.card("lesson:note", 1, 1, (g, w, h) => write(g, w < 212 ? STRINGS.memoryWiringShort : STRINGS.memoryWiring, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center", width: w }), pane);
     this.#also.hittable = this.#note.hittable = false;
     this.#status = layer.card("lesson:status", 1, 1, (g, w, h) =>
       write(g, this.#statusText, w / 2, h / 2, { size: TYPE.label, align: "center", ink: "soft", width: w }), pane);
     this.#status.hittable = false;
     this.#again = new Button(this.surface, "lesson-again", { label: WORDS.again }, pane);
     this.#again.onActivate = () => host.again();
-    this.#done = new Button(this.surface, "lesson-done", { label: WORDS.done, primary: true }, pane);
+    this.#done = new Button(this.surface, "lesson-done", { label: WORDS.done, primary: true, labelSize: TYPE.caption }, pane);
     this.#done.onActivate = () => shell.back();
     this.#sparkle = new Sparkle(kit, pane, 10);
   }

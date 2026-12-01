@@ -1,4 +1,4 @@
-import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, StampEmblem, Surface, Target, TYPE, Widget, KIT_HIT, slideIn, write } from "@fly/ui";
+import { BookSpread, Button, Glass, Grid, Group, IconBubble, ListRow, RADIUS, Scrim, StampEmblem, Surface, Target, SIZE, TYPE, Widget, KIT_HIT, paragraph, slideIn, write } from "@fly/ui";
 import type { BookEntry, Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
@@ -55,7 +55,7 @@ class StampRow extends Widget {
     this.#stamp = new StampEmblem(surface, `${this.id}:emblem`, { icon: stamp.icon, earned: stamp.earned, focusable: false }, this.root);
     this.#stamp.semanticVisible = () => false;
     this.#label = this.card("name", 1, 1, (g, w, h) => {
-      write(g, this.#model.name, 0, h / 2, { size: w < 130 ? TYPE.caption : TYPE.label, width: w, ink: this.#model.earned ? "ink" : "soft" });
+      paragraph(g, this.#model.name, 0, h / 2, w, { size: w < 130 ? TYPE.min : TYPE.label, lines: 2, leading: 1.08, ink: this.#model.earned ? "ink" : "soft" });
     });
     this.#label.hittable = false;
     this.#target = this.layer.add(new Target(), this.root).is(KIT_HIT, 0, 0, this.id);
@@ -175,7 +175,7 @@ export class NotebookScreen implements Screen {
     this.#title.hittable = false;
     this.#total = kit.layer.card("notebook:total", 96, 36, (g, w, h) => {
       const summary = { size: TYPE.min, align: "right" as const, width: w };
-      write(g, this.#totalLabel, w - 1, h / 2, { ...summary, ink: "soft" });
+      write(g, w < 72 ? this.#totalLabel.replace(/ seen$/, "") : this.#totalLabel, w - 1, h / 2, { ...summary, ink: "soft" });
     }, this.#sheet);
     this.#total.hittable = false;
     this.#back = new IconBubble(this.surface, "notebook:back", { icon: "back" }, this.#sheet);
@@ -260,24 +260,28 @@ export class NotebookScreen implements Screen {
     this.#layout = notebookLayout(frame);
     this.#detail.layout(frame);
     if (!this.surface.root.visible) return;
-    const { x, y, w, h, header, side } = this.#layout;
+    const { x, y, w, h, header, phone, side } = this.#layout;
     this.#scrim.place(0, 0, frame.design.width, frame.design.height);
     this.#scrim.opacity = side ? 0.18 : 0.34;
     this.#sheet.place(x, y, w, h + header);
-    this.#header.place(0, -4, w, 44);
-    this.#back.place(5, 0, 36, 36);
-    const albumWidth = w < 380 ? 44 : 138;
+    const headerY = phone ? h : 0;
+    this.#header.place(0, headerY, w, header);
+    const edge = 5;
+    const backX = w - SIZE.target - edge;
+    this.#back.place(backX, headerY, SIZE.target, SIZE.target);
+    const end = backX - 6;
+    const albumWidth = w < 380 ? 38 : 118;
     this.#album.icon = "home-album";
     this.#album.label = w < 380 ? "" : STRINGS.home.album;
-    this.#album.place(w - albumWidth - 5, 0, albumWidth, 36);
-    const totalWidth = w < 320 ? 74 : 96;
-    const totalX = w - albumWidth - totalWidth - 9;
-    const titleWidth = Math.max(80, Math.min(142, totalX - 48));
+    this.#album.place(end - albumWidth, headerY, albumWidth, SIZE.target);
+    const totalWidth = w < 320 ? 52 : 96;
+    const totalX = end - albumWidth - totalWidth - 4;
+    const titleWidth = Math.max(1, Math.min(142, totalX - edge - 6));
     this.surface.kit.layer.resizeCard(this.#title, titleWidth, 36);
-    this.#title.place(48, 0, titleWidth, 36);
+    this.#title.place(edge, headerY, titleWidth, 36);
     this.surface.kit.layer.resizeCard(this.#total, totalWidth, 36);
-    this.#total.place(totalX, 0, totalWidth, 36);
-    this.#book.place(0, header, w, h);
+    this.#total.place(totalX, headerY, totalWidth, 36);
+    this.#book.place(0, phone ? 0 : header, w, h);
     this.#layoutToday();
     this.#loadPage();
   }
@@ -347,7 +351,7 @@ export class NotebookScreen implements Screen {
     const stamps = notebookStamps(this.#host.notebook.state);
     this.#stampRows = rows;
     return new Grid(this.surface, "stamps", {
-      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true,
+      count: stamps.length, columns: 1, rows: this.#stampRows, gap: 6, peek: false, dotsBelow: 0, rememberFocus: true, showDots: false, pagingAtFoot: true, pagingTarget: SIZE.target,
       cell: (index, parent) => {
         const row = new StampRow(this.surface, parent, stamps[index]);
         row.onActivate = () => this.#showStamp(row.stamp);
@@ -361,14 +365,14 @@ export class NotebookScreen implements Screen {
     const { w, h } = this.#book.paper;
     const wide = this.#layout.wide || w >= h * 1.45 && w >= 360;
     const half = wide ? w / 2 : w;
-    const rowH = wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? 36 : 44;
-    const step = rowH + (h < 260 ? 4 : 6);
+    const rowH = wide && h > 220 ? Math.min(58, Math.floor(h / 4)) : h < 300 ? SIZE.target : 44;
+    const step = rowH + (h < 150 ? 1 : h < 260 ? 4 : 6);
     const titleH = h < 260 ? 22 : 29;
     const stampY = wide ? 0 : 3 * step + 6;
     const stampX = wide ? half + 10 : 0;
     const stampTop = stampY + (wide ? 0 : titleH);
-    const available = h - stampTop - (wide ? 26 : 38);
-    const rows = available >= 206 ? 4 : available >= 151 ? 3 : 2;
+    const available = h - stampTop - (wide ? 22 : 31);
+    const rows = available >= 206 ? 4 : available >= 151 ? 3 : available >= 96 ? 2 : 1;
     if (rows !== this.#stampRows) {
       const current = this.surface.focus.current;
       const index = current ? this.#stamps.cells.indexOf(current) : -1;
@@ -385,7 +389,7 @@ export class NotebookScreen implements Screen {
     for (let i = 0; i < this.#daily.length; i++) {
       this.#daily[i].place(16, i * step, half - 32, rowH);
     }
-    const stampH = Math.min(rows * step + 15, Math.max(52, available));
+    const stampH = Math.min(rows * step + 20, Math.max(46, available));
     this.#stamps.place(stampX + 16, stampTop, Math.max(1, half - 44), stampH);
   }
 
@@ -402,8 +406,8 @@ export class NotebookScreen implements Screen {
     this.#tab = tab;
     this.#entries = CHAPTER_ENTRIES[tab];
     this.#today.visible = tab === 0;
-    this.#book.grid.root.visible = tab !== 0;
     this.#setEntries();
+    this.#book.grid.root.visible = tab !== 0;
     const saved = this.#memory.get(tab);
     if (saved) this.#book.grid.turn(saved.page - this.#book.grid.page);
     if (saved && saved.cell >= 0) {

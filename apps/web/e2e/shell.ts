@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { canvasPoint, readState, targetOf, waitFor } from "../../../scripts/play.ts";
+import { canvasPoint, readState, targetOf, waitFor, waitWithin } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { TOOLS } from "../src/tools/hands.ts";
@@ -12,7 +12,7 @@ type Tap = (point: Pt) => Promise<void>;
 const homeOrder: readonly HomeTileId[] = ["fly", "notebook", "album", "places", "lessons", "visit", "watch", "settings"];
 
 export async function focusHome(page: Page, id: HomeTileId | "play") {
-  const wait = (spec: string) => waitFor(page, `screen=home,${spec}`, 8_000);
+  const wait = (spec: string) => waitWithin(page, `screen=home,${spec}`, 8);
   let { focus } = await wait("ring=true");
   const wanted = homeOrder.indexOf(id as HomeTileId);
   for (let step = 0; step < homeOrder.length && focus !== id; step++) {
@@ -39,7 +39,7 @@ export async function seedHomeSightings(page: Page) {
 }
 
 export async function focusRingSlot(page: Page, slot: SlotId) {
-  const { focus } = await waitFor(page, "screen=play,ringOpen=true,ring=true", 8_000);
+  const { focus } = await waitWithin(page, "screen=play,ringOpen=true,ring=true", 8);
   const from = SLOTS.findIndex(({ id }) => id === focus);
   const to = SLOTS.findIndex(({ id }) => id === slot);
   if (from < 0) throw new Error(`Tool ring focus ${focus}`);
@@ -48,7 +48,7 @@ export async function focusRingSlot(page: Page, slot: SlotId) {
   for (let i = from; i !== to;) {
     i = (i + dir + SLOTS.length) % SLOTS.length;
     await page.keyboard.press(dir === 1 ? "ArrowRight" : "ArrowLeft");
-    await waitFor(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8_000);
+    await waitWithin(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8);
   }
 }
 
@@ -152,12 +152,18 @@ export async function tapSlot(page: Page, slot: SlotId, tap: Tap) {
   return waitFor(page, `slot=${slot},ringOpen=false`);
 }
 
+/** Steps to the next kind in hand. An unlock can add a kind while it does: the kind aimed at is found again by name, where it is now. */
 export async function tapNextKind(page: Page, tap: Tap, dir: -1 | 1 = 1) {
   const state = await readState(page);
   const kinds = state.kinds.split(" ");
-  const i = (kinds.indexOf(state.variant) + dir + kinds.length) % kinds.length;
-  await tap(await targetOf(page, "kit:in-hand", i));
-  return waitFor(page, `variant=${kinds[i]}`);
+  const wanted = kinds[(kinds.indexOf(state.variant) + dir + kinds.length) % kinds.length];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = (await readState(page)).kinds.split(" ");
+    await tap(await targetOf(page, "kit:in-hand", now.indexOf(wanted)));
+    const after = await waitFor(page, `variant~^(?!${state.variant}$)`).catch(() => readState(page));
+    if (after.variant === wanted) return after;
+  }
+  return waitFor(page, `variant=${wanted}`);
 }
 
 export async function framing(page: Page, wanted: (typeof FRAMINGS)[number]) {

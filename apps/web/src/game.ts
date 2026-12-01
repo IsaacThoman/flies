@@ -123,7 +123,6 @@ import type { FlyBookSnapshot } from "./ui/fly-book.ts";
 import { NotebookRewards } from "./ui/notebook-rewards.ts";
 import type { RewardStage } from "./ui/notebook-rewards.ts";
 import type { RewardLane } from "./ui/shell/reward-lane.ts";
-import type { Picture } from "./journal/capture.ts";
 import { entryIcon, notebookLayout } from "./ui/screens/notebook-model.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
 import { placesLayout } from "./ui/screens/places-model.ts";
@@ -321,7 +320,7 @@ export class Game implements Shell {
     }
   };
   /** A sighting's snapshot, for its print. */
-  readonly #pictured = (entryId: string, picture: Picture | null) => this.#notebookRewards.picture(entryId, picture);
+  readonly #rewardPicture = (entryId: string) => this.#notebookRewards.pictureFor(entryId);
   #notebookScreen: NotebookScreen | null = null;
   #placesScreen: PlacesScreen | null = null;
   #photoMode: PhotoMode | null = null;
@@ -602,8 +601,8 @@ export class Game implements Shell {
   #soloDestination: PlaceId | null = null;
   /** Game time after which a place just arrived at has been seen, lit, and prints may come. */
   #establishedAt = 0;
-  /** The player's view, while a place just arrived at is shown whole. */
-  #establishView: View | null = null;
+  /** A place just arrived at is shown whole, until the camera goes back to the player's own orbit. */
+  #establishing = false;
 
   get #travelBeat() {
     return !this.wallpaper && !this.online && (this.#moving !== null || this.time < this.#establishedAt);
@@ -2770,8 +2769,8 @@ export class Game implements Shell {
     this.director.useScene(scene.camera);
     // Behind the veil: the new place opens on the whole of it.
     if (!this.wallpaper && !this.online) {
-      this.#establishView ??= this.director.view === "table" ? "follow" : this.director.view;
-      this.director.setView("table");
+      this.#establishing = true;
+      this.director.showWhole();
     }
     this.#settle();
     // The place's postcard comes first; what was seen where the fly was is news in the notebook.
@@ -3001,9 +3000,9 @@ export class Game implements Shell {
     const inside = playing && !this.#building && this.hands.current.id === "view" && this.hands.view === "inside";
     this.#frameRoom(eyes, replaying);
     if (this.#building && !this.#buildGesture && !this.builder.moving) director.keepBuildNear(life.body.position);
-    if (this.#establishView && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
-      if (!this.wallpaper) this.director.setView(this.#establishView);
-      this.#establishView = null;
+    if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
+      director.endWhole();
+      this.#establishing = false;
     }
     director.update(life.body, dt, inside);
     if (this.nav.current === "photo") this.#clearPhotoView(dt);
@@ -3183,7 +3182,7 @@ export class Game implements Shell {
     const notebook = this.notebook;
     const now = Date.now();
     if (!this.#progress.synced) migrateNotebook(notebook, journal.entries, fly, saveStore.legacy, now);
-    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key), this.#pictured);
+    const witness = new Witness(notebook, this.photos, this.life, fly, true, journal.entries.map((row) => row.key), this.#rewardPicture);
     this.#witnesses.set(this.life, witness);
     for (const visit of this.#visits) witness.arrived(visit.place, visit.at, visit.time);
     this.#visits.length = 0;
@@ -3191,7 +3190,7 @@ export class Game implements Shell {
   }
 
   #watchCompanion(life: Life, slot: number, at: number) {
-    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false, [], this.#pictured);
+    const witness = new Witness(this.notebook, this.photos, life, this.remembered.get(slot)!.id, false, [], this.#rewardPicture);
     this.#witnesses.set(life, witness);
     witness.arrived(this.#here, at, this.time, this.#nightFor(life));
   }
@@ -3520,6 +3519,10 @@ export class Game implements Shell {
     if (current === "play" && !this.#moving && this.#travelBeat &&
       (remote.presses.length || keyboard?.actions.length || pointers?.gestures.some((g) => g.type === "down"))) {
       this.#establishedAt = this.time;
+      if (this.#establishing) {
+        this.director.endWhole();
+        this.#establishing = false;
+      }
     }
 
     if (this.wallpaper) {
@@ -3815,6 +3818,8 @@ export class Game implements Shell {
     const wasWhy = hands.current.id === "view" && hands.view === "why";
     hands.chooseTool(kind.tool);
     this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
+    // Choosing what to hold is using the hand too: an unlocked food doesn't take it from under a player stepping through the kinds.
+    this.#usedAt = this.time;
     if (kind.photo) {
       if (!this.#cameraFraming()) hands.chooseView("follow");
       this.ring.close();

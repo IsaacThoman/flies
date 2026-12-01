@@ -77,6 +77,15 @@ test("measureBudget's contention in CI is what a run counts as contended", async
   assert.equal(verdict([message]), "contended");
 });
 
+test("the primary reference uses its own M5 Pro baseline for contention", async () => {
+  const context = { skip: () => {}, diagnostic: () => {} };
+  const conditions = { ci: true, pause: async () => {}, others: () => () => 0 };
+  const references = [10, 10, 10, 10, 10];
+  const measured = await measureBudget(context, () => ({ value: 1, references, m5ProMs: 3 }), conditions);
+  assert.equal(measured, 1);
+  await assert.rejects(measureBudget(context, () => ({ value: 1, references, m5ProMs: 2 }), conditions), /reference median 10.00 ms exceeds 8 ms/);
+});
+
 test("a budget file's run reports its contention and its failures apart, subtests and crashes included", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "budgets-"));
   t.after(() => rmSync(dir, { recursive: true }));

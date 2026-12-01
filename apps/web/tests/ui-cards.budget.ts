@@ -6,14 +6,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FocusRing, Glass, Group, UiLayer } from "@fly/ui";
-import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
+import { measureUi } from "./ui-budget.ts";
 import { blankCanvas } from "./canvas.ts";
 
 const DT = 1 / 60;
 const CARDS = 48;
 const COLUMNS = 8;
 const QUERIES = 60;
-const SAMPLES = 5;
+// 20 frames per focus step, through all 48 cards in each pass.
+const FRAMES = CARDS * 20 * 5;
+const POINTER_BATCHES = 6_400;
 
 function menu() {
   const layer = new UiLayer((width, height) => ({ width, height, getContext: blankCanvas }));
@@ -76,33 +78,13 @@ function menu() {
   };
 }
 
-async function measureFrames(t: Parameters<typeof measureBudget>[0], frame: () => void, frames: number) {
-  // Warm the same layer the samples use so setup and initial instance growth stay outside the timing.
-  for (let i = 0; i < 2_000; i++) frame();
-  return measureBudget(t, () => {
-    const times: number[] = [];
-    const references: number[] = [];
-    for (let s = 0; s < SAMPLES; s++) {
-      const meter = new CpuMeter();
-      for (let lap = 0; lap < 4; lap++) {
-        for (let i = 0; i < frames / 4; i++) frame();
-        meter.lap();
-      }
-      times.push(meter.ms / frames);
-      references.push(...meter.references);
-    }
-    return { value: median(times), references, samples: [times] };
-  });
-}
-
 test("an animated 48-card menu costs little JavaScript a frame and keeps its atlas clean", async (t) => {
   const ui = menu();
-  const ms = await measureFrames(t, ui.frame, 6_400);
-  ui.checkAtlas();
+  for (let i = 0; i < FRAMES * 3; i++) ui.frame();
+  const ms = await measureUi(t, ui.frame, FRAMES, "Animated menu").finally(ui.checkAtlas);
   if (ms === undefined) return;
-  console.log(`  animated menu: ${ms.toFixed(4)} M5 Pro CPU ms a frame`);
-  // Provisional baseline: 0.021 ms on the shared host while CPU-contended.
-  assert.ok(ms < 0.035, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.035`);
+  // Leave headroom above the initial hosted high of 0.02606 ms.
+  assert.ok(ms < 0.033, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.033`);
 });
 
 test("60 pointer queries across a 48-card menu fit comfortably in one frame", async (t) => {
@@ -110,9 +92,9 @@ test("60 pointer queries across a 48-card menu fit comfortably in one frame", as
   for (let i = 0; i < 8; i++) ui.frame();
   ui.queries();
   assert.equal(ui.found(), CARDS, "queries include hits and misses");
-  const ms = await measureFrames(t, ui.queries, 3_200);
+  for (let i = 0; i < POINTER_BATCHES * 3; i++) ui.queries();
+  const ms = await measureUi(t, ui.queries, POINTER_BATCHES, "60 pointer queries");
   if (ms === undefined) return;
-  console.log(`  60 pointer queries: ${ms.toFixed(4)} M5 Pro CPU ms a frame`);
-  // Provisional baseline: 0.025 ms on the shared host while CPU-contended.
-  assert.ok(ms < 0.042, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.042`);
+  // Leave headroom above the initial hosted high of 0.02618 ms.
+  assert.ok(ms < 0.033, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.033`);
 });

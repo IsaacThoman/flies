@@ -5,7 +5,7 @@
 import { Glass, Sprite } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { measure, write } from "../type.ts";
+import { fit, measure, write } from "../type.ts";
 import { GLASS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { Widget } from "../widget.ts";
 import type { Kit, Surface } from "../widget.ts";
@@ -49,8 +49,7 @@ export class Button extends Widget {
     this.#card = this.card("label", 1, 1, (g, w, h, hits) => {
       if (this.#label) {
         const x = this.#iconId ? this.#iconSize + this.#iconGap : 0;
-        const pad = this.#labelSize < TYPE.emphasis ? SPACE.xs : SPACE.lg;
-        write(g, this.#label, (w + x) / 2, h / 2 + 1, { size: this.#labelSize, ink: this.primary ? "onJelly" : "ink", align: "center", width: w - x - 2 * pad });
+        write(g, this.#label, (w + x) / 2, h / 2 + 1, { size: this.#labelSize, ink: this.primary ? "onJelly" : "ink", align: "center", width: this.#textWidth(w) });
       }
       this.target(hits, 0, 0, w, h);
     });
@@ -59,10 +58,15 @@ export class Button extends Widget {
   get label() {
     return this.#label;
   }
+
+  fitsLabel(label: string) {
+    return measure(this.kit.g, label, this.#labelSize) <= this.#textWidth(this.root.w);
+  }
   set label(value: string) {
     if (value === this.#label) return;
     this.#label = value;
     this.#card.invalidate();
+    this.#placeIcon(this.root.w, this.root.h);
   }
 
   get icon() {
@@ -78,7 +82,7 @@ export class Button extends Widget {
     }
     if (this.#icon) this.#icon.visible = value !== undefined;
     this.#card.invalidate();
-    if (this.root.w > 0) this.layout(this.root.w, this.root.h);
+    this.#placeIcon(this.root.w, this.root.h);
   }
 
   protected layout(w: number, h: number) {
@@ -87,11 +91,21 @@ export class Button extends Widget {
     this.glass.radius = h / 2;
     this.resize(this.#card, w, h);
     this.#card.place(0, 0, w, h);
-    if (this.#icon) {
-      const d = this.#iconSize;
-      const text = this.#label ? Math.ceil(measure(this.kit.g, this.#label, this.#labelSize)) + this.#iconGap : 0;
-      const x = (w - d - text) / 2;
-      this.#icon.place(Math.round(x), Math.round((h - d) / 2), d, d);
-    }
+    this.#placeIcon(w, h);
+  }
+
+  #placeIcon(w: number, h: number) {
+    if (!this.#iconId || !this.#icon || w <= 0) return;
+    const d = this.#iconSize;
+    const g = this.kit.g;
+    const text = this.#label ? fit(g, this.#label, this.#textWidth(w), this.#labelSize) : "";
+    const width = text ? measure(g, text, this.#labelSize) + this.#iconGap : 0;
+    this.#icon.place(Math.round((w - d - width) / 2), Math.round((h - d) / 2), d, d);
+  }
+
+  #textWidth(w: number) {
+    const icon = this.#iconId ? this.#iconSize + this.#iconGap : 0;
+    const pad = this.#labelSize < TYPE.emphasis ? (icon && w < 64 ? SPACE.xs / 2 : SPACE.xs) : SPACE.lg;
+    return w - icon - 2 * pad;
   }
 }
