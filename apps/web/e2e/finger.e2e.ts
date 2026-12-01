@@ -52,7 +52,8 @@ type Drive = { x: number; z: number; speed: number; tx: number; tz: number; wait
 /** What the brain did while watched: its eyes' looming detectors' highest rate (Hz, either eye), the loom the body sent, and its giant fibre's escape command. */
 /** ...and how fast the finger slid across the table (mm/s, its height left out: it hops over what it meets). */
 type Peak = { looming: number; loom: number; escape: number; watching: boolean; fast: number; available: number; looked: number; slide: number };
-type Hooked = { __fly: Game; __drive: Drive; __spot: { x: number; z: number; yaw: number }; __peak: Peak; __hold: boolean };
+type Carry = { wind: number; result: { stayed: boolean; x: number; y: number; z: number } | null };
+type Hooked = { __fly: Game; __drive: Drive; __spot: { x: number; z: number; yaw: number }; __peak: Peak; __hold: boolean; __carry?: Carry };
 
 const press = async (key: string, times = 1) => {
   for (let i = 0; i < times; i++) {
@@ -69,14 +70,15 @@ const setFly = () => page.evaluate(() => {
   const s = g.__spot;
   g.__fly.life.setDown(s.x, s.z, s.yaw, 1e-3);
 });
-const handTo = (ahead: number, left: number, speed: number) => page.evaluate(([ahead, left, speed, waitForRead]) => {
+const handTo = (ahead: number, left: number, speed: number, watchCarry = false) => page.evaluate(([ahead, left, speed, waitForRead, watchCarry]) => {
   const g = globalThis as unknown as Hooked;
   const s = g.__spot;
   const p = g.__fly.hands.pointer;
   const tx = s.x + Math.sin(s.yaw) * ahead + Math.cos(s.yaw) * left;
   const tz = s.z + Math.cos(s.yaw) * ahead - Math.sin(s.yaw) * left;
   g.__drive = { x: speed === Infinity ? tx : p.x, z: speed === Infinity ? tz : p.z, speed, tx, tz, waitForRead };
-}, [ahead, left, speed, Number.isFinite(speed) && speed > FAST] as const);
+  if (watchCarry) g.__carry = { wind: 0, result: null };
+}, [ahead, left, speed, Number.isFinite(speed) && speed > FAST, watchCarry] as const);
 const drivenThere = () => page.waitForFunction(() => {
   const d = (globalThis as unknown as Hooked).__drive;
   return !d || (d.x === d.tx && d.z === d.tz);
@@ -157,6 +159,18 @@ try {
         world.movingPresent = present;
       }
       frame(dt, now);
+      const carry = g.__carry;
+      if (carry && !carry.result && d) {
+        const { body, sensed } = game.life;
+        // The finger moves before the body steps. A fly it carried can walk off
+        // in that same frame, so check where the fly ended the frame as well.
+        const stayed = game.finger.carries(body) && body.onFeet && game.finger.isFinger(body.surface.solid);
+        carry.wind = Math.max(carry.wind, Number(sensed.wind.toFixed(3)));
+        if (!stayed || (d.x === d.tx && d.z === d.tz)) {
+          const { x, y, z } = body.position;
+          carry.result = { stayed, x, y, z };
+        }
+      }
       const submitted = game.eyes.costCalls > 0;
       if (submitted) submittedAt = game.eyes.updates;
       const peak = g.__peak;
@@ -327,22 +341,16 @@ try {
     const from = await page.evaluate(() => ({ ...(globalThis as unknown as Hooked).__fly.life.body.position }));
     await fingerDown(false);
     await waitFor(page, "fingerHeight>5.9", 10_000);
-    await handTo(20, -40, 40);
-    let stayed = true;
-    let wind = 0;
-    let lifted = 0;
-    while (true) {
-      const s = await state();
-      if (s.onFinger !== "yes") stayed = false;
-      wind = Math.max(wind, Number(s.wind));
-      if (!stayed) break;
-      const done = await page.evaluate(() => { const d = (globalThis as unknown as Hooked).__drive; return !d || (d.x === d.tx && d.z === d.tz); });
-      if (done) break;
-      await waitForGameTime(page, 0.1);
-    }
-    const to = await page.evaluate(() => ({ ...(globalThis as unknown as Hooked).__fly.life.body.position }));
+    await handTo(20, -40, 40, true);
+    const observed = await page.waitForFunction(() => {
+      const carry = (globalThis as unknown as Hooked).__carry;
+      return carry?.result ? { result: carry.result, wind: carry.wind } : null;
+    }, null, { timeout: 60_000 }).then((result) => result.jsonValue());
+    assert.ok(observed);
+    const { result: to, wind } = observed;
+    const { stayed } = to;
     // Over the table (level here, at 0), on the lifted finger: it may walk about on the finger meanwhile, up its back or down its side.
-    lifted = to.y;
+    const lifted = to.y;
     const moved = Math.hypot(to.x - from.x, to.z - from.z);
     const tookOff = (await num("takeoffs")) > takeoffs;
     // Off it without a take-off is its brain walking it over the edge, and falling: the brain's choice as much as a take-off.

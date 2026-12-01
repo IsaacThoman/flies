@@ -65,7 +65,6 @@ export class RewardPrint {
   #rare = false;
   readonly #press = new Spring(1, MOTION.land.response, MOTION.land.damping);
   #place: IconId | null = null;
-  #surface: Surface | null = null;
   #stamp: StampEmblem | null = null;
   #caption = "";
   #image: HTMLImageElement | null = null;
@@ -199,6 +198,7 @@ export class RewardPrint {
    * into the well: a stamp earned with no print of its own.
    */
   play(caption: string, icon: IconId | null, image: HTMLImageElement | null, stamp: IconId | null, postmark: IconId | null, more: number, from: Point, x: number, y: number, variant?: PrintVariant) {
+    this.stop();
     this.#caption = caption;
     this.#rare = !!variant?.rare;
     this.#ribbon.visible = this.#rare;
@@ -220,15 +220,11 @@ export class RewardPrint {
       edge.place(3 + 5 * i, 4 + 4 * i, PRINT_W, PRINT_H);
       edge.rotation = 0.05 + 0.05 * i;
     }
-    // The emblem's motif is fixed when it is made, and a stamp is a rare event: a new one each time.
-    this.#surface?.dispose();
-    this.#surface = null;
-    this.#stamp = null;
     if (stamp) {
-      this.#surface = new Surface(this.#kit, "notebook-reward-stamp", "none", this.root);
+      const surface = new Surface(this.#kit, "notebook-reward-stamp", "none", this.root);
       const big = !icon;
       const side = this.#day ? DAY_STAMP : big ? PHOTO_H - 8 : STAMP;
-      this.#stamp = new StampEmblem(this.#surface, "stamp", { icon: stamp, earned: true, focusable: false })
+      this.#stamp = new StampEmblem(surface, "stamp", { icon: stamp, earned: true, focusable: false })
         .place(this.#day ? DAY_X : big ? (PRINT_W - side) / 2 : PRINT_W - side + 14, this.#day ? DAY_Y : big ? INSET + 4 : PHOTO_H - side / 2, side, side);
       // Pressed by hand: never quite straight, and never the same twice.
       let tilt = 0;
@@ -244,8 +240,6 @@ export class RewardPrint {
     this.#fromY = from.y - (y + PRINT_H / 2);
     this.#elapsed = 0;
     this.#squash.snap(1);
-    this.#landing.clear();
-    this.#rareLanding?.clear();
     this.#kit.layer.raise(this.root);
     this.root.visible = true;
     this.playing = true;
@@ -302,6 +296,9 @@ export class RewardPrint {
     this.playing = false;
     this.#landing.clear();
     this.#rareLanding?.clear();
+    this.#image = null;
+    this.#stamp?.surface.dispose();
+    this.#stamp = null;
   }
 
   get elapsed() {

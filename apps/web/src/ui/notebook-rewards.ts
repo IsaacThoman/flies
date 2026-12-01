@@ -62,7 +62,6 @@ export class NotebookRewards {
   readonly #kit: Kit;
   readonly #store: Storage | null;
   readonly #queue = new RewardQueue();
-  readonly #images = new Map<string, HTMLImageElement>();
   readonly #placeReveals = new Set<PlaceId>();
   readonly #news = new Set<string>();
   readonly #lane = new RewardLane();
@@ -157,19 +156,20 @@ export class NotebookRewards {
     this.#queue.forget(place);
   }
 
-  /** A sighting's snapshot is ready (null: there will be none). */
-  picture(sighting: string, picture: Picture | null) {
-    if (!picture || typeof Image === "undefined") {
-      this.#queue.picture(sighting, null);
-      return;
-    }
-    const image = new Image();
-    image.onload = () => {
-      this.#images.set(sighting, image);
-      this.#queue.picture(sighting, picture);
+  /** Receives the snapshot for the print the sighting just queued. */
+  pictureFor(sighting: string) {
+    const ready = this.#queue.awaitPicture(sighting);
+    if (!ready) return;
+    return (picture: Picture | null) => {
+      if (!picture || typeof Image === "undefined") {
+        ready(null);
+        return;
+      }
+      const image = new Image();
+      image.onload = () => ready(image);
+      image.onerror = () => ready(null);
+      image.src = picture.url;
     };
-    image.onerror = () => this.#queue.picture(sighting, null);
-    image.src = picture.url;
   }
 
   /** A repeat build sighting is a print only, with no ink in the notebook. */
@@ -197,7 +197,6 @@ export class NotebookRewards {
     this.#queue.seen();
     if (this.#active?.kind !== "unlock") this.#stop();
     this.#news.clear();
-    this.#images.clear();
     this.#saveNews();
     this.#stack?.count(0);
   }
@@ -378,8 +377,7 @@ export class NotebookRewards {
     const sighting = item.rare ? WORDS.rareSighting(entry.name) : `Notebook sighting: ${entry.name}`;
     this.#announcement = stamp ? `${sighting}. Stamp earned: ${stamp.name}` : sighting;
     this.#glint(fly.x, fly.y, Math.max(8, fly.radius * 0.5));
-    print.play(entry.name, entryIcon(entry), this.#images.get(item.sighting) ?? null, stamp?.icon ?? null, place, item.more, this.#from, x, y, { day, rare: item.rare });
-    this.#images.delete(item.sighting);
+    print.play(entry.name, entryIcon(entry), item.picture ?? null, stamp?.icon ?? null, place, item.more, this.#from, x, y, { day, rare: item.rare });
   }
 
   /** A burst of sparkle on the world (design units): at the fly, or where food was set down. */

@@ -5,7 +5,6 @@
 // so it always comes, in turn, whenever the lane is free.
 
 import type { PieceKind } from "@fly/world";
-import type { Picture } from "../../journal/capture.ts";
 import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { NotebookReward } from "../../notebook/notebook.ts";
 
@@ -23,7 +22,7 @@ export type PrintItem = {
   readonly day?: NotebookReward["day"];
   readonly rare?: true;
   /** The snapshot: undefined while it is being taken, null when there is none. */
-  picture: Picture | null | undefined;
+  picture: HTMLImageElement | null | undefined;
   stamp: string | null;
   /** Other prints from the same few seconds, shown as a stack under this one. */
   more: number;
@@ -70,9 +69,14 @@ export class RewardQueue {
     return item;
   }
 
-  /** The sighting's snapshot is ready (or there won't be one). */
-  picture(sighting: string, picture: Picture | null) {
-    for (const item of this.#items) if (item.kind === "print" && item.sighting === sighting && item.picture === undefined) item.picture = picture;
+  /** Decoding belongs to this queued print, even if another print for the same sighting comes later. */
+  awaitPicture(sighting: string): ((picture: HTMLImageElement | null) => void) | undefined {
+    const item = this.#items.findLast((item): item is PrintItem =>
+      item.kind === "print" && item.sighting === sighting && item.picture === undefined);
+    if (!item) return;
+    return (picture) => {
+      if (item.picture === undefined && this.#items.includes(item)) item.picture = picture;
+    };
   }
 
   /** Whether this sighting's print is still to come. */
