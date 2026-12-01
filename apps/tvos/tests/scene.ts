@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, NATIVE_SOCKET_CLOSED, NATIVE_SOCKET_OPEN, REMOTE_TOUCH_EVENT, STATE_STATS } from '@fly/contracts';
 import type { NativeBrainBridge, NativeKeyboardBridge, NativeSocketBridge, NativeWeatherBridge, OutsideConditions, RemoteTouch, WeatherAttribution } from '@fly/contracts';
+import { worldSamples } from '../../web/src/stage.ts';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -44,6 +45,7 @@ const report = {
   readback: null as null | { ok: boolean; reads: number; meanMs: number; maxMs: number; frameMs: number; plainFrameMs: number },
   readbackAsync: null as null | { ok: boolean; reads: number; meanMs: number; meanFrames: number; frameMs: number },
   layers: null as null | { target: boolean; screen: boolean },
+  worldAa: null as null | { max: number; samples: number; layers: boolean; mixed: number; error: number },
   clipping: null as null | { renderer: string; wrong: number; pixels: number },
   halfFloat: null as null | boolean,
   storage: null as null | boolean,
@@ -242,7 +244,7 @@ const rgbAt = (p: Uint8Array, x: number, y: number) => [...p.subarray((y * PASS_
 const layered = (p: Uint8Array) => rgbAt(p, PASS_W / 4, PASS_H / 2) === '0,0,255' && rgbAt(p, (PASS_W * 3) / 4, PASS_H / 2) === '0,255,0' && rgbAt(p, 2, 2) === '0,0,0';
 
 function checkPasses() {
-  const gl = renderer.getContext();
+  const gl = renderer.getContext() as WebGL2RenderingContext;
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
   renderer.autoClear = false;
   renderer.setClearColor('#000000', 1);
@@ -257,6 +259,23 @@ function checkPasses() {
   const screen = layered(passPixels);
   renderer.setViewport(0, 0, 640, 480);
   report.layers = { target, screen };
+
+  const samples = worldSamples(gl);
+  if (samples > 0) {
+    const aa = new THREE.WebGLRenderTarget(PASS_W, PASS_H, { colorSpace: THREE.SRGBColorSpace, samples, resolveDepthBuffer: false });
+    renderer.setRenderTarget(aa);
+    layerTable.children[0].rotation.z = 0.12;
+    twoPasses(layerBackdrop, layerTable, passCamera);
+    renderer.readRenderTargetPixels(aa, 0, 0, PASS_W, PASS_H, passPixels);
+    layerTable.children[0].rotation.z = 0;
+    let mixed = 0;
+    for (let i = 0; i < passPixels.length; i += 4) {
+      if (passPixels[i + 1] > 0 && passPixels[i + 2] > 0) mixed++;
+    }
+    report.worldAa = { max: gl.getParameter(gl.MAX_SAMPLES), samples, layers: layered(passPixels), mixed, error: gl.getError() };
+    renderer.setRenderTarget(null);
+    aa.dispose();
+  }
 
   renderer.setRenderTarget(passTarget);
   twoPasses(lawn, tableTop, flyCamera);

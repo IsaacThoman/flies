@@ -148,7 +148,7 @@ const uint8_t *Executor::payload(const int32_t *p, std::vector<uint8_t> &holder,
 // Default framebuffer and presenting
 
 void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, int overlayWidth, int overlayHeight) {
-  // The TV game has no MSAA. Other host scenes keep their existing resolve path.
+  // The game keeps the default framebuffer single-sampled so it can composite the UI separately.
   const bool composite = !antialias && overlayWidth > 0 && overlayHeight > 0;
   if (w == width_ && h == height_ && displayFBO_ && composite == (worldFBO_ != 0)) return;
   width_ = w; height_ = h; hasDepth_ = depth; hasStencil_ = stencil;
@@ -235,15 +235,14 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
   }
 }
 
-void Executor::beginOverlay() {
+void Executor::beginOverlay(bool smooth) {
   if (!worldFBO_ || overlayPass_) return;
   // Scissor is in world pixels, and must not clip the full-frame blit.
   if (scissorTest_) glDisable(GL_SCISSOR_TEST);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, worldFBO_);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, displayFBO_);
   if (defaultReadBuffer_ != GL_COLOR_ATTACHMENT0) glReadBuffer(GL_COLOR_ATTACHMENT0);
-  // Smooth the world pixel edges in the existing blit, before drawing the crisp UI.
-  glBlitFramebuffer(0, 0, width_, height_, 0, 0, drawableWidth_, drawableHeight_, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+  glBlitFramebuffer(0, 0, width_, height_, 0, 0, drawableWidth_, drawableHeight_, GL_COLOR_BUFFER_BIT, smooth ? GL_LINEAR : GL_NEAREST);
   if (defaultReadBuffer_ != GL_COLOR_ATTACHMENT0) glReadBuffer(defaultReadBuffer_);
   if (defaultDepthRB_) {
     const GLenum discard[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
@@ -657,7 +656,7 @@ void Executor::runGL(int op, const int32_t *w, int words) {
     case OP_NOP: break;
     case OP_PRESENT: present(); break;
     case OP_RESIZE_DEFAULT_FB: resizeDefault(w[1], w[2], w[3], w[4], w[5], words >= 9 ? w[7] : 0, words >= 9 ? w[8] : 0); break;
-    case OP_BEGIN_OVERLAY: beginOverlay(); break;
+    case OP_BEGIN_OVERLAY: beginOverlay(words < 2 || w[1]); break;
     case OP_RELEASE_IMAGE: gPayloads.releaseImage(w[1]); break;
     case OP_READ_PIXELS:
       if (!deferReads_ || !deferRead(w[1], w[2], w[3], w[4], w[5], w[6], w[7])) readPixels(w[1], w[2], w[3], w[4], w[5], w[6], (void *)(intptr_t)w[7]);

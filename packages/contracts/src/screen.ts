@@ -35,7 +35,7 @@ export type UiComposite = {
   height: number;
   /** Once, before the first frame: the drawable takes the UI's size. */
   enable(): void;
-  /** Each frame, after the world and before the UI: switches to the UI's pixels. */
-  begin(): void;
+  /** Each frame, after the world and before the UI: scales with linear or nearest filtering. */
+  begin(smooth: boolean): void;
 };
 export const UI_COMPOSITE_PROPERTY = "__flyUiComposite";
