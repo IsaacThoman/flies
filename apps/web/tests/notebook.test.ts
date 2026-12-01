@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { CATALOG, ENTRY_BY_ID } from "../src/notebook/catalog.ts";
 import { dayAfter, merge, nextSeals, NOTEBOOK_KEY, Notebook, observationSlots, pickSightings, sealOf, SIGHTINGS, STARTER_UNLOCKS, UNLOCKS } from "../src/notebook/notebook.ts";
 import type { NotebookDocument } from "../src/notebook/notebook.ts";
+import { PLACES } from "../src/places/catalog.ts";
 
 const id = "0".repeat(32);
 const other = "1".repeat(32);
@@ -367,4 +368,28 @@ test("tomorrow's three are chosen with what the completing sighting opened", () 
     for (const entry of book.state.today!.entries) book.grant(entry, 101, id, "picnic");
     assert.deepEqual(book.upcoming?.entries, pickSightings(book.state, later, picnic));
   }
+});
+
+test("a player who only watches has a way to every place: a moment at home seen without a hand", () => {
+  const places = UNLOCKS.filter((rule) => rule.ids.some((id) => PLACES.some((place) => place.id === id)));
+  for (const rule of places) {
+    assert.ok(rule.watching?.length, `${rule.ids.join()} opens for a watcher`);
+    for (const id of rule.watching!) {
+      const entry = ENTRY_BY_ID[id]!;
+      assert.ok(entry, id);
+      // Seen at home, needing nothing in the hand, and counted like any other: never a quiet one.
+      assert.ok(!entry.quiet, id);
+      assert.ok(!entry.places || entry.places.includes("picnic"), id);
+      assert.ok(!entry.needs && entry.detector.kind !== "piece" && entry.chapter !== "Your hand" && entry.chapter !== "Meals", id);
+    }
+  }
+  const book = new Notebook(null, id);
+  const seal = sealOf(book.state, "kitchen")!;
+  assert.equal(seal.moment?.id, "meal:jam");
+  assert.equal(seal.watching?.id, "sleep");
+  book.grant("sleep", 1, id, "picnic");
+  assert.ok(book.isUnlocked("kitchen"), "its first sleep while watched opens the kitchen");
+  assert.equal(book.isUnlocked("windowsill"), false);
+  book.grant("rain", 2, id, "picnic");
+  assert.ok(book.isUnlocked("windowsill"));
 });

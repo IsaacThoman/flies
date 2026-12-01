@@ -1,10 +1,10 @@
-import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, RADIUS, Scrim, Sparkle, Surface, Target, TYPE, Widget, measure, paragraph, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
+import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, RADIUS, Scrim, Sparkle, Surface, Target, TYPE, Widget, lines, measure, paragraph, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
 import type { Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { Notebook } from "../../notebook/notebook.ts";
 import type { PlaceId } from "../../places/catalog.ts";
-import { drawSealCount, sealDescription, sealIcon, sealMomentIcon, waxSeal } from "../seals.ts";
+import { drawSealCount, sealDescription, sealIcon, sealMoments, sealMomentIcon, waxSeal } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
 import { momentLabel } from "./notebook-model.ts";
 import { POSTCARD_ORDER, placeCards, placesLayout } from "./places-model.ts";
@@ -120,7 +120,10 @@ function envelope(g: CanvasRenderingContext2D, w: number, h: number, state: Plac
   if (preview) {
     const words = STRINGS.seals;
     const textY = Math.max(fold + d / 2 + 16, h * 0.64);
-    const titleH = seal.moment ? paragraph(g, `${words.opensWhen}: ${label}`, cx, textY, w - 24,
+    // Both moments where they fit in two lines; else the one to set up, as on the small card.
+    const both = `${words.opensWhen}: ${sealMoments(seal)}`;
+    const opens = lines(g, both, w - 24, TYPE.label, 2).join(" ") === both ? both : `${words.opensWhen}: ${label}`;
+    const titleH = seal.moment ? paragraph(g, opens, cx, textY, w - 24,
       { size: TYPE.label, align: "center", lines: 2 }) : 0;
     write(g, seal.moment ? words.orAtCount(seal.count, seal.have) : words.atCount(seal.count, seal.have),
       cx, textY + titleH / 2 + 20, { size: TYPE.min, align: "center", width: w - 18, ink: "soft" });

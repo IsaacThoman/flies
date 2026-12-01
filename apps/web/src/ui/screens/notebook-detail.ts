@@ -4,10 +4,10 @@ import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
 import type { Seal } from "../../notebook/notebook.ts";
-import { drawSealedEnvelope, sealDescription, sealIcon, sealMomentIcon } from "../seals.ts";
+import { drawSealedEnvelope, sealDescription, sealIcon } from "../seals.ts";
 import { safeRect } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
-import { momentLabel, notebookLayout } from "./notebook-model.ts";
+import { entryIcon, momentLabel, notebookLayout } from "./notebook-model.ts";
 
 export type Detail = {
   title: string;
@@ -250,12 +250,26 @@ export class NotebookDetail {
       const titleY = top + envelopeH + 21;
       paragraph(g, detail.title, cx, titleY, w - 24, { size: TYPE.emphasis, align: "center", lines: 2 });
       if (seal.moment) {
-        const label = momentLabel(seal.moment);
         const size = TYPE.min;
-        const lineW = measure(g, label, size) + 26;
+        const y = titleY + 49;
+        // The moment to set up, and beside it, where it fits, the one a watcher can see.
+        const moments = [seal.moment, seal.watching !== seal.moment ? seal.watching : undefined]
+          .flatMap((entry) => entry ? [{ icon: entryIcon(entry), label: momentLabel(entry) }] : []);
+        const or = ` ${words.or} `;
+        const widths = moments.map(({ label }) => measure(g, label, size) + 26);
+        const both = widths.reduce((sum, width) => sum + width, 0) + measure(g, or, size) <= w - 24;
+        const shown = both ? moments : moments.slice(0, 1);
+        let x = cx - (both ? widths.reduce((sum, width) => sum + width, 0) + measure(g, or, size) : widths[0]) / 2;
         write(g, `${words.opensWhen}:`, cx, titleY + 26, { size, align: "center", ink: "soft" });
-        sealIcon(g, sealMomentIcon(seal), cx - lineW / 2 + 10, titleY + 49, 21);
-        write(g, label, cx - lineW / 2 + 26, titleY + 49, { size });
+        shown.forEach(({ icon, label }, i) => {
+          if (i) {
+            write(g, or, x, y, { size, ink: "soft" });
+            x += measure(g, or, size);
+          }
+          sealIcon(g, icon, x + 10, y, 21);
+          write(g, label, x + 26, y, { size });
+          x += widths[i];
+        });
       }
       write(g, seal.moment ? words.orAtCount(seal.count, seal.have) : words.atCount(seal.count, seal.have),
         cx, titleY + (seal.moment ? 72 : 39), { size: TYPE.min, align: "center", ink: "soft", width: w - 24 });

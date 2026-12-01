@@ -15,46 +15,62 @@ export const STARTER_UNLOCKS = ["picnic", "sugar", "honey", "water", "tile-blue"
  * gave it, the kitchen after it eats the jam, a first lesson on arriving
  * there, the next piece after it walks on one you built, and each place after
  * it walks on the last one's landmark. `after` is any one of those sightings,
- * the first the one a seal shows. `count` (of sightings, every one but the
- * quiet ones every fly gives on its own) is the way there for a player who
- * only watches, and paces the road: a place's own food is often where the fly
- * is set down, so no place opens on a meal of the one before.
+ * the first the one a seal shows. A place also opens on a moment at home a
+ * player who only watches can see without lifting a hand (`watching`: asleep,
+ * a raindrop, waking, a gull's shadow, a passing leaf), for the screen left
+ * on as a living wallpaper. `count` (of sightings, every one but the quiet
+ * ones every fly gives on its own) is the slow way for everyone, and paces
+ * the road: a place's own food is often where the fly is set down, so no
+ * place opens on a meal of the one before.
  */
-export type UnlockRule = { readonly count: number; readonly ids: readonly string[]; readonly after?: readonly string[] };
+export type UnlockRule = {
+  readonly count: number;
+  readonly ids: readonly string[];
+  readonly after?: readonly string[];
+  /** Moments at home a player who only watches can see without a hand (a place's way there for a living wallpaper). */
+  readonly watching?: readonly string[];
+};
 const PIECES = ["kit:tile", "kit:crumb", "kit:leaf", "kit:dish", "kit:twig", "kit:ramp", "kit:wall"] as const;
 export const UNLOCKS: readonly UnlockRule[] = [
   { count: 3, ids: ["jam"], after: ["meal:honey", "meal:raspberry"] },
-  { count: 5, ids: ["dish-blue"], after: PIECES },
-  { count: 6, ids: ["kitchen"], after: ["meal:jam"] },
-  { count: 8, ids: ["scent-drops"], after: ["place:kitchen"] },
-  { count: 9, ids: ["berry"], after: ["meal:lemonade", "meal:strawberry juice", "meal:orange"] },
-  { count: 10, ids: ["leaf"], after: ["kit:dish"] },
-  { count: 11, ids: ["banana"], after: ["meal:banana"] },
-  { count: 12, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
-  { count: 13, ids: ["blueprint-path"], after: ["walk:metre"] },
-  { count: 15, ids: ["windowsill"], after: ["spot:kitchen"] },
-  { count: 17, ids: ["dish-yellow"], after: ["spot:picnic"] },
-  { count: 20, ids: ["greenhouse"], after: ["spot:windowsill"] },
-  { count: 22, ids: ["blueprint-feeding-station"], after: ["meal:grape juice"] },
-  { count: 24, ids: ["ramp"], after: ["kit:twig", "land:high"] },
-  { count: 26, ids: ["blueprint-garden"], after: ["meal:fig flesh"] },
-  { count: 28, ids: ["lab"], after: ["spot:greenhouse"] },
-  { count: 31, ids: ["wall"], after: ["kit:ramp"] },
-  { count: 34, ids: ["restaurant"], after: ["spot:lab"] },
-  { count: 38, ids: ["blueprint-maze"], after: ["kit:wall"] },
+  { count: 4, ids: ["dish-blue"], after: PIECES },
+  { count: 5, ids: ["kitchen"], after: ["meal:jam"], watching: ["sleep"] },
+  { count: 6, ids: ["scent-drops"], after: ["place:kitchen"] },
+  { count: 7, ids: ["berry"], after: ["meal:lemonade", "meal:strawberry juice", "meal:orange"] },
+  { count: 7, ids: ["leaf"], after: ["kit:dish"] },
+  { count: 8, ids: ["banana"], after: ["meal:banana"] },
+  { count: 8, ids: ["tile-red", "twig"], after: ["kit:leaf"] },
+  { count: 9, ids: ["blueprint-path"], after: ["walk:metre"] },
+  { count: 10, ids: ["windowsill"], after: ["spot:kitchen"], watching: ["rain"] },
+  { count: 11, ids: ["dish-yellow"], after: ["spot:picnic"] },
+  { count: 13, ids: ["greenhouse"], after: ["spot:windowsill"], watching: ["wake"] },
+  { count: 14, ids: ["blueprint-feeding-station"], after: ["meal:grape juice"] },
+  { count: 16, ids: ["ramp"], after: ["kit:twig", "land:high"] },
+  { count: 17, ids: ["blueprint-garden"], after: ["meal:fig flesh"] },
+  { count: 19, ids: ["lab"], after: ["spot:greenhouse"], watching: ["shadow"] },
+  { count: 21, ids: ["wall"], after: ["kit:ramp"] },
+  { count: 23, ids: ["restaurant"], after: ["spot:lab"], watching: ["leaf:brush"] },
+  { count: 25, ids: ["blueprint-maze"], after: ["kit:wall"] },
 ];
 
 const RULE_BY_ID = new Map(UNLOCKS.flatMap((rule) => rule.ids.map((id) => [id, rule] as const)));
 
-/** A sealed unlock as its seal shows it: the moment that opens it, and how far the count route has come. */
-export type Seal = { readonly id: string; readonly count: number; readonly have: number; readonly moment: NotebookEntry | undefined };
+/** A sealed unlock as its seal shows it: the moment that opens it, one a watcher can see, and how far the count route has come. */
+export type Seal = {
+  readonly id: string;
+  readonly count: number;
+  readonly have: number;
+  readonly moment: NotebookEntry | undefined;
+  readonly watching?: NotebookEntry;
+};
 
 /** The seal of `id`, or undefined once it is open (or for nothing that is ever sealed). */
 export function sealOf(doc: NotebookDocument, id: string): Seal | undefined {
   const rule = RULE_BY_ID.get(id);
   if (!rule || doc.unlocks.includes(id)) return undefined;
-  const moment = rule.after?.map((after) => ENTRY_BY_ID[after]).find((entry) => entry && !doc.grants[entry.id]);
-  return { id, count: rule.count, have: towardUnlocks(doc), moment };
+  const unseen = (ids: readonly string[] | undefined) => ids?.map((after) => ENTRY_BY_ID[after]).find((entry) => entry && !doc.grants[entry.id]);
+  const watching = unseen(rule.watching);
+  return { id, count: rule.count, have: towardUnlocks(doc), moment: unseen(rule.after) ?? watching, ...watching ? { watching } : {} };
 }
 
 /** The sealed things nearest to opening by count, first of each rule: the next bends of the road. */
@@ -281,7 +297,9 @@ function derive(doc: MutableDocument) {
   doc.stamps = [...tags].sort();
   const unlocked = new Set(doc.unlocks);
   for (const rule of UNLOCKS) {
-    if (count >= rule.count || rule.after?.some((id) => doc.grants[id])) for (const id of rule.ids) unlocked.add(id);
+    if (count >= rule.count || rule.after?.some((id) => doc.grants[id]) || rule.watching?.some((id) => doc.grants[id])) {
+      for (const id of rule.ids) unlocked.add(id);
+    }
   }
   doc.unlocks = [...unlocked].sort();
   return count;

@@ -285,7 +285,7 @@ async function session(page: Page, url: string, log: Log, dir: string, start: Da
         log.grants.push({ id, ...moment(at), rarity: entry.rarity, quiet: entry.quiet === true, place });
         if (!entry.quiet) count++;
         for (const rule of UNLOCKS) {
-          if (count >= rule.count || rule.after?.some((after) => known.has(after))) {
+          if (count >= rule.count || [...rule.after ?? [], ...rule.watching ?? []].some((after) => known.has(after))) {
             for (const unlock of rule.ids) {
               if (!unlocked.has(unlock) && !earnedAt.has(unlock)) earnedAt.set(unlock, moment(at));
             }

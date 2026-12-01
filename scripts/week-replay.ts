@@ -27,7 +27,7 @@ export function replay(grants: readonly WeekGrant[], table: readonly UnlockRule[
 
   for (const rule of table) {
     const countAt = rule.count === 0 ? start : counted[rule.count - 1];
-    const after = grants.find(({ id }) => rule.after?.includes(id));
+    const after = grants.find(({ id }) => rule.after?.includes(id) || rule.watching?.includes(id));
     for (const id of rule.ids) {
       if ((STARTER_UNLOCKS as readonly string[]).includes(id)) continue;
       const item = items.get(id) ?? { id, opens: null, countAt: null, after: null };

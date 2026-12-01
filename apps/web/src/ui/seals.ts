@@ -7,8 +7,10 @@ import { STRINGS } from "./strings.ts";
 export const sealMomentIcon = (seal: Seal): IconId => seal.moment ? entryIcon(seal.moment) : "lock";
 export const sealCount = ({ have, count }: Seal) => STRINGS.notebook.count(have, count);
 export const sealProgress = ({ have, count }: Seal) => STRINGS.seals.progress(have, count);
-export const sealDescription = ({ moment, count, have }: Seal) =>
-  STRINGS.seals.description(moment ? momentLabel(moment) : "", count, have);
+/** The moments that open a seal, in words: the one to set up, then one a watcher can see. */
+export const sealMoments = ({ moment, watching }: Seal) =>
+  [moment, watching !== moment ? watching : undefined].flatMap((entry) => entry ? [momentLabel(entry)] : []).join(` ${STRINGS.seals.or} `);
+export const sealDescription = (seal: Seal) => STRINGS.seals.description(sealMoments(seal), seal.count, seal.have);
 
 export function sealIcon(g: CanvasRenderingContext2D, icon: IconId, x: number, y: number, size: number) {
   g.save();

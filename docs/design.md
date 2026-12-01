@@ -203,9 +203,11 @@ It is a book: a two-page spread, entries as pictures in a grid, the count
   the second week: the next food after the fly eats one you gave it (honey
   opens jam), the kitchen after it eats the jam, a first lesson on arriving
   at the kitchen, the next piece after it walks on one you built, the next
-  place after it walks on this one's landmark. Each also opens at a count of
-  sightings, the way there for a player who only watches, and those counts
-  pace the road to about one new thing a day. Each is announced once, and
+  place after it walks on this one's landmark. Each place also opens on a
+  moment at home a player who only watches can see without lifting a hand
+  (asleep, a raindrop, waking, a gull's shadow, a passing leaf), for a screen
+  left on as a living wallpaper. Each also opens at a count of sightings,
+  the slow way for everyone, pacing the road over the first two weeks. Each is announced once, and
   handed over ready to use. They are things to use, never decoration.
 
 ## Your fly

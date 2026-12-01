@@ -38,7 +38,9 @@ export function returnStory(recap: AwayRecap, doc: NotebookDocument, date: strin
 
   const [seal] = nextSeals(doc, 1);
   let reach: Story["reach"];
-  if (seal && (seal.count - seal.have <= 3 || (seal.moment && plausibleHere(seal.moment, doc, context)))) {
+  // In reach: two sightings from its count, or a moment that can happen here, by hand or by watching.
+  const near = seal && (seal.count - seal.have <= 2 || [seal.moment, seal.watching].some((entry) => entry && plausibleHere(entry, doc, context)));
+  if (seal && near) {
     const almost = seal.have >= seal.count - 1;
     reach = {
       ...unlock(seal.id), almost,
