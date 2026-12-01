@@ -169,7 +169,7 @@ test("a moment's print, then its unlock; quiet pages and stale ones only count a
   assert.equal(rewards.news, 2);
   // Seen in Play: its print (with the first stamp pressed onto it), then the jam it unlocked.
   notebook.grant("meal:honey", 3, "fly", "picnic");
-  rewards.picture("meal:honey", null);
+  rewards.pictureFor("meal:honey")!(null);
   const seen: string[] = [];
   let now = 56;
   while (rewards.pending && now < 120) {
@@ -198,6 +198,8 @@ test("an unlock cut short by a menu comes again, whole, and hands its thing over
   assert.equal(rewards.showing, "");
   rewards.update(1 / 60, stage(fly, hud, { now: 1 }));
   assert.equal(rewards.showing, "unlock");
+  const images = [...layer.atlas.images];
+  const quadCount = layer.quads.length;
   rewards.update(1, stage(fly, hud, { show: false, now: 2 }));
   assert.equal(rewards.showing, "");
   let now = 2;
@@ -206,6 +208,9 @@ test("an unlock cut short by a menu comes again, whole, and hands its thing over
     rewards.update(1 / 10, stage(fly, hud, { now }));
   }
   assert.deepEqual(handed, ["jam"]);
+  assert.equal(layer.quads.length, quadCount);
+  assert.equal(layer.atlas.images.length, images.length);
+  assert.ok(images.every((image, i) => layer.atlas.images[i] === image));
 });
 
 test("the entire animated notebook reward keeps clear of a fading lens", () => {
@@ -215,7 +220,7 @@ test("the entire animated notebook reward keeps clear of a fading lens", () => {
   const notebook = new Notebook(null, "seed");
   rewards.watch(notebook);
   notebook.grant("meal:sugar", 2, "fly", "picnic");
-  rewards.picture("meal:sugar", null);
+  rewards.pictureFor("meal:sugar")!(null);
   const hud = hudLayout(TV_FRAME);
   const fly = { x: 700, y: 210, radius: 45 };
   const placement = new CornerPlacement();
@@ -251,7 +256,7 @@ test("a portrait phone can show a readable print beside its controls and all thr
   const rewards = new NotebookRewards(kit);
   rewards.watch(notebook);
   notebook.grant("meal:sugar", 2, "fly", "picnic");
-  rewards.picture("meal:sugar", null);
+  rewards.pictureFor("meal:sugar")!(null);
   const placement = new CornerPlacement();
   placement.alpha = 1;
   const pictures = [
@@ -305,13 +310,15 @@ test("a print's paper given up to other cards between prints is placed and drawn
     }
   };
   notebook.grant("meal:sugar", 1, "fly", "picnic");
-  rewards.picture("meal:sugar", null);
+  rewards.pictureFor("meal:sugar")!(null);
   run(1);
   const paper = layer.quads.find((q) => (q as { image?: { name: string } }).image?.name === "notebook-reward:paper") as unknown as { image: { page: number; dirty: boolean; draws: number } };
   assert.ok(paper && paper.image.page >= 0);
   const draws = paper.image.draws;
+  assert.ok(layer.atlas.images.some(({ name }) => name === "notebook-reward-stamp:stamp:rim"));
   run(8);
   assert.equal(rewards.showing, "");
+  assert.ok(!layer.atlas.images.some(({ name }) => name === "notebook-reward-stamp:stamp:rim"));
   // Another screen's cards take every place while no print shows.
   const other = layer.add(new Group());
   // As many page-sized cards as there are pages.
@@ -320,7 +327,7 @@ test("a print's paper given up to other cards between prints is placed and drawn
   assert.ok(paper.image.page < 0, "the print's paper gave its place up");
   other.visible = false;
   notebook.grant("meal:honey", 20, "fly", "picnic");
-  rewards.picture("meal:honey", null);
+  rewards.pictureFor("meal:honey")!(null);
   run(1);
   assert.equal(rewards.showing, "sighting");
   assert.ok(paper.image.page >= 0 && !paper.image.dirty && paper.image.draws > draws, "placed and drawn again, with the new print on it");
