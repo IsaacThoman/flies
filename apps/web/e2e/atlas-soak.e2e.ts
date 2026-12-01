@@ -12,27 +12,27 @@ import type { Page } from "playwright";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import {
   Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, holdSteady,
-  readState, startServer, stopServer, targetOf, waitFor, waitForGameTime,
+  readState, startServer, stopServer, targetOf, waitFor, waitForGameTime, waitWithin,
 } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import { SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import type { Game } from "../src/game.ts";
+import { LEVELS } from "../src/quality.ts";
 import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
+import { atlasProfiles } from "./atlas-profiles.ts";
 
-const profiles = [
-  { name: "iPhone 15 landscape", input: "touch", device: "iPhone 15", landscape: true, rounds: 8 },
-  { name: "TV-sized keyboard", input: "keys", width: 1920, height: 1080, rounds: 5 },
-  { name: "Desktop mouse", input: "mouse", width: 1440, height: 900, rounds: 5 },
-  { name: "iPhone 15 upright", input: "touch", device: "iPhone 15", rounds: 5 },
-  { name: "iPad Pro 11 landscape", input: "touch", device: "iPad Pro 11", landscape: true, rounds: 5 },
-] as const;
-type Profile = (typeof profiles)[number];
+type Profile = (typeof atlasProfiles)[number];
 
 const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
+const rewardCards = new Set([
+  "notebook-reward:flap-open", "notebook-reward:flap-closed", "notebook-reward:envelope-back",
+  "notebook-reward:envelope-front", "notebook-reward:slip", "notebook-reward:paper",
+  "notebook-reward:postmark", "notebook-reward:news",
+]);
 
 const atlasState = (page: Page) => page.evaluate(async () => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -76,7 +76,7 @@ async function soak(page: Page, profile: Profile) {
   const keys = profile.input === "keys";
   const fingers = profile.input === "touch" ? await Fingers.on(page) : undefined;
   const press = (key: string) => page.keyboard.press(key);
-  const wait = (spec: string) => waitFor(page, spec, 8_000);
+  const wait = (spec: string) => waitWithin(page, spec, 8);
   const point = async (at: Pt) => {
     if (fingers) {
       // Input processes both edges of a quick tap even when they share a frame.
@@ -211,6 +211,8 @@ async function soak(page: Page, profile: Profile) {
       await back("back", "screen=home");
 
       if (round === 1) {
+        // Home publishes as soon as the returning board starts to come back.
+        await waitForGameTime(page, 0.6);
         await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
         await activate("today");
         await wait(keys ? "screen=home,focus=try-0" : "screen=home");
@@ -259,14 +261,14 @@ async function soak(page: Page, profile: Profile) {
           remaining.set(name, count - 1);
           return false;
         });
-        // Live activity and journal rewards can introduce icons after round one.
-        // Only the single shared copy of a new icon can explain extra growth.
-        const newIcons = new Set(added.filter((name) => name.startsWith("icon:") && !remaining.has(name)));
+        // First sightings and unlocks can allocate the shared reward cards
+        // lazily. Allow one copy of each newly seen card or icon.
+        const newShared = new Set(added.filter((name) => !remaining.has(name) && (name.startsWith("icon:") || rewardCards.has(name))));
         const growth = names.length - first.length;
-        assert.ok(growth <= newIcons.size + imageGrowthAllowance,
+        assert.ok(growth <= newShared.size + imageGrowthAllowance,
           `atlasImages grew from ${first.length} to ${names.length} (added ${JSON.stringify(added)})`);
         const { atlasEvicted, atlasRepacks, atlasBytes } = last.counters;
-        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new icons=${newIcons.size}`);
+        console.log(`${profile.name}: ${round} rounds, atlasEvicted=${atlasEvicted}, atlasRepacks=${atlasRepacks}, atlasImages=${first.length}/${names.length}, atlasBytes=${atlasBytes}, new shared images=${newShared.size}`);
       }
     }
   } catch (error) {
@@ -278,6 +280,9 @@ async function soak(page: Page, profile: Profile) {
 }
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
+const selected = process.env.FLIES_ATLAS_PROFILE;
+const profiles = selected ? atlasProfiles.filter(({ id }) => id === selected) : atlasProfiles;
+assert.ok(profiles.length, `unknown atlas profile: ${selected}`);
 const served = values.url ? undefined : await startServer();
 try {
   const rooms = await startRooms({ port: 0, dataDir: null, log() {} });
@@ -291,9 +296,11 @@ try {
       const browser = await chromium.connect(browserServer.wsEndpoint());
       for (const profile of profiles) {
         console.log(`Atlas soak on ${profile.name}`);
+        const began = performance.now();
         const context = await browser.newContext(contextFor({ ...profile, url: url.href, arrival: false }));
         try {
-          await holdSteady(context);
+          // Keep the atlas at the device's density while making the background cheap.
+          await holdSteady(context, LEVELS.length - 1);
           const page = await context.newPage();
           const errors: string[] = [];
           page.on("pageerror", (error) => errors.push(error.message));
@@ -301,6 +308,7 @@ try {
           await gameUp(page);
           await soak(page, profile);
           assert.deepEqual(errors, [], `${profile.name} page errors`);
+          console.log(`${profile.name}: ${((performance.now() - began) / 1_000).toFixed(1)} s`);
         } finally {
           await context.close();
         }
