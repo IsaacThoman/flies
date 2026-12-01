@@ -5,11 +5,12 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import type { BrowserContext, BrowserContextOptions, JSHandle, Page } from "playwright";
-import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, readState, screenOf, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, holdSteady, readState, screenOf, startServer, stopServer, swipe, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import { FLY_VERSION, flySlotKey, suggestedName } from "../src/fly-record.ts";
 import type { Game } from "../src/game.ts";
+import { LEVELS } from "../src/quality.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" }, shots: { type: "string" } } });
 const started = values.url ? null : await startServer();
@@ -48,10 +49,11 @@ async function gateBrain(context: BrowserContext) {
 
 async function run() {
   const browser = await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
-  const deadline = setTimeout(() => { void browser.close(); }, 8 * 60_000);
+  const deadline = setTimeout(() => { void browser.close(); }, 20 * 60_000);
   async function check(name: string, options: BrowserContextOptions, test: (page: Page, context: BrowserContext) => Promise<void>) {
     const context = await browser.newContext(options);
     try {
+      if (!shots) await holdSteady(context, LEVELS.length - 1);
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -84,8 +86,12 @@ async function run() {
       await shot(page, "bootstrap-failure");
       await enter(page);
       await gameUp(page);
+      if ((await readState(page)).screen === "loading") await enter(page);
       await waitFor(page, "screen=play,brain=running");
       await shot(page, "bootstrap-recovered");
+      // Discoveries in Play can postpone Watch while their prints are showing.
+      await page.keyboard.press("Escape");
+      await waitFor(page, "screen=home");
       await page.evaluate(() => { (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter = 1; });
       await waitFor(page, "wallpaper=true");
     });
@@ -150,6 +156,8 @@ async function run() {
 
         const began = performance.now();
         await launch(page);
+        // A software GPU can stretch one frame across several display ticks.
+        const until = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.time + 60);
         if (device === "remote") {
           await swipe(page, [0, 0], [0.02, 0.01]);
           await waitForGameTime(page, 0.6);
@@ -195,14 +203,16 @@ async function run() {
         let spent = false;
         let reminders = 0;
         for (;;) {
-          const change: JSHandle<MealChange | false> = await page.waitForFunction(([glyph, prompted]): MealChange | false => {
+          const change: JSHandle<MealChange | false> = await page.waitForFunction(([glyph, prompted, until]): MealChange | false => {
+            const game = (globalThis as unknown as { __fly: Game }).__fly;
+            if (game.time >= until) throw new Error("No first meal in the first minute of play");
             const state = document.getElementById("game")?.dataset;
             if (state?.arrival === "fed") return { fed: true, latest: state.notebookLatest ?? "" };
             // A fly that only tastes or wanders: the arrival steps aside, and the meal comes when it comes.
-            if (state?.arrival === "") return { fed: false, spent: true };
+            if (state?.arrival === "") return state.notebookLatest?.startsWith("meal:") ? { fed: false, spent: true } : false;
             const hint = state?.arrival === "meal" && state.hint === glyph;
             return hint !== prompted ? { fed: false, hint } : false;
-          }, [glyphs[device], prompted] as const, { timeout: Math.max(1, 60_000 - (performance.now() - began)) });
+          }, [glyphs[device], prompted, until] as const, { timeout: 120_000 });
           const next = await change.jsonValue();
           await change.dispose();
           assert.ok(next);
@@ -212,7 +222,6 @@ async function run() {
           }
           if (next.spent) {
             spent = true;
-            await waitFor(page, "notebookLatest~^meal:", Math.max(1, 60_000 - (performance.now() - began)));
             break;
           }
           prompted = next.hint;
@@ -224,7 +233,6 @@ async function run() {
         }
         const firstMealMs = Math.round(performance.now() - began);
         console.log(JSON.stringify({ device, firstMealMs, reminders, spent }));
-        assert.ok(firstMealMs < 60_000, `${device} reached its first meal in ${firstMealMs} ms`);
         if (shots && !spent) {
           await waitFor(page, "arrival=fed,notebookReward=sighting");
           await waitForGameTime(page, 0.6);

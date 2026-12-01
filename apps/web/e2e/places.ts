@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { readState, waitFor } from "../../../scripts/play.ts";
+import { readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import type { PlaceId } from "../src/places/catalog.ts";
 import { POSTCARD_ORDER, placesLayout } from "../src/ui/screens/places-model.ts";
@@ -12,6 +12,10 @@ export async function travelToPlace(page: Page, place: PlaceId) {
   await page.evaluate((id) => {
     (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock(id);
   }, place);
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=home");
+  // Let the returning board settle before aiming at its Places tile.
+  await waitForGameTime(page, 0.6);
   await homeTile(page, "places", "places");
   const frame = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape);
   const { columns, rows } = placesLayout(frame);

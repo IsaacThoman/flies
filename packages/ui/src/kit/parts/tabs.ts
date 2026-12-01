@@ -9,7 +9,7 @@ import { LabelPill } from "./pill.ts";
 import { measure, write } from "../type.ts";
 
 export type TabItem = { id: string; icon: IconId; label: string; shortLabel?: string; compactLabel?: string; color?: Rgb | `#${string}` };
-export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelsAbove?: boolean; hideSelectedLabel?: boolean; quiet?: boolean };
+export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelsAbove?: boolean; hideSelectedLabel?: boolean; quiet?: boolean; gap?: number };
 
 function colorOf(color: TabItem["color"]): Rgb {
   if (typeof color !== "string") return color ?? GLASS.chosen;
@@ -25,6 +25,7 @@ class Tab extends Widget {
   readonly #icon: Sprite;
   readonly #label: LabelPill;
   readonly #shortLabel: Card | null;
+  readonly #shortLabelText?: string;
   readonly #target = new Target();
   readonly color: Rgb;
   readonly #labelsAbove: boolean;
@@ -54,7 +55,7 @@ class Tab extends Widget {
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
-    const short = item.shortLabel;
+    const short = this.#shortLabelText = item.shortLabel;
     this.#shortLabel = short ? this.card("short", 1, 1, (g, w, h) =>
       write(g, item.compactLabel && measure(g, short, TYPE.min) > w ? item.compactLabel : short, w / 2, h / 2, { size: TYPE.min, width: w, align: "center" })) : null;
     if (this.#shortLabel) {
@@ -70,7 +71,7 @@ class Tab extends Widget {
     this.#rim.visible = on && !this.#quiet;
     this.#underline.visible = on;
     this.#glass.shadow = this.#quiet ? 0.32 : on ? 1.2 : 0.55;
-    this.root.motion().dy.to(on ? -SPACE.xs : 0);
+    if (!this.#quiet) this.root.motion().dy.to(on ? -SPACE.xs : 0);
   }
 
   protected layout(w: number, h: number) {
@@ -83,8 +84,8 @@ class Tab extends Widget {
     const icon = Math.min(44, w * 0.8, iconRoom * (this.#shortLabel ? 0.84 : 0.8));
     this.#icon.place((w - icon) / 2, (iconRoom - icon) / 2 - (this.#shortLabel ? 0 : SPACE.xs / 2), icon, icon);
     if (this.#shortLabel) {
-      this.resize(this.#shortLabel, Math.max(1, w - 4), 15);
-      this.#shortLabel.place(2, h - 17, w - 4, 15);
+      this.resize(this.#shortLabel, w, 15);
+      this.#shortLabel.place(0, h - 17, w, 15);
     }
     const mark = Math.min(this.#quiet ? 34 : 2 * SPACE.sm, w * (this.#quiet ? 0.58 : 1 / 3));
     const thickness = this.#quiet ? 4 : 2;
@@ -98,6 +99,10 @@ class Tab extends Widget {
     } else this.#label.placeAt(w / 2, h + SPACE.sm);
   }
 
+  protected override lift() {
+    if (!this.#quiet) super.lift();
+  }
+
   protected override restyle() {
     this.#showLabel();
     this.onFocusStyle?.();
@@ -108,7 +113,8 @@ class Tab extends Widget {
       this.#glass.visible = pointed;
       if (this.#shortLabel) this.#shortLabel.visible = pointed || this.#chosen;
     }
-    this.#label.show(this.enabled && pointed && (!this.#hideSelectedLabel || !this.#chosen));
+    this.#label.show(this.enabled && pointed && (!this.#hideSelectedLabel || !this.#chosen)
+      && (!this.#shortLabel?.visible || this.#shortLabelText !== this.#label.text));
   }
 }
 
@@ -117,10 +123,12 @@ export class Tabs extends Widget {
   readonly #tabs: readonly Tab[];
   #selected: number;
   #columns = Infinity;
+  readonly #gap: number;
   onChange: ((index: number) => void) | null = null;
 
   constructor(surface: Surface, id: string, options: TabsOptions, parent: Quad | null = null) {
     super(surface, id, parent, false);
+    this.#gap = options.gap ?? SPACE.sm;
     this.#tabs = options.tabs.map((item, index) => new Tab(surface, `${id}:${item.id}`, id, item, index, this.root, options));
     this.widgets = this.#tabs;
     this.#selected = this.#index(options.selected);
@@ -169,7 +177,7 @@ export class Tabs extends Widget {
     if (!count) return;
     const columns = Math.min(this.#columns, count);
     const rows = Math.ceil(count / columns);
-    const gap = Math.min(SPACE.sm, w / (columns * 5));
+    const gap = Math.min(this.#gap, w / (columns * 5));
     const width = (w - (columns - 1) * gap) / columns;
     const height = (h - (rows - 1) * gap) / rows;
     for (let i = 0; i < count; i++) {

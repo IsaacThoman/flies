@@ -10,6 +10,7 @@ import {
   stopServer, waitFor, waitForGameTime,
 } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { LEVELS } from "../src/quality.ts";
 import { safeRect } from "../src/ui/layout.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { outsideSafe, quadOverflows } from "../tests/tv-safe-bounds.ts";
@@ -184,7 +185,8 @@ try {
       const browser = await chromium.connect(browserServer.wsEndpoint());
       const context = await browser.newContext(contextFor({ ...viewport, url: url.href }));
       try {
-        await holdSteady(context);
+        // Safe bounds are measured in UI coordinates at every world resolution.
+        await holdSteady(context, LEVELS.length - 1);
         await context.addInitScript(({ property, insets, origin }) => {
           if (location.origin !== origin) return;
           Object.defineProperty(window, property, { value: insets });

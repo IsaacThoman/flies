@@ -7,6 +7,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 export const STRINGS = {
   memoryWiring: "Smell-linked wiring changes.",
+  memoryWiringShort: "Smell wiring changes.",
   home: {
     fly: "Your fly",
     notebook: "Notebook",
@@ -19,8 +20,9 @@ export const STRINGS = {
   },
   homeDaily: {
     today: "Today’s sightings",
-    todayShort: "Today",
-    empty: "No new sightings today",
+    notes: "Notes",
+    setup: "Setup",
+    empty: "No new sightings",
     try: "Try",
     tryEntry: (name: string) => `Try ${name}`,
     seen: "Seen today",
@@ -68,6 +70,7 @@ export const STRINGS = {
     name: "Fly name",
     follow: "Follow",
     following: "Following",
+    current: "Current",
     rest: "Let rest",
     add: "Add a fly",
     adding: "Waking a fly…",
@@ -89,6 +92,7 @@ export const STRINGS = {
     flown: "Flying",
     groomed: "Grooming",
     memoryExplanation: "Smells picked up from the air.",
+    memoryExplanationShort: "Smells in the air.",
     scentAtMeal: "At a meal",
     mealMarker: "† Smelled during a meal",
     scentEncountered: "Encountered",
@@ -140,6 +144,7 @@ export const STRINGS = {
     ball: "Ball",
     showValues: "Show values",
     hideValues: "Hide values",
+    sightings: "Sightings to open",
     opensAt: (sightings: number) => `Opens at ${sightings} sightings`,
     waking: "Waking up",
     atHome: "Not at a table",
@@ -207,7 +212,7 @@ export const STRINGS = {
     wallpaperCamera: "Camera",
     wallpaperPlaces: "Places tour",
     realWeather: "Real weather",
-    pace: "Activity",
+    pace: "Daily rhythm",
     eyesInset: "Fly's eyes",
     nerves: "Nervous system",
     statsPanel: "Stats",
@@ -307,7 +312,9 @@ export const STRINGS = {
     today: "Today",
     sightings: "Today’s sightings",
     stamps: "Stamps",
-    emptyToday: "No sightings to look for today.",
+    emptyToday: "No sightings today",
+    compactPlace: "Place",
+    compactScent: "Smell",
     shortChapters: {
       today: "Today", meals: "Meals", feet: "Feet", air: "Air", resting: "Rest",
       weather: "Sky", hand: "Hand", together: "Flies", places: "Places", memories: "Scents",

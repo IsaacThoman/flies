@@ -405,6 +405,26 @@ test("Build eases to a turnable three-quarter view and back to the player's exac
   assert.ok(director.camera.position.distanceTo(eye) < 1e-5);
 });
 
+test("a place just arrived at is shown whole, then the camera goes back to the player's own zoom and side", () => {
+  const director = new CameraDirector(world, 16 / 9, picnic.camera);
+  const body = fakeBody(world, 0, 120, 0.6);
+  director.turnBy(1.1, 0.2);
+  director.zoomBy(0.7);
+  settle(director, body, 6);
+  const before = { yaw: director.yaw, pitch: director.pitch, reach: director.reach, view: director.view };
+  director.showWhole();
+  director.showWhole();
+  assert.equal(director.view, "table");
+  settle(director, body, 6);
+  assert.ok(director.reach > before.reach * 2, "the whole place, from far off");
+  director.endWhole();
+  director.endWhole();
+  settle(director, body, 8);
+  assert.equal(director.view, before.view);
+  assert.ok(Math.abs(director.reach - before.reach) < 1e-3, `back to ${before.reach}, not a preset: ${director.reach}`);
+  assert.ok(Math.abs(director.pitch - before.pitch) < 1e-3);
+});
+
 test("sheets and lenses reframe the fly without taking over the player's orbit or raycasts", () => {
   const director = new CameraDirector(world, 0.5, picnic.camera);
   const body = fakeBody(world, -8, -8, 0.6);

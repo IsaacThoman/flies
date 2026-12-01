@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright";
 import { openGame, readState, startServer, stopServer, waitFor } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { clickKit, homeTile } from "./shell.ts";
+import { clickKit, homeTile, revealFlyBookFocus } from "./shell.ts";
 
 /** Locate the engine's current target and tap it through the browser's normal input path. */
 async function click(page: Page, id: string) {
@@ -84,7 +84,11 @@ try {
   await waitFor(page, "flyBookDialog=confirm");
   await click(page, "dialog-action");
   await waitFor(page, "flies=2", 120_000);
-  await page.waitForFunction(() => document.querySelector("canvas")?.dataset.company?.includes(":running:"), { timeout: 120_000 });
+  // The roster refreshes its own snapshot after the companion's brain starts.
+  await (await page.waitForFunction(() => {
+    const { flyBook } = (globalThis as unknown as { __fly: Game }).__fly;
+    return flyBook?.accessSurface?.widgets.get("fly-book-follow")?.focusable;
+  }, undefined, { timeout: 120_000 })).dispose();
   await page.evaluate(() => {
     (globalThis as unknown as { __fly: Game }).__fly.company.list[0].life.meals += 3;
   });
@@ -93,16 +97,8 @@ try {
     const book = (globalThis as unknown as { __fly: Game }).__fly.flyBook;
     return book?.accessSurface?.describe().some((item) => item.id === "fly-book-follow" && !item.disabled);
   });
-  const down = async () => {
-    await page.keyboard.press("ArrowDown");
-    return page.evaluate(async () => {
-      const game = (globalThis as unknown as { __fly: Game }).__fly;
-      const before = game.time;
-      while (game.time === before) await new Promise(requestAnimationFrame);
-      return game.flyBook?.focusId;
-    });
-  };
-  if (await down() === "fly-book-fly-1") await down();
+  await revealFlyBookFocus(page);
+  await page.keyboard.press("ArrowDown");
   await waitFor(page, "focus=fly-book-follow");
   await click(page, "fly-book-follow");
   await waitFor(page, "flyBookDialog=confirm");

@@ -2,7 +2,7 @@ import type { TextEntry } from "@fly/contracts";
 import { COLOURS } from "@fly/net";
 import {
   Button, CHAPTER_COLOR, COLOR, CounterChip, Dialog, DIM, Gauge, Glass, Group, MOTION, Panel,
-  RADIUS, Scrim, SHORT_FADE, SIZE, SPACE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, setType, uiPreferences, write,
+  RADIUS, Scrim, SHORT_FADE, SIZE, SPACE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, paragraph, setType, uiPreferences, write,
 } from "@fly/ui";
 import type { AtlasImage, Card, IconId, Kit, KitButton, KitPoint, Paint, Quad, Sprite, TabItem } from "@fly/ui";
 import { sameFrame } from "../display.ts";
@@ -12,7 +12,7 @@ import type { flyNeeds } from "../life.ts";
 import type { Day } from "../settings.ts";
 import type { SmellMemoryReading } from "../smell-memory.ts";
 import { flyPortraits } from "./fly-portrait.ts";
-import { safeRect, sheetHeight, sheetWidth } from "./layout.ts";
+import { phoneLayout, safeRect, sheetHeight, sheetWidth } from "./layout.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.flyBook;
@@ -87,12 +87,15 @@ export function flyBookBounds(frame: Frame) {
   const margin = frame.coarse ? 9 : Math.min(44, safe.w * 0.055);
   const short = safe.h < 370;
   const upright = safe.w < safe.h * 0.9;
-  const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : sheetWidth(safe.w, margin, short ? 522 : 494);
+  const phone = phoneLayout(frame);
+  const w = upright ? Math.max(1, Math.min(494, safe.w - 2 * margin)) : phone
+    ? Math.min(safe.w - 2 * margin, Math.max(368, sheetWidth(safe.w, margin, 494)))
+    : sheetWidth(safe.w, margin, short ? 522 : 494);
   const narrow = upright && w < 445;
-  const h = upright ? sheetHeight(safe.h, margin, 548) : Math.max(1, Math.min(408, safe.h - 2 * margin));
+  const h = upright && !(phone && safe.w < 270) ? sheetHeight(safe.h, margin, 548) : Math.max(1, Math.min(upright ? 438 : 408, safe.h - 2 * margin));
   const x = upright ? safe.x + (safe.w - w) / 2 : safe.x + safe.w - w - margin;
   const y = upright ? safe.y + safe.h - h - margin : safe.y + (safe.h - h) / 2;
-  return { safe, margin, x, y, w, h, narrow, short };
+  return { safe, margin, x, y, w, h, narrow, short, phone };
 }
 
 function put(kit: Kit, card: Card, x: number, y: number, w: number, h: number) {
@@ -345,7 +348,7 @@ export class FlyBook {
     const [profile, needs, today, memories, roster] = pages;
     this.#heading = this.#card("heading", this.#pane, (g, w, h) => {
       const section = this.#tabs.selected;
-      const size = w < 275 ? TYPE.title : TYPE.heading;
+      const size = w < 275 ? TYPE.emphasis : TYPE.heading;
       const title = section === 0 ? WORDS.title : TABS[section].label;
       // The title is never cut for the name: the name gets what is left, and is left out when that is too little to read.
       const left = w - measure(g, title, size) - 18;
@@ -394,15 +397,16 @@ export class FlyBook {
     this.#counts = COUNTS.map(([key], i) => {
       this.#countTrays.push(new Panel(surface, `fly-book-count-tray-${i}`, { radius: RADIUS.tile, shadow: 0.44 }, today));
       return this.#card(`count-${key}`, today, (g, w, h) => {
-        write(g, this.#countValues[i], w / 2, h * 0.43, { size: TYPE.heading, width: w - 12, align: "center" });
-        write(g, this.#countLabels[i], w / 2, h * 0.82, { size: TYPE.caption, ink: "soft", width: w - 12, align: "center" });
+        write(g, this.#countValues[i], w / 2, h < 51 ? 10 : h * 0.40, { size: h < 51 ? TYPE.emphasis : TYPE.heading, width: w - 12, align: "center" });
+        write(g, this.#countLabels[i], w / 2, h - 8, { size: h < 51 ? TYPE.min : TYPE.caption, ink: "soft", width: w - 12, align: "center" });
       });
     });
     this.#countIcons = COUNTS.map(([, icon]) => layer.sprite(kit.icon(icon), today));
     this.#memoryNote = this.#card("memory-note", memories, (g, w, h) => {
       const note = this.#met.length ? STRINGS.memoryWiring : WORDS.memoryExplanation;
       const style = { size: TYPE.caption, ink: "soft", width: w - 6, align: "center" } as const;
-      write(g, note, w / 2, this.#markedMeal ? h / 4 : h / 2, style);
+      write(g, note === WORDS.memoryExplanation && measure(g, note, TYPE.caption) > w - 6 ? WORDS.memoryExplanationShort : note,
+        w / 2, this.#markedMeal ? h / 4 : h / 2, style);
       if (this.#markedMeal) write(g, WORDS.mealMarker, w / 2, h * 0.75, style);
     });
     this.#memoryUnmetLabel = this.#card("memory-unmet", memories, (g, w, h) => {
@@ -459,15 +463,15 @@ export class FlyBook {
       this.#previousSlots = this.#snapshot?.flies.reduce((slots, fly) => slots | (1 << fly.slot), 0) ?? 0;
       this.#actions.add();
     });
-    this.#rosterName = new Button(surface, "fly-book-companion-name", { label: WORDS.editName, labelSize: TYPE.caption }, roster);
+    this.#rosterName = new Button(surface, "fly-book-companion-name", { label: WORDS.editName, labelSize: TYPE.min }, roster);
     this.#rosterName.enabled = typing !== null;
     this.#rosterName.onActivate = () => this.#name();
-    this.#rosterFollow = new Button(surface, "fly-book-follow", { label: WORDS.follow, labelSize: TYPE.caption }, roster);
+    this.#rosterFollow = new Button(surface, "fly-book-follow", { label: WORDS.follow, labelSize: TYPE.min }, roster);
     this.#rosterFollow.onActivate = () => {
       const fly = this.#selectedFly();
       if (fly && !fly.followed && fly.ready !== false) this.#confirm(WORDS.confirmFollow(fly.name), "frame-follow", "check", () => this.#actions.follow(fly.slot));
     };
-    this.#rosterRest = new Button(surface, "fly-book-rest", { label: WORDS.rest, labelSize: TYPE.caption }, roster);
+    this.#rosterRest = new Button(surface, "fly-book-rest", { label: WORDS.rest, labelSize: TYPE.min }, roster);
     this.#rosterRest.onActivate = () => {
       const fly = this.#selectedFly();
       if (fly && this.#canRest(fly)) this.#confirm(WORDS.confirmRest(fly.name), "act-sleeping", "check", () => this.#actions.rest(fly.slot));
@@ -615,8 +619,12 @@ export class FlyBook {
       this.#typeScale = uiPreferences.textScale;
       this.#layout(frame);
     }
+    const previousSlot = this.#slot;
     const fly = snapshot.flies.find((f) => f.slot === this.#slot) ?? snapshot.flies.find((f) => f.followed);
     this.#slot = fly?.slot ?? this.#slot;
+    if (previousSlot !== this.#slot && this.page === "companions") {
+      this.#surface.focusOn((fly && this.#roster[snapshot.flies.indexOf(fly)]) ?? this.#tabs.widgets[4]);
+    }
     if (this.#headingFly?.name !== fly?.name || this.#headingFly?.colour !== fly?.colour) {
       this.#headingFly = fly;
       this.#heading.invalidate();
@@ -713,19 +721,22 @@ export class FlyBook {
 
   #paintDetails(g: CanvasRenderingContext2D, w: number, h: number) {
     const rows = 5;
-    const row = h / rows;
+    const extra = 15;
+    const row = (h - extra) / rows;
+    const valueSize = w < 235 ? TYPE.min : TYPE.label;
     const fly = this.#profile;
     if (!fly) return;
     const values = this.#profileFacts(fly);
     for (let i = 0; i < rows; i++) {
-      const y = row * (i + 0.5);
-      write(g, values[i][0], 1, y, { size: TYPE.caption, ink: "soft" });
+      const y = row * (i + 0.5) + (i === 3 ? extra / 2 : i > 3 ? extra : 0);
+      write(g, values[i][0], 1, y, { size: TYPE.min, ink: "soft" });
       const value = values[i][1];
-      write(g, value, w - 1, y, { size: TYPE.label, width: w - 76, align: "right" });
-      if (i === 4) tintDot(g, w - Math.min(w - 76, measure(g, value, TYPE.label)) - 13, y, 5.5, fly.colour);
+      const valueWidth = w - measure(g, values[i][0], TYPE.min) - (i === 4 ? 25 : 9);
+      paragraph(g, value, w - 1, y, valueWidth, { size: i === 3 && h < 130 ? TYPE.min : valueSize, lines: i === 3 ? 2 : 1, leading: 1, align: "right" });
+      if (i === 4) tintDot(g, w - Math.min(valueWidth, measure(g, value, valueSize)) - 10, y, 5.5, fly.colour);
       if (i < rows - 1) {
         g.fillStyle = COLOR.hairline;
-        g.fillRect(0, Math.round(row * (i + 1)), w, 1);
+        g.fillRect(0, Math.round(row * (i + 1) + (i >= 3 ? extra : 0)), w, 1);
       }
     }
   }
@@ -898,7 +909,7 @@ export class FlyBook {
   }
 
   #layout(frame: Frame) {
-    const { safe, margin, x, y, w, h, narrow, short } = flyBookBounds(frame);
+    const { safe, margin, x, y, w, h, narrow, short, phone } = flyBookBounds(frame);
     this.#w = w;
     this.#h = h;
     this.#narrow = narrow;
@@ -908,14 +919,16 @@ export class FlyBook {
     this.#pane.place(Math.round(x), Math.round(y), this.#w, this.#h);
     this.#panel.glass.solid = !this.#narrow && !short;
     this.#panel.place(0, 0, this.#w, this.#h);
-    const start = short ? 52 : 65;
+    const start = short ? 44 : 58;
     const tabH = short ? 38 : 44;
-    const tabY = this.#h - tabH - (short ? 8 : 14);
-    this.#body = Math.max(1, tabY - start - (short ? 10 : 16));
+    const separateBack = phone && narrow;
+    const tabY = this.#h - tabH - (separateBack ? SIZE.target + 16 : short ? 8 : 14);
+    this.#body = Math.max(1, tabY - start - (short ? 5 : 12));
     for (const page of this.#pages) page.place(this.#pad, start, this.#w - 2 * this.#pad, this.#body);
-    this.#back.place(this.#pad, short ? 8 : 14, SIZE.target, SIZE.target);
-    put(this.#kit, this.#heading, this.#pad + 47, short ? 8 : 14, this.#w - 2 * this.#pad - 47, SIZE.target);
-    this.#tabs.place(this.#pad + 5, tabY, this.#w - 2 * this.#pad - 10, tabH);
+    this.#back.place(this.#w - this.#pad - SIZE.target, phone ? this.#h - SIZE.target - 8 : short ? 6 : 12, SIZE.target, SIZE.target);
+    const inner = this.#w - 2 * this.#pad;
+    put(this.#kit, this.#heading, this.#pad, short ? 6 : 12, inner - (phone ? 0 : SIZE.target + 8), SIZE.target);
+    this.#tabs.place(this.#pad, tabY, inner - (phone && !separateBack ? SIZE.target + 8 : 0), tabH);
     this.#layoutProfile();
     this.#layoutNeeds();
     this.#layoutToday();
@@ -934,26 +947,27 @@ export class FlyBook {
     const w = this.#w - 2 * this.#pad;
     const h = this.#body;
     if (this.#narrow) {
-      const art = Math.max(64, Math.min(w * 0.67, h - 243));
+      const art = Math.max(25, Math.min(w * 0.67, h - 223));
       mountEnamel(this.#enamel, (w - art) / 2, 0, art);
       for (const image of this.#portrait) image.place((w - art) / 2, 0, art, art);
-      put(this.#kit, this.#profileName, 0, art + 3, w, 38);
-      put(this.#kit, this.#profileDetails, 9, art + 48, w - 18, Math.min(h - art - 104, 150));
-      this.#rename.place((w - 178) / 2, h - SIZE.pill, 178, SIZE.pill);
+      put(this.#kit, this.#profileName, 0, art + 1, w, 32);
+      put(this.#kit, this.#profileDetails, 0, art + 35, w, Math.min(h - art - 75, 155));
+      this.#rename.place((w - 154) / 2, h - SIZE.target, 154, SIZE.target);
       return;
     }
-    const split = Math.round(w * 0.48);
+    const split = Math.round(w * (h < 180 ? 0.36 : 0.44));
     const gap = 12;
-    const art = Math.min(204, split - 10, h - 46);
-    const y = (h - art - 44) / 2;
+    const art = Math.min(204, split - 10, h - 41);
+    const y = (h - art - 38) / 2;
     mountEnamel(this.#enamel, (split - art) / 2, y, art);
     for (const image of this.#portrait) image.place((split - art) / 2, y, art, art);
-    put(this.#kit, this.#profileName, 0, y + art, split, 44);
-    const rows = Math.min(h - 58, 165);
-    const open = (h - rows - SIZE.pill - 12) / 2;
+    put(this.#kit, this.#profileName, 0, y + art, split, 38);
+    const buttonH = h < 180 ? SIZE.target : SIZE.pill;
+    const rows = Math.min(h - buttonH - 6, 165);
+    const open = (h - rows - buttonH - 6) / 2;
     put(this.#kit, this.#profileDetails, split + gap, open, w - split - gap, rows);
     const buttonWidth = Math.min(w - split - gap, 167);
-    this.#rename.place(w - buttonWidth, open + rows + 12, buttonWidth, SIZE.pill);
+    this.#rename.place(w - buttonWidth, open + rows + 6, buttonWidth, buttonH);
   }
 
   #rosterArrow(direction: "up" | "down") {
@@ -1000,7 +1014,7 @@ export class FlyBook {
   }
 
   #syncRosterActions(selected?: FlyBookFly) {
-    this.#rosterFollow.label = selected?.followed ? WORDS.following : WORDS.follow;
+    this.#rosterFollow.label = selected?.followed ? (this.#narrow ? WORDS.current : WORDS.following) : WORDS.follow;
     this.#rosterFollow.enabled = selected !== undefined && !selected.followed && selected.ready !== false;
     this.#rosterRest.enabled = selected !== undefined && this.#canRest(selected);
   }
@@ -1008,37 +1022,35 @@ export class FlyBook {
   #layoutNeeds() {
     const w = this.#w - 2 * this.#pad;
     const cols = this.#narrow ? 1 : 2;
-    const gap = 12;
+    const gap = 6;
     const width = (w - gap * (cols - 1)) / cols;
     const rows = NEED.length / cols;
-    const foot = Math.min(SIZE.pill, this.#body / 5);
-    const height = Math.min(this.#narrow ? 78 : 90, (this.#body - foot - gap) / rows);
-    const start = Math.max(0, (this.#body - rows * height - foot - gap) / 2);
-    for (let i = 0; i < NEED.length; i++) {
-      const x = i % cols * (width + gap);
-      const y = start + Math.floor(i / cols) * height;
-      const action = this.#needActions[i];
-      const stacked = !this.#narrow && height >= 75;
-      const actionW = action && !stacked ? 102 : 0;
-      const statusW = width - (actionW ? actionW + 5 : 0);
-      const statusH = Math.max(1, Math.min(53, height - (stacked && action ? 35 : 5)));
-      const { panel, icon, text } = this.#needs[i];
-      const size = Math.min(29, statusH * 0.68);
-      const textX = size + 14;
-      panel.place(x, y, statusW, statusH);
-      icon.place(7, (statusH - size) / 2, size, size);
-      put(this.#kit, text, textX, 0, statusW - textX - 5, statusH);
-      if (action) {
-        const buttonW = stacked ? Math.min(136, width) : actionW;
-        const buttonH = Math.min(36, height - (stacked ? statusH + 4 : 5));
-        action.place(x + (stacked ? width - buttonW : width - actionW),
-          y + (stacked ? statusH + 2 : (statusH - buttonH) / 2), buttonW, buttonH);
+    const foot = 24;
+    const offerH = SIZE.target;
+    const offerRows = cols === 1 ? 2 : 1;
+    const statusH = Math.max(34, Math.min(54, Math.floor(
+      (this.#body - foot - offerRows * (offerH + 3) - rows * gap) / rows,
+    )));
+    const used = rows * (statusH + gap) + offerRows * (offerH + 3) + foot;
+    let y = Math.max(0, (this.#body - used) / 2);
+    for (let i = 0; i < NEED.length; i += cols) {
+      const offered = this.#needActions[i] !== null;
+      for (let c = 0; c < cols; c++) {
+        const x = c * (width + gap);
+        const { panel, icon, text } = this.#needs[i + c];
+        const size = Math.min(28, statusH * 0.62);
+        const textX = size + 12;
+        panel.place(x, y, width, statusH);
+        icon.place(6, (statusH - size) / 2, size, size);
+        put(this.#kit, text, textX, 0, width - textX - 5, statusH);
+        const buttonW = Math.min(136, width);
+        this.#needActions[i + c]?.place(x + (width - buttonW) / 2, y + statusH + 3, buttonW, offerH);
       }
+      y += statusH + gap + (offered ? offerH + 3 : 0);
     }
     const chipW = Math.min(252, w);
-    const chipY = start + rows * height + gap;
-    this.#awake.place((w - chipW) / 2, chipY, chipW, foot);
-    this.#asleep.place((w - chipW) / 2, chipY, chipW, foot);
+    this.#awake.place((w - chipW) / 2, y, chipW, foot);
+    this.#asleep.place((w - chipW) / 2, y, chipW, foot);
   }
 
   #layoutToday() {
@@ -1054,7 +1066,7 @@ export class FlyBook {
       const rowCount = Math.min(cols, COUNTS.length - row * cols);
       const x = (w - width * rowCount - (rowCount - 1) * gap) / 2 + i % cols * (width + gap);
       const y = start + row * (height + gap);
-      const portraitHeight = Math.min(44, height * 0.4);
+      const portraitHeight = Math.min(44, Math.max(14, height - 45), height * 0.35);
       this.#countTrays[i].place(x, y, width, height);
       this.#countIcons[i].place(x + (width - portraitHeight) / 2, y + 4, portraitHeight, portraitHeight);
       put(this.#kit, this.#counts[i], x, y + portraitHeight - 1, width, height - portraitHeight - 2);
@@ -1130,7 +1142,8 @@ export class FlyBook {
     const gap = 10;
     const rows = Math.ceil(count / cols);
     const width = (w - gap * (cols - 1)) / cols;
-    const toolbar = (this.#rosterFooter ? 2 : 1) * (SIZE.pill + gap);
+    const buttonH = this.#body < 260 ? SIZE.target : SIZE.pill;
+    const toolbar = (this.#rosterFooter ? 2 : 1) * (buttonH + gap);
     const height = Math.min(ROSTER_H, (this.#body - toolbar - (rows - 1) * gap) / rows);
     const artHeight = rows * height + (rows - 1) * gap;
     const y = Math.max(0, (this.#body - artHeight - toolbar) / 2);
@@ -1143,12 +1156,12 @@ export class FlyBook {
     const barY = y + artHeight + gap;
     const buttonGap = 6;
     const buttonWidth = (w - buttonGap * 2) / 3;
-    this.#rosterName.place(0, barY, buttonWidth, SIZE.pill);
-    this.#rosterFollow.place(buttonWidth + buttonGap, barY, buttonWidth, SIZE.pill);
-    this.#rosterRest.place(2 * (buttonWidth + buttonGap), barY, buttonWidth, SIZE.pill);
+    this.#rosterName.place(0, barY, buttonWidth, buttonH);
+    this.#rosterFollow.place(buttonWidth + buttonGap, barY, buttonWidth, buttonH);
+    this.#rosterRest.place(2 * (buttonWidth + buttonGap), barY, buttonWidth, buttonH);
     const addWidth = Math.min(186, w);
-    const addY = barY + SIZE.pill + gap;
-    this.#rosterAdd.place((w - addWidth) / 2, addY, addWidth, SIZE.pill);
-    put(this.#kit, this.#rosterStatus, 0, addY, w, SIZE.pill);
+    const addY = barY + buttonH + gap;
+    this.#rosterAdd.place((w - addWidth) / 2, addY, addWidth, buttonH);
+    put(this.#kit, this.#rosterStatus, 0, addY, w, buttonH);
   }
 }
