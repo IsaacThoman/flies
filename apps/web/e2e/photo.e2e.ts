@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import type { Page } from "playwright";
 import { mouseDrag, openGame, readState, startServer, stopServer, swipe, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { encodeJpeg, jpegDataUrl } from "../src/journal/jpeg.ts";
 import { dropFood } from "./feeding.ts";
 import { clickKit, pickSlot } from "./shell.ts";
 
@@ -35,8 +36,10 @@ async function enterCamera(page: Page) {
   await waitFor(page, "screen=photo,photoFocus=shutter,ringOpen=false");
 }
 
-/** Measure the actual fly silhouette in the world pass and in the decoded JPEG. */
+/** Measure the viewfinder's framing and compare the saved JPEG to the same world frame. */
 async function compareCapture(page: Page) {
+  await page.exposeFunction("encodeWorldJpeg", (rgba: string, width: number, height: number, quality: number) =>
+    jpegDataUrl(encodeJpeg(Buffer.from(rgba, "base64"), width, height, quality)));
   const measurement = await page.evaluate(async () => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
     const { stage, director, photos } = game;
@@ -107,16 +110,9 @@ async function compareCapture(page: Page) {
     jpeg.src = url!;
     await jpeg.decode();
 
-    function mask(source: CanvasImageSource) {
-      const canvas = document.createElement("canvas");
-      canvas.width = jpeg.naturalWidth;
-      canvas.height = jpeg.naturalHeight;
-      const ctx = canvas.getContext("2d")!;
-      const { width: w, height: h } = canvas;
-      ctx.drawImage(background, 0, 0, w, h);
-      const bare = ctx.getImageData(0, 0, w, h).data;
-      ctx.drawImage(source, 0, 0, w, h);
-      const frame = ctx.getImageData(0, 0, w, h).data;
+    const frame = world.getContext("2d")!.getImageData(0, 0, width, height).data;
+    const bare = background.getContext("2d")!.getImageData(0, 0, width, height).data;
+    function mask(w: number, h: number) {
       const columns = new Uint16Array(w);
       const rows = new Uint16Array(h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -127,7 +123,7 @@ async function compareCapture(page: Page) {
           rows[y]++;
         }
       }
-      // Trim the thinnest edges and isolated compression artifacts.
+      // Trim the thinnest edges of the contrast mask.
       const extent = (bins: Uint16Array) => {
         const cutoff = bins.reduce((sum, n) => sum + n, 0) * 0.015;
         let low = 0, high = bins.length - 1;
@@ -139,9 +135,26 @@ async function compareCapture(page: Page) {
       return [...extent(columns), ...extent(rows)];
     }
 
-    return { view: mask(world), photo: mask(jpeg), aspect, jpegAspect: jpeg.naturalWidth / jpeg.naturalHeight, bounds, score: entry.assessment?.score.fill };
+    // Thin legs can cross the contrast cutoff after JPEG quantization. Encode
+    // the independently read world frame to check the exact shutter image.
+    const rgba = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve((reader.result as string).split(",")[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([frame]));
+    });
+    const { encodeWorldJpeg } = globalThis as unknown as {
+      encodeWorldJpeg(rgba: string, width: number, height: number, quality: number): Promise<string>;
+    };
+    const reference = await encodeWorldJpeg(rgba, width, height, photos.keeping.quality);
+    return {
+      view: mask(width, height), aspect, jpegAspect: jpeg.naturalWidth / jpeg.naturalHeight,
+      fullSize: jpeg.naturalWidth === width && jpeg.naturalHeight === height, matches: url === reference,
+      bounds, score: entry.assessment?.score.fill,
+    };
   });
   assert.ok(Math.abs(measurement.jpegAspect - measurement.aspect) < 0.01, JSON.stringify(measurement));
+  assert.ok(measurement.fullSize && measurement.matches, `the saved JPEG encodes the complete shutter frame: ${JSON.stringify(measurement)}`);
   const [left, right, top, bottom] = measurement.view;
   assert.ok(left > 0 && right < 1 && top > 0 && bottom < 1 && right - left > 0.15, JSON.stringify(measurement));
   const [boundLeft, boundRight, boundTop, boundBottom] = measurement.bounds;
@@ -153,10 +166,7 @@ async function compareCapture(page: Page) {
   assert.ok(span <= 2 * silhouette, `projected span exceeds twice the silhouette: ${JSON.stringify(measurement)}`);
   const fill = Math.min(1, span);
   assert.ok(Math.abs(measurement.score! - fill) < 0.00001, JSON.stringify(measurement));
-  for (let i = 0; i < measurement.view.length; i++) {
-    assert.ok(Math.abs(measurement.view[i] - measurement.photo[i]) < 0.025, JSON.stringify(measurement));
-  }
-  console.log("  viewfinder and JPEG fly bounds", measurement.view.map((n) => n.toFixed(3)), measurement.photo.map((n) => n.toFixed(3)));
+  console.log("  JPEG matches the shutter frame, with fly bounds", measurement.view.map((n) => n.toFixed(3)));
 }
 
 /** Time an ordinary shutter key to a real bite without making the fly eat. */

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Group, Kit, UiLayer } from "@fly/ui";
 import type { Hit, Widget } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
+import { Notebook } from "../src/notebook/notebook.ts";
 import { newRecap } from "../src/fly-record.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 import type { Point, ScreenId, Shell } from "../src/ui/screens/types.ts";
@@ -10,7 +11,7 @@ import { hudLayout } from "../src/ui/layout.ts";
 import { SyncScreen } from "../src/ui/screens/sync.ts";
 import type { SyncView } from "../src/ui/screens/sync.ts";
 import { AboutScreen, noticeWrap } from "../src/ui/shell/about.ts";
-import { ReturnCard } from "../src/ui/shell/return-card.ts";
+import { ReturnCard, returnStory } from "../src/ui/shell/return-card.ts";
 import { SettingsScreen } from "../src/ui/shell/settings.ts";
 import { SoonScreen } from "../src/ui/shell/soon.ts";
 import type { KitScreen } from "../src/ui/shell/screen.ts";
@@ -280,13 +281,56 @@ test("an iCloud handoff puts Bring back first and keeps actions inside a short s
   assert.deepEqual(actions, ["icloud-open", "transfer-open", "transfer-read"]);
 });
 
+const picnicDay = { place: "picnic", period: "day" } as const;
+const date = "2026-11-30";
+
 test("the return recap clears the hand controls on a short landscape phone", () => {
   const frame = frameFor(568, 320, undefined, true);
   const layout = hudLayout(frame);
   const { kit } = setup(frame);
   const card = new ReturnCard(kit, kit.layer.add(new Group()));
+  const notebook = new Notebook(null, "fly");
   card.layout(layout);
-  card.show({ ...newRecap(), seconds: 4 * 3600, hungerRose: true, thirstRose: true, sleepChange: -1, slept: 3 * 3600 }, []);
+  const recap = { ...newRecap(), seconds: 4 * 3600, hunger: 0.9, hungerRose: true, thirst: 0.8, thirstRose: true, slept: 3 * 3600 };
+  card.show(returnStory(recap, notebook.state, date, picnicDay));
   assert.ok(card.root.y + card.root.h <= layout.hand.y);
-  assert.match(card.announcement, /Back after 4 h.*Got hungrier.*Got thirstier.*Less sleepy.*Sleep window/);
+  assert.equal(card.announcement, "4 h away. Slept 3 h. Got hungry. Got thirsty. In reach. Jam. 0 of 3 sightings.");
+  assert.equal(card.update(15, false), false);
+  assert.equal(card.announcement, "");
+  assert.equal(card.update(0.1, true), false);
+  assert.match(card.announcement, /^4 h away/);
+});
+
+test("return lines require modeled sleep or a rise to a notable need", () => {
+  const notebook = new Notebook(null, "fly");
+  const recap = { ...newRecap(), seconds: 72 * 3600, hunger: 0.7, hungerRose: true, thirst: 0.9, thirstRose: false, slept: 59 };
+  const story = () => returnStory(recap, notebook.state, date, picnicDay);
+  assert.deepEqual(story().lines, []);
+  recap.slept = 13 * 3600;
+  assert.deepEqual(story().lines.map(({ text }) => text), ["Slept each night"]);
+  recap.seconds = 24 * 3600;
+  assert.deepEqual(story().lines.map(({ text }) => text), ["Slept 13 h"]);
+  recap.seconds = 48 * 3600;
+  recap.slept = 37 * 3600;
+  assert.deepEqual(story().lines.map(({ text }) => text), ["Slept 37 h"]);
+});
+
+test("the return only shows the nearest seal if close or plausible, and hides a finished trio", () => {
+  const notebook = new Notebook(null, "fly");
+  const at = new Date(2026, 10, 30, 12).getTime();
+  const story = () => returnStory(newRecap(), notebook.state, date, picnicDay);
+  notebook.grant("meal:honey", at - 1, "fly", "picnic");
+  assert.equal(story().reach?.icon, "piece-dish-blue");
+  assert.equal(returnStory(newRecap(), notebook.state, date, { ...picnicDay, building: false }).reach, undefined);
+  for (const id of ["meal:orange", "meal:lemonade", "meal:strawberry juice"]) notebook.grant(id, at - 1, "fly", "picnic");
+  assert.equal(story().reach?.progress, "Almost open");
+  notebook.watchDay(date, picnicDay, at);
+  assert.equal(story().today.length, 3);
+  for (const { id } of story().today) notebook.grant(id, at + 1, "fly", "picnic");
+  assert.deepEqual(story().today, []);
+  const state = notebook.state;
+  const id = state.today!.entries[0];
+  const grant = state.grants[id]!;
+  const synced = { ...state, grants: { ...state.grants, [id]: [at - 1, grant[1], grant[2]] as const } };
+  assert.deepEqual(returnStory(newRecap(), synced, date, picnicDay).today, []);
 });

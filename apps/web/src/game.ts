@@ -18,7 +18,7 @@ import { SOMA_GROUPS } from "@fly/fly";
 import { Button, KIT_HIT, Kit, MOTION, Navigator, SIZE, Surface, UiLayer, popIn, sameTarget, uiPreferences } from "@fly/ui";
 import type { CarouselItem, GlyphSet, Hit, HitMap, IconId, KitButton, KitPoint } from "@fly/ui";
 import { BALL_RADIUS, PIECE_KINDS, Pantry, PlacementReason, SWOOP_DIVE, SWOOP_HOLD, TOUCH, World, forecastHours, hourOfDay, inside, isDropped, pieceSolid, topHeight } from "@fly/world";
-import type { Piece, RayHit, Vec3 } from "@fly/world";
+import type { Piece, PieceKind, RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import { Arrival, OFFER_AFTER } from "./arrival.ts";
 import type { Brains } from "./brain/create.ts";
@@ -55,7 +55,7 @@ import { Photos } from "./journal/photos.ts";
 import { pictureSize } from "./journal/capture.ts";
 import { Cameraman } from "./cameraman.ts";
 import type { Entry, Journal } from "./journal/store.ts";
-import { ENTRY_BY_ID, entryForMemory } from "./notebook/catalog.ts";
+import { entryForMemory } from "./notebook/catalog.ts";
 import type { NotebookEntry } from "./notebook/catalog.ts";
 import { migrateNotebook } from "./notebook/migration.ts";
 import type { NotebookContext } from "./notebook/observer.ts";
@@ -152,6 +152,7 @@ import { KitScreen } from "./ui/shell/screen.ts";
 import { SettingsScreen } from "./ui/shell/settings.ts";
 import { FRAMINGS, SLOTS, kindsOf, slotOf, weatherIcon } from "./ui/shell/slots.ts";
 import type { Kind } from "./ui/shell/slots.ts";
+import { returnStory } from "./ui/shell/return-card.ts";
 import { SoonScreen } from "./ui/shell/soon.ts";
 import { SyncScreen } from "./ui/screens/sync.ts";
 import type { SyncAction, SyncView } from "./ui/screens/sync.ts";
@@ -444,6 +445,10 @@ export class Game implements Shell {
   /** Which fly each of the badge's companion dots is, by slot. */
   readonly #mateSlots: number[] = [];
   #awayRecap = newRecap();
+  #returnSlot = 0;
+  #returnHoldsCorners = false;
+  #returnVisit = false;
+  readonly #returnedPieces = new Set<PieceKind>();
   /** What the HUD last showed of the hand: the tool and kind, the weather (-1: show again). */
   #shown = -1;
   /** The fly's journal of firsts and the player's photos, and the pictures taken for it. */
@@ -564,7 +569,7 @@ export class Game implements Shell {
   #momentCameraman: Cameraman | null = null;
   #momentWorld: Life["world"] | null = null;
   #momentTarget: THREE.WebGLRenderTarget | null = null;
-  readonly #framed = (target: Life | null, ranked: boolean, moment: Moment, fresh: boolean): FramingScore | boolean => {
+  readonly #framed = (target: Life | null, ranked: boolean, moment: Moment | undefined, fresh: boolean): FramingScore | boolean => {
     if (this.stage.veil > 0 || this.#moving || (typeof document !== "undefined" && document.hidden)) return false;
     const life = target ?? this.life;
     const witness = this.#witnesses.get(life);
@@ -576,7 +581,7 @@ export class Game implements Shell {
     const score = this.#photoPreview.score(camera, model, life.world, !life.body.onFeet, 0,
       this.#foodOcclusion, target ? 0 : this.#photoSpeed(), life.body.turnRate, true);
     if (!score || score.visibility < 0.99 || score.fill < 0.075) return false;
-    if (!witness.photoSubject(moment, this.#notebookFrame, this.#photoCompany(camera, life), fresh)) return false;
+    if (moment && !witness.photoSubject(moment, this.#notebookFrame, this.#photoCompany(camera, life), fresh)) return false;
     return ranked && !this.#building ? score : true;
   };
   #ndc2 = new THREE.Vector2();
@@ -2154,6 +2159,9 @@ export class Game implements Shell {
     const candidate = this.#handoff?.record(0)?.where?.place;
     if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
     this.#awayRecap = newRecap();
+    this.#returnSlot = 0;
+    this.#returnVisit = false;
+    this.hud.returning.dismiss();
     this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online, this.#awayRecap);
     const id = this.remembered.get(0)!.id;
     if (id !== previous) this.#startTally(this.#primary);
@@ -2643,7 +2651,7 @@ export class Game implements Shell {
     const warm = this.warmth?.current;
     let pixels = limit ? cheaperPixels(s.pixels, limit.pixels) : s.pixels;
     if (warm) pixels = cheaperPixels(pixels, warm.pixels);
-    if (pixels !== this.stage.pixels) this.stage.setPixels(pixels);
+    this.stage.setPixels(pixels, limit?.antialias ?? true);
     this.eyes.detail = limit ? cheaperEyes(s.eyes, limit.eyes) : s.eyes;
     this.eyes.rate = limit?.eyesRate ?? 1;
     this.#qualitySeen = this.quality?.changes ?? 0;
@@ -2688,7 +2696,12 @@ export class Game implements Shell {
       void saveStore.refresh();
     } else {
       const recap = awayMs >= WELCOME_AFTER_MS ? (this.#awayRecap = newRecap()) : undefined;
-      for (const { life, slot } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun, slot === 0 ? recap : undefined);
+      if (recap) {
+        this.#returnSlot = this.#followed.slot;
+        this.#returnVisit = false;
+        this.hud.returning.dismiss();
+      }
+      for (const { life, slot } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun, slot === this.#returnSlot ? recap : undefined);
     }
     this.#clockAt = 0;
     this.online?.wake();
@@ -3074,9 +3087,14 @@ export class Game implements Shell {
       // The corner pictures wait for the arrival to be over, as they do for the launch: the first minute is the fly's.
       const screen = this.#loading || this.#arrival || this.#travelBeat || this.time < this.#quietUntil - QUIET_AFTER_ARRIVAL + CORNERS_AFTER_ARRIVAL ? "loading" : this.nav.current;
       const settings = this.settings;
-      const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
-      const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
-      const statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
+      let eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
+      let nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
+      let statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
+      if (this.#returnHoldsCorners) {
+        if (eyesWanted === "show") eyesWanted = "fade";
+        if (nervesNow === "show") nervesNow = "fade";
+        if (statsNow === "show") statsNow = "fade";
+      }
       this.#layCorners();
       const anyCorner = eyesWanted === "show" || nervesNow === "show" || statsNow === "show";
       this.corners.update(dt, anyCorner, this.wallpaper, director.shotChanges);
@@ -3103,7 +3121,7 @@ export class Game implements Shell {
         // Arriving somewhere, the place is seen first, lit; a lesson keeps the screen to itself.
         const held = this.#arrival ? this.#arrival.step !== "fed" || !this.#notebookRewards.awaits(this.#firstMeal) : this.time < this.#quietUntil;
         // The return recap gets a quiet moment before the notebook's prints resume.
-        const over = full || this.#building || this.ring.isOpen || this.buildPalette.away.isOpen || this.nameCard.isOpen || this.lessons.running || this.hud.returning.root.visible;
+        const over = full || this.#building || this.ring.isOpen || this.buildPalette.away.isOpen || this.nameCard.isOpen || this.lessons.running || this.#returnHoldsCorners;
         const show = playing && !held && !this.#loading && !over && !this.#moving && this.time >= this.#establishedAt;
         if (show && this.#notebookRewards.pending) this.#projectRewardFly(director.camera, true);
         const stage = this.#rewardStage;
@@ -3224,16 +3242,7 @@ export class Game implements Shell {
     for (let i = 0; i < list.length; i++) peers[i + 1] = list[i].life;
     peers.length = list.length + 1;
     if (this.notebook.state.today?.date !== frame.dayKey) {
-      const hours = this.life.rhythm?.hours ?? 12;
-      const sun = this.outside.sunTimes ?? SUMMER;
-      const daily = this.#sightingContext;
-      daily.place = place;
-      daily.period = hours >= sun.sunrise && hours < sun.sunset ? "day" : "night";
-      daily.company = list.length > 0 || this.life.crowd.count > 0;
-      daily.building = this.builder.active;
-      const table = this.online?.pantry;
-      daily.meals = table !== this.life.pantry || !table.confirmed;
-      this.notebook.watchDay(frame.dayKey, daily, at);
+      this.notebook.watchDay(frame.dayKey, this.#currentSightings(), at);
     }
     this.#watchFly(main, this.life, this.#felt, this.bubbles.brushed > 0, dt, at);
     for (let i = 0; i < list.length; i++) {
@@ -3242,6 +3251,24 @@ export class Game implements Shell {
       if (witness) this.#watchFly(witness, c.life, c.felt, this.bubbles.brushedBy[i] > 0, dt, at);
     }
   }
+
+  #currentSightings() {
+    const daily = this.#sightingContext;
+    daily.place = this.#here;
+    daily.period = this.#nightFor(this.life) ? "night" : "day";
+    daily.company = this.#otherLocals.length > 0 || this.life.crowd.count > 0;
+    daily.building = this.builder.active;
+    const table = this.online?.pantry;
+    daily.meals = table !== this.life.pantry || !table.confirmed;
+    return daily;
+  }
+
+  readonly #returnedOnto = (piece: PieceKind, entry: NotebookEntry | undefined) => {
+    if (this.#returnedPieces.has(piece)) return;
+    this.#returnedPieces.add(piece);
+    if (entry && !this.notebook.state.grants[entry.id]) return;
+    this.photos.preview(this.time, this.#here, this.life, this.#notebookRewards.onPiece(piece, this.time));
+  };
 
   #nightFor(life: Life) {
     const hours = life.rhythm?.hours ?? 12;
@@ -3265,7 +3292,8 @@ export class Game implements Shell {
     const p = body.position;
     frame.swoop = body.events.jumped && ball.active && ball.t <= SWOOP_DIVE + SWOOP_HOLD &&
       Math.hypot(ball.position.x - p.x, ball.position.y - p.y, ball.position.z - p.z) < 140;
-    witness.watch(frame, dt, at, this.time);
+    const watching = this.#returnVisit && life === this.life && this.#followed.slot === this.#returnSlot && this.#returnInPlay();
+    witness.watch(frame, dt, at, this.time, watching ? this.#returnedOnto : undefined);
   }
 
   /** Reads the feather's contribution before it is mixed with other contacts. */
@@ -4311,13 +4339,18 @@ export class Game implements Shell {
   }
 
   #shootBuildMoment() {
-    const { renderer, frame } = this.stage;
+    const stage = this.stage;
+    const { renderer, frame } = stage;
     const { w, h } = pictureSize(frame.aspect, this.photos.keeping.auto);
-    const target = this.#momentTarget ??= new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    if (this.#momentTarget?.samples !== stage.worldSamples) {
+      this.#momentTarget?.dispose();
+      this.#momentTarget = stage.createWorldTarget(w, h);
+    }
+    const target = this.#momentTarget!;
     target.setSize(w, h);
     renderer.setRenderTarget(target);
     renderer.clear(true, true, false);
-    this.stage.renderPasses(this.#momentCamera!);
+    stage.renderPasses(this.#momentCamera!);
     this.photos.shoot(renderer, w, h, frame.aspect, this.#here);
     renderer.setRenderTarget(null);
   }
@@ -4952,6 +4985,12 @@ export class Game implements Shell {
     if (this.settings.stats) drawStats(g, this, L.statsX, L.statsY);
   };
 
+  #returnInPlay() {
+    return this.nav.current === "play" && !this.wallpaper && !this.#loading && !this.#building &&
+      !this.#moving && !this.glLost && !this.ring.isOpen && !this.nameCard.isOpen && !this.buildPalette.away.isOpen &&
+      !this.lessons.running && (this.hands.current.id !== "view" || this.hands.view === "follow");
+  }
+
   /**
    * The kit's cards, once a frame before the UI layer moves them: Play's HUD
    * and the Ring, shown only in Play and fading for the screensaver with the
@@ -4964,15 +5003,19 @@ export class Game implements Shell {
     hud.opacity = this.uiAlpha;
     hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
     if (playing) this.#syncHud();
-    const roomForReturn = playing && !this.wallpaper && !this.ring.isOpen && !this.nameCard.isOpen;
-    if (roomForReturn && this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS && this.#witnesses.has(this.life)) {
-      const today = this.notebook.state.today;
-      const entries = today?.date === this.tally.day.date ? today.entries.flatMap((id) => ENTRY_BY_ID[id] ?? []) : [];
-      hud.returning.show(this.#awayRecap, entries);
+    const pendingReturn = this.#awayRecap.seconds * 1000 >= WELCOME_AFTER_MS &&
+      this.brain.status === "running" && this.#witnesses.has(this.life);
+    this.#returnHoldsCorners = (pendingReturn || hud.returning.active) && this.#followed.slot === this.#returnSlot && this.#returnInPlay();
+    const cornersClear = this.#returnHoldsCorners && !this.#pictures.some((picture) => picture.placement.alpha > 0);
+    if (pendingReturn && cornersClear) {
+      this.#notebookRewards.clearPiecePrints();
+      hud.returning.show(returnStory(this.#awayRecap, this.notebook.state, this.tally.day.date, this.#currentSightings()));
       this.#awayRecap = newRecap();
+      this.#returnVisit = true;
+      this.#returnedPieces.clear();
       this.menuChanged();
     }
-    if (hud.returning.update(dt, playing && !this.wallpaper)) this.menuChanged();
+    if (hud.returning.update(dt, cornersClear)) this.menuChanged();
     if (this.nav.current === "photo" && this.#photoMode) this.#updatePhoto(dt);
     const offer = this.#sugarButton.surface;
     if (!playing) this.#closeOffer();
@@ -4993,6 +5036,7 @@ export class Game implements Shell {
   }
 
   #offerBuild() {
+    this.buildPalette.updateBlueprintSeal(this.notebook);
     const unlocks = this.notebook.state.unlocks.length;
     if (unlocks === this.#buildUnlocks) return;
     this.#buildUnlocks = unlocks;
@@ -5202,6 +5246,8 @@ export class Game implements Shell {
     d.lessonMark = this.#lessonMark();
     const reward = this.#notebookRewards.showing;
     if (d.notebookReward !== reward) d.notebookReward = reward;
+    const dayStamp = this.#notebookRewards.dayStamp;
+    if (d.notebookDayStamp !== dayStamp) d.notebookDayStamp = dayStamp;
     // The journal: whether it is open and taking a picture, and its entries, oldest first, each a first's key (or "photo"), "+" with a picture.
     d.photos = this.photos.state;
     d.photosMs = this.photos.costMs.toFixed(1);

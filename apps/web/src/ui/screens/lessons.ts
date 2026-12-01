@@ -1,18 +1,21 @@
-import { Button, CounterChip, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, slideIn, write } from "@fly/ui";
-import type { Card, Kit, KitPoint, Sprite } from "@fly/ui";
+import { Button, Glass, IconBubble, LabelPill, Panel, Scrim, SIZE, TYPE, paragraph, slideIn, write } from "@fly/ui";
+import type { Card, Kit, KitPoint } from "@fly/ui";
 import type { Frame } from "../../display.ts";
-import { LESSON_KINDS, LESSON_SMELLS, LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import { LESSON_KINDS, LESSON_SMELLS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
 import type { LessonKind } from "../../lessons/catalog.ts";
+import type { Notebook } from "../../notebook/notebook.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 import { KitScreen } from "../shell/screen.ts";
 import { SmellRow, smellPercent, smellRowColumns } from "../smell-row.ts";
+import { drawSealCount, sealCountWidth, sealDescription, sealMomentIcon, waxSeal } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
 import { lessonsLayout, lessonsState } from "./lessons-model.ts";
 import type { LessonReadiness } from "./lessons-model.ts";
+import { momentLabel } from "./notebook-model.ts";
 import type { Point, Shell } from "./types.ts";
 
 export interface LessonsHost {
-  readonly notebook: { isUnlocked(id: string): boolean; readonly toward: number; readonly revision: number };
+  readonly notebook: Pick<Notebook, "state" | "isUnlocked" | "revision">;
   smellMemory(): readonly SmellMemoryReading[] | null;
   metSmells(): readonly string[];
   /** Lessons use the followed fly's live brain at its own place. */
@@ -37,9 +40,7 @@ export class LessonsScreen extends KitScreen {
   readonly #heading: Card;
   readonly #status: LabelPill;
   readonly #lockGlass = new Glass();
-  readonly #lockIcon: Sprite;
-  readonly #lockText: Card;
-  readonly #count: CounterChip;
+  readonly #lockFace: Card;
   readonly #today: Button;
   readonly #legends: readonly (readonly [Card, Card])[];
   readonly #note: Card;
@@ -50,9 +51,9 @@ export class LessonsScreen extends KitScreen {
   #showValues = false;
   readonly #host: LessonsHost;
   readonly #rows: { row: SmellRow; buttons: IconBubble[] }[];
-  #state = lessonsState(false, "brain");
+  #state: ReturnType<typeof lessonsState>;
+  #notebook: LessonsHost["notebook"] | null = null;
   #revision = -1;
-  #countNow = -1;
   #met: readonly string[] | null = null;
   #readings: readonly SmellMemoryReading[] | null = null;
   #percentList = "";
@@ -60,6 +61,7 @@ export class LessonsScreen extends KitScreen {
   constructor(shell: Shell, kit: Kit, host: LessonsHost) {
     super(shell, kit, "lessons");
     this.#host = host;
+    this.#state = lessonsState(host.notebook.state, host.lessonReady());
     const { surface } = this;
     const { layer } = kit;
     this.#scrim = layer.add(new Scrim(0.035, 0.12, 0.20, 0.23), surface.content);
@@ -73,13 +75,20 @@ export class LessonsScreen extends KitScreen {
     this.#lockGlass.radius = 12;
     this.#lockGlass.shadow = 0.25;
     layer.add(this.#lockGlass, parent);
-    this.#lockIcon = layer.sprite(kit.icon("lock"), parent);
-    this.#lockText = layer.card("lessons:locked", 1, 1, (g, w, h) => {
-      write(g, w < 160 ? WORDS.sightings : WORDS.opensAt(LESSONS_SIGHTINGS), 0, h / 2, { size: w < 180 ? TYPE.min : TYPE.caption, width: w });
+    this.#lockFace = layer.card("lessons:locked", 1, 1, (g, w, h) => {
+      const seal = this.#state.seal;
+      if (!seal) return;
+      const y = h / 2;
+      const routeWidth = sealCountWidth(g, seal);
+      const text = seal.moment ? momentLabel(seal.moment) : STRINGS.seals.locked;
+      waxSeal(g, sealMomentIcon(seal), 22, y, 29);
+      paragraph(g, text, 45, y, Math.max(1, w - routeWidth - 67), { size: TYPE.min, lines: 2, leading: 1.12 });
+      const divider = w - routeWidth - 17;
+      g.fillStyle = "rgba(64, 97, 105, 0.22)";
+      g.fillRect(divider, y - 10, 1, 20);
+      drawSealCount(g, seal, w - routeWidth / 2 - 10, y);
     }, parent);
-    this.#lockText.hittable = false;
-    this.#count = new CounterChip(surface, "sightings", { text: `0/${LESSONS_SIGHTINGS}` }, parent);
-    this.#count.semantic = { name: WORDS.opensAt(LESSONS_SIGHTINGS) };
+    this.#lockFace.hittable = false;
     this.#today = new Button(surface, "today", { label: STRINGS.homeDaily.today, primary: true, labelSize: TYPE.label }, parent);
     this.#today.onActivate = () => host.showToday();
     this.#legends = [0, 1].map((i) => [
@@ -149,7 +158,7 @@ export class LessonsScreen extends KitScreen {
   }
 
   layout(frame: Frame) {
-    const locked = !!this.#state.locked;
+    const locked = !!this.#state.seal;
     const { x, y, w, h, side, portrait, narrow, short, columns, rows, row, gap, header, banner, legend, caption, footer } = lessonsLayout(frame, locked);
     const inset = narrow ? 4 : portrait || short ? 10 : 20;
     const body = w - 2 * inset;
@@ -168,10 +177,7 @@ export class LessonsScreen extends KitScreen {
     this.#caption.root.visible = !locked;
     if (locked) {
       this.#lockGlass.place(inset, header, body, banner - 4);
-      const labelX = narrow ? 29 : 36;
-      this.#lockIcon.place(inset + 5, header + 8, 22, 22);
-      this.#placeText(this.#lockText, inset + labelX, header, Math.max(1, body - labelX - 86), banner - 4);
-      this.#count.place(w - inset - 82, header + 5, 78, 29);
+      this.#placeText(this.#lockFace, inset, header, body, banner - 4);
       const todayWidth = Math.min(body, 220);
       this.#today.place((w - todayWidth) / 2, h - footer + 6, todayWidth, 42);
       return;
@@ -212,7 +218,7 @@ export class LessonsScreen extends KitScreen {
   }
 
   publish(data: DOMStringMap) {
-    data.lessonsLocked = this.#state.locked;
+    data.lessonsLocked = this.#state.seal ? String(this.#state.seal.count) : "";
     data.lessonsReady = this.#state.ready;
     data.lessonsFocus = this.focusedId;
     data.lessonsReadings = this.#percentList;
@@ -220,35 +226,38 @@ export class LessonsScreen extends KitScreen {
 
   /** What assistive technology reads: why the lessons can't start and what the gauges measure. */
   get accessBody() {
-    if (this.#state.locked) return `${WORDS.opensAt(LESSONS_SIGHTINGS)}. ${this.#count.text}.`;
+    if (this.#state.seal) return sealDescription(this.#state.seal);
     const status = this.#state.ready === "brain" ? `${WORDS.waking}.` : this.#state.ready === "table" ? `${WORDS.atHome}.` : "";
     return [status, STRINGS.memoryWiring].filter(Boolean).join(" ");
   }
 
   #refresh() {
     const { notebook } = this.#host;
-    // Restoring an unlock may leave the sightings revision unchanged.
-    const locked = !notebook.isUnlocked(LESSONS_UNLOCK);
     const ready = this.#host.lessonReady();
-    const availabilityChanged = locked !== !!this.#state.locked || ready !== this.#state.ready;
-    if (availabilityChanged) {
-      this.#state = lessonsState(!locked, ready);
-      this.#syncState();
-      this.layout(this.shell.shape);
-      if (!this.surface.focus.current?.focusable) this.#focusFirst();
+    const changed = this.#notebook !== notebook || notebook.revision !== this.#revision;
+    const readinessChanged = ready !== this.#state.ready;
+    if (changed || readinessChanged) {
+      const wasLocked = !!this.#state.seal;
+      this.#state = lessonsState(notebook.state, ready);
+      const seal = this.#state.seal;
+      if (seal) this.#lockFace.invalidate();
+      if (wasLocked !== !!seal || readinessChanged) {
+        this.#syncState();
+        this.layout(this.shell.shape);
+        if (!this.surface.focus.current?.focusable) this.#focusFirst();
+      }
     }
 
     const readings = this.#host.smellMemory();
     const met = this.#host.metSmells();
-    if (notebook.revision === this.#revision && notebook.toward === this.#countNow && readings === this.#readings && met === this.#met) {
-      if (availabilityChanged && this.shown) this.shell.menuChanged?.();
+    if (!changed && readings === this.#readings && met === this.#met) {
+      if (readinessChanged && this.shown) this.shell.menuChanged?.();
       return;
     }
+    this.#notebook = notebook;
     this.#revision = notebook.revision;
-    this.#countNow = notebook.toward;
     this.#readings = readings;
     this.#met = met;
-    this.#count.text = `${Math.min(notebook.toward, LESSONS_SIGHTINGS)}/${LESSONS_SIGHTINGS}`;
     const summary: string[] = [];
     for (const [i, { smell }] of LESSON_SMELLS.entries()) {
       const reading = readings?.find((item) => item.smell === smell) ?? null;
@@ -260,8 +269,9 @@ export class LessonsScreen extends KitScreen {
   }
 
   #syncState() {
-    const { locked, ready, canStart } = this.#state;
-    this.#lockGlass.visible = this.#lockIcon.visible = this.#lockText.visible = this.#count.root.visible = !!locked;
+    const { seal, ready, canStart } = this.#state;
+    const locked = !!seal;
+    this.#lockGlass.visible = this.#lockFace.visible = locked;
     if (ready !== "ready") this.#status.text = ready === "brain" ? WORDS.waking : WORDS.atHome;
     this.#status.show(!locked && ready !== "ready");
     this.#today.root.visible = !!locked;
@@ -294,7 +304,7 @@ export class LessonsScreen extends KitScreen {
   }
 
   #focusFirst() {
-    this.surface.focusOn(this.#state.locked ? this.#today : this.#state.canStart ? this.#rows[0].buttons[0] : this.#back);
+    this.surface.focusOn(this.#state.seal ? this.#today : this.#state.canStart ? this.#rows[0].buttons[0] : this.#back);
   }
 
   #text(id: string, text: string, size: number, centered = false) {

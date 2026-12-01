@@ -4,16 +4,17 @@ import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import { CATALOG, ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { Chapter, NotebookEntry } from "../../notebook/catalog.ts";
-import { sightedToday } from "../../notebook/notebook.ts";
+import { nextSeals, sightedToday } from "../../notebook/notebook.ts";
 import type { Grant, NotebookDocument, PictureRef } from "../../notebook/notebook.ts";
-import { PLACES } from "../../places/catalog.ts";
+import { PLACES, isPlaceId, placeInfo } from "../../places/catalog.ts";
 import { phoneLayout, safeRect, sheetHeight, sheetWidth } from "../layout.ts";
+import { unlock } from "../unlock.ts";
 import { STRINGS } from "../strings.ts";
 
 const WORDS = STRINGS.notebook;
 const CHAPTERS = Object.entries(STRINGS.chapters) as [keyof typeof STRINGS.chapters, Chapter][];
 export const NOTEBOOK_TABS: readonly TabItem[] = [
-  { id: "today", icon: "home-notebook", label: WORDS.today, shortLabel: WORDS.shortChapters.today },
+  { id: "today", icon: "home-notebook", label: WORDS.today, shortLabel: WORDS.shortChapters.today, compactLabel: WORDS.compactToday },
   ...CHAPTERS.map(([id, label]): TabItem => ({
     id, label, icon: `chapter-${id}`, color: CHAPTER_COLOR[id],
     shortLabel: WORDS.shortChapters[id],
@@ -75,6 +76,20 @@ export function entryIcon(entry: NotebookEntry): IconId {
   if (specific) return specific;
   if (entry.chapter === "Places") return `place-${entry.icon}` as IconId;
   return (entry.chapter === "Meals" ? MEAL_ICONS : ENTRY_ICONS)[entry.icon] ?? "entry-unseen";
+}
+
+export function momentLabel(entry: NotebookEntry): string {
+  const words = STRINGS.seals;
+  if (entry.chapter === "Meals") return words.eats(entry.name.toLowerCase());
+  if (entry.id.startsWith("place:")) {
+    const id = entry.id.slice(6);
+    if (isPlaceId(id)) return words.atPlace(placeInfo(id).to);
+  }
+  return words.landmarks[entry.id] ?? entry.name;
+}
+
+export function roadRows(doc: NotebookDocument) {
+  return nextSeals(doc, 3).map((seal) => ({ ...unlock(seal.id), seal }));
 }
 
 export function bookEntry(entry: NotebookEntry, grant: Grant | undefined, flyName: (id: string) => string): BookEntry {

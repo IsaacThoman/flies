@@ -1,11 +1,11 @@
 import { fly, groom, perch, steps, wings } from "./activity.ts";
 import { arrow, star } from "./actions.ts";
-import { berry, dish, drop } from "./food.ts";
+import { berry, drop } from "./food.ts";
 import { leaf } from "./kit.ts";
 import { AQUA, BERRY, COFFEE, GOLDEN, HONEY, INK, JAM, LEAF, SKIN, SKY, SUGAR, WATER, WHITE, WOOD } from "./palette.ts";
 import { box, gloss, inset, line, oval, paint, poly, stroke } from "./shapes.ts";
 import type { Ctx } from "./shapes.ts";
-import { clock, eye, partlySunny } from "./sky.ts";
+import { eye, partlySunny } from "./sky.ts";
 import { postcard } from "./places.ts";
 
 export function book(g: Ctx) {
@@ -274,7 +274,12 @@ export const entries = {
     inset(g, 9, 25, 0.83, entries["entry-peach"]);
     inset(g, 38, 1, 0.49, fly);
   },
-  "entry-saucer": (g: Ctx) => dish(g, SKY),
+  "entry-saucer": (g: Ctx) => {
+    oval(g, SKY, 50, 56, 41, 15);
+    oval(g, SUGAR, 50, 52, 41, 14);
+    oval(g, AQUA, 50, 52, 23, 6);
+    gloss(g, 31, 46, 7, 1.8);
+  },
   "entry-glass": (g: Ctx) => poly(g, AQUA, [16, 71, 24, 43, 41, 27, 61, 29, 84, 54, 82, 75, 53, 84]),
   "entry-trowel": (g: Ctx) => {
     poly(g, INK, [12, 75, 24, 50, 52, 44, 62, 54, 45, 76, 22, 86]);
@@ -383,8 +388,14 @@ export const stamps = {
   },
   "stamp-chapter": book,
   "stamp-place": postcard,
+  // A day done: a sun with a tick across it. Never a clock: nothing here runs out.
   "stamp-today": (g: Ctx) => {
-    inset(g, 3, 12, 0.8, clock);
-    star(g, false, 72, 29, 17);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + Math.PI / 8;
+      line(g, HONEY.edge, 7, [50 + 33 * Math.cos(a), 50 + 33 * Math.sin(a), 50 + 43 * Math.cos(a), 50 + 43 * Math.sin(a)]);
+    }
+    oval(g, HONEY, 50, 50, 27);
+    line(g, LEAF.edge, 9, [36, 51, 46, 61, 65, 39]);
+    gloss(g, 40, 34, 6, 2.5, -0.5);
   },
 } as const;

@@ -158,6 +158,7 @@ export class Lessons {
    */
   update(dt: number, playing: boolean, glyphs: GlyphSet | null, fly: LessonFly, place: string, atTable: boolean, markInView: boolean) {
     const live = this.run?.phase === "running" || this.run?.phase === "settling";
+    if (!live && (!this.run || this.#resultShown) && !this.#strip.root.visible && !this.#mark.mesh.visible && this.#lens.alpha === 0) return;
     if (live) {
       if (!this.#place) this.#place = place;
       if (fly !== this.#fly || place !== this.#place || atTable) this.abandon();

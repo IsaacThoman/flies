@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATALOG, ENTRY_BY_ID } from "../src/notebook/catalog.ts";
-import { merge, NOTEBOOK_KEY, Notebook, observationSlots, pickSightings, STARTER_UNLOCKS, UNLOCKS } from "../src/notebook/notebook.ts";
+import { dayAfter, merge, nextSeals, NOTEBOOK_KEY, Notebook, observationSlots, pickSightings, sealOf, SIGHTINGS, STARTER_UNLOCKS, UNLOCKS } from "../src/notebook/notebook.ts";
 import type { NotebookDocument } from "../src/notebook/notebook.ts";
+import { PLACES } from "../src/places/catalog.ts";
 
 const id = "0".repeat(32);
 const other = "1".repeat(32);
@@ -12,6 +13,7 @@ const later = "2026-12-01";
 const tied = new Set(UNLOCKS.flatMap((rule) => rule.after ?? []));
 /** Sightings that count towards unlocks and open none by themselves. */
 const ordinary = CATALOG.filter((entry) => entry.rarity !== "rare" && !entry.quiet && !tied.has(entry.id));
+const quiet = CATALOG.filter((entry) => entry.quiet);
 const rare = CATALOG.find((entry) => entry.rarity === "rare" && !tied.has(entry.id))!;
 
 function storage() {
@@ -22,7 +24,7 @@ function storage() {
   };
 }
 
-test("notebook unlocks count only ordinary sightings, keep legacy inventory, and notify once", () => {
+test("notebook unlocks count every sighting but the quiet ones, keep legacy inventory, and notify once", () => {
   const store = storage();
   const book = new Notebook(store, id);
   const events: string[] = [];
@@ -32,15 +34,15 @@ test("notebook unlocks count only ordinary sightings, keep legacy inventory, and
     assert.equal(new Notebook(store, id).isUnlocked(unlocked), true);
   });
   for (const unlock of STARTER_UNLOCKS) assert.ok(book.isUnlocked(unlock));
+  book.grant(quiet[0].id, 1, id, "picnic");
   book.grant(rare.id, 1, id, "picnic");
-  book.grant(ordinary[0].id, 2, id, "picnic");
   book.grant(ordinary[1].id, 3, id, "picnic");
-  assert.equal(book.count, 3);
+  assert.equal(book.count, 2);
   assert.equal(book.isUnlocked("jam"), false);
-  assert.equal(book.grant(ordinary[0].id, 4, id, "picnic"), false);
+  assert.equal(book.grant(ordinary[1].id, 4, id, "picnic"), false);
   assert.deepEqual(events, []);
 
-  book.grant(ordinary[2].id, 5, id, "picnic");
+  book.grant(ordinary[0].id, 2, id, "picnic");
   book.unlock("wall");
   book.unlock("wall");
   off();
@@ -49,9 +51,10 @@ test("notebook unlocks count only ordinary sightings, keep legacy inventory, and
   assert.deepEqual(events, ["jam", "wall"]);
   assert.ok(book.isUnlocked("dish-blue"));
   assert.equal(book.latest, ordinary[4].id);
+  assert.equal(book.count, 5);
   const loaded = new Notebook(store, other);
   assert.equal(loaded.state.seed, id);
-  assert.equal(loaded.count, 6);
+  assert.equal(loaded.count, 5);
   assert.equal(loaded.latest, book.latest);
   assert.deepEqual(loaded.state.unlocks, book.state.unlocks);
 });
@@ -89,7 +92,10 @@ test("sightings are deterministic, local and plausible, and completing three ear
   loaded.watchDay(day, { place: "lab", period: "night" }, 103);
   assert.deepEqual(loaded.state.today?.entries, selected);
   assert.equal(loaded.todayText, selected.join(","));
+  let press;
+  loaded.onReward(({ day }) => { press = day; });
   loaded.grant(selected[2], 104, id, "picnic");
+  assert.deepEqual(press, { stamp: `day:${day}`, entries: selected });
   assert.ok(loaded.state.stamps.includes(`day:${day}`));
   loaded.watchDay(later, { place: "lab", period: "night" }, 200);
   assert.equal(loaded.state.today?.date, later);
@@ -101,7 +107,7 @@ test("an unlock follows the moment that leads to it; quiet sightings count for n
   for (const rule of UNLOCKS) for (const after of rule.after ?? []) assert.ok(ENTRY_BY_ID[after], after);
   const book = new Notebook(null, id);
   for (const entry of CATALOG.filter((e) => e.quiet)) book.grant(entry.id, 1, id, "picnic");
-  assert.equal(book.toward, 0);
+  assert.equal(book.count, 0);
   assert.equal(book.isUnlocked("jam"), false);
   // Honey you gave it: the next food. Jam it ate: the kitchen. Arriving there: a first lesson.
   book.grant("meal:honey", 2, id, "picnic");
@@ -151,7 +157,8 @@ test("all journal facts fit in a few KB and complete chapters, places and milest
     const place = entry.stampPlaces?.[0] ?? entry.places?.[0] ?? "picnic";
     book.grant(entry.id, at++, id, place, [id, "m36m1b4f06"]);
   }
-  assert.equal(book.count, CATALOG.length);
+  assert.equal(book.count, SIGHTINGS);
+  assert.equal(SIGHTINGS, CATALOG.length - quiet.length);
   for (const stamp of ["first", "entries:10", "entries:25", "entries:50", "chapter:Meals", "place:picnic"]) {
     assert.ok(book.state.stamps.includes(stamp), stamp);
   }
@@ -292,4 +299,97 @@ test("observation slots merge distinct visits and keep the three-star evidence w
   assert.deepEqual(restored.state.grants[entry][4], ["three", 3]);
   restored.forgetPhoto("three");
   assert.deepEqual(observationSlots(restored.state, entry), [true, true, false]);
+});
+
+test("a seal shows the first moment still to come that opens it, and the one count's progress", () => {
+  const book = new Notebook(null, id);
+  for (const unlock of new Set(UNLOCKS.flatMap((rule) => rule.ids))) {
+    const seal = sealOf(book.state, unlock)!;
+    assert.ok(seal, unlock);
+    assert.equal(seal.have, 0);
+    const rule = UNLOCKS.find((r) => r.ids.includes(unlock))!;
+    assert.equal(seal.count, rule.count);
+    assert.equal(seal.moment?.id, rule.after?.[0], unlock);
+  }
+  assert.equal(sealOf(book.state, "sugar"), undefined, "a starter is never sealed");
+  book.grant("meal:honey", 1, id, "picnic");
+  assert.equal(sealOf(book.state, "jam"), undefined);
+  assert.equal(sealOf(book.state, "kitchen")?.have, 1);
+  // The first moment seen elsewhere, the seal shows the next one that would still open it.
+  const raspberry = new Notebook(null, id);
+  raspberry.grant("meal:lemonade", 1, id, "picnic");
+  assert.ok(raspberry.isUnlocked("berry"));
+  const seals = nextSeals(book.state, 3);
+  assert.deepEqual(seals.map(({ id }) => id), ["dish-blue", "kitchen", "scent-drops"]);
+  // The road is paced: the count route rises at every bend, and every place after the kitchen opens on a landmark of the one before.
+  for (let i = 1; i < UNLOCKS.length; i++) assert.ok(UNLOCKS[i].count >= UNLOCKS[i - 1].count, UNLOCKS[i].ids.join());
+  for (const rule of UNLOCKS) assert.ok(rule.after?.length, `${rule.ids.join()} has a moment`);
+});
+
+test("a day's three done, the next day's three are promised and kept, never lost", () => {
+  const store = storage();
+  const book = new Notebook(store, id);
+  book.watchDay(day, picnic, 100);
+  const today = book.state.today!.entries;
+  assert.equal(book.upcoming, undefined);
+  book.grant(today[0], 101, id, "picnic");
+  book.grant(today[1], 102, id, "picnic");
+  assert.equal(book.upcoming, undefined);
+  book.grant(today[2], 103, id, "picnic");
+  const promised = book.upcoming!;
+  assert.equal(promised.date, later);
+  assert.equal(promised.entries.length, 3);
+  assert.ok(promised.entries.every((entry) => !today.includes(entry)));
+  // Seen meanwhile, a promised sighting gives its place to another.
+  book.grant(promised.entries[0], 104, id, "picnic");
+  const reopened = new Notebook(store, other);
+  assert.deepEqual(reopened.upcoming, promised);
+  reopened.watchDay(later, { place: "lab", period: "night" }, 200);
+  const next = reopened.state.today!.entries;
+  assert.deepEqual(next.slice(0, 2), promised.entries.slice(1));
+  assert.equal(next.length, 3);
+  assert.equal(reopened.upcoming, undefined);
+  // A day missed loses nothing: the promise simply waits for no day, and the next day is picked afresh.
+  const skipped = new Notebook(null, id);
+  skipped.watchDay(day, picnic, 100);
+  for (const entry of skipped.state.today!.entries) skipped.grant(entry, 101, id, "picnic");
+  skipped.watchDay(dayAfter(later), picnic, 300);
+  assert.equal(skipped.state.today!.entries.length, 3);
+  assert.ok(skipped.state.stamps.includes(`day:${day}`));
+  assert.equal(dayAfter("2026-12-31"), "2027-01-01");
+  assert.equal(dayAfter("2028-02-28"), "2028-02-29");
+});
+
+test("tomorrow's three are chosen with what the completing sighting opened", () => {
+  // Across many seeds, the last of the three opening something (a piece walked on opens the next) must not leave tomorrow's pick behind.
+  for (let n = 0; n < 40; n++) {
+    const book = new Notebook(null, n.toString(16).padStart(32, "0"));
+    book.watchDay(day, { ...picnic, building: true }, 100);
+    for (const entry of book.state.today!.entries) book.grant(entry, 101, id, "picnic");
+    assert.deepEqual(book.upcoming?.entries, pickSightings(book.state, later, picnic));
+  }
+});
+
+test("a player who only watches has a way to every place: a moment at home seen without a hand", () => {
+  const places = UNLOCKS.filter((rule) => rule.ids.some((id) => PLACES.some((place) => place.id === id)));
+  for (const rule of places) {
+    assert.ok(rule.watching?.length, `${rule.ids.join()} opens for a watcher`);
+    for (const id of rule.watching!) {
+      const entry = ENTRY_BY_ID[id]!;
+      assert.ok(entry, id);
+      // Seen at home, needing nothing in the hand, and counted like any other: never a quiet one.
+      assert.ok(!entry.quiet, id);
+      assert.ok(!entry.places || entry.places.includes("picnic"), id);
+      assert.ok(!entry.needs && entry.detector.kind !== "piece" && entry.chapter !== "Your hand" && entry.chapter !== "Meals", id);
+    }
+  }
+  const book = new Notebook(null, id);
+  const seal = sealOf(book.state, "kitchen")!;
+  assert.equal(seal.moment?.id, "meal:jam");
+  assert.equal(seal.watching?.id, "sleep");
+  book.grant("sleep", 1, id, "picnic");
+  assert.ok(book.isUnlocked("kitchen"), "its first sleep while watched opens the kitchen");
+  assert.equal(book.isUnlocked("windowsill"), false);
+  book.grant("rain", 2, id, "picnic");
+  assert.ok(book.isUnlocked("windowsill"));
 });

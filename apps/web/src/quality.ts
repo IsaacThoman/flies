@@ -1,6 +1,6 @@
 // How much picture this device can afford, in a browser. The game watches how
 // long its frames take and how fast the brain runs against real time, and
-// when either falls behind it draws less: first the eyes' finer detail, then
+// when either falls behind it draws less: first multisampling and the eyes' finer detail, then
 // half the frames, then bigger pixels, then the eyes refreshing half as often,
 // then bigger pixels still. Never more than the player chose in Settings.
 // When things have been easy for a while it tries one step back up, and if
@@ -28,6 +28,8 @@ export type Level = {
   fps: 60 | 30;
   /** The biggest pixels may get no finer than this. */
   pixels: PixelSize;
+  /** Whether to multisample the Classic world. */
+  antialias: boolean;
   /** The eyes no finer than this. */
   eyes: "low" | "high";
   /** How often the eyes refresh, as a share of their detail's rate. */
@@ -35,12 +37,12 @@ export type Level = {
 };
 
 export const LEVELS: readonly Level[] = [
-  { fps: 60, pixels: "classic", eyes: "high", eyesRate: 1 },
-  { fps: 60, pixels: "classic", eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "classic", eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "chunky", eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "chunky", eyes: "low", eyesRate: 0.5 },
-  { fps: 30, pixels: "chunkier", eyes: "low", eyesRate: 0.5 },
+  { fps: 60, pixels: "classic", antialias: true, eyes: "high", eyesRate: 1 },
+  { fps: 60, pixels: "classic", antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "classic", antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "chunky", antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "chunky", antialias: false, eyes: "low", eyesRate: 0.5 },
+  { fps: 30, pixels: "chunkier", antialias: false, eyes: "low", eyesRate: 0.5 },
 ];
 
 /** Seconds a judgement is made over. */

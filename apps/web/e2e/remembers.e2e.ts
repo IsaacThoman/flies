@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { gameUp, openGame, readState, startServer, waitFor } from "../../../scripts/play.ts";
+import { gameUp, openGame, readState, startServer, stopServer, waitFor } from "../../../scripts/play.ts";
 import { MEMORY } from "../../../packages/brain/src/learning.ts";
 import type { Game } from "../src/game.ts";
 import { smellMemoryMap } from "../src/smell-memory-map.ts";
@@ -146,6 +146,45 @@ try {
   await chooseFlies(page, 1);
   await waitFor(page, "flies=1,company=");
 
+  step("a day away holds back the visible Stats corner for a short story");
+  await page.addInitScript(() => {
+    const settings = JSON.parse(localStorage.getItem("flies.settings") ?? "{}");
+    localStorage.setItem("flies.settings", JSON.stringify({ ...settings, statsPanel: "always" }));
+  });
+  await page.reload({ waitUntil: "commit" });
+  await waitFor(page, "brain=running", 90_000);
+  // The story holds for eight game seconds. On a software renderer its
+  // hold and the corner's fade can outlast Playwright's wall-clock default.
+  const corners = async (after: boolean, seconds: number) => {
+    const until = await page.evaluate((seconds) => (globalThis as unknown as { __fly: Game }).__fly.time + seconds, seconds);
+    const result = await page.waitForFunction(({ after, until }) => {
+      const game = (globalThis as unknown as { __fly: Game }).__fly;
+      const { alpha } = game.statsPanel.placement;
+      const story = game.hud.returning.announcement;
+      if (alpha === 1 && (!after || !story)) return { ready: true, alpha, story };
+      return game.time >= until ? { ready: false, alpha, story } : null;
+    }, { after, until }, { timeout: 120_000 });
+    try {
+      const state = await result.jsonValue();
+      assert.ok(state?.ready, `Stats did not return within ${seconds} game seconds: ${JSON.stringify(state)}`);
+    } finally {
+      await result.dispose();
+    }
+  };
+  await corners(false, 8);
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.wake(24 * 3600_000));
+  const recap = await page.waitForFunction(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    const text = game.hud.returning.announcement;
+    return text && { text, stats: game.statsPanel.placement.alpha };
+  }, undefined, { timeout: 120_000 });
+  const { text, stats } = await recap.jsonValue() as { text: string; stats: number };
+  await recap.dispose();
+  assert.match(text, /^24 h away\. Slept /);
+  assert.doesNotMatch(text, /Got hungry|Got thirsty/);
+  assert.equal(stats, 0);
+  await corners(true, 14);
+
   assert.deepEqual(errors, [], "page errors");
   console.log("passed");
 } catch (error) {
@@ -155,6 +194,6 @@ try {
   if (errors.length) console.error("page errors:\n" + errors.join("\n"));
 } finally {
   await browser.close();
-  server?.kill();
+  if (server) await stopServer(server);
 }
 process.exit(failed ? 1 : 0);

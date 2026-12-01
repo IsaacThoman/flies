@@ -4,21 +4,24 @@
 // the Apple TV, Back here leaves for the system, as tvOS expects: the host
 // takes it before the game sees it).
 
-import { Button, DIM, Glass, Group, KIT_HIT, LabelPill, MOTION, Panel, Scrim, Target, Tile, Tween, TYPE, easeInOut, lines, measure, paragraph, uiPreferences, write } from "@fly/ui";
+import { Button, DIM, Glass, Group, KIT_HIT, LabelPill, MOTION, Panel, Scrim, StampEmblem, Target, Tile, Tween, TYPE, easeInOut, lines, measure, paragraph, uiPreferences, write } from "@fly/ui";
 import type { ButtonOptions, Card, IconId, Kit, Quad, Sprite, Surface } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import { TV_FRAME } from "../../display.ts";
 import type { Frame } from "../../display.ts";
 import type { Entry, Journal } from "../../journal/store.ts";
-import { LESSONS_SIGHTINGS, LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import { LESSONS_UNLOCK } from "../../lessons/catalog.ts";
+import { ENTRY_BY_ID } from "../../notebook/catalog.ts";
 import type { NotebookEntry } from "../../notebook/catalog.ts";
-import type { Notebook } from "../../notebook/notebook.ts";
+import { nextSeals, sealOf } from "../../notebook/notebook.ts";
+import type { Notebook, Seal } from "../../notebook/notebook.ts";
 import { PLACES, placeInfo } from "../../places/catalog.ts";
 import type { PlaceId } from "../../places/catalog.ts";
 import { read, write as save } from "../../settings.ts";
 import type { Storage } from "../../settings.ts";
-import { dailyRows, entryIcon } from "../screens/notebook-model.ts";
-import { homeIcon, homePrint, homeRibbon, homeSeal } from "./home-previews.ts";
+import { sealDescription, sealProgress } from "../seals.ts";
+import { dailyRows, entryIcon, momentLabel } from "../screens/notebook-model.ts";
+import { chapterTint, homeIcon, homeNext, homePrint, homeRibbon, homeSeal } from "./home-previews.ts";
 import type { BadgeState } from "./hud.ts";
 import type { Point, ScreenId, Shell } from "../screens/types.ts";
 import { KitScreen } from "./screen.ts";
@@ -112,15 +115,21 @@ export class HomeScreen extends KitScreen {
   readonly #play: HomeButton;
   readonly #footer: Card;
   readonly #dailyHeading: Card;
-  readonly #daily: { card: Card; button: HomeButton }[] = [];
+  readonly #daily: { card: Card; button: HomeButton; silhouette: Sprite }[] = [];
+  readonly #dayStamp: StampEmblem;
+  #upcoming: Notebook["upcoming"];
+  /** With the day's three done, the next envelope on the road, under tomorrow's silhouettes: something to work towards now. */
+  #next?: Seal;
+  #dailyBox = { x: 0, y: 0, inset: 0, row: 0 };
+  #day = "";
   readonly #previews = new Map<HomeTileId, Card>();
   readonly #ribbons = new Set<ViewKey>();
   #rows: ReturnType<typeof dailyRows> = [];
   #notebook: Notebook | null = null;
   #revision = -1;
   #count = 0;
+  #lessonSeal?: Seal;
   /** The sightings that count towards the lessons opening (not the quiet ones every fly gives by itself). */
-  #toward = 0;
   #locked = true;
   #placesValue = "";
   #journal: HomeHost["homeJournal"] = null;
@@ -173,15 +182,26 @@ export class HomeScreen extends KitScreen {
       }
     });
     this.#dailyHeading = this.#card("today-title", this.#chrome, (g, w, h) => {
-      paragraph(g, WORDS.today, 0, h / 2, w - 28, {
+      const heading = this.#upcoming ? WORDS.tomorrow : WORDS.today;
+      paragraph(g, heading, 0, h / 2, w - (this.#day ? 36 : 28), {
         size: w < 180 ? TYPE.min : TYPE.label, lines: 2, leading: 1,
       });
-      if (this.#rows.length) {
+      if (!this.#day && this.#rows.length) {
         write(g, `${this.#rows.filter((row) => row.checked).length}/${this.#rows.length}`, w, h / 2, { size: TYPE.min, align: "right", ink: "soft" });
       }
     });
+    this.#dayStamp = new StampEmblem(this.surface, "today-stamp", {
+      icon: "stamp-today", earned: true, focusable: false,
+    }, this.#chrome);
+    this.#dayStamp.root.visible = false;
     for (let i = 0; i < 3; i++) {
       const card = this.#card(`today-${i}`, this.#chrome, (g, w, h) => {
+        if (this.#upcoming) {
+          if (i === 0) write(g, STRINGS.notebook.unseen, this.#upcoming.entries.length * 34 + 4, h / 2, { size: TYPE.caption, ink: "soft" });
+          const next = this.#next;
+          if (i === 1 && next) homeNext(g, w, h, next);
+          return;
+        }
         const row = this.#rows[i];
         if (!row && i > 0) return;
         const text = row?.entry.name ?? WORDS.empty;
@@ -197,12 +217,23 @@ export class HomeScreen extends KitScreen {
         const x = hasIcon ? left : 0;
         paragraph(g, text, x, h / 2, w - x, { size, lines: 2, leading: 1.1 });
       });
+      const silhouette = layer.sprite(kit.icon("entry-unseen"), this.#chrome);
+      silhouette.silhouette = true;
+      silhouette.tint(0.21, 0.31, 0.35);
+      silhouette.opacity = 0.8;
+      silhouette.visible = false;
       const button = new HomeButton(this.surface, `try-${i}`, { label: WORDS.try, labelSize: TYPE.caption }, this.#chrome);
       button.onActivate = () => {
+        if (this.#opening) return;
+        const moment = this.#upcoming ? this.#next?.moment : undefined;
+        if (moment) {
+          this.#host.trySighting(moment);
+          return;
+        }
         const row = this.#rows[i];
-        if (!this.#opening && row && !row.checked) this.#host.trySighting(row.entry);
+        if (row && !row.checked) this.#host.trySighting(row.entry);
       };
-      this.#daily.push({ card, button });
+      this.#daily.push({ card, button, silhouette });
     }
     this.#footer = this.#card("footer", this.#chrome, (g, w, h) => {
       const half = Math.min(142, w * 0.50);
@@ -302,14 +333,24 @@ export class HomeScreen extends KitScreen {
     const inset = dailyW < 145 ? 6 : 9;
     const tryWidth = short || dailyW < 145 ? 44 : 52;
     this.#placeCard(this.#dailyHeading, dailyX + inset, dailyY, dailyW - 2 * inset, 31);
+    // Pressed over the card's corner, as big as the heading lets it be without reaching the first row.
+    this.#dayStamp.place(dailyX + dailyW - inset - 44, dailyY - 12, 44, 44);
     for (const [i, { card, button }] of this.#daily.entries()) {
       const y = dailyY + 31 + i * row;
       this.#placeCard(card, dailyX + inset, y, Math.max(1, dailyW - tryWidth - 2 * inset - 4), row - 2);
       button.place(dailyX + dailyW - tryWidth - inset, y, tryWidth, 36);
     }
+    this.#dailyBox = { x: dailyX + inset, y: dailyY + 31, inset, row };
+    this.#placeSilhouettes();
     this.#footerGlass.place(0, footerY, w, footer);
     this.#placeCard(this.#footer, pad, footerY, w - 2 * pad - 79, footer);
     this.#play.place(w - pad - 76, footerY + 6, 76, 39);
+  }
+
+  /** Tomorrow's three sit side by side on the first line, each in its chapter's colour, so a shape and a colour hint at it. */
+  #placeSilhouettes() {
+    const { x, y } = this.#dailyBox;
+    for (const [i, { silhouette }] of this.#daily.entries()) silhouette.place(x + i * 34, y + 4, 28, 28);
   }
 
   #card(id: string, parent: Quad, paint: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
@@ -331,8 +372,8 @@ export class HomeScreen extends KitScreen {
       h -= FLAG_ROOM;
     }
     const size = Math.min(w - 11, h * 0.74);
-    if (id === "lessons" && this.#locked) {
-      homeSeal(g, w, h, `${Math.min(this.#toward, LESSONS_SIGHTINGS)}/${LESSONS_SIGHTINGS}`);
+    if (id === "lessons" && this.#lessonSeal) {
+      homeSeal(g, w, h, this.#lessonSeal);
     } else if (id === "album" && this.#print) {
       homePrint(g, this.#print, w, h);
     } else if (id === "places" && this.#postcard && this.#place) {
@@ -382,26 +423,47 @@ export class HomeScreen extends KitScreen {
       const opened = !ownerChanged && this.#notebook === notebook && lockChanged && !locked;
       this.#notebook = notebook;
       this.#revision = notebook.revision;
-      const countChanged = this.#count !== notebook.count || this.#toward !== notebook.toward;
+      const countChanged = this.#count !== notebook.count;
       this.#count = notebook.count;
-      this.#toward = notebook.toward;
       this.#locked = locked;
+      this.#lessonSeal = sealOf(notebook.state, LESSONS_UNLOCK);
       this.#placesValue = PLACES.filter(({ id }) => id !== "picnic" && notebook.isUnlocked(id)).map(({ id }) => id).join(",");
       this.tile("notebook").semantic = { name: STRINGS.home.notebook, value: WORDS.count(this.#count), description: this.#ribbons.has("notebook") ? WORDS.fresh : undefined };
       const previous = this.#rows;
       this.#rows = dailyRows(notebook.state);
-      let dayChanged = false;
-      for (const [i, { card, button }] of this.#daily.entries()) {
+      const date = notebook.state.today?.date;
+      const day = date && notebook.state.stamps.includes(`day:${date}`) ? `day:${date}` : "";
+      const upcoming = day ? notebook.upcoming : undefined;
+      const modeChanged = day !== this.#day || upcoming !== this.#upcoming;
+      this.#day = day;
+      this.#upcoming = upcoming;
+      this.#dayStamp.root.visible = !!day;
+      if (modeChanged) this.#dayStamp.semantic = {
+        name: STRINGS.notebook.dailyStamp,
+        description: upcoming && WORDS.tomorrowSummary(upcoming.entries.length),
+      };
+      let dayChanged = modeChanged;
+      const next = upcoming ? nextSeals(notebook.state, 1)[0] : undefined;
+      const nextChanged = next?.id !== this.#next?.id || next?.have !== this.#next?.have || next?.moment !== this.#next?.moment;
+      this.#next = next;
+      for (const [i, { card, button, silhouette }] of this.#daily.entries()) {
         const row = this.#rows[i];
         const was = previous[i];
-        if (!ownerChanged && row?.entry === was?.entry && row?.checked === was?.checked) continue;
+        if (!ownerChanged && !modeChanged && !nextChanged && row?.entry === was?.entry && row?.checked === was?.checked) continue;
         dayChanged = true;
-        card.visible = !!row || i === 0;
+        const hidden = upcoming && ENTRY_BY_ID[upcoming.entries[i]];
+        silhouette.visible = !!hidden;
+        if (hidden) {
+          silhouette.image = this.kit.icon(entryIcon(hidden));
+          silhouette.tint(...chapterTint(hidden.chapter));
+        }
+        card.visible = upcoming ? i === 0 || (i === 1 && !!next) : !!row || i === 0;
         card.invalidate();
-        button.root.visible = !!row;
-        button.enabled = !!row && !row.checked;
-        button.label = row?.checked ? "✓" : WORDS.try;
-        button.semantic = row && {
+        const nextRow = !!upcoming && i === 1 && !!next?.moment;
+        button.root.visible = nextRow || (!upcoming && !!row);
+        button.enabled = nextRow || (!!row && !row.checked);
+        button.label = !nextRow && row?.checked ? "✓" : WORDS.try;
+        button.semantic = nextRow ? { name: WORDS.tryEntry(momentLabel(next!.moment!)), description: sealDescription(next!) } : row && {
           name: row.checked ? row.entry.name : WORDS.tryEntry(row.entry.name),
           description: row.checked ? WORDS.seen : row.entry.hint,
         };
@@ -410,7 +472,10 @@ export class HomeScreen extends KitScreen {
       if (dayChanged) this.#dailyHeading.invalidate();
       if (dayChanged || countChanged) this.#previews.get("notebook")?.invalidate();
       if (countChanged || lockChanged || ownerChanged) this.#previews.get("lessons")?.invalidate();
-      this.tile("lessons").semantic = locked ? { name: STRINGS.home.lessons, description: WORDS.lessonsLocked, value: WORDS.lessonsProgress(Math.min(this.#toward, LESSONS_SIGHTINGS), LESSONS_SIGHTINGS) } : undefined;
+      const lessonSeal = this.#lessonSeal;
+      this.tile("lessons").semantic = lessonSeal ? {
+        name: STRINGS.home.lessons, description: sealDescription(lessonSeal), value: sealProgress(lessonSeal),
+      } : undefined;
       if (opened) this.tile("lessons").glow();
       this.shell.menuChanged?.();
     }
@@ -600,7 +665,14 @@ export class HomeScreen extends KitScreen {
   }
 
   override update(dt: number): boolean {
-    if (this.shown) this.#refresh();
+    if (this.shown) {
+      this.#refresh();
+      if (this.#day && !this.#seen[this.#day]) {
+        this.#seen[this.#day] = true;
+        save(this.#store, this.#seenKey, this.#seen);
+        this.#dayStamp.land();
+      }
+    }
     const g = this.#grow;
     if (!g.settled) {
       if (uiPreferences.reduceMotion) g.snap(g.target);

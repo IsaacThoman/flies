@@ -296,17 +296,19 @@ export class CameraDirector {
     const action = mark !== null || ball !== null;
     const eye = this.#flyEye.set(p.x, p.y + 0.3 * FLY_LENGTH, p.z).applyMatrix4(cam.matrixWorldInverse);
     // Pull back before fitting a subject that would straddle the near plane. The player's orbit is still where they left it.
-    let pull = 0;
-    if (mark) pull = Math.max(pull, this.#shotPoint.copy(mark).applyMatrix4(cam.matrixWorldInverse).z + 4);
-    if (ball) pull = Math.max(pull, Math.max(
-      this.#shotPoint.copy(ball).applyMatrix4(cam.matrixWorldInverse).z,
-      this.#shotPoint.copy(this.#approach).applyMatrix4(cam.matrixWorldInverse).z) + BALL_RADIUS + 20);
-    this.#lessonPull = Math.max(pull, this.#lessonPull * (1 - step));
-    if (this.#lessonPull > 0.01) {
-      cam.translateZ(this.#lessonPull);
-      cam.updateMatrixWorld();
-      eye.z -= this.#lessonPull;
-    } else this.#lessonPull = 0;
+    if (action || this.#lessonPull > 0) {
+      let pull = 0;
+      if (mark) pull = Math.max(pull, this.#shotPoint.copy(mark).applyMatrix4(cam.matrixWorldInverse).z + 4);
+      if (ball) pull = Math.max(pull, Math.max(
+        this.#shotPoint.copy(ball).applyMatrix4(cam.matrixWorldInverse).z,
+        this.#shotPoint.copy(this.#approach).applyMatrix4(cam.matrixWorldInverse).z) + BALL_RADIUS + 20);
+      this.#lessonPull = Math.max(pull, this.#lessonPull * (1 - step));
+      if (this.#lessonPull > 0.01) {
+        cam.translateZ(this.#lessonPull);
+        cam.updateMatrixWorld();
+        eye.z -= this.#lessonPull;
+      } else this.#lessonPull = 0;
+    }
     let zoom = 1, x = 0, y = 0;
     const bounds = this.#actionBounds;
     if (covered && -eye.z > cam.near) {

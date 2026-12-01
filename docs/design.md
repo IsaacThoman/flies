@@ -59,9 +59,14 @@ No input for a while ──► Watch (the screensaver) ──► any input ─�
 ```
 
 - **Launch.** Straight into Play, the camera easing in from the
-  cameraman's shot. After time away, a small card says so with icons (how
-  long, hungry, sleepy) and slides away by itself. The first launch is
-  [Arrival](#arrival).
+  cameraman's shot. After time away, a small card tells what the away
+  sums really know, in icons and a few words: how long, that it slept,
+  that it got hungry or thirsty when that need is now notable, the next
+  envelope in reach, and the day's three. It slides away by itself, and the
+  corner pictures step back while it shows. It never says the fly did
+  anything else: no brain ran. While you watch afterwards, the first time
+  the fly walks onto a piece you built, a small print says so ("On your
+  tile"). The first launch is [Arrival](#arrival).
 - **Back** goes up one level. From Play it opens Home; from Home it
   returns to Play. On Apple TV, Back on Home leaves for the system, as tvOS
   expects.
@@ -168,25 +173,42 @@ states:
 3. **Photographed**: your own photo of it, with its stars.
 
 It is a book: a two-page spread, entries as pictures in a grid, the count
-(38/73) in the corner, chapters as tabs.
+(38/65) in the corner, chapters as tabs.
 
 - **Stamps** mark milestones (the first entry, 10, 25, 50, a whole chapter,
   a whole place, a day's three sightings). They're round emblems in a list,
   grey until earned; choosing one shows how it was earned.
 - **Today's sightings**: three entries a day, chosen to be likely at the
   time and place, from different chapters, on the first page. Never the
-  quiet ones, never punished if missed.
+  quiet ones, never punished if missed. The third one seen is the day's
+  ritual: its print carries all three, ticked, and the day's stamp lands on
+  it with a heavy press. Home's card then wears the stamp and shows
+  tomorrow's three as silhouettes, chosen then and kept for that day.
+- **The week**: a strip of the week's seven days over the stamps, each
+  day's stamp pressed in when its three were seen; it opens to a page of the
+  week, and pages back to the first. A day not played is plain paper, never
+  crossed out.
+- **Next**: under Today's sightings, the next sealed things on the road as
+  small envelopes, each with the moment that opens it and the count's
+  progress (n/N). Choosing one says both routes and offers Try where the
+  moment can be set up.
+- **Rare finds** are celebrated larger: their print is bigger, in a foil
+  frame, with more sparkle, and stays a moment longer.
 - **Quiet sightings**: what every fly does by itself in its first minutes
   (steps, a pause, grooming, a takeoff, flight, a changed connection) goes
-  into the book without a print, and counts towards no unlock.
-- **Unlocks** in the first hour each follow a moment that leads to it: the
-  next food after the fly eats one you gave it (honey opens jam), the
-  kitchen after it eats the jam, a first lesson on arriving at the kitchen,
-  the next piece after it walks on one you built. A count of sightings (not
-  the quiet ones) opens the places after the kitchen, one every few days of
-  play, and is the way there for a player who only watches. Each is
-  announced once, and handed
-  over ready to use. They are things to use, never decoration.
+  into the book without a print, and counts towards nothing.
+- **One count.** Every screen counts the same thing: sightings, every entry
+  but the quiet ones, rare finds included.
+- **Unlocks** each follow a moment that leads to it, from the first hour to
+  the second week: the next food after the fly eats one you gave it (honey
+  opens jam), the kitchen after it eats the jam, a first lesson on arriving
+  at the kitchen, the next piece after it walks on one you built, the next
+  place after it walks on this one's landmark. Each place also opens on a
+  moment at home a player who only watches can see without lifting a hand
+  (asleep, a raindrop, waking, a gull's shadow, a passing leaf), for a screen
+  left on as a living wallpaper. Each also opens at a count of sightings,
+  the slow way for everyone, pacing the road over the first two weeks. Each is announced once, and
+  handed over ready to use. They are things to use, never decoration.
 
 ## Your fly
 
@@ -216,9 +238,10 @@ The memory is the reward. No lesson says what the fly will do next.
 
 ## Places
 
-Six places as postcards. A locked place is a sealed envelope with the count
-of sightings it needs (the kitchen also opens when the fly first eats jam). Choosing one carries the fly there. One of them is
-home.
+Six places as postcards. A locked place is a sealed envelope showing the
+moment that opens it (the kitchen: it eats jam; the windowsill: it walks
+on the kitchen's peach) and the count route as n/N. Choosing one carries
+the fly there. One of them is home.
 
 ## Visit, Watch, Settings
 
