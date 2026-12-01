@@ -5,6 +5,7 @@ import { measureUi } from "./ui-budget.ts";
 import { TV_FRAME } from "../src/display.ts";
 import { FlyBook } from "../src/ui/fly-book.ts";
 import type { FlyBookSnapshot } from "../src/ui/fly-book.ts";
+import { NameCard } from "../src/ui/shell/name-card.ts";
 import { blankCanvas } from "./canvas.ts";
 
 const DT = 1 / 60;
@@ -16,6 +17,7 @@ test("the TV fly book keeps its portrait on the atlas within the UI frame budget
   layer.resize(854, 480, 1280, 720);
   layer.legacy.visible = false;
   const kit = new Kit(layer, make);
+  new NameCard(kit, null);
   const book = new FlyBook(kit, null, { close() {}, rename() {}, follow() {}, rest() {}, add() {} });
   // Keep the profile's age from rolling over during the harness's idle wait.
   const now = Date.now;
@@ -38,8 +40,8 @@ test("the TV fly book keeps its portrait on the atlas within the UI frame budget
   };
   book.open(0);
   for (let i = 0; i < 120; i++) frame();
-  const portraits = layer.atlas.images.filter((image) => image.name.startsWith("fly-book:portrait:"));
-  assert.equal(portraits.length, 2, "the profile and roster share one picture per orientation");
+  const portraits = layer.atlas.images.filter((image) => image.name.startsWith("fly:portrait:"));
+  assert.equal(portraits.length, 2, "Arrival, the profile and the roster share one picture per orientation");
   assert.ok(portraits.every((image) => image.draws === 1));
   const draws = layer.atlas.draws;
   for (let i = 120; i < FRAMES * 4; i++) frame();

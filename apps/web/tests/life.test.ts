@@ -76,6 +76,27 @@ test("eating in the new place starts a new meal even when carried mid-meal", () 
   assert.equal(life.meals, 2);
 });
 
+test("short pauses at one serving are a single meal, but a later return starts another", () => {
+  const brain = new Commands();
+  const life = new Life(new World(places.picnic), brain);
+  const { x, y, z } = life.body.position;
+  life.pantry.drop("honey", x, z, y);
+  const steps = (feed: number, frames: number) => {
+    brain.state.command.feed = feed;
+    for (let i = 0; i < frames; i++) life.step(1 / 60, performance.now());
+  };
+  steps(1, 20);
+  assert.equal(life.meals, 1);
+  steps(0, 60);
+  assert.equal(life.eating, false);
+  steps(1, 20);
+  assert.equal(life.eating, true);
+  assert.equal(life.meals, 1);
+  steps(0, 660);
+  steps(1, 20);
+  assert.equal(life.meals, 2);
+});
+
 test("what it eats feeds its hunger, which goes to the brain, and fills its crop", () => {
   const brain = new Commands();
   const life = new Life(new World(places.picnic), brain);

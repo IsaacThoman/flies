@@ -41,7 +41,7 @@ test("the Fly Book exposes its selected page and distinguishes missing readings 
   assert.equal(reading("Hunger"), undefined);
   assert.equal(reading("Fruit, Sugar")?.kind, "meter");
   assert.equal(reading("Fruit, Sugar")?.value, 0);
-  assert.equal(reading("Fruit, Fright")?.value, "Unavailable");
+  assert.equal(reading("Fruit, Ball")?.value, "Unavailable");
 });
 
 test("at the TV limit, Add passes remote focus to the new portrait and Down reaches Follow", () => {

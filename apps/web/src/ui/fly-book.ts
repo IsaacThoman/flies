@@ -2,7 +2,7 @@ import type { TextEntry } from "@fly/contracts";
 import { COLOURS } from "@fly/net";
 import {
   Button, CHAPTER_COLOR, COLOR, CounterChip, Dialog, DIM, Gauge, Glass, Group, MOTION, Panel,
-  RADIUS, Scrim, SHORT_FADE, SIZE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, paragraph, setType, uiPreferences, write,
+  RADIUS, Scrim, SHORT_FADE, SIZE, SPACE, Surface, Tabs, Target, TYPE, Widget, KIT_HIT, measure, paragraph, setType, uiPreferences, write,
 } from "@fly/ui";
 import type { AtlasImage, Card, IconId, Kit, KitButton, KitPoint, Paint, Quad, Sprite, TabItem } from "@fly/ui";
 import { sameFrame } from "../display.ts";
@@ -11,7 +11,7 @@ import { NOTABLE_NEEDS } from "../life.ts";
 import type { flyNeeds } from "../life.ts";
 import type { Day } from "../settings.ts";
 import type { SmellMemoryReading } from "../smell-memory.ts";
-import { loadFlyPortrait, paintFlyPortrait } from "./fly-portrait.ts";
+import { flyPortraits } from "./fly-portrait.ts";
 import { phoneLayout, safeRect, sheetHeight, sheetWidth } from "./layout.ts";
 import { STRINGS } from "./strings.ts";
 
@@ -25,7 +25,7 @@ const TABS = [
 ] as const satisfies readonly TabItem[];
 const NEED = [
   { key: "hunger", icon: "need-hungry", high: NOTABLE_NEEDS.hunger, states: ["Fed", "Peckish", "Hungry"], action: "sugar", label: WORDS.offerFood },
-  { key: "thirst", icon: "need-thirsty", high: NOTABLE_NEEDS.thirst, states: ["Hydrated", "Mild thirst", "Thirsty"], action: "water", label: WORDS.offerWater },
+  { key: "thirst", icon: "need-thirsty", high: NOTABLE_NEEDS.thirst, states: ["Hydrated", "Mild thirst", "Thirsty"] },
   { key: "fullness", icon: "need-crop", high: 0.75, states: ["Nearly empty", "Partly full", "Nearly full"] },
   { key: "pressure", icon: "need-sleepy", high: NOTABLE_NEEDS.pressure, states: ["Alert", "Drowsy", "Sleepy"] },
 ] as const;
@@ -79,7 +79,7 @@ type BookActions = {
   follow(slot: number): void;
   rest(slot: number): void;
   add(): void;
-  offer?(slot: number, food: "sugar" | "water"): void;
+  offer?(slot: number, food: "sugar"): void;
 };
 
 export function flyBookBounds(frame: Frame) {
@@ -168,13 +168,6 @@ function sameWires(a: FlyBookSnapshot["links"], b: FlyBookSnapshot["links"]) {
 }
 
 type Portraits = readonly [AtlasImage, AtlasImage];
-
-function portraits(kit: Kit): Portraits {
-  const draw = (mirror: boolean) => kit.layer.icon(`fly-book:portrait:${mirror}`, 192, 192, (g, w, h) => paintFlyPortrait(g, w, h, mirror, model));
-  const art = [draw(false), draw(true)] as const;
-  const model = loadFlyPortrait(() => { for (const image of art) image.dirty = true; });
-  return art;
-}
 
 function tintEnamel(circle: Scrim, colour: string) {
   const n = parseInt(colour.slice(1), 16);
@@ -292,8 +285,8 @@ export class FlyBook {
   readonly #countValues = ["", "", "", "", ""];
   readonly #countLabels: string[] = COUNTS.map(([key]) => WORDS[key]);
   readonly #memoryNote: Card;
-  readonly #memoryEmpty: Card;
-  readonly #memoryEmptyIcon: Sprite;
+  readonly #memoryUnmetLabel: Card;
+  readonly #memoryUnmet: Sprite[];
   readonly #memoryLegend: Card;
   readonly #memoryWires: Card;
   readonly #memories: { root: Group; glass: Glass; icon: Sprite; title: Card; sugar: Gauge; fright: Gauge; sugarUnknown: Card; frightUnknown: Card }[] = [];
@@ -372,7 +365,7 @@ export class FlyBook {
     this.#back.onActivate = () => this.#actions.close();
     this.#tabs = new Tabs(surface, "fly-book-tab", { tabs: TABS, selected: 0, followFocus: true, labelsAbove: true, hideSelectedLabel: true }, this.#pane);
     this.#tabs.onChange = () => this.#showPage(true);
-    const art = portraits(kit);
+    const art = flyPortraits(kit);
     layer.add(this.#enamel, profile);
     this.#portrait = [layer.sprite(art[0], profile), layer.sprite(art[1], profile)];
     this.#profileName = this.#card("profile-name", profile, (g, w, h) => {
@@ -416,13 +409,19 @@ export class FlyBook {
         w / 2, this.#markedMeal ? h / 4 : h / 2, style);
       if (this.#markedMeal) write(g, WORDS.mealMarker, w / 2, h * 0.75, style);
     });
-    this.#memoryEmptyIcon = layer.sprite(kit.icon("chapter-memories"), memories);
-    this.#memoryEmpty = this.#card("memory-empty", memories, (g, w, h) => {
-      write(g, WORDS.memoryEmpty, w / 2, h / 2, { size: TYPE.body, width: w, align: "center" });
+    this.#memoryUnmetLabel = this.#card("memory-unmet", memories, (g, w, h) => {
+      write(g, WORDS.memoryUnmet, w, h / 2, { size: TYPE.min, ink: "soft", width: w, align: "right" });
+    });
+    this.#memoryUnmet = SCENTS.map(([, icon]) => {
+      const sprite = layer.sprite(kit.icon(icon), memories);
+      sprite.silhouette = true;
+      sprite.tint(0.34, 0.49, 0.54);
+      sprite.opacity = 0.45;
+      return sprite;
     });
     this.#memoryLegend = this.#card("memory-legend", memories, (g, w, h) => {
       write(g, WORDS.sweet, w / 4, h / 2, { size: TYPE.min, ink: "soft", width: w / 2, align: "center" });
-      write(g, WORDS.fright, 3 * w / 4, h / 2, { size: TYPE.min, ink: "soft", width: w / 2, align: "center" });
+      write(g, STRINGS.lessons.ball, 3 * w / 4, h / 2, { size: TYPE.min, ink: "soft", width: w / 2, align: "center" });
     });
     this.#memoryWires = this.#card("memory-wires", memories, (g, w) => this.#paintWires(g, w));
     for (const [key, icon] of SCENTS) {
@@ -438,11 +437,11 @@ export class FlyBook {
         if (h >= 34) write(g, atMeal ? WORDS.scentAtMeal : WORDS.scentEncountered,
           0, h * 0.73, { size: TYPE.min, ink: "soft", width: w, weight: 400 });
       });
-      const sugar = new Gauge(surface, `fly-book-sugar-${key}`, { color: COLOR.hunger, value: 0 }, root);
-      const fright = new Gauge(surface, `fly-book-fright-${key}`, { color: COLOR.sleep, value: 0 }, root);
+      const sugar = new Gauge(surface, `fly-book-sugar-${key}`, { color: COLOR.hunger, value: 0, minFill: 2 }, root);
+      const fright = new Gauge(surface, `fly-book-fright-${key}`, { color: COLOR.sleep, value: 0, minFill: 2 }, root);
       const name = WORDS.smells[key];
       sugar.semantic = { name: `${name}, ${WORDS.sweet}`, group: name };
-      fright.semantic = { name: `${name}, ${WORDS.fright}`, group: name };
+      fright.semantic = { name: `${name}, ${STRINGS.lessons.ball}`, group: name };
       const unknown = (g: CanvasRenderingContext2D, w: number, h: number) => {
         write(g, WORDS.unavailable, w / 2, h / 2, { size: TYPE.caption, ink: "soft", align: "center" });
       };
@@ -530,7 +529,7 @@ export class FlyBook {
       ].filter(Boolean).join(". ");
       case "memories": return [
         fly?.name,
-        this.#memoryEmpty.visible ? WORDS.memoryEmpty : STRINGS.memoryWiring,
+        this.#met.length ? STRINGS.memoryWiring : WORDS.memoryEmpty,
         ...(this.#mealSmells.length ? [WORDS.scentsAtMeal(this.#mealSmells.map(scentName).join(", "))] : []),
         ...this.#wires.map(({ from, to }) => `${scentName(from)} and ${scentName(to)} linked`),
       ].filter(Boolean).join(". ");
@@ -1079,28 +1078,40 @@ export class FlyBook {
     const met = this.#snapshot?.met ?? [];
     const count = SCENTS.reduce((n, [key]) => n + Number(met.includes(key)), 0);
     const compact = this.#body < 185;
-    const legend = compact ? 16 : 17;
+    const legend = count > 0 ? (compact ? 16 : 17) : 0;
     const noteLine = compact ? 18 : 23;
     const gap = compact ? 3 : MEMORY_GAP;
     const rails = this.#wires.length ? Math.min(35, this.#wires.length * 3 + 7) : 0;
-    const space = this.#body - legend - noteLine - Math.max(0, count - 1) * gap;
+    const unseen = SCENTS.length - count;
+    const strip = unseen ? (compact ? 25 : 39) : 0;
+    const space = this.#body - legend - noteLine - strip - Math.max(0, count - 1) * gap;
     this.#markedMeal = count > 0 && space < 34 * count && this.#mealSmells.length > 0;
     const note = this.#markedMeal ? noteLine * 2 : noteLine;
     const height = Math.min(MEMORY_H, Math.max(14, (space - (note - noteLine)) / Math.max(1, count)));
     const rows = count * height + Math.max(0, count - 1) * gap;
-    const start = count ? Math.min(30, Math.max(0, (this.#body - rows - note - legend) / 2)) : this.#body / 2 - 64;
+    const start = Math.max(0, (this.#body - rows - note - legend - strip) / 2);
     const panelW = w - rails;
     const titleW = panelW < 260 ? 107 : 125;
     const gaugeW = Math.max(21, (panelW - titleW - 10) / 2);
     const bubble = Math.min(height - 6, 24);
     const track = Math.min(height - 6, 14);
     const marginY = (height - bubble) / 2;
-    this.#memoryEmpty.visible = this.#memoryEmptyIcon.visible = count === 0;
-    this.#memoryEmptyIcon.place((w - 68) / 2, start, 68, 68);
     this.#memoryLegend.visible = count !== 0;
-    put(this.#kit, this.#memoryEmpty, 0, start + 72, w, note + 8);
     put(this.#kit, this.#memoryLegend, rails + titleW, start, 2 * gaugeW, legend);
-    put(this.#kit, this.#memoryNote, 0, start + (count ? legend + rows : 104), w, note);
+    const foot = start + legend + rows;
+    put(this.#kit, this.#memoryNote, 0, foot, w, note);
+    const labelW = Math.min(100, w * 0.47);
+    const iconSize = unseen ? Math.max(0, Math.min(strip - 4, (w - labelW - SPACE.sm) / unseen)) : 0;
+    const stripW = labelW + SPACE.sm + unseen * iconSize;
+    const stripX = (w - stripW) / 2;
+    this.#memoryUnmetLabel.visible = unseen > 0;
+    if (unseen) put(this.#kit, this.#memoryUnmetLabel, stripX, foot + note, labelW, strip);
+    let silhouette = 0;
+    for (let i = 0; i < SCENTS.length; i++) {
+      const sprite = this.#memoryUnmet[i];
+      sprite.visible = !met.includes(SCENTS[i][0]);
+      if (sprite.visible) sprite.place(stripX + labelW + SPACE.sm + silhouette++ * iconSize, foot + note + (strip - iconSize) / 2, iconSize, iconSize);
+    }
     put(this.#kit, this.#memoryWires, 0, 0, rails + 1, this.#body);
     this.#memoryWires.visible = rails > 0;
     this.#memoryY.fill(-1);

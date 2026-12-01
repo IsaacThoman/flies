@@ -546,7 +546,8 @@ against real time, under a trace of the last twenty seconds. The day view
 shows how far the fly walked, its meals, its take-offs, and its time flying
 and grooming.
 The day is counted from what the fly's life did (`life.ts`: its displacement while
-on its feet, a meal when actual eating begins, each leap into the air, each
+on its feet, a meal on the first bite or when it resumes at the same serving
+after at least ten seconds, each leap into the air, each
 second it was flying or grooming), once each, kept across launches as
 `flies.day` and begun again at midnight. It is the followed fly's: the first
 in line, the same fly from launch to launch. The panel sits across the screen

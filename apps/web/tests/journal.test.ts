@@ -62,8 +62,10 @@ test("a real life's first meal of each food is a first, once; a meal before the 
   };
   for (let i = 0; i < 10; i++) live();
   brain.state.command.feed = 1;
-  for (let i = 0; i < 30 && life.meals < 2; i++) live();
-  assert.equal(life.meals, 2);
+  const before = life.eaten;
+  for (let i = 0; i < 30; i++) live();
+  assert.ok(life.eaten > before, "it resumed eating");
+  assert.equal(life.meals, 1, "the short stop was part of the same meal");
   assert.deepEqual(keys(found), ["meal:honey"]);
   // Watched only from now on, an earlier meal is no first.
   brain.state.command.feed = 0;

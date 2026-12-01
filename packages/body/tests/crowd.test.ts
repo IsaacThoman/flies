@@ -48,6 +48,20 @@ test("walking into another fly, it can't go through: it stops against it or slid
   }
 });
 
+test("crossed bodies separate by the shortest path, including when they share a centre", () => {
+  const world = openTable(200);
+  const crowd = new Crowd(world);
+  const other = crowd.add()!;
+  other.yaw = Math.PI / 2;
+  for (const [x, z] of [[0, 0], [0.7, 0.2], [-0.2, 0.7]]) {
+    const body = new FlyBody(world, { x, z, yaw: 0 });
+    crowd.resolve(body, DT);
+    assert.equal(crowd.touch, CONTACT_TOUCH);
+    assert.ok(gap(body, other) >= -1e-9, "the full spines clear each other in one resolution");
+    assert.ok(Math.abs(Math.hypot(body.position.x - x, body.position.z - z) - (BODY_HALF + 2 * BODY_RADIUS - Math.max(Math.abs(x), Math.abs(z)))) < 1e-9);
+  }
+});
+
 test("its antennae press on another fly's body as on a wall", () => {
   const world = openTable(200);
   const body = new FlyBody(world, { x: 0, z: 0, yaw: 0 });

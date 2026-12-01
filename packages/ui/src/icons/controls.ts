@@ -79,6 +79,20 @@ export const controls = {
     gloss(g, 43, 23, 4, 2);
   },
   "remote-click": clickpad,
+  "remote-hold-up": (g: Ctx) => {
+    oval(g, SKY, 50, 55, 31);
+    oval(g, SUGAR, 50, 55, 17);
+    g.beginPath();
+    g.arc(50, 55, 25, -2.12, -1.02);
+    stroke(g, AQUA.edge, 9);
+    g.beginPath();
+    g.arc(50, 28, 17, 0, Math.PI * 2);
+    stroke(g, AQUA.edge, 4);
+    g.beginPath();
+    g.arc(50, 28, 17, -Math.PI / 2, Math.PI * 0.8);
+    stroke(g, AQUA.fill, 4);
+    line(g, INK.edge, 4, [43, 30, 50, 23, 57, 30]);
+  },
   "remote-swipe": (g: Ctx) => {
     box(g, SKY, 12, 21, 76, 58, 17);
     poly(g, AQUA, [24, 52, 43, 33, 43, 43, 64, 43, 64, 33, 80, 52, 64, 68, 64, 58, 43, 58, 43, 68]);

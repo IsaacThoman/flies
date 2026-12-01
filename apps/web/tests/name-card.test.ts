@@ -30,10 +30,11 @@ test("one press keeps the suggested name, and assistive tech reads the card thro
   card.open("Pip", false);
   step((dt) => card.update(dt), 30);
   assert.deepEqual(card.surface.describe().map((i) => [i.id, i.kind, i.name]), [
-    ["name-field", "text", "Pip"],
+    ["name-field", "text", "Fly name"],
     ["name-type", "action", "Type another name"],
     ["name-keep", "action", "Keep Pip"],
   ]);
+  assert.equal(card.surface.describe().find((i) => i.id === "name-field")?.value, "Pip");
   assert.equal(card.focusId, "name-keep");
   card.press("select");
   assert.equal(kept, "Pip");

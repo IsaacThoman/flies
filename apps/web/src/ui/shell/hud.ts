@@ -67,7 +67,7 @@ class Badge extends Widget {
   readonly glass = new Glass();
   readonly #dot = new Scrim(1, 1, 1, 1);
   readonly #name: Card;
-  readonly #switchCue: LabelPill;
+  readonly #switchCue: Sprite;
   readonly #own = new Target();
   readonly #activity: Sprite;
   readonly #needs: Sprite[] = [];
@@ -91,8 +91,8 @@ class Badge extends Widget {
     layer.add(this.#dot, this.root);
     this.#name = this.card("name", 1, 1, (g, w, h) => write(g, this.#text, 0, h / 2 + 1, { size: TYPE.label, width: w }));
     this.#name.hittable = false;
-    this.#switchCue = new LabelPill(this.kit, surface.owner, "badge:switch", this.root);
-    this.#switchCue.text = STRINGS.flyBook.switchFly;
+    this.#switchCue = layer.sprite(this.kit.icon("remote-hold-up"), this.root);
+    this.#switchCue.visible = false;
     // Its own part, the dot to the needs, opens its book; added before the other flies' dots, so theirs are over it.
     this.#own.owner = surface.owner;
     layer.add(this.#own, this.root).is(KIT_HIT, 0, 0, this.id);
@@ -162,14 +162,16 @@ class Badge extends Widget {
       this.#mateCount = mates;
       relayout = true;
     }
+    if (this.#switchCue.visible !== !!state.switchCue) {
+      this.#switchCue.visible = !!state.switchCue;
+      relayout = true;
+    }
     if (relayout) this.layout(this.root.w, this.root.h);
-    this.#switchCue.show(!!state.switchCue);
   }
 
   get rewardClearance() {
-    const cue = this.#switchCue.root;
-    const shown = cue.opacity > 0.01 || (cue.springs?.opacity.target ?? 0) > 0;
-    return this.root.y + (shown ? cue.y + cue.h : this.root.h);
+    const cue = this.#switchCue;
+    return this.root.y + (cue.visible ? cue.y + cue.h : this.root.h);
   }
 
   /** Where another fly's dot is on the screen (its middle, design units), into `out`: false if it isn't shown. */
@@ -183,7 +185,7 @@ class Badge extends Widget {
 
   protected override describeContents() {
     const needs = this.#shownNeeds.map((icon) => icon.slice("need-".length));
-    return { name: this.#text ? `Open ${this.#text}’s fly book` : "Open fly book", description: [this.#activityShown, ...needs].filter(Boolean).join(", ") };
+    return { name: this.#text ? `Open ${this.#text}’s fly book` : "Open fly book", description: [this.#activityShown, ...needs, this.#switchCue.visible ? STRINGS.flyBook.switchFly : ""].filter(Boolean).join(", ") };
   }
 
   /** Its width now, for what sits beside it. */
@@ -224,9 +226,12 @@ class Badge extends Widget {
       this.#mateHits[i].place(x - 6, 0, MATE + 12, h);
       x += MATE + SPACE.sm;
     }
+    if (this.#switchCue.visible) {
+      this.#switchCue.place(x, cy - ICON / 2, ICON, ICON);
+      x += ICON;
+    }
     x += SPACE.md;
     this.#width = x;
-    this.#switchCue.placeAt(this.#switchCue.width / 2, h + 5);
     this.glass.place(0, 0, x, h);
     this.glass.radius = h / 2;
   }

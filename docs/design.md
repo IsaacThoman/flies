@@ -220,7 +220,7 @@ right, from its mirrored wiring), its home, its enamel colour.
 - **Today**: distance walked, meals, take-offs, flying and grooming time, as
   small illustrated counters.
 - **Memories**: one card for each smell it has met, with two fills:
-  wiring linked to sugar, and wiring linked to a fright, read from its saved
+  wiring linked to Sugar and wiring linked to the Ball, read from its saved
   synapses (`game.smellMemory()`). Smells share Kenyon cells, so changing
   one moves its neighbours; linked cards are joined by a line. The one line
   of explanation: "Smell-linked wiring changes."

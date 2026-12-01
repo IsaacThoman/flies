@@ -166,6 +166,26 @@ async function run() {
         const opened = await waitFor(page, "screen=arrival,arrival=name,nameCard=open");
         let name = opened.flyName;
         assert.ok(name, "the fly has a suggested name");
+        // The frame that publishes the name can precede the portrait's first
+        // visible atlas draw, especially when software rendering stretches frames.
+        const portraitUntil = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.time + 2);
+        const portrait = await page.waitForFunction((until) => {
+          const game = (globalThis as unknown as { __fly: Game }).__fly;
+          const { atlas } = game.ui;
+          const icon = atlas.images.find((image) => image.name.startsWith("fly:portrait:") && image.shown === atlas.frame);
+          if (icon && icon.page >= 0) {
+            const { data } = atlas.pages[icon.page].g.getImageData(icon.px, icon.py, icon.pw, icon.ph);
+            for (let i = 0; i < data.length; i += 4) {
+              if (data[i + 3] > 200 && data[i] - data[i + 2] > 50) return "painted";
+            }
+          }
+          return game.time >= until ? "missing" : null;
+        }, portraitUntil, { timeout: 60_000 });
+        try {
+          assert.equal(await portrait.jsonValue(), "painted", "the name card shows the painted portrait");
+        } finally {
+          await portrait.dispose();
+        }
         if (shots) {
           await waitForGameTime(page, 0.6);
           await shot(page, `${device}/name`);
@@ -247,7 +267,10 @@ async function run() {
       await launch(page, at.href);
       await waitFor(page, "screen=arrival,nameCard=open");
       await fingers.tap(await targetOf(page, "kit:name-keep"));
+      const transition = await waitFor(page, "screen=play,arrival=offer,nameCard=,offer=");
+      await fingers.tap(await screenOf(page, "fly"));
       const offered = await waitFor(page, "arrival=offer,offer=sugar,ringOpen=false,tool=feed,variant=sugar,hint=tap");
+      assert.equal(offered.food, transition.food, "the transition tap didn't drop the held food");
       const mirror = page.getByRole("button", { name: "Drop sugar", exact: true });
       await mirror.waitFor({ state: "attached" });
       assert.equal(await mirror.count(), 1);

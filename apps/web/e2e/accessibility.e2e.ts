@@ -22,7 +22,12 @@ const nextTab = arg("--browser") === "webkit" ? "Alt+Tab" : "Tab";
 if (evidence) fs.mkdirSync(evidence, { recursive: true });
 if (!arg("--site")) await build({ logLevel: "warn", build: { outDir: dir, emptyOutDir: true } });
 const site = await serveSite({ dir });
-const rooms = await startServer({ port: 0, dataDir: path.join(scratch, "rooms"), log() {} });
+const rooms = await startServer({
+  port: 0, dataDir: path.join(scratch, "rooms"), log() {},
+  // The idle mirror check has no inputs. Keep Everyone's rotating table
+  // fixed so a legitimate server listing change can't interrupt it.
+  wall: () => Date.UTC(2026, 0, 1, 12, 10),
+});
 const browser = arg("--browser") === "webkit" ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH }) : await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
 const code = tableCode((bytes) => crypto.getRandomValues(bytes));
 const fake = new WebSocket(`ws://127.0.0.1:${rooms.port}/rooms`);
@@ -139,6 +144,7 @@ try {
   await page.keyboard.press("ArrowRight");
   await waitFor(page, "flyBookPage=needs");
   await page.getByRole("button", { name: "Offer sugar", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Offer water", exact: true }).count(), 0);
   assert.equal(await page.getByRole("meter", { name: "Hunger", exact: true }).count(), 0);
   await dump("fly-book");
   await audit("fly-book");

@@ -9,11 +9,11 @@
 import type { SafeArea, TextEntry } from "@fly/contracts";
 import { Button, COLOR, DIM, Glass, Group, MOTION, RADIUS, SIZE, SPACE, Scrim, Surface, TYPE, Target, Widget, measure, setType, write } from "@fly/ui";
 import type { AtlasImage, Card, Kit, KitButton, KitPoint, Quad, Sprite } from "@fly/ui";
-import { paintFlyPortrait } from "../fly-portrait.ts";
+import { flyPortraits } from "../fly-portrait.ts";
 import { STRINGS } from "../strings.ts";
 
 const PORTRAIT = 64;
-const FIELD = 50;
+const FIELD = 58;
 const MOST_WIDE = 320;
 const BESIDE_WIDE = 260;
 /** Shorter than this (design units), and wide, the card stands beside the fly rather than under it. */
@@ -45,13 +45,15 @@ class NameField extends Widget {
       g.beginPath();
       g.rect(0, 0, w, h);
       g.clip();
-      write(g, this.value, align === "center" ? w / 2 : -shift, h / 2 + 2, { size, align, width: align === "center" ? w : undefined });
+      write(g, STRINGS.flyBook.name, w / 2, 10, { size: TYPE.min, align: "center", ink: "soft", width: w });
+      const lineY = h - 19;
+      write(g, this.value, align === "center" ? w / 2 : -shift, lineY, { size, align, width: align === "center" ? w : undefined });
       if (typing) {
         setType(g, size);
         const full = g.measureText(this.value).width;
         const left = align === "center" ? (w - Math.min(w, full)) / 2 : -shift;
         g.fillStyle = COLOR.aquaDeep;
-        g.fillRect(left + g.measureText(this.value.slice(0, this.caret)).width + 1, h / 2 - 15, 2.5, 30);
+        g.fillRect(left + g.measureText(this.value.slice(0, this.caret)).width + 1, lineY - 15, 2.5, 30);
         g.fillStyle = COLOR.rim;
         g.fillRect(SPACE.lg, h - 3, w - 2 * SPACE.lg, 2);
       }
@@ -70,7 +72,7 @@ class NameField extends Widget {
 
   // Assistive tech reads the name as it is drawn; its pencil and its check are the card's actions.
   protected override describeContents() {
-    return { kind: "text" as const, name: this.value };
+    return { kind: "text" as const, name: STRINGS.flyBook.name, value: this.value };
   }
 
   protected layout(w: number, h: number) {
@@ -118,8 +120,7 @@ export class NameCard {
     layer.add(this.#glass, this.#panel);
     this.#glass.radius = RADIUS.sheet;
     this.#glass.solid = true;
-    const draw = (mirror: boolean) => layer.icon(`name:portrait:${mirror}`, 192, 192, (g, w, h) => paintFlyPortrait(g, w, h, mirror));
-    this.#portraits = [draw(false), draw(true)];
+    this.#portraits = flyPortraits(kit);
     this.#portrait = layer.sprite(this.#portraits[0], this.#panel);
     this.#field = new NameField(s, this.#panel);
     this.#field.onActivate = () => this.#beginTyping();
@@ -283,7 +284,7 @@ export class NameCard {
     this.#portrait.place((w - PORTRAIT) / 2, pad, PORTRAIT, PORTRAIT);
     this.#field.place(pad, pad + PORTRAIT + SPACE.xs, w - 2 * pad, FIELD);
     const by = pad + PORTRAIT + SPACE.xs + FIELD + SPACE.sm;
-    const typeWidth = this.#type.root.visible ? SIZE.pill + SPACE.md : 0;
+    const typeWidth = this.#type.root.visible ? SIZE.pill + SPACE.lg : 0;
     const keepWidth = Math.min(KEEP_WIDTH, w - 2 * pad - typeWidth);
     const x0 = (w - keepWidth - typeWidth) / 2;
     if (typeWidth) this.#type.place(x0, by, SIZE.pill, SIZE.pill);

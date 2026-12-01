@@ -6,7 +6,7 @@ import { COLOR, MOTION, SIZE, SPACE } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 
-export type GaugeOptions = { icon?: IconId; color: string; value: number; focusable?: boolean };
+export type GaugeOptions = { icon?: IconId; color: string; value: number; focusable?: boolean; minFill?: number };
 
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 
@@ -21,11 +21,13 @@ export class Gauge extends Widget {
   #marker: Scrim | null = null;
   #markedValue: number | null = null;
   #fillWidth = 0;
+  readonly #minFill: number;
 
   protected override describeContents() { return { kind: "meter" as const, min: 0, max: 100, value: Math.round(this.value * 100) }; }
 
-  constructor(surface: Surface, id: string, { icon, color, value, focusable = false }: GaugeOptions, parent: Quad | null = null) {
+  constructor(surface: Surface, id: string, { icon, color, value, focusable = false, minFill = 0 }: GaugeOptions, parent: Quad | null = null) {
     super(surface, id, parent, focusable);
+    this.#minFill = minFill;
     this.#amount = new Spring(unit(value), MOTION.settle.response, MOTION.settle.damping);
     const hex = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color.slice(1) : COLOR.aqua.slice(1);
     const rgba = hex.length < 5 ? hex.replace(/./g, (digit) => digit + digit) : hex;
@@ -55,7 +57,11 @@ export class Gauge extends Widget {
     return this.#amount.target;
   }
   set value(value: number) {
-    this.#amount.to(unit(value));
+    const next = unit(value);
+    if (next === this.#amount.target) return;
+    this.#amount.to(next);
+    // A change below the spring's settling threshold can still have a visible tick.
+    if (this.#minFill && this.#amount.settled) this.#sizeFill();
   }
 
   /** A reference point on the same scale as the moving fill. */
@@ -101,14 +107,16 @@ export class Gauge extends Widget {
   }
 
   #sizeFill() {
-    this.#fill.w = this.#fillWidth * unit(this.#amount.value);
+    const width = this.#fillWidth * unit(this.#amount.value);
+    const minimum = this.value > 0 ? Math.min(this.#minFill, this.#fillWidth) : 0;
+    this.#fill.w = Math.max(width, minimum);
     this.#fill.radius = Math.min(this.#fill.w, this.#fill.h) / 2;
     this.#fill.visible = this.#fill.w > 0 && this.#fill.h > 0;
     const inset = 2;
-    const width = Math.max(0, this.#fill.w - 2 * inset);
+    const glossWidth = Math.max(0, this.#fill.w - 2 * inset);
     const height = Math.max(0, this.#fill.h / 2 - inset);
-    this.#gloss.place(this.#fill.x + inset, this.#fill.y + inset, width, height);
-    this.#gloss.radius = Math.min(width, height) / 2;
-    this.#gloss.visible = this.#fill.visible && width > 0 && height > 0;
+    this.#gloss.place(this.#fill.x + inset, this.#fill.y + inset, glossWidth, height);
+    this.#gloss.radius = Math.min(glossWidth, height) / 2;
+    this.#gloss.visible = this.#fill.visible && glossWidth > 0 && height > 0;
   }
 }
