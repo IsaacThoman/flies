@@ -120,7 +120,25 @@ try {
   await waitFor(page, "screen=notebook,notebookChapter=today");
   await waitForGameTime(page, 0.5);
   await shot("notebook-today");
-  await clickKit(page, "notebook:week");
+  // A phone browser's short page gives the week's strip to the road: the day's stamp in the list opens the same week.
+  const drawn = (id: string) => page.evaluate((id) => {
+    const { ui } = (globalThis as unknown as { __fly: Game }).__fly;
+    return ui.quads.some((quad) => {
+      const q = quad as import("@fly/ui").Card;
+      if (!("hits" in q) || q.culled || q.wOpacity < 0.05) return false;
+      for (let n = 0; n < q.hits.count; n++) if (q.hits.get(n)?.kind === "kit" && q.hits.get(n)?.id === id) return true;
+      return false;
+    });
+  }, id);
+  if (await drawn("notebook:week")) await clickKit(page, "notebook:week");
+  else {
+    assert.ok(!tv, "the TV's notebook shows the week's strip");
+    for (let i = 0; i < 25 && !await drawn("stamp:day"); i++) {
+      await clickKit(page, "stamps:next");
+      await waitForGameTime(page, 0.4);
+    }
+    await clickKit(page, "stamp:day");
+  }
   await waitFor(page, "notebookDetail=week");
   await waitForGameTime(page, 0.45);
   await shot("notebook-week");
