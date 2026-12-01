@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { standInEyes } from "@fly/body";
 import { createFly } from "@fly/fly";
 import type * as THREE from "three";
-import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
+import { measureUi } from "./ui-budget.ts";
 import { HISTORY_SAMPLES } from "../src/brain/meter.ts";
 import { TV_FRAME } from "../src/display.ts";
 import { EyesInset } from "../src/eyes/inset.ts";
@@ -15,7 +15,8 @@ import { CornerDeck, waitFor } from "../src/ui/corners.ts";
 import { hudLayout } from "../src/ui/layout.ts";
 
 const DT = 1 / 60;
-const FRAMES = 20_000;
+// Complete four-corner rotations, with enough frames to time the short updates.
+const FRAMES = 96_000;
 const COMPOSITE = { width: 1280, height: 720 };
 
 function panels() {
@@ -54,10 +55,13 @@ test("the 720p lenses keep one mesh each and leave their glass alone as the pict
   // Only the JavaScript submission work is timed. The canvas paints on the host.
   const gradient = { addColorStop() {} };
   const noop = () => {};
+  const createLinearGradient = () => gradient;
+  const measurement = { width: 18 };
+  const measureText = () => measurement;
   const ctx = new Proxy({}, {
     get(_, k) {
-      if (k === "createLinearGradient") return () => gradient;
-      if (k === "measureText") return () => ({ width: 18 });
+      if (k === "createLinearGradient") return createLinearGradient;
+      if (k === "measureText") return measureText;
       if (k === "globalAlpha") return 1;
       return noop;
     },
@@ -69,27 +73,17 @@ test("the 720p lenses keep one mesh each and leave their glass alone as the pict
     else Reflect.deleteProperty(globalThis, "document");
   });
   const { textures, step, eyes, nerves, stats } = panels();
-  for (let i = 0; i < 2000; i++) step();
+  step();
   const versions = textures.map((texture) => texture.version);
-  const measured = await measureBudget(t, () => {
-    const times: number[] = [], references: number[] = [];
-    for (let pass = 0; pass < 5; pass++) {
-      const meter = new CpuMeter();
-      for (let lap = 0; lap < 4; lap++) {
-        for (let frame = 0; frame < FRAMES / 4; frame++) step();
-        meter.lap();
-      }
-      times.push(meter.ms / FRAMES);
-      references.push(...meter.references);
-    }
-    return { value: median(times), references, samples: [times] };
+  for (let i = 1; i < FRAMES; i++) step();
+  const measured = await measureUi(t, step, FRAMES, "Corner lenses").finally(() => {
+    assert.equal(eyes.mesh.geometry.groups.length, 0);
+    assert.equal(nerves.mesh.geometry.groups.length, 0);
+    assert.equal(stats.mesh.geometry.groups.length, 0);
+    assert.equal(textures[0].version, versions[0], "the eyes change the facet light buffer, leaving their glass alone");
+    assert.equal(textures[1].version, versions[1], "the nervous system changes its glow, leaving its glass alone");
   });
-  assert.equal(eyes.mesh.geometry.groups.length, 0);
-  assert.equal(nerves.mesh.geometry.groups.length, 0);
-  assert.equal(stats.mesh.geometry.groups.length, 0);
-  assert.equal(textures[0].version, versions[0], "the eyes change the facet light buffer, leaving their glass alone");
-  assert.equal(textures[1].version, versions[1], "the nervous system changes its glow, leaving its glass alone");
   if (measured === undefined) return;
-  console.log(`  corner lenses: ${(measured * 1000).toFixed(2)} M5 Pro CPU µs a frame`);
-  assert.ok(measured < 0.009, `${measured.toFixed(4)} M5 Pro CPU ms a frame, budget 0.009`);
+  // Leave headroom above the initial hosted high of 0.00094 ms.
+  assert.ok(measured < 0.0012, `${measured.toFixed(5)} M5 Pro CPU ms a frame, budget 0.0012`);
 });

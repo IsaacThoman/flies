@@ -20,8 +20,10 @@ try {
   const { page, errors } = opened;
   await waitFor(page, "screen=play");
   await page.evaluate(() => {
-    (globalThis as unknown as { __fly: Game }).__fly.settings.wallpaperAfter =
-      0;
+    const { __fly: game } = globalThis as unknown as { __fly: Game };
+    // The draw and triangle counts don't depend on world pixel size.
+    game.settings.pixels = "chunkier";
+    game.applySettings();
   });
   const press = async (key: string, count = 1) => {
     for (let i = 0; i < count; i++) {

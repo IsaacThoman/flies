@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Kit, UiLayer } from "@fly/ui";
-import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
+import { measureUi } from "./ui-budget.ts";
 import { TV_FRAME } from "../src/display.ts";
 import { Notebook } from "../src/notebook/notebook.ts";
 import { NotebookScreen } from "../src/ui/screens/notebook.ts";
 import { blankCanvas } from "./canvas.ts";
+
+// Each lap contains complete left/right page turns and focus sweeps.
+const FRAMES = 132 * 4 * 8;
 
 test("TV notebook page turns and focus springs keep the atlas clean", async (t) => {
   const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
@@ -43,24 +46,11 @@ test("TV notebook page turns and focus springs keep the atlas clean", async (t) 
     update();
   };
 
-  for (let i = 0; i < 200; i++) animate();
-  const ms = await measureBudget(t, () => {
-    const samples: number[] = [];
-    const references: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const meter = new CpuMeter();
-      for (let lap = 0; lap < 4; lap++) {
-        for (let j = 0; j < 1_250; j++) animate();
-        meter.lap();
-      }
-      samples.push(meter.ms / 5_000);
-      references.push(...meter.references);
-    }
-    const value = median(samples);
-    t.diagnostic(`Notebook frame median: ${value.toFixed(4)} M5 Pro CPU ms`);
-    return { value, references, samples: [samples] };
+  for (let i = 0; i < FRAMES * 5; i++) animate();
+  const ms = await measureUi(t, animate, FRAMES, "Notebook frame").finally(() => {
+    assert.equal(layer.atlas.draws, draws);
+    for (const page of layer.atlas.pages) assert.equal(page.dirtyCount, 0);
   });
-  assert.equal(layer.atlas.draws, draws);
-  for (const page of layer.atlas.pages) assert.equal(page.dirtyCount, 0);
-  if (ms !== undefined) assert.ok(ms < 0.071, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.071`);
+  // Leave headroom above the initial hosted high of 0.05449 ms.
+  if (ms !== undefined) assert.ok(ms < 0.069, `${ms.toFixed(4)} M5 Pro CPU ms a frame; budget 0.069`);
 });

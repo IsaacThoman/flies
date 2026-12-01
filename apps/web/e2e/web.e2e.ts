@@ -27,6 +27,7 @@ import { build } from "vite";
 import { chromiumPath, contextFor, gpuFlags, holdSteady, readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { serveSite } from "../../../scripts/serve.ts";
 import { PUBLIC_OWNER } from "../tests/privacy-fixture.ts";
+import { LEVELS } from "../src/quality.ts";
 
 const root = path.join(import.meta.dirname, "../../..");
 const args = process.argv.slice(2);
@@ -51,7 +52,8 @@ let cuts = 0;
 const site = await serveSite({ dir: out, base: "/some/folder/fly/", cut: (file) => (file.startsWith("brain/connectome.") && cuts++ === 0 ? CUT_AT : null) });
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
 const context = await browser.newContext(contextFor({ url: site.url }));
-await holdSteady(context);
+// Recovery needs a rendered picture, but its world resolution is immaterial.
+await holdSteady(context, LEVELS.length - 1);
 const page = await context.newPage();
 const errors: string[] = [];
 const elsewhere: string[] = [];
@@ -88,7 +90,7 @@ try {
     origin: new URL(site.url).origin, browserContextId: targetInfo.browserContextId,
   });
   await cdp.send("Network.enable");
-  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 80, downloadThroughput: 2_500_000, uploadThroughput: 500_000 });
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 80, downloadThroughput: 1_500_000, uploadThroughput: 500_000 });
   const started = Date.now();
   await page.addInitScript(() => {
     const progress = new Set<number>();
@@ -103,7 +105,7 @@ try {
   await shot("1-downloading");
   const awake = await waitFor(page, "brain=running,screen=play", 120_000);
   const seen = await page.evaluate(() => [...(globalThis as unknown as { __downloadProgress: Set<number> }).__downloadProgress]);
-  assert.ok(seen.length >= 5, `the bytes counted up (${seen.join(", ")})`);
+  assert.ok(seen.length >= 5 && seen.every((bytes, i) => i === 0 || bytes > seen[i - 1]), `the bytes counted up (${seen.join(", ")})`);
   const total = Number(awake.total);
   console.log(`  ${(total / 1e6).toFixed(1)} MB, awake after ${((Date.now() - started) / 1000).toFixed(1)} s`);
   assert.equal(awake.from, "network");
@@ -225,7 +227,7 @@ try {
 
   step("a first visit that loses the network says so, and wakes when it is back");
   const fresh = await browser.newContext(contextFor({ url: site.url }));
-  await holdSteady(fresh);
+  await holdSteady(fresh, LEVELS.length - 1);
   const lonely = await fresh.newPage();
   lonely.on("pageerror", (error) => errors.push(error.message));
   await lonely.route("**/brain/**", (route) => route.abort("internetdisconnected"));

@@ -232,8 +232,11 @@ try {
   assert.equal(first.starter, "1", "who starts the table is its starter");
   const link = await fly<string>(a.page, "g.tableLink");
   assert.match(link, /\?table=[2-9a-z]{10}$/);
+  // Let the seated page rest while Chromium compiles the invite's first frames.
+  await hide(a.page, true);
   await b.page.goto(`${link}&rooms=${roomsAt}`);
   const second = await waitFor(b.page, "online=joined,brain=running", 120_000);
+  await hide(a.page, false);
   assert.equal(second.player, "2", "a player of its own");
   assert.equal(second.starter, "1");
   await seesFly(a.page, 2);
@@ -317,9 +320,15 @@ try {
   // Where each is set down is taken as it is set down: carried there, a fly lives on before both tabs have drawn the
   // place, and one that is startled and flies in that time lands wherever it comes down (the window's ledge, 450 mm up).
   for (const t of [a, b]) await fly(t.page, "(() => { const life = g.life, setDown = life.setDown.bind(life); life.setDown = (...at) => { setDown(...at); globalThis.__setDownAt = life.body.position.y; }; })()");
+  // Take turns rendering the destination so both tabs can finish the
+  // transition without contending for the same software renderer.
+  await hide(b.page, true);
   await fly(a.page, "g.online.choosePlace('restaurant')");
-  // Built a part a frame behind the veil, fifty frames or so: a minute or more on a software GPU drawing two tabs.
-  for (const t of [a, b]) await waitFor(t.page, "place=restaurant,moving=,epoch=1", 240_000);
+  await waitFor(a.page, "place=restaurant,moving=,epoch=1", 240_000);
+  await hide(a.page, true);
+  await hide(b.page, false);
+  await waitFor(b.page, "place=restaurant,moving=,epoch=1", 240_000);
+  await hide(a.page, false);
   await seesFly(a.page, 2, false, 10_000);
   await seesFly(b.page, 1, false, 10_000);
   const heights = await Promise.all([a, b].map((t) => t.page.evaluate("globalThis.__setDownAt") as Promise<number>));

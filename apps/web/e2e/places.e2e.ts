@@ -163,6 +163,7 @@ try {
     await openPlacesWithKeys(page);
     await shot(page, "tv-collection");
   }
+  await page.close();
 
   const layouts = [
     { name: "phone-portrait", device: "iPhone 13", landscape: false },
