@@ -160,6 +160,8 @@ export type Intent = {
   takeOffAhead: 1 | -1;
   /** The flight muscles' drive, 0 to 1, for the wings' force in the air: the brain's, or the tarsal reflex's floor where that is higher. */
   wings: number;
+  /** The smoothed brain command before the reflex floor, so the recorder can tell which supplied the drive. */
+  wingDrive: number;
   /** The floor the tarsal reflex (TARSAL_ONSET) keeps under `wings` now: 0 on its feet. */
   reflex: number;
   /** For the pose: how far the wings open and beat. */
@@ -188,6 +190,7 @@ export const createIntent = (): Intent => ({
   takeOff: null,
   takeOffAhead: 1,
   wings: 0,
+  wingDrive: 0,
   reflex: 0,
   wingPose: 0,
   groom: 0,
@@ -260,7 +263,8 @@ export class Behavior {
     const flying = this.#aloft - TARSAL_ONSET;
     const held = flying <= FLIGHT_HOLD ? 1 : Math.max(0, 1 - (flying - FLIGHT_HOLD) / FLIGHT_FADE);
     out.reflex = onFeet || flying < 0 ? 0 : LAND_WINGS + (FLIGHT_WINGS - LAND_WINGS) * held;
-    out.wings = Math.max(s.wings, out.reflex);
+    out.wingDrive = s.wings;
+    out.wings = Math.max(out.wingDrive, out.reflex);
     out.wingPose = posed(out.wings);
 
     const asked = posed(s.groom);

@@ -68,6 +68,23 @@ test("no take-off from the air", () => {
   assert.equal(b.update(command({ escape: 1 }), 0, false, DT).takeOff, null);
 });
 
+test("the body reports the neural wing drive it actually compared with the reflex", () => {
+  const b = new Behavior();
+  const low = command({ wings: 0.1 });
+  const high = command({ wings: 1 });
+  const flying = hold(b, low, 0.2, false);
+  assert.equal(flying.wingDrive, low.wings);
+  assert.equal(flying.wings, flying.reflex);
+  const rising = b.update(high, 0, false, DT);
+  assert.ok(low.wings < rising.wingDrive && rising.wingDrive < rising.reflex);
+  assert.equal(rising.wings, rising.reflex, "the raw command has risen, but the floor still wins");
+  hold(b, high, 0.3, false);
+  const falling = b.update(low, 0, false, DT);
+  assert.ok(falling.wingDrive > falling.reflex);
+  assert.equal(falling.wings, falling.wingDrive, "the command has fallen but its smoothed drive still wins");
+  assert.equal(b.update(null, 0, false, DT).wingDrive, 0);
+});
+
 test("wings and grooming below the floor are idling; a grooming bout lingers once on its feet", () => {
   const b = new Behavior();
   assert.equal(hold(b, command({ wings: 0.15, groom: 0.15 }), 1).wingPose, 0);
