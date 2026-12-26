@@ -16,7 +16,11 @@ import { MAX_FLIES, PROTOCOL, tableCode } from "@fly/net";
 import { startServer } from "../../server/src/server.ts";
 import { serveSite } from "../../../scripts/serve.ts";
 import { chromiumPath, contextFor, gpuFlags, holdSteady, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
+import { frameFor } from "../src/display.ts";
 import type { Game } from "../src/game.ts";
+import { TRAY_TOOLS } from "../src/tools/hands.ts";
+import type { Rect } from "../src/ui/layout.ts";
+import { cardLayout } from "../src/why/layout.ts";
 import { useEdition } from "./shell.ts";
 
 const { values: { site, evidence, browser: engine } } = parseArgs({ options: {
@@ -68,6 +72,45 @@ function voiceOver(page: Page, enabled: boolean) {
     Object.assign(globalThis, { __flyVoiceOver: enabled });
     window.dispatchEvent(new Event("flyvoiceoverchange"));
   }, enabled);
+}
+
+// VoiceOver explores the mirror by position. An ordinary tap at the same point belongs to the canvas.
+async function aligned(page: Page, drawn: Record<string, Rect>) {
+  const targets = await page.locator("section :is(button, input, select)").evaluateAll(nodes => {
+    const { canvas, shape: { unit } } = (globalThis as unknown as { __fly: Game }).__fly;
+    return nodes.map(node => {
+      const { x, y, width, height, right, bottom } = node.getBoundingClientRect();
+      return {
+        name: node.getAttribute("aria-label"), box: [x, y, width, height].map(n => n / unit),
+        inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight && width > 1 && height > 1,
+        through: document.elementFromPoint(x + width / 2, y + height / 2) === canvas,
+      };
+    });
+  });
+  for (const [name, { x, y, w, h }] of Object.entries(drawn)) {
+    const actual = targets.find(t => t.name === name)?.box;
+    const expected = [x, y, w, h];
+    assert.ok(actual?.every((n, i) => Math.abs(n - expected[i]) <= 1), `${name} at ${actual}, drawn at ${expected}`);
+  }
+  for (const target of targets) {
+    assert.ok(target.inside, `${target.name} has no usable on-screen target at ${target.box}`);
+    assert.ok(target.through, `${target.name} intercepts canvas input`);
+  }
+}
+
+async function resizePlay(page: Page) {
+  for (const size of [{ width: 402, height: 874 }, page.viewportSize()!]) {
+    await page.setViewportSize(size);
+    const { width, height } = frameFor(size.width, size.height);
+    await waitFor(page, `frame=${width}x${height}`);
+    const drawn = await page.evaluate(names => {
+      const { tray, fader } = (globalThis as unknown as { __fly: Game }).__fly;
+      const { x, y, w, h } = fader.root;
+      const keys = Object.fromEntries(names.map((name, i) => [name, tray.keyRect(i)]));
+      return { ...keys, Depth: { x, y, w, h }, Rewind: tray.traceRect };
+    }, TRAY_TOOLS.map(tool => tool.name));
+    await aligned(page, drawn);
+  }
 }
 
 async function tools(page: Page) {
@@ -167,6 +210,8 @@ async function rewind(page: Page) {
     assert.ok((await event.getAttribute("aria-valuetext"))?.startsWith(`${count} of ${count}. `));
   } else assert.equal(await event.count(), 0);
   const timeline = await tab(page.getByRole("slider", { name: "Replay timeline" }));
+  const { bounds, seek } = cardLayout(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape));
+  await aligned(page, { "Replay timeline": { ...seek, x: bounds.x + seek.x, y: bounds.y + seek.y } });
   await page.keyboard.press("End");
   const last = await timeline.inputValue();
   assert.equal(last, await timeline.getAttribute("max"));
@@ -231,6 +276,12 @@ async function shelf(page: Page) {
     assert.equal(await meter.getAttribute("aria-valuetext"), `${value} percent, modelled`);
   }
   await audit("shelf");
+  const about = await page.evaluate(() => {
+    const { screens } = (globalThis as unknown as { __fly: Game }).__fly;
+    const { wx, wy, w, h, wa, wd } = screens.shelf.surface.widgets.get("about")!.root;
+    return { x: wx, y: wy, w: w * wa, h: h * wd };
+  });
+  await aligned(page, { About: about });
   if (evidence) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const version = await page.evaluate(() => {
@@ -352,6 +403,7 @@ async function publicGame(page: Page, url: string) {
   assert.equal(await button("Visit").count(), 0);
   await audit("playing");
   await tools(page);
+  await resizePlay(page);
   await rewind(page);
   await depth(page);
   await shelf(page);

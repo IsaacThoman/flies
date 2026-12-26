@@ -22,7 +22,9 @@ the spoken selection, the focus outline and the action on screen.
 3. **Change depth.** Adjust **Depth** one step at a time from Fly
    to Inside and Eyes. Listen to the nervous system and eye readings
    at the respective stops. Reverse direction during a transition.
-   The announced stop should match the destination.
+   The announced stop should match the destination. At Fly, rest on
+   **Scale** for ten seconds. Check that focus stays there as the controls
+   fade. On touch screens, explore along the drawn keys and Depth slider.
 4. **Listen back.** Use two tools in quick succession. Read **Trace**
    and open **Rewind**. Find **Recorded nervous system**. When several
    events are available, change **Event** one step each way. On a
@@ -31,7 +33,8 @@ the spoken selection, the focus outline and the action on screen.
    **Back to now** should restore live controls. Repeat with Reduce
    Motion on. Depth changes should fade and replay should start paused.
 5. **Leave and return.** Open **Shelf**. Adjust the light, visit About
-   and return. Reach the last postcard, even if it started off screen.
+   and return. Move quickly from Light to Hunger and check that focus
+   stays on Hunger. Reach the last postcard, even if it started off screen.
    Select it once and listen for the new place and live controls.
    Check focus again after dismissing a system sheet and after leaving
    the app and coming back.

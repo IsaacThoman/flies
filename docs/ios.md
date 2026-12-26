@@ -116,6 +116,13 @@ come from `MenuAccess` in `apps/web/src/accessibility/model.ts`. Their
 actions go back through the same game controls. The canvas is hidden from
 assistive technology while this tree is active.
 
+For touch exploration, the HTML controls follow the painted controls in
+the canvas's coordinate system, including the safe area and the clipped
+edges of the Shelf. Actions without a visible key, such as **Drop sugar**,
+have separate targets in the open space. Ordinary touches pass through
+to the canvas. When Play fades the scale stays available until the
+projection changes to a view without a scale.
+
 The tree exposes the selected tool, named actions such as **Stroke its
 face** and **Stop blowing**, Depth with spoken stop names, the scale and
 available readings, Trace, Rewind controls and the Shelf. A player can use
