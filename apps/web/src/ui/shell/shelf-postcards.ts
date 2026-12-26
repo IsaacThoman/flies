@@ -10,6 +10,7 @@ const GAP = 18;
 const ASPECT = 16 / 9;
 const TURN_SPACE = 41;
 const LIFT_SPACE = 14;
+const PEEK_SPACE = 40;
 const MIN_PHOTO = 44;
 const SIDE_LABEL = 128;
 /** A photograph plus 5 du of frame above and below. */
@@ -20,15 +21,13 @@ type PrintRow = { visible: number; edge: number; w: number; h: number };
 class Postcard extends PlateKey {
   readonly placeId: PlaceId;
   readonly picture: Card;
-  readonly #single: boolean;
   #image?: HTMLImageElement;
   #loading = false;
 
-  constructor(screen: PlateScreen, place: PlaceId, parent: Quad, single: boolean) {
+  constructor(screen: PlateScreen, place: PlaceId, parent: Quad) {
     super(screen, "place:" + place, placeInfo(place).name, parent);
     this.group = "Places";
     this.placeId = place;
-    this.#single = single;
     this.picture = this.card("picture", 1, 1, (g, w, h) => {
       const image = this.#image;
       g.beginPath();
@@ -67,14 +66,13 @@ class Postcard extends PlateKey {
 
   protected override paint(g: CanvasRenderingContext2D, w: number, h: number) {
     const { night, theme } = this.screen;
-    // An only print is a way back to the fly. There is no choice to highlight.
-    const marked = this.selected && !this.#single;
-    paintKeycap(g, 0, 0, w, h, night, marked);
+    paintKeycap(g, 0, 0, w, h, night, this.selected);
     const side = w > h * ASPECT;
     const left = side ? this.picture.w + 5 : 0;
     const top = side ? 0 : this.picture.h + 5;
+    const size = side ? (w - left < 140 * uiPreferences.textScale ? 16 : 22) : 18;
     lettering(g, this.label, (w + left) / 2, (h + top) / 2, w - left - 14,
-      marked ? theme.cap : theme.ink, side ? 22 : 18, 600);
+      this.selected ? theme.cap : theme.ink, size, 600);
   }
 }
 
@@ -96,7 +94,7 @@ export class Postcards {
     layer.add(this.#window, parent).clipChildren = true;
     layer.add(this.#rail, this.#window).motion().dx.tune(0.24);
     this.cards = options.places.map((place) => {
-      const card = new Postcard(screen, place, this.#rail, options.places.length === 1);
+      const card = new Postcard(screen, place, this.#rail);
       card.onActivate = () => {
         options.choose(place);
         // The host may decline travel while the previous world is settling.
@@ -143,7 +141,7 @@ export class Postcards {
     this.focus(here, true);
   }
 
-  #columns(width: number, pad: number, side: boolean) {
+  #columns(width: number, pad: number, side: boolean, peek: boolean) {
     const count = this.cards.length;
     if (count === 1 || width < 440) return 1;
     // A longer name or larger type may need one fewer print between the arrows.
@@ -153,7 +151,7 @@ export class Postcards {
     for (const card of this.cards) min = Math.max(min, Math.ceil(g.measureText(placeInfo(card.placeId).name).width) + 14);
     if (side) min += Math.ceil(MIN_PHOTO * ASPECT) + 10;
     if (count <= 4 && count * min + (count - 1) * GAP <= width - 2 * pad) return count;
-    const room = width - 2 * (TURN_SPACE + LIFT_SPACE);
+    const room = width - 2 * (peek ? PEEK_SPACE : TURN_SPACE + LIFT_SPACE);
     return Math.max(1, Math.min(4, Math.floor((room + GAP) / (min + GAP))));
   }
 
@@ -163,12 +161,12 @@ export class Postcards {
     // neighbouring print move off the row before shrinking the type.
     const line = Math.ceil(22 * uiPreferences.textScale);
     const side = (count === 1 && (width >= 440 || limit < 96)) || limit < MIN_PRINT_HEIGHT + line;
-    const visible = this.#columns(width, pad, side);
+    const visible = this.#columns(width, pad, side, coarse && side);
     const scrolls = visible < count;
-    const peek = coarse && scrolls && visible === 1 && !side;
+    const peek = coarse && scrolls && (visible === 1 || side);
     const inset = scrolls ? TURN_SPACE + LIFT_SPACE : count === 1 ? Math.ceil(width * 0.03) + 10 : pad;
     const gaps = (visible - 1) * GAP;
-    const slot = peek ? width * 0.69 : (width - 2 * inset - gaps) / visible;
+    const slot = peek && visible === 1 ? width * 0.69 : (width - 2 * (peek ? PEEK_SPACE : inset) - gaps) / visible;
     const caption = side ? 0 : line;
     const image = (Math.min(limit, 160) - caption - 10) * ASPECT;
     const maxWidth = side ? Math.max(MIN_PHOTO * ASPECT, slot - 10 - SIDE_LABEL) : slot - 10;
@@ -176,7 +174,7 @@ export class Postcards {
     const h = photo / ASPECT + caption + 10;
     const w = side ? Math.min(slot, Math.max(photo / 0.64, photo + SIDE_LABEL) + 10) : photo + 10;
     const margin = (width - w * visible - gaps) / 2;
-    const edge = !scrolls ? 0 : peek ? 6 : Math.max(TURN_SPACE, margin - LIFT_SPACE);
+    const edge = !scrolls ? 0 : peek ? 10 : Math.max(TURN_SPACE, margin - LIFT_SPACE);
     return { visible, edge, w, h };
   }
 

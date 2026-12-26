@@ -229,7 +229,7 @@ test("TV shows the whole memory explanation beside the settings, including with 
   }
 });
 
-test("the short Shelf keeps the Light wheel and both readings whole, even with a row of places", (t) => {
+test("A short Shelf shows the settings, Light and both readings with a full row of places", (t) => {
   const before = uiPreferences.textScale;
   t.after(() => { uiPreferences.textScale = before; });
   uiPreferences.textScale = 1.2;
@@ -237,7 +237,8 @@ test("the short Shelf keeps the Light wheel and both readings whole, even with a
   const sizes = [
     wide, frameFor(812, 375, { left: 44, top: 0, right: 44, bottom: 21 }, true),
     frameFor(511, 500, { left: 0, top: 24, right: 0, bottom: 20 }, true),
-    frameFor(400, 330, undefined, true),
+    frameFor(400, 330, undefined, true), frameFor(428, 320, undefined, true),
+    frameFor(740, 292, { left: 44, right: 44, top: 0, bottom: 16 }, true),
   ];
   for (const places of [web, full]) for (const frame of places === web ? [...sizes, frameFor(320, 446, undefined, true)] : sizes) {
     const { screen, box, target, item, saved, step } = setup(frame, places, false);
@@ -252,14 +253,42 @@ test("the short Shelf keeps the Light wheel and both readings whole, even with a
         const b = id === "light" ? box(id) : item(id)!.bounds!;
         assert.ok(b.y >= screen.pane!.y && b.y + b.h <= edge, id + " " + message);
       }
-      if (frame.design.height >= 300 || frame.design.width >= 500) {
-        for (const id of ["pace", "delay"]) {
-          const row = box(id);
-          assert.ok(row.y + row.h <= edge, id + " " + message);
-          target(id);
-        }
+      for (const id of ["pace", "delay"]) {
+        const row = box(id);
+        assert.ok(row.y + row.h <= edge, id + " " + message);
+        target(id);
       }
     }
+  }
+});
+
+test("The compact readings follow the controls in both drawing and VoiceOver order", () => {
+  const { screen, box, item } = setup(frameFor(400, 330, undefined, true), full, false);
+  const hunger = item("hunger")!.bounds!, sleep = item("pressure")!.bounds!;
+  assert.ok(hunger.y > box("delay").y + box("delay").h);
+  assert.ok(hunger.x + hunger.w <= sleep.x + 1e-5);
+  assert.ok(sleep.y === hunger.y && sleep.y + sleep.h < box("about").y);
+  assert.deepEqual(screen.accessItems().slice(full.length, full.length + 5).map((it) => it.id),
+    ["light", "pace", "delay", "hunger", "pressure"]);
+});
+
+test("A short landscape leaves the next picture in reach and the active one fully visible", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  const { screen, box, target, step } = setup(frameFor(758, 320, { left: 47, right: 47, top: 0, bottom: 17 }, true), full, false);
+  const pane = screen.pane!;
+  target("place:lab");
+  const end = pane.x + pane.w;
+  // The mock font and the device font may fit different numbers of whole prints.
+  assert.ok(full.slice(1).some((place) => {
+    const b = box("place:" + place);
+    return b.x + 12 < end && b.x + b.w > end;
+  }));
+  for (let i = 1; i < full.length; i++) {
+    screen.press("right", false);
+    step();
+    target("place:" + full[i]);
   }
 });
 

@@ -135,42 +135,64 @@ export function needsLayout(w: number) {
   return { small, step, text: (small ? 4 : 3) * step };
 }
 
+/** A short, wide strip can show the numbers under the settings without shrinking the dials. */
+export const READING_STRIP = 36;
+export function stripSpan(w: number, i: number) {
+  const split = 84 + (w - 84) * 0.4;
+  return i === 0 ? { x: 84, w: split - 84 } : { x: split, w: w - split };
+}
+
 export function paintNeeds(
   screen: PlateScreen, g: CanvasRenderingContext2D, w: number, h: number, hunger: number, pressure: number | null,
 ) {
   const { theme } = screen;
   const { small, step, text } = needsLayout(w);
-  const r = Math.max(12, Math.min(w * 0.21, h - text - 8, 48));
+  const percent = (value: number | null) => value === null ? "—" : value + "%";
+  if (h === READING_STRIP) {
+    lettering(g, "Modelled", 42, h / 2, 80, theme.soft, 14, 600);
+    for (const [i, name] of ["Hunger", "Sleep pressure"].entries()) {
+      const col = stripSpan(w, i);
+      const x = col.x + col.w / 2;
+      lettering(g, percent(i ? pressure : hunger), x, 10, col.w, theme.ink, 14, 500, "center", true);
+      lettering(g, name, x, h - 7, col.w - 4, theme.soft, 14);
+    }
+    return;
+  }
+  const radius = Math.min(w * 0.21, h - text - 8, 48);
+  // Below this radius the needle and tick marks start touching. Keep the reading.
+  const r = radius >= 18 ? radius : 0;
   const y = (h - text + r) / 2 + step;
   const first = y + 4 + step / 2;
   lettering(g, "Modelled", w / 2, y - r - 4 - step / 2, w, theme.soft, small ? 14 : 16, 600);
   const dial = (x: number, name: string, value: number | null) => {
-    g.lineCap = "round";
-    g.strokeStyle = theme.soft;
-    for (let i = 0; i <= 10; i++) {
-      const a = Math.PI * (1 + i / 10);
-      const dx = Math.cos(a), dy = Math.sin(a);
-      const length = i % 5 ? 2.5 : 5;
-      g.beginPath();
-      g.moveTo(x + dx * r, y + dy * r);
-      g.lineTo(x + dx * (r - length), y + dy * (r - length));
-      g.lineWidth = i % 5 ? 1 : 2;
-      g.stroke();
+    if (r) {
+      g.lineCap = "round";
+      g.strokeStyle = theme.soft;
+      for (let i = 0; i <= 10; i++) {
+        const a = Math.PI * (1 + i / 10);
+        const dx = Math.cos(a), dy = Math.sin(a);
+        const length = i % 5 ? 2.5 : 5;
+        g.beginPath();
+        g.moveTo(x + dx * r, y + dy * r);
+        g.lineTo(x + dx * (r - length), y + dy * (r - length));
+        g.lineWidth = i % 5 ? 1 : 2;
+        g.stroke();
+      }
+      if (value !== null) {
+        const angle = Math.PI * (1 + value / 100);
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + Math.cos(angle) * (r - 4), y + Math.sin(angle) * (r - 4));
+        g.lineWidth = 2.5;
+        g.strokeStyle = theme.ink;
+        g.stroke();
+        g.beginPath();
+        g.arc(x, y, 3, 0, TURN);
+        g.fillStyle = theme.ink;
+        g.fill();
+      }
     }
-    if (value !== null) {
-      const angle = Math.PI * (1 + value / 100);
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(angle) * (r - 4), y + Math.sin(angle) * (r - 4));
-      g.lineWidth = 2.5;
-      g.strokeStyle = theme.ink;
-      g.stroke();
-      g.beginPath();
-      g.arc(x, y, 3, 0, TURN);
-      g.fillStyle = theme.ink;
-      g.fill();
-    }
-    lettering(g, value === null ? "—" : value + "%", x, first, w / 2 - 3, theme.ink, small ? 14 : 18, 500, "center", true);
+    lettering(g, percent(value), x, first, w / 2 - 3, theme.ink, small ? 14 : 18, 500, "center", true);
     const words = small ? name.split(" ") : [name];
     words.forEach((word, i) => lettering(g, word, x, first + (i + 1) * step, w / 2 - 3, theme.soft, small ? 14 : 16));
   };

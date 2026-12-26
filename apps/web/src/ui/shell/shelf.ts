@@ -10,7 +10,7 @@ import { safeRect } from "../layout.ts";
 import type { Point, Shell } from "../screens/types.ts";
 import { STRINGS } from "../strings.ts";
 import { PlateKey, PlateScreen, chevron, lettering, tint, wrapLines } from "./plate.ts";
-import { LightWheel, learnedSmells, memoryHeight, meter, needsLayout, paintNeeds, paintSmells, smellItems } from "./shelf-dials.ts";
+import { LightWheel, learnedSmells, memoryHeight, meter, needsLayout, paintNeeds, paintSmells, READING_STRIP, smellItems, stripSpan } from "./shelf-dials.ts";
 import { MIN_PRINT_HEIGHT, Postcards } from "./shelf-postcards.ts";
 
 export type ShelfOptions = {
@@ -39,7 +39,8 @@ class Setting extends PlateKey {
     this.#read = read;
     this.#save = save;
     this.#label = this.card("label", 1, 1, (g, w, h) => {
-      lettering(g, name, 0, h / 2, w, screen.theme.ink, 18, 500, "left");
+      const size = w < 92 * uiPreferences.textScale ? 14 : 18;
+      lettering(g, name, 0, h / 2, w, screen.theme.ink, size, 500, "left");
     }, parent);
     this.#label.hittable = false;
     if (id !== "weather") for (const step of [-1, 1]) {
@@ -241,33 +242,42 @@ export class ShelfScreen extends PlateScreen {
     const memories = this.#readings.length ? memoryHeight(this.kit.g, right, this.#readings.length) : 0;
     const short = room < 355 || (wide && memories > 0);
     const key = frame.coarse ? short ? 36 : 40 : 44;
-    const rowGap = frame.coarse ? 12 : 14;
+    // In a short split window the two settings fit beside the wheel.
+    // Put the readings beneath all three without losing a whole row to the dials.
+    const strip = !wide && w >= 294 && frame.coarse && this.#settings.length === 2 && room >= 240 && room < 320;
+    const shallow = strip || (wide && room < 226);
+    const rowGap = shallow ? 8 : frame.coarse ? 12 : 14;
     const controls = this.#settings.length * (key + rowGap) - rowGap;
-    const dial = Math.round(Math.max(88, Math.min(116, (wide ? left : usable) * 0.31)));
-    const footer = usable < 252 ? 44 : key;
+    const dial = shallow ? 80 : Math.round(Math.max(88, Math.min(116, (wide ? left : usable) * 0.31)));
+    const save = this.#links[1];
+    const wrap = save && usable < 252 &&
+      this.#links[0].labelWidth(this.kit.g, 14) + save.labelWidth(this.kit.g, 14) > usable - key - 16;
+    const footer = wrap ? 44 : key;
     // A tight shelf borrows space from the margins and places the
     // caption beside the print. Preserve thumb room and the focus ring.
-    const tight = !!this.#back && (lone || w >= 300) && room < (wide ? 330 : 420);
-    const printY = tight ? 10 : short ? 16 : 20;
+    const tight = !!this.#back && (lone || strip || w >= 300) && room < (wide ? 330 : 420);
+    const printY = shallow ? 8 : tight ? 10 : short ? 16 : 20;
     const headRoom = printY + (tight ? 8 : short ? 10 : 16);
-    const footRoom = tight ? 10 : short ? 12 : 18;
+    const footRoom = shallow ? 8 : tight ? 10 : short ? 12 : 18;
     // TV has no pointer exit. Keep its two links under the settings, leaving
     // the full right column for readings and their explanation.
-    const dock = this.#back ? footer + (tight ? 10 : short ? 12 : 16) : 0;
+    const dock = this.#back ? footer + (short || tight ? footRoom : 16) : 0;
     const underSettings = this.#back ? 0 : footer + 16;
     const available = room - headRoom - footRoom - dock;
     const minimum = tight ? MIN_PRINT_HEIGHT : this.#back ? 96 : 80;
     // Leave enough height to show a full row of places above the dials
     // before resorting to fewer, horizontal cards.
     const preferred = memories ? Math.ceil(needsLayout(right).text) + 24 : short ? 116 : 128;
-    const gaugeRoom = Math.max(98, available - (lone || memories ? minimum : 96));
+    const gaugeRoom = Math.max(shallow ? 80 : 98, available - (lone || memories ? minimum : 96));
     const gauges = wide ? Math.min(preferred, gaugeRoom) : w < 260 ? 104 : 118;
+    const readingsTop = Math.max(controls, dial) + 2;
+    const rows = strip ? readingsTop + READING_STRIP : gauges + 12 + controls;
     const bottom = wide ? Math.max(Math.max(controls, dial) + underSettings, gauges + (memories ? memories + 8 : 0)) :
-      gauges + 12 + controls + (memories ? 14 + memories : 0);
+      rows + (memories ? 14 + memories : 0);
     // On a scrolling phone, size the photo to end the first view after a
     // complete row. An even shorter window can start with the photo alone.
     let limit = available - bottom;
-    if (!wide && limit < minimum) {
+    if (!wide && !strip && limit < minimum) {
       limit = available - gauges;
       if (limit < minimum) limit = available + 6;
       else limit -= Math.min(this.#settings.length, Math.floor((limit - minimum) / (rowGap + key))) * (rowGap + key);
@@ -292,29 +302,29 @@ export class ShelfScreen extends PlateScreen {
     // Tall lists of learned smells should not push the controls below
     // the fold while the postcard at the top still has focus.
     const visible = Math.max(controls, dial, clip - top - 6);
-    const desk = wide ? Math.min(bottom - underSettings, visible) : gauges;
+    const desk = strip ? Math.max(controls, dial) : wide ? Math.min(bottom - underSettings, visible) : gauges;
     this.#light.place(pad, top + (desk - dial) / 2, dial, dial);
     this.#light.read(this.#options.getLight());
-    const inset = wide ? dial + (w < 644 ? 14 : 22) : 0;
-    const first = wide ? top + (desk - controls) / 2 : top + gauges + 12;
+    const inset = strip ? dial + 8 : wide ? dial + (w < 644 ? 14 : 22) : 0;
+    const first = wide || strip ? top + (desk - controls) / 2 : top + gauges + 12;
     this.#settings.forEach((row, i) => row.row(pad + inset, first + i * (key + rowGap), left - inset, key));
 
-    const readX = wide ? pad + left + gap : pad + dial + 10;
-    const needsH = wide ? bottom - (memories ? memories + 8 : 0) : gauges;
-    this.placeArt(this.#needs, readX, top, w - readX - pad, needsH);
+    const readX = strip ? pad : wide ? pad + left + gap : pad + dial + 10;
+    const needsH = strip ? READING_STRIP : wide ? bottom - (memories ? memories + 8 : 0) : gauges;
+    this.placeArt(this.#needs, readX, strip ? top + readingsTop : top, w - readX - pad, needsH);
     this.#memory.visible = !!memories;
     if (memories) this.placeArt(this.#memory, wide ? readX : pad, top + bottom - memories, right, memories);
     this.#footer(pad, foot, this.#back ? usable : left, footer);
 
     tint(this.#thumb, this.theme.soft);
     this.#thumb.visible = full > clip;
-    this.#thumb.place(w - 6, 10, 2, (clip - 20) * clip / full).radius = 1;
+    this.#thumb.place(w - 7, 10, 3, (clip - 20) * clip / full).radius = 1.5;
     this.#keepInView(true);
   }
 
   #footer(x: number, y: number, width: number, h: number) {
     const [about, sync] = this.#links;
-    const gap = width < 320 ? 10 : 16;
+    const gap = width < 240 ? 8 : width < 320 ? 10 : 16;
     const count = this.#links.length + (this.#back ? 1 : 0);
     const across = width - (count - 1) * gap;
     const equal = across / count;
@@ -345,8 +355,10 @@ export class ShelfScreen extends PlateScreen {
     const y = this.panel.root.y + this.#content.motion().dy.target;
     const dials = [meter("hunger", "Hunger", this.#hunger), meter("pressure", "Sleep pressure", this.#pressure)];
     const w = this.#needs.w / 2;
+    const strip = this.#needs.h === READING_STRIP;
     dials.forEach((item, i) => {
-      item.bounds = { x: x + this.#needs.x + i * w, y: y + this.#needs.y, w, h: this.#needs.h };
+      const col = strip ? stripSpan(this.#needs.w, i) : { x: i * w, w };
+      item.bounds = { x: x + this.#needs.x + col.x, y: y + this.#needs.y, w: col.w, h: this.#needs.h };
     });
     const smells = smellItems(this.#readings);
     const line = 18 * uiPreferences.textScale;
@@ -354,7 +366,7 @@ export class ShelfScreen extends PlateScreen {
       item.bounds = { x: x + this.#memory.x, y: y + this.#memory.y + (i ? (i + 1) * line + 2 : 0),
         w: this.#memory.w, h: i ? line : line * 2 };
     });
-    items.splice(start, 0, ...dials);
+    items.splice(strip ? items.findIndex((it) => it.id === "about") : start, 0, ...dials);
     // On a narrow plate memory follows the settings. Read in that order so
     // a swipe through the controls never scrolls down and immediately back.
     if (smells.length) items.splice(this.#rule.visible ? start + dials.length : items.findIndex((it) => it.id === "about"), 0, ...smells);
