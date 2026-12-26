@@ -174,8 +174,23 @@ brain, tests the eight-second fade and wake presses, visits the Shelf and
 About, exercises all five tools and opens Inside and Eyes. It pairs 100
 tagged swipes with 100 opposing or perpendicular clicks, checking each
 result. It plays, pauses and scrubs Rewind, steps between events and
-checks Back at the root. These are injected inputs. A physical remote
-still needs a separate check.
+checks Back at the root. These are injected inputs.
+
+For the physical remote check, start with Sugar in Fly, controls visible
+and VoiceOver off. Repeat this sequence 25 times, lifting between gestures.
+That gives 200 inputs. Pause the count for wake presses. Record the remote
+model and any missed, doubled or unexpected changes.
+
+| Swipe on the surface | Then click the ring | Expected state after the click |
+| --- | --- | --- |
+| Left | Right | Fly with Bitter |
+| Up | Left | Fly with Sugar |
+| Right | Up | Inside with Sugar |
+| Down | Down | Fly with Sugar |
+
+A swipe alone should move only the aim. Check the selected key and the
+depth stop after **each** gesture. The target is zero wrong changes.
+Run the [VoiceOver check](#accessibility) separately.
 
 An optional warmup at Café table precedes the timed sections. Each
 place gets an active run followed by a comparison in Fly with controls

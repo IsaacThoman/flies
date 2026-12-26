@@ -35,6 +35,19 @@ they are uncomfortable.
 4. Ask “What were you controlling?” Keep their words. Distinguish directing
    a tool from directing the fly. Avoid suggesting that the fly was autonomous.
 
+## After the uncoached run
+
+Record the answers above before offering a separate Eyes check. If they
+want to continue, let them move from Inside to Eyes with their usual motion
+settings. Ask “Which of these shows what the fly's left eye sees?” and
+“How did that movement feel?” Accept a spoken answer or a gesture. Give
+no directional hints. Stop at any sign of discomfort.
+
+Record correct, incorrect and uncertain answers separately from skipped
+checks. Note whether the maps unfolded or faded in. Aim for five out of
+five identifying the left eye and no discomfort. Keep this result separate
+from the four first-use counts.
+
 ## Decide
 
 | Anonymous run | Launch to ready | First response and time | Inside at | Input and action, verbatim | What they controlled, verbatim | Where they got stuck |
