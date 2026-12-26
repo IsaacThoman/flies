@@ -69,6 +69,8 @@ export class Eyes {
    * this device lives, in order; -1 none): other flies are seen, never itself.
    */
   standIns: { hideFromEyes(index: number): void } | null = null;
+  firstAction: THREE.Mesh | null = null;
+  #firstLook = true;
   readonly #stage: Stage;
   /** The followed fly's eyes first, then each of the others this device lives. */
   readonly #sights: Sight[];
@@ -242,6 +244,7 @@ export class Eyes {
 
   /** The graphics context was lost and given back: a read in flight then will never finish. */
   contextRestored() {
+    this.#firstLook = true;
     for (const sight of this.#sights) sight.pending = false;
   }
 
@@ -284,6 +287,13 @@ export class Eyes {
     target.viewport.set(0, 0, resolution * FACES.length, resolution);
     target.scissorTest = false;
     renderer.setRenderTarget(target);
+    // Queue the drop with the eyes' own lights and output colour space, only if they ever look.
+    if (this.#firstLook) {
+      this.#firstLook = false;
+      if (this.firstAction && renderer.extensions.has("KHR_parallel_shader_compile")) {
+        renderer.compile(this.firstAction, this.#cameras[0], stage.renderScene);
+      }
+    }
     renderer.clear(true, true, false);
     target.scissorTest = true;
     const far = stage.current.camera.reach ?? NEAR.far;

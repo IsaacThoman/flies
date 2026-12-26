@@ -28,9 +28,18 @@ function setup({ aimed = true, useAtLaunch = false } = {}) {
   const marks = view.group.getObjectByName("contact-marks") as THREE.Mesh;
   const player = () => view.group.children.filter((m) => m.visible && m.layers.test(camera.layers)) as THREE.Mesh[];
   const faces: THREE.Object3D[][] = [];
+  const queued: THREE.Mesh[] = [];
+  let target: THREE.WebGLRenderTarget | null = null;
   const renderer = {
+    extensions: { has: (name: string) => name === "KHR_parallel_shader_compile" },
+    compile(mesh: THREE.Mesh, camera: THREE.Camera, world: THREE.Scene) {
+      assert.ok(target);
+      assert.equal(camera.layers.mask, 1 << EYE_LAYER);
+      assert.equal(world, scene);
+      queued.push(mesh);
+    },
     info: { render: { calls: 0 } },
-    clear() {}, setRenderTarget() {},
+    clear() {}, setRenderTarget(next: THREE.WebGLRenderTarget | null) { target = next; },
     render(rendered: THREE.Scene, face: THREE.Camera) {
       assert.equal(rendered, scene);
       assert.equal(face.layers.mask, 1 << EYE_LAYER);
@@ -47,6 +56,7 @@ function setup({ aimed = true, useAtLaunch = false } = {}) {
   } as unknown as Stage;
   const eye = { directions: new Float32Array([0, 1, 0]) };
   const eyes = new Eyes(stage, { body, brain: { status: "running", eyes: { left: eye, right: eye, acceptance: 0.1 } } } as unknown as Life);
+  eyes.firstAction = view.firstDropForEyes;
   for (const o of view.seen) eyes.see(o);
   const sample = async () => {
     faces.length = 0;
@@ -63,7 +73,7 @@ function setup({ aimed = true, useAtLaunch = false } = {}) {
     hands.clearEvents();
   };
   frame(0, useAtLaunch);
-  return { view, hands, pantry, marks, player, sample, frame };
+  return { view, hands, pantry, marks, player, sample, frame, eyes, queued };
 }
 
 function radius(mesh: THREE.Mesh, start = 0) {
@@ -79,6 +89,21 @@ test("the very first frame shows no unused tools or food to the player or the fl
   assert.equal(player().length, 0);
   assert.equal((await sample()).length, 0);
   assert.equal(marks.geometry.drawRange.count, 0);
+  view.dispose();
+});
+
+test("the first eye picture queues the rigid crystals once per context without a drop", async () => {
+  const { eyes, queued, view, sample } = setup({ aimed: false });
+  eyes.detail = "off";
+  eyes.render(1, false);
+  assert.equal(queued.length, 0);
+  eyes.detail = "low";
+  assert.deepEqual(await sample(), []);
+  assert.deepEqual(await sample(), []);
+  assert.deepEqual(queued, [view.firstDropForEyes]);
+  eyes.contextRestored();
+  assert.deepEqual(await sample(), []);
+  assert.equal(queued.length, 2);
   view.dispose();
 });
 
@@ -130,6 +155,7 @@ for (const key of [0, 1]) test(`${key === 0 ? "Sugar" : "Bitter"} tightens its s
   assert.deepEqual(await sample(), [falling], "the original patch is the only stimulus");
   assert.ok(!falling.layers.isEnabled(0) && !shown.layers.isEnabled(EYE_LAYER));
   assert.notEqual(falling.material, shown.material);
+  assert.equal(falling.material, view.firstDropForEyes.material);
   assert.equal(falling.instanceMatrix.array[13], 0);
   const matrix = falling.instanceMatrix.array.slice();
   frame(0.06);

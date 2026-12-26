@@ -195,6 +195,11 @@ export class HandsView {
     return [this.#crystals.sugar!.moving, this.#marks.mesh];
   }
 
+  /** Sugar and Bitter share the same rigid material in the fly's eyes. */
+  get firstDropForEyes() {
+    return this.#foods.get("sugar")!;
+  }
+
   /** The things here that are really in the fly's world, for its eyes: the ball, the feather and the food. */
   get seen(): THREE.Object3D[] {
     return [this.#ball, this.#ballShadow, this.#feather.seen, ...this.#foods.values()];

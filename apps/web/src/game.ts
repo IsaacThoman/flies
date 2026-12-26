@@ -463,6 +463,7 @@ export class Game implements Shell {
     this.handsView = new HandsView(this.stage.scene, world);
     this.stage.firstAction = this.handsView.firstDrop;
     this.eyes = new Eyes(this.stage, this.life);
+    this.eyes.firstAction = this.handsView.firstDropForEyes;
     this.eyes.standIns = this.others;
     this.#around = { fly: this.life.body.position, airborne: false, world, pantry: this.life.pantry, weather: this.stage.weather, quiet: false, felt: this.#felt, company: this.#companyAt, shared: null };
     if (this.bubbles) this.eyes.see(this.bubbles.mesh);
