@@ -118,6 +118,17 @@ export class SyncScreen extends PlateScreen {
     if (detailH > room && this.accessBody) {
       this.#detailSize = 14;
       this.#lines = wrapLines(this.kit.g, this.accessBody, width, this.#detailSize);
+      // Let lettering condense just the widest lines at the same type height.
+      // Leave up to two lines per name and one for the warning even with a keyboard.
+      if (this.#buttons[0]?.id === "transfer-apply") {
+        const rows = Math.max(5, Math.floor(room / (Math.ceil(this.#detailSize * scale) + 1)));
+        const total = measure(this.kit.g, this.accessBody, this.#detailSize);
+        let span = width;
+        while (this.#lines.length > rows && span < total) {
+          span = Math.max(span * 1.1, total / rows);
+          this.#lines = wrapLines(this.kit.g, this.accessBody, span, this.#detailSize);
+        }
+      }
       const count = this.#lines.length;
       // A keyboard can briefly leave less than a line of room.
       const minimum = count * Math.ceil(this.#detailSize * scale);

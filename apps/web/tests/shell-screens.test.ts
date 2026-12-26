@@ -8,7 +8,7 @@ import type { Point } from "../src/ui/screens/types.ts";
 import { SyncScreen } from "../src/ui/screens/sync.ts";
 import type { SyncView } from "../src/ui/screens/sync.ts";
 import { ABOUT, AboutScreen, noticeWrap } from "../src/ui/shell/about.ts";
-import { blankCanvas, writtenOn } from "./canvas.ts";
+import { blankCanvas, measuredCanvas, writtenOn } from "./canvas.ts";
 import { frames } from "./shapes.ts";
 import { codeReady, screenRig } from "./shell-rig.ts";
 
@@ -297,6 +297,47 @@ test("transfer keeps the complete message above reachable keys through a failed 
         assert.ok(h >= (frame.coarse ? 36 : 44) && (id === "back" || y >= bottom + 5), message);
         point(sync, id);
       }
+    }
+  }
+});
+
+test("two full-length fly names leave the entire warning and both touch targets visible", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  const frame = frameFor(320, 300, { top: 24, right: 0, bottom: 20, left: 0 }, true);
+  // Full-width fallback glyphs and emoji need more than the usual half em.
+  const canvas = () => measuredCanvas((text, size) => [...text].reduce((w, char) =>
+    w + size * (char.length === 2 ? 1.25 : char.charCodeAt(0) > 127 ? 1 : 0.5), 0));
+  for (const [incoming, current] of [
+    ["初夏の夕暮れにバナナを食べる元気なショウジョウバ", "古いリンゴの木の下で暮らす小さなショウジョウバエ"],
+    ["🍎".repeat(24), "🍊".repeat(24)],
+  ]) {
+    const detail = `${incoming} will replace ${current} and its saved memory on this device.`;
+    const { kit, shell, open, point, layer } = screenRig(frame, { syncView: () => ({
+      title: "Bring in transferred fly?", icon: "home-fly", canGoBack: true, detail,
+      actions: [{ id: "transfer-apply", label: "Replace fly", icon: "check" }],
+    }) });
+    Object.assign(kit, { g: canvas() });
+    const sync = new SyncScreen(shell, kit);
+    open(sync);
+    assert.equal(sync.focusedId, "back");
+    assert.equal(sync.accessBody, detail);
+    const body = layer.quads.find(q => q instanceof Card && q.image.name === "sync:detail");
+    assert.ok(body instanceof Card && !body.culled);
+    const g = canvas();
+    body.image.paint(g, body.w, body.h, new HitMap());
+    const lines = writtenOn(g);
+    assert.equal(lines.map(line => line.text).join("").replaceAll(" ", ""), detail.replaceAll(" ", ""));
+    for (const { size, width } of lines) {
+      assert.ok(size >= 14 * uiPreferences.textScale && size <= body.h / lines.length);
+      assert.ok(width <= body.w * 1.4);
+    }
+    for (const id of ["back", "transfer-apply"]) {
+      const { y, h } = sync.surface.widgets.get(id)!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+      assert.ok(y >= frame.safe.top && y + h <= frame.design.height - frame.safe.bottom && h * frame.unit >= 45);
+      assert.ok(id === "back" ? y + h <= body.wy : y >= body.wy + body.h + 5);
+      point(sync, id);
     }
   }
 });
