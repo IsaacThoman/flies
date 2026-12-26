@@ -17,7 +17,8 @@ saved seat, an old invitation or a room URL in the query string.
 ## Before submission
 
 - Verify the [physical Apple TV soak](apple-tv.md#physical-device-soak) and
-  test VoiceOver with the remote. Keep Café table out of the TV listing
+  [test VoiceOver](testing/voiceover.md) with touch and the remote.
+  Keep Café table out of the TV listing
   and default set until the device meets the full budget.
 - Run the [uncoached first minute](testing/first-use.md) with five new
   people on each platform. Keep launch time and discovery time separate.

@@ -126,8 +126,8 @@ UIKit also supplies Reduce Motion and Dynamic Type via
 `window.__flyUiPreferences` and the `flies-ui-preferences` event. The game
 limits its text scale to 1–1.2×. With Reduce Motion, depth transitions
 use fades and Rewind starts paused. The test-only `fly-report` element
-is separate from the game's VoiceOver controls. A device session with
-VoiceOver is still needed.
+is separate from the game's VoiceOver controls. Run the
+[VoiceOver checks](testing/voiceover.md) on a phone and a tablet.
 
 ### Haptics
 

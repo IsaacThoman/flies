@@ -1055,8 +1055,8 @@ While VoiceOver is on, `src/Remote.mm` lets the system handle navigation
 and suppresses ordinary gesture input. Play/Pause retains its direct
 path. Back can dismiss the current surface and passes to tvOS on the
 Shelf. `apps/web/tests/tvos-accessibility.test.ts` checks the JavaScript
-bridge. Verify speech, focus after changes and system sheets, single
-activation, adjustment, held-tool release and Back at the root on a TV.
+bridge. Run the [VoiceOver checks](testing/voiceover.md) on a TV.
+Verify focus after system sheets as well.
 
 ## Host components
 
