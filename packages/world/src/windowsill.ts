@@ -68,6 +68,9 @@ export const ROSETTE = Array.from({ length: leaves }, (_, i) => {
   const lift = 12 + Math.sin(young * Math.PI * 0.59) * 30 + Math.sin(3.4 * i) * 2;
   const steps = 9;
   const height = lift * (0.34 + 0.075 * young);
+  // Arch the eighth leaf a little higher where it crosses the third leaf's
+  // sloping tip, leaving room for the fly to walk out from underneath.
+  const level = (n: number) => root + (n / steps) * (lift - height) + (i === 7 && n === 5 ? 0.25 : 0);
   const layers = Array.from({ length: steps }, (_, j) => {
     const t = (j + 1) / steps;
     const along = (0.13 + t * 0.605) * length;
@@ -76,9 +79,9 @@ export const ROSETTE = Array.from({ length: leaves }, (_, i) => {
       kind: "ellipse", x: pot.x + Math.cos(angle) * along, z: pot.z - Math.sin(angle) * along,
       rx: (length * 0.27 + 2.2) * size, rz: width * size, angle,
     } as const;
-    const base = root + (lift - height) * t;
+    const base = level(j + 1);
     const top = j === steps - 1 ? { kind: "dome", base, height, power: 0.7 + young * 0.18 } as const : { kind: "flat", y: base } as const;
-    return { name: "succulent", footprint, top, bottom: root + (j / steps) * (lift - height) };
+    return { name: "succulent", footprint, top, bottom: level(j) };
   });
   return { layers, angle, length, width, young, lift };
 });

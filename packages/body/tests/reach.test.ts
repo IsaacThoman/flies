@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { GREENHOUSE, KITCHEN, RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
 import type { Place, Solid } from "@fly/world";
 import { DINER } from "../../world/tests/diner.ts";
-import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
+import { checkBody, checkReach, checkRecovery } from "../../../scripts/fuzz/body.ts";
 import { FLY_HEIGHT, FlyBody, WALL_PATIENCE, createIntent } from "../src/index.ts";
 import type { Forces, Intent } from "../src/index.ts";
 
@@ -202,6 +202,19 @@ test("walking through a gap between leaves, it can progress even with its legs b
   const start = body.position.z;
   run(body, world, intent({ speed: 16, walking: true }), 0.25);
   assert.ok(body.onFeet && start - body.position.z > 3);
+});
+
+test("walking across the succulent's sloping tip, it can get out from under the leaf above", () => {
+  // Windowsill seed 44, from both the high start and the sill.
+  const world = new World(WINDOWSILL);
+  for (const [x, z] of [[-197.87, 10.67], [-197.85, 10.87]]) {
+    const body = new FlyBody(world, { x, y: 93, z, yaw: 1.75 });
+    checkBody(body, world);
+    checkReach(body, world);
+    checkRecovery(body, world);
+    run(body, world, intent({ speed: 16, walking: true }), 0.25);
+    assert.ok(body.onFeet && body.position.x - x > 3);
+  }
 });
 
 test("falling between the bananas, it reaches the bowl with its wings stopped", () => {
