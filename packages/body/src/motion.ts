@@ -59,6 +59,7 @@ export const FLY_HEIGHT = 1.3;
  */
 export const BODY_REACH = [0.5, 0, -0.5, 0, 0.135, 0.16, 0.135, -0.16] as const;
 export const FEET_REACH = [0.66, 0.27, 0.66, -0.27, 0.1, 0.53, 0.1, -0.53, -0.34, 0.38, -0.34, -0.38] as const;
+const REACH = [...BODY_REACH, ...FEET_REACH];
 const reachOf = (reach: readonly number[]) => Math.max(...reach.map((_, k) => (k % 2 ? 0 : Math.hypot(reach[k], reach[k + 1]))));
 /** The farthest its body, and its body and feet, reach from its feet, in body lengths. */
 const BODY_RADIUS = reachOf(BODY_REACH);
@@ -185,11 +186,13 @@ export class FlyBody {
   /** The way #clear last pushed it. */
   #pushed = v3(1);
   /** The sides it can brace against, one horizontal normal per reach point. */
-  #sides = new Float64Array(BODY_REACH.length + FEET_REACH.length);
-  /** Where, facing which way and how, #clear last found its body clear (y NaN: nowhere). */
+  #sides = new Float64Array(REACH.length);
+  /** Where, facing which way and how, the last clearance check ended (y NaN: nowhere). */
   #cleared = v3(NaN);
   #clearedYaw = 0;
   #clearedOnFeet = false;
+  /** No better stance fitted. This result is only for rest, never clearance for a move. */
+  #restOnly = false;
   /** The world's version then: something in it that moves (a fingertip) may have come into its reach since. */
   #clearedVersion = -1;
   #inward = v3();
@@ -267,11 +270,11 @@ export class FlyBody {
     // Long frames must not destabilize drag or skip a wall between samples.
     const steps = dt <= 1 / 60 ? 1 : Math.ceil(dt / (1 / 60));
     const h = dt / steps;
-    for (let i = 0; i < steps; i++) this.#move(intent, forces, h);
+    for (let i = 0; i < steps; i++) this.#move(intent, forces, h, i === 0 && ev.jumped);
     this.wingbeat = this.mode === "airborne" ? intent.wings : flying ? 0 : intent.wingPose;
   }
 
-  #move(intent: Intent, forces: Forces, dt: number) {
+  #move(intent: Intent, forces: Forces, dt: number, launching: boolean) {
     const p = this.position;
     const x = p.x;
     const y = p.y;
@@ -280,21 +283,25 @@ export class FlyBody {
     const walking = this.mode !== "airborne";
     const tookOff = this.events.tookOff;
     const landed = this.events.landed;
-    if (walking) this.#walk(intent, forces, dt);
-    else this.#fly(intent, forces, dt);
-    if (!this.#clear(intent) && !this.#turnToFit(intent)) {
+    const resting = walking && this.#walk(intent, forces, dt);
+    if (!walking) this.#fly(intent, forces, dt);
+    // On touchdown try turning on the support before letting a push take it off the edge.
+    if (!walking && this.onFeet && this.#turnToFit(intent, true)) return;
+    if (!resting && !this.#clear(intent) && !this.#turnToFit(intent)) {
       // A push clear of one side may put it into the other. Never keep a
       // failed turn or the last push just because it ran out of tries.
-      if (walking) {
+      this.events.tookOff = tookOff;
+      if (walking || launching) {
+        // The pose it left was on its feet. A squashed jump can come
+        // straight back down there even where it cannot fit in flight.
         this.mode = "standing";
-        this.events.tookOff = tookOff;
         this.turnRate = 0;
         this.#world.surface(x, z, this.surface, y);
+        if (launching) this.#land(this.surface);
       } else {
-        this.events.tookOff = tookOff;
-        if (p.y < y && this.#catchEdge(intent, x, y, z)) return;
-        this.mode = "airborne";
         this.events.landed = landed;
+        if (p.y < y && this.#descendPastEdge(intent, x, y, z)) return;
+        this.mode = "airborne";
         // It can still fly across a gap it couldn't descend into.
         p.y = this.#within(p.x, p.z, p.y, y);
         if (this.velocity.y < 0) {
@@ -307,8 +314,9 @@ export class FlyBody {
       p.y = y;
       p.z = z;
       this.yaw = yaw;
-      // On a launch, or with something moving into it, even the old pose can need a turn.
-      if (!this.#clear(intent)) this.#turnToFit(intent);
+      // A moving obstacle can require a turn even back where it stood.
+      // Keep the original stance if none of the turns fit.
+      if (this.onFeet && !this.#turnToFit(intent, true)) this.#rememberPose(true);
     }
     if (!walking || !this.onFeet) return;
     // What it made of the way over the ground, after anything its body was kept out of.
@@ -324,31 +332,40 @@ export class FlyBody {
   }
 
   /**
-   * Its feet can fall into a pocket too narrow for its body. It can catch
-   * the lip its body came down on, if its feet can get there clear of
-   * other sides and it can actually stand there.
+   * Its feet can fall into a pocket too narrow for its body. Sweep sideways
+   * to the lip under its body or a foot. If there is no footing there, it
+   * can still slip partway down through a clear opening beside the lip.
    */
-  #catchEdge(intent: Intent, x: number, y: number, z: number): boolean {
+  #descendPastEdge(intent: Intent, x: number, y: number, z: number): boolean {
     const p = this.position;
     const ox = p.x, oy = p.y, oz = p.z;
     const tookOff = this.events.tookOff;
     const yaw = this.yaw;
     const s = Math.sin(yaw);
     const c = Math.cos(yaw);
-    for (let k = 0; k < BODY_REACH.length; k += 2) {
-      const dx = (s * BODY_REACH[k] + c * BODY_REACH[k + 1]) * FLY_LENGTH;
-      const dz = (c * BODY_REACH[k] - s * BODY_REACH[k + 1]) * FLY_LENGTH;
+    for (let k = 0; k < REACH.length; k += 2) {
+      const dx = (s * REACH[k] + c * REACH[k + 1]) * FLY_LENGTH;
+      const dz = (c * REACH[k] - s * REACH[k + 1]) * FLY_LENGTH;
       const edge = this.#world.surface(x + dx, z + dz, this.#probe, y + BODY_LOW * FLY_LENGTH);
       const across = Math.max(y, edge.y);
-      if (!edge.onTable || edge.normal.y < MAX_SLOPE_COS || edge.y <= oy + TOUCH || edge.underside < across + FLY_HEIGHT) continue;
+      if (!edge.onTable || edge.underside < across + FLY_HEIGHT) continue;
       if (this.#world.underside(x, z, y) < across + FLY_HEIGHT) continue;
       p.x = x;
       p.y = across;
       p.z = z;
       if (!this.#slide(dx, dz)) continue;
+      this.yaw = yaw;
+      if (edge.y < oy - TOUCH || edge.normal.y < MAX_SLOPE_COS) {
+        // The full drop was blocked. Halve it, at most a step down, and
+        // accept the slide only if its whole body can make progress down.
+        p.y = Math.max(edge.y, (y + oy) / 2, y - STEP_DOWN);
+        if (p.y >= y - TOUCH) continue;
+        this.mode = "airborne";
+        if ((this.#clear(intent) || this.#turnToFit(intent)) && p.y < y - TOUCH) return true;
+        continue;
+      }
       p.y = edge.y;
       this.mode = "standing";
-      this.yaw = yaw;
       copySurface(edge, this.surface);
       if ((this.#clear(intent) || this.#turnToFit(intent)) && this.onFeet) {
         this.#land(this.surface);
@@ -363,8 +380,8 @@ export class FlyBody {
     return false;
   }
 
-  /** Try along the slot either way, then across the old heading and between those directions. */
-  #turnToFit(intent: Intent): boolean {
+  /** Try along the slot either way, then across it. Keeping its footing, try the original stance first. */
+  #turnToFit(intent: Intent, keepFooting = false): boolean {
     const p = this.position;
     const x = p.x;
     const y = p.y;
@@ -373,11 +390,14 @@ export class FlyBody {
     const mode = this.mode;
     const tookOff = this.events.tookOff;
     copySurface(this.surface, this.#before);
-    const along = Math.atan2(-this.#pushed.z, this.#pushed.x);
-    const nearer = Math.abs(wrap(along - yaw)) <= Math.PI / 2 ? along : along + Math.PI;
-    for (let k = 0; k < FIT_TURNS.length + 2; k++) {
-      this.yaw = wrap(k < 2 ? nearer + k * Math.PI : yaw + FIT_TURNS[k - 2]);
-      if (this.#clear(intent)) return true;
+    let nearer = yaw;
+    for (let k = keepFooting ? -1 : 0; k < FIT_TURNS.length + 2; k++) {
+      if (k === 0) {
+        const along = Math.atan2(-this.#pushed.z, this.#pushed.x);
+        nearer = Math.abs(wrap(along - yaw)) <= Math.PI / 2 ? along : along + Math.PI;
+      }
+      if (k >= 0) this.yaw = wrap(k < 2 ? nearer + k * Math.PI : yaw + FIT_TURNS[k - 2]);
+      if (this.#clear(intent) && (!keepFooting || this.onFeet)) return true;
       p.x = x;
       p.y = y;
       p.z = z;
@@ -400,30 +420,33 @@ export class FlyBody {
    * CLEAR_PASSES times.
    */
   #clear(intent: Intent): boolean {
-    const p = this.position;
-    const c = this.#cleared;
     this.#front = false;
     // The world stands still but for what moves (its version): a body where it was clear last time, as it was, still is (a fly at rest).
-    if (this.#clearHere()) return true;
+    if (!this.#restOnly && this.#samePose()) return true;
     for (let pass = 0; pass < CLEAR_PASSES; pass++) {
       const result = this.#clearOnce(intent);
       if (result === MOVED) continue;
-      if (result === CLEARED) {
-        c.x = p.x;
-        c.y = p.y;
-        c.z = p.z;
-        this.#clearedYaw = this.yaw;
-        this.#clearedOnFeet = this.mode !== "airborne";
-        this.#clearedVersion = this.#world.version;
-      } else c.y = NaN;
+      if (result === CLEARED) this.#rememberPose(false);
+      else this.#cleared.y = NaN;
       return result === CLEARED;
     }
-    c.y = NaN;
+    this.#cleared.y = NaN;
     return false;
   }
 
-  /** Whether #clear last found all it reaches clear just where and as it is now. */
-  #clearHere() {
+  #rememberPose(restOnly: boolean) {
+    const p = this.position;
+    const c = this.#cleared;
+    c.x = p.x;
+    c.y = p.y;
+    c.z = p.z;
+    this.#clearedYaw = this.yaw;
+    this.#clearedOnFeet = this.onFeet;
+    this.#clearedVersion = this.#world.version;
+    this.#restOnly = restOnly;
+  }
+
+  #samePose() {
     const p = this.position;
     const c = this.#cleared;
     return c.y === p.y && c.x === p.x && c.z === p.z && this.#clearedYaw === this.yaw && this.#clearedOnFeet === (this.mode !== "airborne") && this.#clearedVersion === this.#world.version;
@@ -451,14 +474,14 @@ export class FlyBody {
     let bodyZ = 0;
     let sides = 0;
     let pinched = false;
-    for (let k = 0, n = BODY_REACH.length + (onFeet ? FEET_REACH.length : 0); k < n; k += 2) {
+    for (let k = 0, n = onFeet ? REACH.length : BODY_REACH.length; k < n; k += 2) {
       const foot = k >= BODY_REACH.length;
       if (k === BODY_REACH.length) {
         bodyX = px;
         bodyZ = pz;
       }
-      const ahead = foot ? FEET_REACH[k - BODY_REACH.length] : BODY_REACH[k];
-      const left = foot ? FEET_REACH[k - BODY_REACH.length + 1] : BODY_REACH[k + 1];
+      const ahead = REACH[k];
+      const left = REACH[k + 1];
       const ox = (s * ahead + c * left) * L;
       const oz = (c * ahead - s * left) * L;
       const length = Math.hypot(ox, oz);
@@ -470,7 +493,7 @@ export class FlyBody {
       dir.z = oz / length;
       // A side, or a top too steep to stand on (a pot's inside), is a wall to it. On its feet, a top it could walk
       // up is not, nor a side no higher than a step over what is before it, a stair it would step up (the clock's
-      // slices): it looks on from the stair's top. In the air, its body rides up over a top it could stand on.
+      // slices): it looks on from the stair's top. Flying level or rising it can ride up over a walkable top.
       let from = 0;
       let wall = false;
       for (let stair = 0; stair <= STAIRS; stair++) {
@@ -491,11 +514,14 @@ export class FlyBody {
         }
         if (hit.normal.y >= MAX_SLOPE_COS) {
           if (onFeet) break;
-          const rise = this.#rise(hit.solid, origin, dir, hit.t, length - from);
-          // With too little headroom to ride up, it must slide back down the slope instead.
-          if (world.underside(p.x, p.z, p.y) >= p.y + rise + FLY_HEIGHT) {
-            py = Math.max(py, rise);
-            break;
+          // During a fall, lifting the thorax back up the slope can hold
+          // the fly in the air forever. Let it slide downhill instead.
+          if (this.velocity.y >= 0) {
+            const rise = this.#rise(hit.solid, origin, dir, hit.t, length - from);
+            if (world.underside(p.x, p.z, p.y) >= p.y + rise + FLY_HEIGHT) {
+              py = Math.max(py, rise);
+              break;
+            }
           }
         }
         if (onFeet && hit.normal.y === 0 && stair < STAIRS) {
@@ -531,7 +557,6 @@ export class FlyBody {
     }
     if (py > 0) {
       p.y += py;
-      if (this.velocity.y < 0) this.velocity.y = 0;
       if (px === 0 && pz === 0) return MOVED;
     }
     if (px === 0 && pz === 0) return CLEARED;
@@ -595,7 +620,8 @@ export class FlyBody {
     ev.jumped = true;
   }
 
-  #walk(intent: Intent, forces: Forces, dt: number) {
+  /** True if still resting in the same tight spot after accounting for feeding and turning away. */
+  #walk(intent: Intent, forces: Forces, dt: number): boolean {
     const world = this.#world;
     const p = this.position;
     let speed = intent.speed;
@@ -638,13 +664,14 @@ export class FlyBody {
       }
     }
 
-    this.yaw = wrap(this.yaw + yawRate * dt);
     this.turnRate = yawRate;
+    this.blocked = false;
+    if (this.#restOnly && speed === 0 && yawRate === 0 && this.#samePose()) return true;
+    this.yaw = wrap(this.yaw + yawRate * dt);
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     let mx = fx * speed * dt;
     let mz = fz * speed * dt;
-    this.blocked = false;
     if (mx !== 0 || mz !== 0) {
       const result = this.#tryMove(mx, mz);
       if (result === "blocked") {
@@ -664,6 +691,7 @@ export class FlyBody {
         }
       }
     }
+    return false;
   }
 
   /** What it is pressed against, facing it, into #wall: the wall at its head, or the side its front was kept out of. */
@@ -696,13 +724,15 @@ export class FlyBody {
       // A grazing path can enter and leave a corner between even tiny steps.
       const origin = this.#flightOrigin;
       origin.x = p.x;
-      origin.y = p.y + STEP_UP + 1e-6;
+      const low = STEP_UP + TOUCH;
+      origin.y = p.y + low;
       origin.z = p.z;
       const dir = this.#flightDir;
       dir.x = mx / length;
       dir.y = 0;
       dir.z = mz / length;
-      const hit = world.raycast(origin, dir, this.#flightHit, length);
+      // A thin slab can clear the step but catch the top of the body between endpoints.
+      const hit = world.raycast(origin, dir, this.#flightHit, length, FLY_HEIGHT - low - TOUCH);
       if (hit && hit.normal.y === 0) return "blocked";
     }
     if (length > 0 && !pushed) {
