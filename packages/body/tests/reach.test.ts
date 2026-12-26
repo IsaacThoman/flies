@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
+import { KITCHEN, RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
 import type { Place, Solid } from "@fly/world";
 import { DINER } from "../../world/tests/diner.ts";
 import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
@@ -57,6 +57,57 @@ test("flying into the corner of the windowsill's pane and a mullion, it is kept 
   // Just off the mullion's side and the glass, heading into the corner between them: the fuzzer's first find.
   const body = airborne(world, mullion.x - mullion.hx - 0.8, 200, WINDOW.glass + 0.8, Math.atan2(0.6, -0.8));
   run(body, world, intent({ wings: 0.6 }), 2, { ...still, air: { x: 300, y: 0, z: -400 } });
+});
+
+test("descending between two succulent leaves, clearing its abdomen keeps its thorax out of the other leaf", () => {
+  // Windowsill seed 1, step 64988. The sides close in below the fly.
+  const world = new World(WINDOWSILL);
+  const body = airborne(world, -212.995, 104.814, -29.15, 2.382, { x: -4.749, y: -37.534, z: 8.349 });
+  checkReach(body, world);
+  body.step(intent({ wings: 0.468, airYawRate: 4.738 }), { ...still, air: { x: -368.046, y: -32.538, z: 38.815 } }, 0.01082);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.events.hit > 0);
+  run(body, world, intent(), 0.25);
+  assert.ok(body.onFeet, "it settles with its wings stopped");
+});
+
+test("backing and turning on the succulent stem, it keeps its head clear even where its legs cannot fit", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -191.19, y: 108, z: -24.72, yaw: -0.31 });
+  checkReach(body, world);
+  body.step(intent({ speed: -4, yawRate: 2 }), still, 0.009);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.onFeet);
+});
+
+test("jumping uphill under a low leaf, it bounces off the underside clear of the pot rim", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -148.96, y: 79.2, z: -40.56, yaw: Math.PI / 2 });
+  checkReach(body, world);
+  body.step(intent({ takeOff: 1 }), still, 1 / 120);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.events.jumped && body.events.hitFrom.y < 0 && body.velocity.y < 0);
+});
+
+test("walking through a gap between leaves, it can progress even with its legs braced against both sides", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -192.55, y: 106.59, z: -36.22, yaw: 2.65 });
+  checkReach(body, world);
+  const start = body.position.z;
+  run(body, world, intent({ speed: 16, walking: true }), 0.25);
+  assert.ok(body.onFeet && start - body.position.z > 3);
+});
+
+test("falling between the bananas, it reaches the bowl with its wings stopped", () => {
+  const world = new World(KITCHEN);
+  const body = airborne(world, -129.74, 48.46, -78.14, -1.34, { x: -28, y: -89, z: -42 });
+  checkReach(body, world);
+  run(body, world, intent(), 0.25);
+  assert.ok(body.onFeet);
+  assert.equal(world.solids[body.surface.solid].name, "kitchen bowl");
 });
 
 test("at the restaurant's shop front and walls, a fly blown at them at speed stays out of the glass, the mullions and the plaster", () => {
@@ -114,6 +165,23 @@ test("landing by a wall, facing it, it comes down with its head and legs out of 
   run(body, world, intent(), 1);
   assert.ok(body.onFeet);
   assert.ok(Math.hypot(body.position.x - pot.x, body.position.z - pot.z) > pot.r + 1.2);
+});
+
+test("falling into a slot narrower than its thorax, it lands on the lip even with the floor far below", () => {
+  const world = new World(room([
+    { name: "left", footprint: box(-5.25, 0, 5, 5), top: { kind: "flat", y: 10 } },
+    { name: "right", footprint: box(5.25, 0, 5, 5), top: { kind: "flat", y: 10 } },
+  ]));
+  const body = airborne(world, 0, 10.1, 0, Math.PI / 2);
+  checkReach(body, world);
+  body.step(intent(), still, DT);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.onFeet && body.events.landed && !body.events.tookOff);
+  assert.equal(body.position.y, 10);
+  assert.ok(body.events.hit > 0 && body.velocity.y === 0);
+  run(body, world, intent(), 0.25);
+  assert.ok(body.onFeet);
 });
 
 test("landed between two things closer than its legs reach, its body is kept out of both, its legs left between them, and it can fly off", () => {
