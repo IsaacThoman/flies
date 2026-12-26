@@ -26,7 +26,7 @@ ARG FLY_SITE_URL
 ARG SERVICE_URL_WEB
 # Legacy Associated Domains for hosts that opt in with a Team ID.
 ARG APPLE_TEAM_ID
-# Public owner details: missing values leave /privacy unpublished.
+# Both /privacy/ and /support/ need all four public values.
 ARG FLIES_OPERATOR_NAME
 ARG FLIES_CONTACT_EMAIL
 ARG FLIES_SUPPORT_URL

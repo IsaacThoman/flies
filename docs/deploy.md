@@ -40,7 +40,7 @@ Coolify v4 with its default Traefik proxy.
    production's). Behind Cloudflare (proxied DNS or a tunnel) set
    `CLIENT_IP_HEADERS=CF-Connecting-IP X-Forwarded-For` (see
    [visitors' addresses](#visitors-addresses)). [Legacy app links](#the-iphone-and-ipad-apps-links)
-   are off by default. To publish `/privacy`,
+   are off by default. To publish the privacy and support pages,
    supply the four public [owner build variables](#privacy-publication).
 5. **Deploy**, and check `https://flies.isaacthoman.com/`. Coolify shows a
    service healthy when its Docker health check passes: `web` serves its
@@ -320,39 +320,44 @@ the site: tag `flies-rooms:local` as `flies-rooms:rollback` before an update.
 
 ## Privacy publication
 
-The game and its offline acknowledgements work without owner details. By
-default the build writes no privacy page: `/privacy`, `/privacy/` and
-`/privacy/index.html` answer 404, including in Vite dev/preview. The same configuration enables the
-offline policy under **Shelf → About → Privacy** when all four values are set. The source policy and store listing in `docs/`
-are owner drafts, not public build files.
+Flies and its offline acknowledgements work without owner details. In that
+case, both `/privacy/` and `/support/` return 404, as do their bare paths and
+directory index files, even in Vite dev and preview. With all four values,
+the web build produces both pages and the apps include an offline policy
+under **Shelf → About → Privacy**. The policy and store listing in `docs/`
+are drafts for owner review.
 
-To publish the policy, set **all four** public build variables in Coolify
+To publish both pages, set **all four** public build variables in Coolify
 (available at build time), or your Compose `.env`, and rebuild/redeploy:
 
 | Variable | Supply |
 | --- | --- |
 | `FLIES_OPERATOR_NAME` | The public person or organisation responsible for the app. |
-| `FLIES_CONTACT_EMAIL` | A public mailbox for privacy questions and deletion requests. |
-| `FLIES_SUPPORT_URL` | An HTTPS support page people can use. |
+| `FLIES_CONTACT_EMAIL` | A public mailbox for help, privacy questions and deletion requests. |
+| `FLIES_SUPPORT_URL` | The absolute HTTPS address of the support page, such as `https://example.org/support/`. |
 | `FLIES_MARKETING_URL` | An HTTPS page describing the app. |
 
-Missing or blank values leave the policy unpublished. After trimming values,
+Missing or blank values omit both pages. After trimming values,
 the build rejects angle brackets and characters below U+0020, checks basic
 email syntax, and requires HTTPS URLs without credentials. These checks
 cannot recognise every placeholder; supply real owner details.
-The name/contact replace the draft markers; support/marketing become links
-on the policy. These values are public, not secrets. Runtime container
-variables cannot change an already-built page. Docker and Compose pass these
-arguments just as they pass `APPLE_TEAM_ID`; a direct `npm run build` reads
-them from its environment. Native builds use the same variables if their
-bundle should contain the policy.
+The public name and mailbox fill the policy. The policy links to the
+support and marketing addresses, and the help page links back to the
+policy and offers an email link. Use the full deployment prefix for a
+site in a subfolder. A configured build writes the help page at
+`support/index.html` under its base.
+
+Docker and Compose pass these values at build time, like `APPLE_TEAM_ID`.
+A direct `npm run build` or an Apple build reads them from its environment.
+Changing a running container leaves the built pages unchanged.
 
 Before publication, confirm access-log retention at the host and every proxy
 or provider, and room-volume backup retention; update `docs/privacy.md` to
 match. The supplied logs rotate at 10 MB × three files per service, with no
 time-based limit. This does not establish the provider's retention policy.
-After deployment, check `/privacy` for the completed public text, or a 404
-when disabled. Preserve that 404 instead of rewriting it to the game.
+After deployment, open both URLs, check the policy against the signed apps,
+follow the Support link and verify the address in the email draft. For an
+unconfigured site, verify that both routes still return 404.
 
 `THIRD_PARTY_NOTICES` and the reader's `apps/web/src/ui/notices.json` are committed generated
 files. `npm run notices` regenerates them. Tests and every build reject stale
@@ -385,3 +390,5 @@ and no redirect. Allow for Apple's CDN to cache the previous value.
 when the build has one, and that the path is a 404 when it doesn't.
 
 <!-- docs-check: generated packages/brain/data/anatomy.bin -->
+
+<!-- docs-check: generated support/index.html -->

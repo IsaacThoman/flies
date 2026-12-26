@@ -39,10 +39,10 @@
 	handle {
 		root * /srv
 		route {
-			# Missing data or scripts must be 404s, never the SPA entry; so must the
-			# app site association when disabled (the default).
+			# Keep missing assets, unpublished pages and the optional association
+			# out of the game fallback. The file server adds directory slashes.
 			@spa {
-				not path /privacy /privacy/* /assets/* /brain/* /sw.js /manifest.webmanifest *.wasm /.well-known/*
+				not path /privacy /privacy/* /support /support/* /assets/* /brain/* /sw.js /manifest.webmanifest *.wasm /.well-known/*
 				not file {path}
 			}
 			rewrite @spa /index.html

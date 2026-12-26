@@ -77,18 +77,21 @@ where it runs. Keep its disclosures separate from the public editions. The
 apps need no production room endpoint.
 
 `FLIES_OPERATOR_NAME`, `FLIES_CONTACT_EMAIL`, `FLIES_SUPPORT_URL` and
-`FLIES_MARKETING_URL` are build inputs. With any missing or blank, the build omits
-`/privacy/index.html` and the supplied servers return 404 there. With all four
-valid, [the build](../scripts/notices.ts) strips owner comments, substitutes
-the name and email and adds the two links. It cannot verify hosting facts.
+`FLIES_MARKETING_URL` are build inputs. Any missing or blank field means the
+site omits both `/privacy/` and `/support/`. The supplied servers then return
+404 for both. With all four valid, [the build](../scripts/notices.ts) strips
+owner comments, fills in the name and email, and adds the two links to the
+policy. The help page uses the same mailbox. The build cannot verify the
+hosting facts.
 Direct web and Apple builds read these values from the environment. For both
 [TestFlight archives](../.github/workflows/testflight.yml), set the same four
 names under **Settings → Secrets and variables → Actions → Variables**.
 Configure the website build separately. Check that both apps and the site
 carry the same approved policy.
 
-Before submission, check the published page, supply its URL and Apple TV
-policy text, and verify **Shelf → About → Privacy** in each app. The same
+Before submission, check that the public support URL opens help and that
+the email link addresses the right inbox. Supply the policy URL and Apple TV
+policy text, then verify **Shelf → About → Privacy** in each app. The same
 four build inputs enable the offline reader. Compare its full text and
 contact details with the published policy and check it with VoiceOver.
 [Apple’s privacy fields](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/)

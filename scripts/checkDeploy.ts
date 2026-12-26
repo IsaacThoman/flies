@@ -56,6 +56,29 @@ const policy = files.includes(policyFile) ? readFileSync(path.join(values.dir, p
 const published = await fetch(new URL("privacy/", base));
 assert.equal(published.status, policy ? 200 : 404, "published privacy policy");
 if (policy) assert.equal(await published.text(), policy);
+
+console.log("· Support follows publication and never opens the game");
+const helpFile = "support/index.html";
+assert.equal(files.includes(helpFile), policy !== null, "support and privacy are published together");
+const help = policy === null ? null : readFileSync(path.join(values.dir, helpFile), "utf8");
+const acceptHtml = { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" };
+const bare = await fetch(new URL("support?from=site", base), { headers: acceptHtml, redirect: "manual" });
+if (help === null) assert.equal(bare.status, 404, "support");
+else {
+  assert.ok([301, 308].includes(bare.status), "support redirects to its directory");
+  assert.equal(new URL(bare.headers.get("location")!, bare.url).href, new URL("support/?from=site", base).href);
+}
+for (const route of ["support/", helpFile]) {
+  const response = await fetch(new URL(route, base), { headers: acceptHtml });
+  assert.equal(response.status, help === null ? 404 : 200, route);
+  if (help !== null) {
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
+    assert.equal(response.headers.get("cache-control"), cacheControl(helpFile), route);
+    assert.equal(await response.text(), help, route);
+  }
+}
+assert.equal((await fetch(new URL("support/missing", base), { headers: acceptHtml, redirect: "manual" })).status, 404, "unknown support page");
+
 const script = files.find((file) => /^assets\/index-.*\.js$/.test(file));
 assert.ok(script);
 const compressed = await fetch(new URL(script, base), { headers: { "Accept-Encoding": "gzip" } });

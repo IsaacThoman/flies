@@ -71,11 +71,15 @@ export async function serveSite({ dir, base = "/", port = 0, cut, transferred }:
     }
     let file = suffix || "index.html";
     if (file.endsWith("/")) file += "index.html";
-    if (file === "privacy") file = "privacy/index.html";
+    if (file === "privacy" || file === "support") file += "/index.html";
     const full = path.resolve(dir, file);
     const relative = path.relative(dir, full);
     if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
       res.writeHead(404).end();
+      return;
+    }
+    if (suffix === "support") {
+      res.writeHead(308, { Location: `${base}support/${url.search}`, "Cache-Control": cacheControl(file) }).end();
       return;
     }
     const size = fs.statSync(full).size;

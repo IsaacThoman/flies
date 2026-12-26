@@ -11,8 +11,11 @@ The browser exposes semantic controls by default. Tab moves into them,
 arrow keys adjust sliders and Escape goes back. The mirror supplies
 named targets for Feather, start and stop actions for holds, a Depth
 slider, the Trace summary and the Rewind controls. It comes from the
-same `MenuAccess` model as the Apple TV bridge. The visible controls
-and pointer hit testing stay on the canvas.
+same `MenuAccess` model as the Apple TV bridge. Each accessible control
+tracks its drawn position through resizing and scrolling. Actions without
+a drawn key have their own space. The canvas still receives ordinary taps.
+When the controls fade, Trace and the scale follow the recording and camera
+without redrawing the panel.
 
 Use `?accessibility=0` to disable the browser mirror or `?accessibility=1`
 to force it on. The iOS host normally follows VoiceOver changes. The
@@ -41,8 +44,8 @@ Upload `dist/` to the site's base path. For legacy table links, also place
 the association file at the host root. Regular builds ignore room invites.
 
 Measured on 26 December 2026 with `npm run build`, Node 24.24.0 and zlib
-1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The standalone build totals 16.99 MB
-across 22 files, before the optional policy and association. Sizes use
+1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The standalone build totals 17.00 MB
+across 22 files, before the optional policy, help page and association. Sizes use
 decimal units, rounded per row. Gzip figures use Node's default `gzipSync`.
 Actual transfer depends on server compression and what the browser caches.
 
@@ -51,7 +54,7 @@ Actual transfer depends on server compression and what the browser caches.
 | `index.html` | 5.3 KB | `no-cache` | `text/html` |
 | `sw.js` (the service worker) | 2.8 KB | `no-cache` | `text/javascript` |
 | `manifest.webmanifest` | 0.9 KB | `no-cache` | `application/manifest+json` |
-| `assets/index-<hash>.js` | 1.48 MB, 434 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
+| `assets/index-<hash>.js` | 1.49 MB, 436 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
 | `assets/brain.worker-<hash>.js` | 153 KB, 57 KB gzipped | the same | `text/javascript` |
 | `assets/*-<hash>.woff2` | IBM Plex Sans and Mono, 63 KB | the same | `font/woff2` |
 | `assets/*-<hash>.png` | icons and link preview, 575 KB | the same | `image/png` |
@@ -59,7 +62,7 @@ Actual transfer depends on server compression and what the browser caches.
 | `brain/connectome.<n>.<hash>.bin` | four parts of at most 4 MiB, 13,994,485 bytes total | the same | `application/octet-stream` |
 | `brain/fly-brain.0.<hash>.wasm` | 474 KB, 173 KB gzipped | the same | `application/wasm` |
 | `THIRD_PARTY_NOTICES` | 174 KB, 23 KB gzipped | `no-cache` | `text/plain` |
-| `privacy/index.html` | static policy when owner variables are complete, at `privacy/` under the deployment base | `no-cache` | `text/html` |
+| `privacy/index.html` and `support/index.html` | static pages when all four owner variables are complete | `no-cache` | `text/html` |
 | `.well-known/apple-app-site-association` | [Legacy app links](deploy.md#the-iphone-and-ipad-apps-links) only with an explicit web `APPLE_TEAM_ID`. Serve at the host's root without redirects. Omitted by default and never cached by the service worker. | `no-cache` | `application/json` |
 
 Files under `assets/` and `brain/` carry content hashes in their names and can
@@ -485,6 +488,10 @@ association at the host's root:
   Cache-Control: no-cache
 /privacy/*
   Cache-Control: no-cache
+/support
+  Cache-Control: no-cache
+/support/*
+  Cache-Control: no-cache
 /.well-known/apple-app-site-association
   Cache-Control: no-cache
 /index.html
@@ -506,15 +513,21 @@ traffic allowance. Those policy and capacity estimates need rechecking.
 
 ## Release documents
 
-The build checks and emits [third-party notices](licenses.md). A static [privacy policy](privacy.md)
-is emitted only when all four [owner build variables](deploy.md#privacy-publication) are complete. At the host root,
-serve `/privacy` as `privacy/index.html` (a directory redirect is fine), never as the game's SPA fallback.
-The supplied Caddy config and `scripts/serve.ts` handle that path;
-with a subfolder base, `scripts/serve.ts` expects the policy under that base.
-The service worker keeps the policy
-for offline navigation too. About → Acknowledgements reads its bundled notice sections without a fetch.
-Otherwise `/privacy` must answer 404. Any empty owner field omits the policy; once
-all are nonempty, angle-bracket placeholders stop the build. Before publishing, verify production log/backup retention.
+Every build includes [third-party notices](licenses.md). About reads the
+bundled acknowledgements without a fetch. All four [owner build
+variables](deploy.md#privacy-publication) together enable the [privacy
+policy](privacy.md) and a small help page.
+
+Under the deployment base, serve `privacy/` and `support/` from their own
+`index.html` files. Redirect `support` to `support/` so its link to the policy
+works under a subfolder. The supplied Caddy config and `scripts/serve.ts`
+handle these routes. Keep missing pages and unknown subpaths as 404s.
+The service worker supports offline visits to the policy. Help goes to
+the network each time so the contact address can change.
+
+Any blank owner field omits both pages. With all fields supplied, angle
+brackets in the values stop the build. Verify production log and backup
+retention before publishing.
 
 <!-- docs-check: base apps/web/src -->
 
@@ -525,5 +538,7 @@ all are nonempty, angle-bracket placeholders stop the build. Before publishing, 
 <!-- docs-check: generated manifest.webmanifest -->
 
 <!-- docs-check: generated privacy/index.html -->
+
+<!-- docs-check: generated support/index.html -->
 
 <!-- docs-check: generated ./dist -->

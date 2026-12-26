@@ -282,11 +282,12 @@ export function webApp({ siteUrl = process.env.FLY_SITE_URL, teamId = process.en
       this.emitFile({ type: "asset", fileName: "manifest.webmanifest", source: `${JSON.stringify(manifest, null, 2)}\n` });
       emitted.push("manifest.webmanifest");
       if (association) this.emitFile({ type: "asset", fileName: SITE_ASSOCIATION, source: association });
-      // Everything the page needs to open, kept by the service worker: not the brain, which the page keeps
-      // itself, nor the link preview's picture or the site's association, which only other sites look at.
+      // The game keeps its own brain. Help needs live contact details, and
+      // only other sites use the link preview and site association.
       const page = bundle["index.html"];
       if (page?.type !== "asset") throw new Error("The page must be written before the service worker's list");
-      const files = ["./", ...[...Object.keys(bundle), ...emitted].filter((name) => name !== "sw.js" && name !== "index.html" && name !== SITE_ASSOCIATION && !/\.map$|\/preview-/.test(name))];
+      const files = ["./", ...[...Object.keys(bundle), ...emitted].filter((name) =>
+        name !== "sw.js" && name !== "index.html" && name !== SITE_ASSOCIATION && !name.startsWith("support/") && !/\.map$|\/preview-/.test(name))];
       const unique = [...new Set(files)].sort();
       const documents: Record<string, string | Uint8Array> = { "index.html": page.source };
       for (const name of unique) {

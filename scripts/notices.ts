@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { Connect, Plugin } from "vite";
+import { instrumentTheme } from "../packages/ui/src/instrument.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 export const NPM_NOTICES: Readonly<Record<string, string>> = { three: "LICENSE", vite: "LICENSE.md", ws: "LICENSE" };
@@ -110,8 +111,8 @@ export function noticeText(sections = notices()): string {
 }
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-/** All owner fields are public build inputs; an incomplete configuration publishes no policy. */
-export function privacyDocument(env: NodeJS.ProcessEnv = process.env) {
+/** The policy and support page share one publication decision. */
+function publicOwner(env: NodeJS.ProcessEnv) {
   const fields = ["FLIES_OPERATOR_NAME", "FLIES_CONTACT_EMAIL", "FLIES_SUPPORT_URL", "FLIES_MARKETING_URL"] as const;
   const values = fields.map((field) => env[field]?.trim() ?? "");
   if (values.some((value) => !value)) return null;
@@ -125,6 +126,43 @@ export function privacyDocument(env: NodeJS.ProcessEnv = process.env) {
     try { url = new URL(value); } catch { throw new Error(`${field} must be an HTTPS URL`); }
     if (url.protocol !== "https:" || url.username || url.password) throw new Error(`${field} must be an HTTPS URL without credentials`);
   }
+  return { operator, email, support, marketing };
+}
+
+function publicPage(title: string, content: string): string {
+  const colours = (night: boolean) => {
+    const theme = instrumentTheme(night);
+    return `--paper:${theme.cap};--ink:${theme.ink};--soft:${theme.soft};--blue:${theme.input};--red:${theme.output}`;
+  };
+  return `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<style>
+  :root{color-scheme:light dark;${colours(false)}}
+  @media(prefers-color-scheme:dark){:root{${colours(true)}}}
+  body{margin:0 auto;padding:clamp(1.5rem,6vw,4rem) 6%;max-width:38rem;background:var(--paper);color:var(--ink);font:1.125rem/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-wrap:anywhere}
+  header{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+  svg{width:clamp(3rem,16vw,6rem);flex:none}
+  h1,h2,h3,strong{font-weight:600}
+  h1{margin:0;line-height:1.2;font-size:clamp(1.75rem,6vw,2.5rem);letter-spacing:-.035em}
+  h2,h3{margin:1.5rem 0 0;line-height:1.3;font-size:1.25rem}
+  h3{font-size:1.125rem}
+  p{margin:.4rem 0 0}
+  p+p{margin-top:1rem}
+  a{color:var(--blue);text-underline-offset:.18em}
+  a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+  footer{margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--soft)}
+</style>
+${content}
+</html>\n`;
+}
+
+export function privacyDocument(env: NodeJS.ProcessEnv = process.env) {
+  const owner = publicOwner(env);
+  if (!owner) return null;
+  const { operator, email, support, marketing } = owner;
   const markdown = fs.readFileSync(path.join(ROOT, "docs/privacy.md"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
   const blocks = markdown.trim().split(/\n\s*\n/);
   const body = blocks.map((block) => {
@@ -133,7 +171,7 @@ export function privacyDocument(env: NodeJS.ProcessEnv = process.env) {
     return heading ? `<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>` : `<p>${inline(block.replace(/\n/g, " "))}</p>`;
   }).join("\n");
   const published = body.replaceAll("&lt;operator name&gt;", () => escape(operator)).replaceAll("&lt;contact email&gt;", () => escape(email));
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy — flies</title><style>body{font:18px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1.2rem;color:#1e1d1a;background:#f7f4ec}h1,h2{line-height:1.2}a{color:#1a5fc4;overflow-wrap:anywhere}</style><main>${published}<p><a href="${escape(support)}">Support</a> · <a href="${escape(marketing)}">Website</a></p></main></html>\n`;
+  const html = publicPage("Flies privacy policy", `<main>${published}<p><a href="${escape(support)}">Support</a> · <a href="${escape(marketing)}">Website</a></p></main>`);
   // A TV cannot hand the reader to a browser. Give the same text and link
   // destinations to the in-app reader, with no HTML or network dependency.
   const pages: { heading?: string; body: string }[] = [];
@@ -158,6 +196,34 @@ export function privacyHtml(env: NodeJS.ProcessEnv = process.env): string | null
   return privacyDocument(env)?.html ?? null;
 }
 
+export function supportHtml(env: NodeJS.ProcessEnv = process.env): string | null {
+  const owner = publicOwner(env);
+  if (!owner) return null;
+  // A literal ? or # in a mailbox must not turn into mail headers or a fragment.
+  const mailbox = encodeURIComponent(owner.email).replace("%40", "@");
+  return publicPage("Flies support", `<main>
+  <header>
+    <h1>Flies support</h1>
+    <svg viewBox="0 0 96 24" aria-hidden="true">
+      <path d="M0 12H92" stroke="currentColor" stroke-width="2" opacity=".42"/>
+      <rect x="12" y="1" width="16" height="8" rx="2" fill="var(--blue)"/>
+      <rect x="39" y="15" width="35" height="8" rx="2" fill="var(--red)"/>
+      <circle cx="92" cy="12" r="4" fill="currentColor"/>
+    </svg>
+  </header>
+  <p>Email <a href="mailto:${mailbox}">${escape(owner.email)}</a> for help. Include your device model and what happened. Keep passwords and transfer codes private.</p>
+  <h2>Offer sugar</h2>
+  <p>You start with <strong>Sugar</strong>. Tap or click near the fly’s mouth, press <strong>Enter</strong> or press the centre of the Apple TV remote. On the Trace, a blue mark above the line shows your drop. If the fly feeds, a red mark appears below.</p>
+  <h2>Wake the controls</h2>
+  <p>They fade after eight seconds. Tap or move the pointer to bring them back. On Apple TV, press the centre once to wake them and again to use the tool.</p>
+  <h2>Download paused</h2>
+  <p>In a browser, check your connection and choose <strong>Try again</strong> to finish loading the fly’s brain.</p>
+  <h2>Not saved</h2>
+  <p>Open <strong>Not saved</strong> on the Shelf, then <strong>Transfer fly</strong> if shown. Where available, choose <strong>Export fly</strong>, then <strong>Export file</strong> or <strong>Copy code</strong>. Keep a copy before closing.</p>
+</main>
+<footer><a href="../privacy/">Privacy policy</a></footer>`);
+}
+
 export function bundledPackageNames(ids: Iterable<string>): Set<string> {
   const names = new Set<string>();
   for (const id of ids) {
@@ -175,34 +241,44 @@ export function shippedDependencyGuard(): Plugin {
 }
 
 /** Also inspect the actual bundle: this catches imports from devDependencies and nested packages. */
-export function releasePaperwork(): Plugin {
-  const publication = privacyDocument();
-  const policy = publication?.html ?? null;
+export function releasePaperwork({ web = false, env = process.env }: { web?: boolean; env?: NodeJS.ProcessEnv } = {}): Plugin {
+  const publication = privacyDocument(env);
+  const documents = { privacy: publication?.html ?? null, support: web ? supportHtml(env) : null };
   let base = "/";
-  const serve = (read: () => string | null): Connect.NextHandleFunction => (req, res, next) => {
-    const url = req.url?.split("?")[0];
-    const relative = url?.startsWith(base) ? url.slice(base.length) : "";
-    if (relative !== "privacy" && !relative.startsWith("privacy/")) return next();
-    const html = /^(privacy|privacy\/|privacy\/index\.html)$/.test(relative) ? read() : null;
-    if (html === null) { res.writeHead(404).end(); return; }
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
+  const serve = (read: (page: keyof typeof documents) => string | null): Connect.NextHandleFunction => (req, res, next) => {
+    const url = req.url ?? "";
+    const pathname = url.split("?")[0];
+    const relative = pathname.startsWith(base) ? pathname.slice(base.length) : "";
+    const page = relative.split("/")[0];
+    if (page !== "privacy" && page !== "support") return next();
+    const html = relative === page || relative === `${page}/` || relative === `${page}/index.html` ? read(page) : null;
     res.setHeader("Cache-Control", "no-cache");
+    if (html === null) { res.writeHead(404).end(); return; }
+    if (relative === "support") {
+      res.writeHead(308, { Location: `${base}support/${url.slice(pathname.length)}` }).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.end(req.method === "HEAD" ? undefined : html);
   };
   return {
     name: "fly-release-paperwork",
     config: () => ({ define: { __FLY_PRIVACY__: JSON.stringify(publication?.pages ?? null) } }),
     configResolved(config) { base = config.base.startsWith("/") ? config.base : "/"; },
-    configureServer(server) { server.middlewares.use(serve(() => policy)); },
+    configureServer(server) { server.middlewares.use(serve(page => documents[page])); },
     configurePreviewServer(server) {
-      const file = path.resolve(server.config.root, server.config.build.outDir, "privacy/index.html");
-      server.middlewares.use(serve(() => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null));
+      server.middlewares.use(serve(page => {
+        const file = path.resolve(server.config.root, server.config.build.outDir, page, "index.html");
+        return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+      }));
     },
     buildStart() { checkGenerated(); },
     generateBundle() {
       requireNotices(bundledPackageNames(this.getModuleIds()));
       this.emitFile({ type: "asset", fileName: "THIRD_PARTY_NOTICES", source: noticeText() });
-      if (policy !== null) this.emitFile({ type: "asset", fileName: "privacy/index.html", source: policy });
+      for (const [page, source] of Object.entries(documents)) {
+        if (source !== null) this.emitFile({ type: "asset", fileName: `${page}/index.html`, source });
+      }
     },
   };
 }

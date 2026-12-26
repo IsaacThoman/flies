@@ -18,7 +18,7 @@ export default defineConfig(({ command, mode }) => ({
   // Tables with others: the room server (npm run rooms) on the same origin, as the site's web server has it.
   server: { proxy: { "/rooms": { target: `ws://localhost:${process.env.ROOMS_PORT ?? 8787}`, ws: true } } },
   plugins: [
-    brain(), releasePaperwork(), webApp(),
+    brain(), releasePaperwork({ web: mode !== "ios" }), webApp(),
     placeBundle(command === "serve" || mode === "instrument-test" ? "rooms" : mode === "ios" ? "full" : "web"),
   ],
 }));

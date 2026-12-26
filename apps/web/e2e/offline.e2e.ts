@@ -41,6 +41,10 @@ async function replyLast(start: () => Promise<unknown>, whileHeld: () => Promise
 
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url!, "http://localhost");
+  if (pathname === "/preview/support") {
+    res.writeHead(308, { Location: "/preview/support/" }).end();
+    return;
+  }
   if (pathname === "/preview/privacy/index.html") {
     res.writeHead(301, { Location: "/preview/privacy/" }).end();
     return;
@@ -61,7 +65,9 @@ const server = createServer((req, res) => {
   const file = pathname.endsWith("/") ? pathname + "index.html" : pathname;
   const full = path.join(out, upgraded ? file.replace(/^\/fly\//, "/preview/") : file);
   if (!existsSync(full)) return void res.writeHead(404).end("Missing");
-  res.writeHead(200, { "Content-Type": contentType(file), "Cache-Control": cacheControl(file.split("/").slice(2).join("/")) });
+  const asset = file.split("/").slice(2).join("/");
+  // Even an overly generous host cache lifetime must not hide withdrawal.
+  res.writeHead(200, { "Content-Type": contentType(file), "Cache-Control": asset === "support/index.html" ? "max-age=3600" : cacheControl(asset) });
   createReadStream(full).pipe(res);
 });
 
@@ -69,8 +75,11 @@ try {
   process.env.FLIES_OPERATOR_NAME = "";
   await release("fly");
   assert.ok(!existsSync(path.join(out, "fly/privacy/index.html")));
+  assert.ok(!existsSync(path.join(out, "fly/support/index.html")));
   Object.assign(process.env, PUBLIC_OWNER);
   await release("preview");
+  const helpFile = path.join(out, "preview/support/index.html");
+  const help = readFileSync(helpFile, "utf8");
   const published = readFileSync(path.join(out, "preview/privacy/index.html"), "utf8");
   const publication = { status: 200, body: published };
   const withdrawal = { status: 410, body: "Withdrawn" };
@@ -100,10 +109,17 @@ try {
       if (status === 200) assert.match(await tab.locator("main").innerText(), /Privacy policy/);
       else assert.doesNotMatch(await tab.content(), /Privacy policy/);
     };
+    const support = async (url: string, expected?: string) => {
+      const response = await page.goto(url);
+      assert.equal(response?.status(), expected ? 200 : 404, url);
+      assert.equal(await page.locator("canvas").count(), 0, url);
+      if (expected) assert.equal(await response?.text(), expected, url);
+    };
 
     console.log("· An installed release without a policy sees publication, outages and withdrawal");
     await install("/fly/");
     assert.equal(reads, 0, "an unconfigured release doesn't ask for a policy at launch");
+    for (const route of ["support", "support/", "support/index.html"]) await support(`/fly/${route}`);
     await page.evaluate(async (published) => {
       const previous = await caches.open("fly-page-0123456789abcdef");
       await previous.put("/elsewhere/", new Response("still in use"));
@@ -150,7 +166,18 @@ try {
     const original = await cacheFor("/fly/");
     await install("/preview/");
     const preview = await cacheFor("/preview/");
+    console.log("· Support uses the network even after installation, withdrawal or an outage");
+    assert.equal(await page.evaluate(async () => !!(await caches.match("/preview/support/index.html"))), false, "help isn't precached");
+    await support("/preview/support", help);
+    assert.equal(page.url(), origin + "/preview/support/");
+    await support("/preview/support/index.html", help);
+    await support("/preview/support/missing");
+    rmSync(helpFile);
+    await support("/preview/support/index.html");
     await context.setOffline(true);
+    const offline = await context.newPage();
+    await assert.rejects(offline.goto("/preview/support/"), /net::ERR_(FAILED|INTERNET_DISCONNECTED)/);
+    await offline.close();
     await navigate("/preview/privacy/", 200);
     assert.ok((await page.goto("/fly/"))?.fromServiceWorker());
     await waitFor(page, "brain=running,brainEngine=wasm,from=cache");

@@ -28,6 +28,7 @@ const isPolicy = (url: URL) => url.origin === scope.origin && url.pathname.start
 const PAGE_TIMEOUT_MS = 4000;
 /** The brain's parts, beside the page wherever it lives: the page fetches and keeps those itself. */
 const BRAIN = new URL("brain/", scope).pathname;
+const SUPPORT = new URL("support", scope).pathname;
 
 worker.addEventListener("install", (event) => {
   const files = __FLY_PRECACHE__;
@@ -48,6 +49,11 @@ worker.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== worker.location.origin || url.pathname.startsWith(BRAIN)) return;
+  // Help can change or disappear independently of the installed game.
+  if (url.pathname === SUPPORT || url.pathname.startsWith(`${SUPPORT}/`)) {
+    event.respondWith(fetch(request, { cache: "no-store" }));
+    return;
+  }
   const policy = isPolicy(url);
   if (policy && request.headers.has("Range")) return;
   if (policy || request.mode === "navigate") {
