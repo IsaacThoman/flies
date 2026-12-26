@@ -33,5 +33,7 @@ in Chromium and cannot establish performance on a device.
 Verification repeats each shot in a new page and requires identical records,
 the specified dimensions and opaque RGB. If two PNGs differ, it accepts GPU
 rounding of at most three levels per channel in at most 0.01% of pixels.
+A larger difference fails verification. The error reports the changed area
+and a temporary folder containing both frames and their matching record.
 Compare with the [art review criteria](rubric.md) at full size and thumbnail
 size before uploading. Retain the approved files outside the source tree.

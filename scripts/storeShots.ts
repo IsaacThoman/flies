@@ -74,7 +74,7 @@ export function storeShots(only = "") {
 }
 
 async function comparePixels(page: Page, previous: Buffer, png: Buffer) {
-  return page.evaluate(async ([a, b]) => {
+  return page.evaluate(async ({ a, b, width, height }) => {
     const pixels = async (data: string) => {
       const img = new Image();
       img.src = `data:image/png;base64,${data}`;
@@ -87,14 +87,20 @@ async function comparePixels(page: Page, previous: Buffer, png: Buffer) {
       return g.getImageData(0, 0, img.width, img.height).data;
     };
     const x = await pixels(a), y = await pixels(b);
-    let changed = 0, max = 0;
+    let changed = 0, max = 0, x0 = width, y0 = height, x1 = -1, y1 = -1;
     for (let i = 0; i < x.length; i += 4) {
       const delta = Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-      if (delta) changed++;
+      if (!delta) continue;
+      changed++;
+      const column = (i / 4) % width, row = Math.floor(i / 4 / width);
+      x0 = Math.min(x0, column);
+      y0 = Math.min(y0, row);
+      x1 = Math.max(x1, column);
+      y1 = Math.max(y1, row);
       max = Math.max(max, delta);
     }
-    return { changed, max };
-  }, [previous.toString("base64"), png.toString("base64")]);
+    return { changed, max, bounds: changed ? { x0, y0, x1, y1 } : null };
+  }, { a: previous.toString("base64"), b: png.toString("base64"), width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
 }
 
 async function capture(browser: Browser, url: string, entry: ReturnType<typeof storeShots>[number], verify: boolean) {
@@ -129,7 +135,14 @@ async function capture(browser: Browser, url: string, entry: ReturnType<typeof s
         if (!png.equals(first.png)) {
           const difference = await comparePixels(page, first.png, png);
           // Glass and nerve fragments can round a few channel levels apart on the same GPU.
-          if (difference.max > 3 || difference.changed > width * height * 0.0001) throw new Error(`Non-deterministic render: ${name} ${JSON.stringify(difference)}`);
+          if (difference.max > 3 || difference.changed > width * height * 0.0001) {
+            // Keep failed pairs out of the upload set. Both pages disappear on exit.
+            const dir = mkdtempSync(path.join(tmpdir(), "flies-render-diff-"));
+            writeFileSync(path.join(dir, "first.png"), first.png);
+            writeFileSync(path.join(dir, "second.png"), png);
+            writeFileSync(path.join(dir, "record.json"), record);
+            throw new Error(`Non-deterministic render: ${name} ${JSON.stringify(difference)}. Frames in ${dir}`);
+          }
           console.log(name, "GPU rounding", difference);
         }
       }
