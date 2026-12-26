@@ -17,7 +17,7 @@ import { AboutScreen } from "../src/ui/shell/about.ts";
 import { ReplayView } from "../src/why/replay.ts";
 import { fly, run } from "./recording.ts";
 import { frames } from "./shapes.ts";
-import { playRig, screenRig } from "./shell-rig.ts";
+import { codeReady, playRig, screenRig } from "./shell-rig.ts";
 
 function matches(actual: Box | undefined, expected: Box) {
   assert.ok(actual);
@@ -119,18 +119,7 @@ test("About and the notice reader keep their title and copy clear of the active 
 
 test("an offscreen Back key cannot pull the transfer heading over Import file", () => {
   const frame = frameFor(320, 300, { top: 24, right: 0, bottom: 20, left: 0 }, true);
-  const { kit, shell, open } = screenRig(frame, {
-    syncView: () => ({
-      title: "Transfer code ready", icon: "share", canGoBack: true,
-      detail: "Open the code or file on the other screen.",
-      actions: [
-        { id: "transfer-copy", label: "Copy code", icon: "share" },
-        { id: "transfer-file", label: "Export file", icon: "save" },
-        { id: "transfer-paste", label: "Paste code", icon: "pencil" },
-        { id: "transfer-read", label: "Import file", icon: "save" },
-      ],
-    }),
-  });
+  const { kit, shell, open } = screenRig(frame, { syncView: () => codeReady });
   const sync = new SyncScreen(shell, kit);
   open(sync);
   const model = new MenuAccess({ screen: "sync", screens: { sync } } as unknown as Game);

@@ -6,6 +6,7 @@ import { availablePlaces } from "../src/instrument.ts";
 import type { Edition } from "../src/instrument.ts";
 import { benchMode } from "../src/nerves/panel.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
+import type { SyncView } from "../src/ui/screens/sync.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
 import { Fader } from "../src/ui/shell/fader.ts";
 import type { KitScreen } from "../src/ui/shell/screen.ts";
@@ -32,6 +33,17 @@ export function kitRig(frame: Frame = TV_FRAME, canvas = blankCanvas) {
   };
   return { kit, layer, step };
 }
+
+export const codeReady: SyncView = {
+  title: "Transfer code ready", icon: "share", canGoBack: true,
+  detail: "Open the code or file on the other screen.",
+  actions: [
+    { id: "transfer-copy", label: "Copy code", icon: "share" },
+    { id: "transfer-file", label: "Export file", icon: "save" },
+    { id: "transfer-paste", label: "Paste code", icon: "pencil" },
+    { id: "transfer-read", label: "Import file", icon: "save" },
+  ],
+};
 
 export function screenRig(frame = TV_FRAME, host: Partial<Shell> = {}) {
   const { kit, layer, step: animate } = kitRig(frame);

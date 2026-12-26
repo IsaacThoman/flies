@@ -1,5 +1,5 @@
 import type { RemoteButton } from "@fly/contracts";
-import { uiPreferences } from "@fly/ui";
+import { measure, uiPreferences } from "@fly/ui";
 import type { Card, IconId, Kit } from "@fly/ui";
 import type { Frame } from "../../display.ts";
 import { safeRect } from "../layout.ts";
@@ -26,6 +26,7 @@ export class SyncScreen extends PlateScreen {
   #heading: string[] = [];
   #lines: string[] = [];
   #size = 22;
+  #detailSize = 16;
 
   constructor(shell: Shell, kit: Kit, getNight?: () => boolean) {
     super(shell, kit, "sync", getNight);
@@ -35,7 +36,7 @@ export class SyncScreen extends PlateScreen {
     });
     this.#detail = this.art("detail", (g, w, h) => {
       this.#lines.forEach((line, i) => lettering(g, line, 0, (i + 0.5) * h / this.#lines.length,
-        w, this.theme.soft, 16, 500, "left"));
+        w, this.theme.soft, this.#detailSize, 500, "left"));
     });
     this.#back = new ArrowKey(this, "back", STRINGS.actions.back);
     this.#back.onActivate = () => { if (this.canGoBack) shell.back(); };
@@ -80,33 +81,60 @@ export class SyncScreen extends PlateScreen {
     this.surface.focusOn(target?.focusable ? target : initial);
   }
 
-  layout(frame: Frame) {
+  layout(frame: Frame, tight = false): void {
     const safe = safeRect(frame);
-    const w = Math.min(464, Math.max(1, safe.w - 16));
-    const compact = safe.h < 365;
-    const pad = compact ? 14 : w < 350 ? 16 : 24;
-    const gap = compact ? 12 : 16;
-    const cols = compact && w >= 340 && this.#buttons.length > 1 ? 2 : 1;
-    const rowH = frame.coarse ? 40 : 44;
+    const w = Math.min(464, Math.max(1, safe.w - (tight ? 8 : 16)));
+    const compact = tight || safe.h < 365;
+    const pad = tight ? 8 : compact ? 14 : w < 350 ? 16 : 24;
+    const gap = tight ? 11 : compact ? 12 : 16;
+    const width = w - 2 * pad;
+    const pair = compact && (w >= 340 || tight) && this.#buttons.length > 1;
+    // The account chooser has longer labels and no Back key to make room for.
+    const cols = pair && (this.canGoBack || this.#view?.actions.every(({ label }) =>
+      measure(this.kit.g, label, 14, 600) + 16 <= (width - gap) / 2)) ? 2 : 1;
+    const rowH = frame.coarse ? tight ? 36 : 40 : 44;
     const rows = Math.ceil(this.#buttons.length / cols);
     const groupH = rows ? rows * (rowH + gap) - gap : 0;
-    const width = w - 2 * pad;
     const titleX = this.canGoBack ? rowH + gap : 0;
     const titleW = width - titleX;
+    // A lifted key reaches farther above its resting position than below it.
+    const titleY = tight ? gap : pad;
     const scale = uiPreferences.textScale;
     this.#size = compact || titleW < 190 ? 18 : 22;
+    while (tight && this.#size > 14 && measure(this.kit.g, this.accessName, this.#size, 600) > titleW) this.#size--;
     this.#heading = wrapLines(this.kit.g, this.accessName, titleW, this.#size, 600);
-    this.#lines = this.accessBody ? wrapLines(this.kit.g, this.accessBody, width, 16) : [];
-    const titleH = Math.max(rowH, this.#heading.length * Math.ceil((this.#size + 4) * scale));
-    const detailH = this.#lines.length * Math.ceil(20 * scale);
-    const top = pad + titleH + (detailH ? (compact ? 4 : 10) + detailH : 0) + (compact ? 12 : 20);
-    this.placePlate(frame, w, top + groupH + pad);
-    this.#back.place(pad, pad + (titleH - rowH) / 2, rowH, rowH);
-    this.placeArt(this.#title, pad + titleX, pad, titleW, titleH);
+    const headingH = this.#heading.length * Math.ceil((this.#size + (tight ? 2 : 4)) * scale);
+    const titleH = tight && !this.canGoBack ? headingH : Math.max(rowH, headingH);
+    const lineGap = tight ? 3 : compact ? 4 : 10;
+    const detailY = titleY + titleH + (this.accessBody ? lineGap : 0);
+    const aboveKeys = compact ? gap : 20;
+    const below = aboveKeys + groupH + (2 * pad - titleY);
+    const room = safe.h - detailY - below;
+    this.#detailSize = 16;
+    this.#lines = this.accessBody ? wrapLines(this.kit.g, this.accessBody, width, this.#detailSize) : [];
+    let detailH = this.#lines.length * Math.ceil(20 * scale);
+    // Only fold a narrow sheet into a grid if its actual copy and keys overflow.
+    if (!tight && detailH > room) return this.layout(frame, true);
+    if (detailH > room && this.accessBody) {
+      this.#detailSize = 14;
+      this.#lines = wrapLines(this.kit.g, this.accessBody, width, this.#detailSize);
+      const count = this.#lines.length;
+      // A keyboard can briefly leave less than a line of room.
+      const minimum = count * Math.ceil(this.#detailSize * scale);
+      detailH = Math.max(minimum, Math.min(room, count * Math.ceil(18 * scale)));
+    }
+    const top = detailY + detailH + aboveKeys;
+    this.placePlate(frame, w, detailY + detailH + below);
+    this.#back.place(pad, titleY + (titleH - rowH) / 2, rowH, rowH);
+    this.placeArt(this.#title, pad + titleX, titleY, titleW, titleH);
     this.#detail.visible = !!detailH;
-    if (detailH) this.placeArt(this.#detail, pad, pad + titleH + (compact ? 4 : 10), width, detailH);
+    if (detailH) this.placeArt(this.#detail, pad, detailY, width, detailH);
     const bw = (width - (cols - 1) * gap) / cols;
-    this.#buttons.forEach((button, i) => button.place(pad + (i % cols) * (bw + gap),
-      top + Math.floor(i / cols) * (rowH + gap), bw, rowH));
+    const span = tight && cols === 2 && this.#buttons.length === 3;
+    this.#buttons.forEach((button, i) => {
+      const cell = span && i ? i + 1 : i;
+      button.place(pad + (cell % cols) * (bw + gap), top + Math.floor(cell / cols) * (rowH + gap),
+        span && i === 0 ? width : bw, rowH);
+    });
   }
 }
