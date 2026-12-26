@@ -323,19 +323,24 @@ test("an airborne Windowsill save comes down clear of the succulent", () => {
   checkReach(after.body, world);
 });
 
-test("a new overhang between the feet and head blocks only the saved headings it crosses", () => {
-  const world = new World({ ...PICNIC, solids: [{
-    name: "lip", footprint: { kind: "box", x: 0, z: 0.7, hx: 0.2, hz: 0.05, angle: 0 },
-    bottom: FLY_HEIGHT - 0.1, top: { kind: "flat", y: 3 },
-  }] });
+test("a new overhang blocks a saved heading only where it crosses the head or abdomen", () => {
+  const world = createPicnic();
   const fly = loadFly(0, NOON, make, memory());
-  for (const yaw of [0, Math.PI, Math.PI / 2]) {
+  for (const [yaw, bottom, fits] of [
+    [0, FLY_HEIGHT - 0.1, false], [Math.PI, FLY_HEIGHT - 0.1, false],
+    [Math.PI / 2, FLY_HEIGHT - 0.1, true], [0, FLY_HEIGHT, true],
+  ] as const) {
+    // Both the centre and the end of the head clear this narrow lip.
+    world.load({ ...PICNIC, solids: [{
+      name: "lip", footprint: { kind: "box", x: 0, z: 0.7, hx: 0.2, hz: 0.05, angle: 0 },
+      bottom, top: { kind: "flat", y: 3 },
+    }] });
     fly.where = { place: "picnic", x: 0, y: 20, z: 0, yaw };
     const after = new Life(world, brain());
     after.setDown(4, 5, 0.3);
     restore(fly, after, NOON, SUMMER, "picnic", true);
     const { x, y, z } = after.body.position;
-    assert.deepEqual([x, y, z, after.body.yaw], yaw === Math.PI / 2 ? [0, 0, 0, yaw] : [4, 0, 5, 0.3]);
+    assert.deepEqual([x, y, z, after.body.yaw], fits ? [0, 0, 0, yaw] : [4, 0, 5, 0.3]);
   }
 });
 

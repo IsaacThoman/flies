@@ -29,12 +29,13 @@ test("Greenhouse high-start seed 12 skips the seedling crossing its head before 
 
 test("a random start can brace its legs between two walls, but cannot put a leg through one alone", () => {
   for (const sides of [[1], [-1, 1]]) {
-    const world = new World({ ...PICNIC, floor: { kind: "rect", hx: 20, hz: 20 }, solids: sides.map(side => ({
+    const world = new World({ ...PICNIC, floor: { kind: "rect", hx: 20, hz: 20 }, ceiling: 2, solids: sides.map(side => ({
       name: "wall", footprint: { kind: "box", x: side * 1.5, z: 0, hx: 0.5, hz: 5, angle: 0 }, top: { kind: "flat", y: 4 },
     })) });
-    const draws = [0.5, 0.5, 0, 0.75, 0.5, 0.5];
+    // Above the ceiling on the wall (no yaw draw), in the gap, then in the open.
+    const draws = [0.5375, 0.5, 0.5, 0.5, 0, 0.75, 0.5, 0.5];
     const start = randomStart(world, () => draws.shift()!);
-    assert.equal(start.x, sides.length === 2 ? 0 : 10);
+    assert.deepEqual(start, sides.length === 2 ? { x: 0, z: 0, yaw: 0, y: 0 } : { x: 10, z: 0, yaw: Math.PI, y: 0 });
     checkReach(new FlyBody(world, start), world);
   }
 });
