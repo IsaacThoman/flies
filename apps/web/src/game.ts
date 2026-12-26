@@ -43,6 +43,7 @@ import type { PlayTarget, ToolUse } from "./controls.ts";
 import { COLOURS, MAX_OWN, PROTOCOL, everyoneSeries, seriesPlace } from "@fly/net";
 import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
+import { acceptsPress } from "./input.ts";
 import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
 import { Life, NOTABLE_NEEDS } from "./life.ts";
 import { inApp, inviteLink, invitedTo, newDeviceKey, newTableCode, roomsUrl, share, showInAddress, tableStart, tryProtocolReload } from "./online/invite.ts";
@@ -2503,6 +2504,7 @@ export class Game implements Shell {
     for (const press of remote.presses) {
       const screen = this.nav.current;
       if (screen === "play") {
+        if (!acceptsPress(press, true)) continue;
         if (this.ring.isOpen) this.ring.press(press.button as KitButton, press.repeat);
         else this.#playPress(press.button, press.repeat);
       } else if (press.button === "playPause" && !press.repeat) {

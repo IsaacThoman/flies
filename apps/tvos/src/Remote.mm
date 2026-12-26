@@ -3,8 +3,10 @@
 #import <GameController/GameController.h>
 #include <algorithm>
 
-// packages/contracts/src/remote.ts: the first repeat of a held button, then the rest.
+// packages/contracts/src/remote.ts: the first repeat of a held button, then the rest, and the
+// code that marks touch-surface swipes so the game never mistakes them for ring clicks.
 static const NSTimeInterval kRepeatDelay = 0.4, kRepeatInterval = 0.1;
+static NSString *const kSwipeCode = @"Swipe";
 
 static NSString *KeyForPress(UIPressType type) {
   switch (type) {
@@ -35,8 +37,14 @@ static NSString *KeyForPress(UIPressType type) {
     _held = [NSMutableDictionary dictionary];
     _taken = [NSMapTable strongToStrongObjectsMapTable];
     // The finger's position comes from the GameController framework: UIKit only reports how a
-    // touch moves, from wherever it landed. Presses still come from UIKit only (no button
-    // handlers here), so nothing is reported twice.
+    // touch moves, from wherever it landed. Physical button presses come from UIKit pressesBegan
+    // only (no GameController button or cardinalDpad handlers here) so nothing is reported twice:
+    //   - 2nd/3rd-gen Siri Remote (GCDirectionalGamepad): outer ring clicks arrive as UIPressType*Arrow
+    //     in pressesBegan (code = key name) and centre clicks as UIPressTypeSelect; thumb slides arrive
+    //     on microGamepad.dpad as remotetouch, and swipes fire UISwipeGestureRecognizer (code = "Swipe").
+    //   - 1st-gen Siri Remote (GCMicroGamepad): glass slides arrive as remotetouch, swipes fire
+    //     UISwipeGestureRecognizer (code = "Swipe"), glass clicks arrive as UIPressTypeSelect, and light
+    //     edge taps arrive as UIPressType*Arrow (code = key name).
     for (GCController *controller in GCController.controllers) [self watch:controller];
     [NSNotificationCenter.defaultCenter addObserverForName:GCControllerDidConnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
       [self watch:note.object];
@@ -102,10 +110,10 @@ static NSString *KeyForPress(UIPressType type) {
   [_host sendKey:key code:key type:@"keyup" repeat:NO];
 }
 
-- (void)tap:(NSString *)key {
+- (void)swipe:(NSString *)key {
   if (_muted || _held[key]) return;
-  [_host sendKey:key code:key type:@"keydown" repeat:NO];
-  [_host sendKey:key code:key type:@"keyup" repeat:NO];
+  [_host sendKey:key code:kSwipeCode type:@"keydown" repeat:NO];
+  [_host sendKey:key code:kSwipeCode type:@"keyup" repeat:NO];
 }
 
 - (void)setMuted:(BOOL)muted {

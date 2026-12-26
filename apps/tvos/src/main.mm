@@ -82,8 +82,8 @@ static NSDictionary *LaunchConfig() {
     if (onReady) onReady();
   });
 
-  // Swipes on the touch surface are arrow taps too. They leave the touches alone, so the
-  // finger's position keeps arriving while one is recognised.
+  // Swipes on the touch surface are sent with code "Swipe" so Play ignores them while menus still
+  // step focus. They leave the touches alone, so the finger's position keeps arriving continuously.
   for (NSNumber *dir in @[ @(UISwipeGestureRecognizerDirectionUp), @(UISwipeGestureRecognizerDirectionDown),
                            @(UISwipeGestureRecognizerDirectionLeft), @(UISwipeGestureRecognizerDirectionRight) ]) {
     UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swiped:)];
@@ -114,10 +114,10 @@ static NSDictionary *LaunchConfig() {
 
 - (void)swiped:(UISwipeGestureRecognizer *)swipe {
   switch (swipe.direction) {
-    case UISwipeGestureRecognizerDirectionUp: [self.remote tap:@"ArrowUp"]; break;
-    case UISwipeGestureRecognizerDirectionDown: [self.remote tap:@"ArrowDown"]; break;
-    case UISwipeGestureRecognizerDirectionLeft: [self.remote tap:@"ArrowLeft"]; break;
-    default: [self.remote tap:@"ArrowRight"]; break;
+    case UISwipeGestureRecognizerDirectionUp: [self.remote swipe:@"ArrowUp"]; break;
+    case UISwipeGestureRecognizerDirectionDown: [self.remote swipe:@"ArrowDown"]; break;
+    case UISwipeGestureRecognizerDirectionLeft: [self.remote swipe:@"ArrowLeft"]; break;
+    default: [self.remote swipe:@"ArrowRight"]; break;
   }
 }
 

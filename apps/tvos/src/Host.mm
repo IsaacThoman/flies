@@ -458,7 +458,7 @@ NATIVE(N_input) {
   dispatch_async(dispatch_get_main_queue(), ^{
     Remote *remote = gHost.remote;
     if ([kind isEqual:@"press"]) [remote scriptedPress:key holdMs:hold];
-    else if ([kind isEqual:@"swipe"]) [remote tap:key];
+    else if ([kind isEqual:@"swipe"]) [remote swipe:key];
     else if ([kind isEqual:@"touch"]) [remote touchAtX:a y:b touching:touching];
   });
   return JSValueMakeUndefined(ctx);

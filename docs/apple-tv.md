@@ -268,22 +268,26 @@ Per `packages/contracts/src/remote.ts`, all on `window`:
 
 | Remote | Event |
 | --- | --- |
-| Clickpad ring up/down/left/right, or a swipe | `keydown`/`keyup` `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight` |
-| Clickpad centre (click) | `Enter` |
+| Clickpad outer ring up/down/left/right (or 1st-gen edge tap) | `keydown`/`keyup` `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight` (`code`: key name) |
+| Touch-surface swipe up/down/left/right | `keydown`/`keyup` `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight` (`code`: `"Swipe"`) |
+| Clickpad centre (click) | `Enter` (`code`: `"Enter"`) |
 | Back (Menu on the first Siri Remote) | `Escape`, except at the root (below) |
 | Play/Pause | `MediaPlayPause` |
 | Finger on the touch surface | `remotetouch` CustomEvent, `{ x, y, touching }`, -1 to 1, y up |
 
 Buttons come from UIKit presses (`src/Remote.mm`). A held button repeats: `keydown` with
 `repeat: true` after 400 ms, then every 100 ms, until `keyup`. Swipes (UIKit swipe recognisers)
-are an arrow `keydown` and `keyup` at once, with no repeat.
+are an arrow `keydown` and `keyup` at once with `code: "Swipe"` and no repeat: Play ignores
+them because continuous `remotetouch` already moves the hand, while menus still step focus on
+swipes.
 
 The touch surface's position comes from the GameController framework: the remote's micro
 gamepad with `reportsAbsoluteDpadValues`, whose dpad is where the finger is (UIKit only says how
 a touch moved). Whether a finger is down comes from UIKit's touches; the dpad reads exactly
 (0, 0) once the finger lifts, and that is ignored so `x` and `y` keep their last values. The
 app reads no buttons from GameController, so no press is reported twice. A click is a finger on
-the surface too, so `remotetouch` events come with it.
+the surface too, so `remotetouch` events come with it; the game freezes touch-surface aim for
+80 ms on a centre press (`Select`) so clicking the dome doesn't spoil the aim.
 
 Back from Play opens Home (Places, Visit, Watch, Settings). Hold Up in Play to
 switch to the next fly when multiple flies are active (Settings → Screensaver →
