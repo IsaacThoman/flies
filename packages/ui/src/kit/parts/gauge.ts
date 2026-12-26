@@ -2,7 +2,7 @@ import { Spring } from "../../cards/motion.ts";
 import { Glass, Scrim, Sprite, Target } from "../../cards/quad.ts";
 import type { Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { COLOR, MOTION, SIZE, SPACE } from "../tokens.ts";
+import { COLOR, GLASS, MOTION, SIZE, SPACE } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 
@@ -13,7 +13,6 @@ const unit = (value: number) => Math.min(1, Math.max(0, value));
 export class Gauge extends Widget {
   readonly #track = new Glass();
   readonly #fill: Scrim;
-  readonly #gloss = new Scrim(1, 1, 1, 0.32);
   readonly #bubble: Glass | null;
   readonly #icon: Sprite | null;
   readonly #target: Target | null;
@@ -27,7 +26,7 @@ export class Gauge extends Widget {
   constructor(surface: Surface, id: string, { icon, color, value, focusable = false }: GaugeOptions, parent: Quad | null = null) {
     super(surface, id, parent, focusable);
     this.#amount = new Spring(unit(value), MOTION.settle.response, MOTION.settle.damping);
-    const hex = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color.slice(1) : COLOR.aqua.slice(1);
+    const hex = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color.slice(1) : COLOR.ink.slice(1);
     const rgba = hex.length < 5 ? hex.replace(/./g, (digit) => digit + digit) : hex;
     const rgb = Number.parseInt(rgba.slice(0, 6), 16);
     const opacity = rgba.length === 8 ? Number.parseInt(rgba.slice(6), 16) / 255 : 1;
@@ -35,8 +34,6 @@ export class Gauge extends Widget {
     this.#track.shadow = icon ? 0.55 : 0.15;
     this.layer.add(this.#track, this.root);
     this.layer.add(this.#fill, this.root);
-    this.#gloss.feather = 2;
-    this.layer.add(this.#gloss, this.root);
     this.#bubble = icon ? this.layer.add(new Glass(), this.root) : null;
     this.#icon = icon ? this.layer.sprite(this.kit.icon(icon), this.root) : null;
     if (this.#bubble) this.#bubble.shadow = 0.35;
@@ -62,7 +59,7 @@ export class Gauge extends Widget {
   set marker(value: number | null) {
     if (value === this.#markedValue) return;
     this.#markedValue = value;
-    this.#marker ??= this.layer.add(new Scrim(0.09, 0.23, 0.36, 0.8), this.root);
+    this.#marker ??= this.layer.add(new Scrim(...GLASS.jelly, 0.8), this.root);
     this.#placeMarker();
   }
 
@@ -104,11 +101,5 @@ export class Gauge extends Widget {
     this.#fill.w = this.#fillWidth * unit(this.#amount.value);
     this.#fill.radius = Math.min(this.#fill.w, this.#fill.h) / 2;
     this.#fill.visible = this.#fill.w > 0 && this.#fill.h > 0;
-    const inset = 2;
-    const width = Math.max(0, this.#fill.w - 2 * inset);
-    const height = Math.max(0, this.#fill.h / 2 - inset);
-    this.#gloss.place(this.#fill.x + inset, this.#fill.y + inset, width, height);
-    this.#gloss.radius = Math.min(width, height) / 2;
-    this.#gloss.visible = this.#fill.visible && width > 0 && height > 0;
   }
 }

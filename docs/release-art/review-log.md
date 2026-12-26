@@ -1,4 +1,7 @@
-# Release art experiment
+# Release art experiment, earlier edition
+
+This archive describes the former game interface. Use the
+[current capture guide](captures.md) for today's single-fly app.
 
 Baseline is origin/dev at the branch point. Reviews use fresh independent contexts, neutral names and shuffled evidence. Scores and the private mapping are recorded here after reviews. The committed images under assets/ are build inputs; contact sheets and comparison evidence live only on the PR assets branch.
 
@@ -134,7 +137,7 @@ The owner changed the process after this review: merge latest origin/dev, publis
 
 ## Post-merge validation for publication
 
-Merged origin/dev with a merge commit, preserving its runtime behavior. The room's new Node-only lock import required moving the production Table into scripts/storeRoom.ts; the browser still runs three production Online clients and exchanges their actual messages through a fixed-clock local bridge. No server or gameplay code was changed. Platform art and all 32 store images were regenerated from the merged game. All 64 fresh-page store observations matched their paired simulation records and PNGs exactly; the separate three-brain bridge probe also matched. Current contact sheets show these regenerated files; historical blind scores refer to the frozen evidence from their respective rounds.
+Merged origin/dev with a merge commit, preserving its runtime behavior. The room's new Node-only lock import required moving the production Table into a separate capture driver; the browser still runs three production Online clients and exchanges their actual messages through a fixed-clock local bridge. No server or gameplay code was changed. Platform art and all 32 store images were regenerated from the merged game. All 64 fresh-page store observations matched their paired simulation records and PNGs exactly; the separate three-brain bridge probe also matched. Current contact sheets show these regenerated files; historical blind scores refer to the frozen evidence from their respective rounds.
 
 Post-merge typecheck, lint and web build tests passed. The updated brain CPU-budget test skipped locally after three contended reference measurements under dev's new policy; it did not establish a passing CPU budget. Before this merge, web and play browser e2e suites passed, and the full functional suite passed 733 tests with two skips. Its former CPU-budget phase failed as recorded above. No GitHub CI result is awaited. The owner requested this validated step be marked ready for the maintainer to review and merge.
 

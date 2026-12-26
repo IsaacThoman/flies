@@ -1,29 +1,13 @@
-// Plays at a table with others, each fly with its own real brain in its own
-// (GPU-rendered, headless) Chromium tab, against a room server started here
-// (keeping its tables in a temporary folder): two tabs sit at one table and
-// see each other where each is; they share the food one drops, and agree on
-// how much is left; a hidden tab's fly rests at the other's and lives again
-// when shown; the room server restarts and both come back to it as they
-// were; the starter carries the table to the restaurant, where both are set
-// down on the window table and see each other at a room's scale; the
-// starter takes the other's fly off and it is alone again; a named, locked
-// room is made from the menus and joined from Online's list with its
-// password, and its link alone leads only to its door; two tabs that open
-// the game are at home, alone, until each takes its fly to visit Everyone
-// from Visit, where they find each other; one switches to a place's room
-// and the other follows it there
-// from the list and they see each other again, one goes home from Online and
-// stays there, and one on a visit whose room server can't be reached plays
-// alone without a word; at home, nothing of tables happens at all; and a
-// full table (one tab, MAX_FLIES - 1 fake
-// flies from Node walking round its fly) keeps the frame to the Apple TV's
-// budget on every screen shape, followed and close up.
+// Exercise the retained rooms code through Vite's private harness. Real
+// brains in separate Chromium contexts share a room server and its saved
+// tables. Cover invitations, shared food, reconnects, travel, companions,
+// locked rooms, the directory, and the frame budget with a full table.
+// A regular web launch must ignore even a working invitation.
 //
 //   node apps/web/e2e/tables.e2e.ts [--url http://localhost:5173/]
 //
 // Needs the connectome (npm run brain:fetch) and a Playwright Chromium.
 
-import { clickKit, framing, homeTile, pickSlot } from "./shell.ts";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -32,10 +16,10 @@ import path from "node:path";
 import { chromium } from "playwright";
 import type { BrowserContextOptions, Page } from "playwright";
 import { createServer } from "node:net";
-import { EVERYONE, MAX_FLIES, seriesCode, seriesFor, tableCode } from "@fly/net";
+import { EVERYONE, MAX_DELAY, MAX_FLIES, seriesCode, seriesFor, tableCode } from "@fly/net";
 import { startServer as startRooms } from "../../server/src/server.ts";
 import type { RoomServer } from "../../server/src/server.ts";
-import { chromiumPath, contextFor, gameUp, gpuFlags, holdSteady, readState, startServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
+import { chromiumPath, contextFor, gameUp, gpuFlags, holdSteady, readState, startServer, stopServer, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { fakeFly } from "../../../scripts/tables.ts";
 import type { FakeFly } from "../../../scripts/tables.ts";
 import type { Game } from "../src/game.ts";
@@ -43,6 +27,7 @@ import { frameFor } from "../src/display.ts";
 import { LEVELS } from "../src/quality.ts";
 import { SHAPES } from "../tests/shapes.ts";
 import { chooseFlies, companyAwake, disableScreensaver } from "./settings.ts";
+import { clickKit, goToDepth, pickTool, useEdition } from "./shell.ts";
 
 /** The frame's budget on the Apple TV, as play.e2e.ts holds it to. */
 const MAX_CALLS = 150;
@@ -55,29 +40,33 @@ const FOOD_WITHIN = 2500;
 const args = process.argv.slice(2);
 let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
 let vite: ChildProcess | null = null;
-if (!url) {
-  const started = await startServer();
-  url = started.url;
-  vite = started.server;
-}
-const dataDir = mkdtempSync(path.join(os.tmpdir(), "flies-tables-"));
 const quiet = () => {};
-// Trusting a proxy, so that each fake fly is at an address of its own (scripts/tables.ts) and a full table of them is let in.
-let rooms: RoomServer = await startRooms({ port: 0, dataDir, trustProxy: true, log: quiet });
-const port = rooms.port;
-const roomsAt = `ws://127.0.0.1:${port}/rooms`;
 const browser = await chromium.launch({ executablePath: chromiumPath(), args: gpuFlags() });
+let rooms: RoomServer | undefined;
+let dataDir: string | undefined;
 
 type Tab = { page: Page; errors: string[]; sockets: string[] };
 const tabs: Tab[] = [];
 
-/** A tab in a context of its own: storage of its own, so a device key of its own. */
-/** `visit`: on a visit to that series of rooms open to everyone from its first launch; otherwise at home, as a launch is. */
-async function open(options: BrowserContextOptions = {}, visit: number | null = null): Promise<Tab> {
+/** A context per device so they have separate storage and device keys. */
+async function open({ edition = "rooms", visit = null, ...options }: BrowserContextOptions & {
+  edition?: "web" | "rooms";
+  visit?: number | null;
+} = {}): Promise<Tab> {
   const context = await browser.newContext({ ...contextFor({ url, width: 960, height: 540 }), ...options });
   // What is shared at a table, not how it looks: the cheapest picture, so that two tabs drawing on a
   // software GPU (and building the restaurant, a part a frame) keep their frames short.
   await holdSteady(context, LEVELS.length - 1, { visit });
+  if (edition === "rooms") {
+    await useEdition(context, edition);
+    // These room fixtures start on the original picnic table, including
+    // the invitation and the shared-food coordinates below.
+    await context.addInitScript(() => {
+      if (location.protocol === "about:") return;
+      const saved = JSON.parse(localStorage.getItem("flies.settings") ?? "{}");
+      if (!saved.place) localStorage.setItem("flies.settings", JSON.stringify({ ...saved, place: "picnic" }));
+    });
+  }
   const page = await context.newPage();
   const tab: Tab = { page, errors: [], sockets: [] };
   page.on("pageerror", (error) => tab.errors.push(error.message));
@@ -85,9 +74,20 @@ async function open(options: BrowserContextOptions = {}, visit: number | null = 
     // The browser says so each time it can't reach a room that is down (the restart below): the game tries again.
     if (message.type() === "error" && !/^WebSocket connection to .* failed/.test(message.text())) tab.errors.push(message.text());
   });
-  page.on("websocket", (socket) => tab.sockets.push(socket.url()));
+  // A refused connection never reaches the handshake Playwright reports.
+  // Count attempts too, including any from a regular web launch.
+  const network = await context.newCDPSession(page);
+  await network.send("Network.enable");
+  network.on("Network.webSocketCreated", ({ url }) => tab.sockets.push(url));
   tabs.push(tab);
   return tab;
+}
+
+/** The directory has no button in the shipping interface. */
+async function openDirectory(page: Page) {
+  await waitFor(page, "screen=play");
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.open("online"));
+  await waitFor(page, "screen=online");
 }
 
 type Other = { id: number; present: boolean; resting: boolean; near: boolean; x: number; z: number; delay: number; of: number };
@@ -120,7 +120,7 @@ async function waitUntil(page: Page, what: string, check: (s: Record<string, str
     const s = await readState(page);
     if (check(s)) return s;
     if ((await time()) > until || Date.now() - started > 300_000) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(s)}`);
-    await page.waitForTimeout(100);
+    await waitForGameTime(page, 0.1);
   }
 }
 /** Until a tab draws the fly of player `id` there, resting or not. */
@@ -132,14 +132,15 @@ const fly = <T>(page: Page, js: string) => page.evaluate(`(() => { const g = glo
 /** How near `seer` draws player `id`'s fly to where its own tab (`own`) has it, mm: each is drawn a moment in the past, so the nearest of a few looks. */
 async function drawnApart(seer: Page, own: Page, id: number) {
   let apart = Infinity;
-  // On its feet: a fly in flight (a second or two at a quarter of a metre a second, if something startled it) is drawn
-  // the network's delay behind, tens of millimetres. Six looks at it standing or walking, over at most 20 s.
+  // A just-woken tab can still be drawing 600 ms in the past. Even a walk
+  // can cover more than 4 mm in that time. Allow the track to catch up
+  // before counting the six looks on foot, still bounded by 20 s in all.
   for (let looked = 0, i = 0; looked < 6 && i < 80; i++) {
     const [seen, at] = await Promise.all([readState(seer), fly<{ x: number; z: number; flying: boolean }>(own, "({ x: g.life.body.position.x, z: g.life.body.position.z, flying: !g.life.body.onFeet })")]);
     const o = othersOf(seen).find((o) => o.id === id)!;
     if (!at.flying) {
       apart = Math.min(apart, Math.hypot(o.x - at.x, o.z - at.z));
-      looked++;
+      if (o.delay < MAX_DELAY) looked++;
     }
     await waitForGameTime(seer, 0.25);
   }
@@ -175,42 +176,51 @@ async function typeInto(page: Page, id: string, words: string, clear = false) {
   await waitFor(page, "typing=", 2000);
 }
 
-type Cost = { frames: number; calls: number; triangles: number; usual: number; eyeFrames: number; eyeCalls: number; eyesOwn: number };
 /**
  * The cost of every frame drawn for `ms`, as the game counts it once it has
  * drawn the frame: the most draws and triangles, and the usual frame's draws.
- * Some frames also refresh what the eyes see (several more draws of the
- * world): those are counted apart, with what the eyes add.
+ * Count the eyes' extra passes on the frame they actually ran. The last
+ * frame sampled may have skipped them altogether.
  */
 const frameCost = (page: Page, ms: number) =>
   page.evaluate(async (ms) => {
-    const game = (globalThis as unknown as { __fly: { stage: { cost: { calls: number; triangles: number } }; eyes: { costCalls: number } } }).__fly;
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
     const calls: number[] = [];
     let triangles = 0;
+    let peakAt = "";
+    let eyeCalls = 0;
+    let eyesOwn = 0;
     const end = performance.now() + ms;
     await new Promise<void>((done) => {
       const frame = () => {
-        calls.push(game.stage.cost.calls);
-        triangles = Math.max(triangles, game.stage.cost.triangles);
+        const cost = game.stage.cost;
+        calls.push(cost.calls);
+        if (cost.triangles > triangles) {
+          const { position, yaw } = game.life.body;
+          peakAt = `x ${position.x.toFixed(2)}, z ${position.z.toFixed(2)}, yaw ${yaw.toFixed(2)}`;
+          triangles = cost.triangles;
+        }
+        if (game.eyes.costCalls && cost.calls > eyeCalls) {
+          eyeCalls = cost.calls;
+          eyesOwn = game.eyes.costCalls;
+        }
         if (performance.now() < end) requestAnimationFrame(frame);
         else done();
       };
       requestAnimationFrame(frame);
     });
     const usual = [...calls].sort((a, b) => a - b)[Math.floor(calls.length / 2)];
-    const eyesOwn = game.eyes.costCalls;
-    const eyes = calls.filter((c) => c > usual + eyesOwn / 2);
-    return { frames: calls.length, calls: Math.max(...calls), triangles, usual, eyeFrames: eyes.length, eyeCalls: Math.max(0, ...eyes), eyesOwn };
-  }, ms) as Promise<Cost>;
+    return { frames: calls.length, calls: Math.max(...calls), triangles, peakAt, usual, eyeCalls, eyesOwn };
+  }, ms);
 
 /** The room server again, on the same port and keeping the same folder: the port may take a moment to come free. */
-async function restartRooms(): Promise<RoomServer> {
+async function restartRooms(port: number, dataDir: string, page: Page): Promise<RoomServer> {
   for (let tries = 0; ; tries++) {
     try {
       return await startRooms({ port, dataDir, trustProxy: true, log: quiet });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || tries >= 40) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await waitForGameTime(page, 0.25);
     }
   }
 }
@@ -222,6 +232,17 @@ const fakes = new Set<number>();
 const fakeFlies: FakeFly[] = [];
 
 try {
+  if (!url) {
+    const started = await startServer();
+    url = started.url;
+    vite = started.server;
+  }
+  // Fake flies use separate proxy addresses so a full table can connect from this process.
+  dataDir = mkdtempSync(path.join(os.tmpdir(), "flies-tables-"));
+  rooms = await startRooms({ port: 0, dataDir, trustProxy: true, log: quiet });
+  const port = rooms.port;
+  const roomsAt = `ws://127.0.0.1:${port}/rooms`;
+
   step("two tabs at one table: each its own player, the first its starter, and each sees the other's fly where it is");
   const [a, b] = [await open(), await open()];
   await a.page.goto(`${url}?rooms=${roomsAt}`);
@@ -247,8 +268,7 @@ try {
 
   step("they share the food: sugar the first drops is on both tables by its one name, and what is left of it agrees within a moment");
   await waitFor(a.page, "screen=play");
-  await pickSlot(a.page, "food");
-  await waitFor(a.page, "variant=sugar");
+  await pickTool(a.page, "sugar");
   // The brain can walk off the table. Start this drop on the table, where the room accepts it.
   const releaseDrop = await a.page.evaluateHandle(() => {
     const { hands, life } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -306,7 +326,7 @@ try {
   const players = [first.player, second.player];
   await rooms.stop();
   await Promise.all([a, b].map((t) => waitFor(t.page, "online=lost", 10_000)));
-  rooms = await restartRooms();
+  rooms = await restartRooms(port, dataDir, a.page);
   for (const [i, t] of [a, b].entries()) {
     const back = await waitFor(t.page, "online=joined,reconnects>0", 30_000);
     assert.equal(back.player, players[i], `tab ${i} is the same player`);
@@ -384,7 +404,7 @@ try {
   const listing = await open();
   await listing.page.goto(`${url}?rooms=${roomsAt}`);
   await disableScreensaver(listing.page);
-  await homeTile(listing.page, "visit", "online");
+  await openDirectory(listing.page);
   await waitFor(listing.page, `rooms~${multiCode}:Five flies:picnic:5:0`, 20_000);
   await listing.page.context().close();
 
@@ -449,7 +469,7 @@ try {
   const maker = await open();
   await maker.page.goto(`${url}?rooms=${roomsAt}`);
   await waitFor(maker.page, "brain=running,screen=play", 120_000);
-  await homeTile(maker.page, "visit", "online");
+  await openDirectory(maker.page);
   // At home, New room comes first.
   await waitFor(maker.page, "screen=online,onlineView=rooms");
   await keyTo(maker.page, "new", "ArrowDown");
@@ -470,7 +490,7 @@ try {
   const guest = await open();
   await guest.page.goto(`${url}?rooms=${roomsAt}`);
   await waitFor(guest.page, "brain=running,screen=play", 120_000);
-  await homeTile(guest.page, "visit", "online");
+  await openDirectory(guest.page);
   const listed = await waitFor(guest.page, `screen=online,rooms~${lockedCode}:Locked Lab:picnic:1:1`, 10_000);
   const unlisted = new URL(link).searchParams.get("table")!;
   assert.ok(listed.rooms.split(";").every((r) => !r.startsWith(unlisted)), "the first two tabs' unlisted table isn't listed");
@@ -507,7 +527,7 @@ try {
     assert.ok(!tab.sockets.some((u) => new URL(u).pathname === "/rooms"), "no line to a room");
   }
   for (const tab of [one, two]) {
-    await homeTile(tab.page, "visit", "online");
+    await openDirectory(tab.page);
     await waitFor(tab.page, `screen=online,onlineView=rooms,rooms~^${EVERYONE}:Everyone:`, 10_000);
     assert.equal(await fly(tab.page, "g.screens.online.accessSurface.describe().some((i) => i.id === 'home')"), false, "no Go home at home");
     await clickKit(tab.page, `room:${EVERYONE}`);
@@ -515,14 +535,14 @@ try {
   const sat = await Promise.all([one, two].map((tab) => waitFor(tab.page, "brain=running,online=joined,everyone=yes,roomName=Everyone,visit=0", 60_000)));
   for (const tab of [one, two]) {
     await tab.page.keyboard.press("Escape");
-    await waitFor(tab.page, "screen=home");
+    await waitFor(tab.page, "screen=play");
   }
   assert.deepEqual(sat.map((s) => s.starter), ["0", "0"], "nobody started it");
   assert.equal(await fly(one.page, "g.online.code"), EVERYONE);
   await seesFly(one.page, Number(sat[1].player));
   await seesFly(two.page, Number(sat[0].player));
   // Online says where it is, and lets it browse the rooms without leaving: Everyone's first, then each place's own.
-  await homeTile(one.page, "visit", "online");
+  await openDirectory(one.page);
   await waitFor(one.page, "screen=online,onlineView=room");
   assert.equal(await fly(one.page, "g.screens.online.accessSurface.describe().some((i) => i.id === 'rooms')"), true);
   await clickKit(one.page, "rooms");
@@ -533,10 +553,10 @@ try {
   await one.page.keyboard.press("Escape");
   await waitFor(one.page, "onlineView=room,online=joined");
   await one.page.keyboard.press("Escape");
-  await waitFor(one.page, "screen=home");
+  await waitFor(one.page, "screen=play");
 
-  step("Visit changes to another place's room and leaves home unchanged; the other tab can follow it");
-  await homeTile(one.page, "visit", "online");
+  step("the directory changes to another place's room and leaves home unchanged; the other tab can follow it");
+  await openDirectory(one.page);
   await waitFor(one.page, "onlineView=room");
   await clickKit(one.page, "rooms");
   await waitFor(one.page, "onlineView=rooms");
@@ -578,23 +598,24 @@ try {
       probe.close(() => resolve(at));
     });
   });
-  const cut = await open(undefined, 0);
-  await cut.page.goto(`${url}?rooms=ws://127.0.0.1:${closed}/rooms`);
+  const cut = await open({ visit: 0 });
+  const unreachable = `ws://127.0.0.1:${closed}/rooms`;
+  await cut.page.goto(`${url}?rooms=${unreachable}`);
   await waitFor(cut.page, "brain=running,screen=play", 120_000);
-  await waitUntil(cut.page, "a try made and given up", (s) => cut.sockets.length > 0 && s.autoJoin === "waiting" && s.table === "", 20_000);
+  await waitUntil(cut.page, "a try made and given up", (s) => cut.sockets.includes(unreachable) && s.autoJoin === "waiting" && s.table === "", 20_000);
   assert.equal(await fly(cut.page, "g.tableEnded"), null, "nothing to say about it");
-  await homeTile(cut.page, "visit", "online");
-  const quiet = await waitFor(cut.page, "screen=online,onlineView=rooms");
-  assert.equal(quiet.note, "", "no note on Online either");
+  await openDirectory(cut.page);
+  const offline = await waitFor(cut.page, "screen=online,onlineView=rooms");
+  assert.equal(offline.note, "", "no note on Online either");
   await cut.page.context().close();
 
-  step("at home, nothing changes: no table, no line to a room, and the frame in its budget");
-  const solo = await open();
-  await solo.page.goto(url);
-  await waitFor(solo.page, "brain=running,screen=play", 120_000);
+  step("the public web edition ignores a locked invitation and stays within the solo frame budget");
+  const solo = await open({ edition: "web" });
+  await solo.page.goto(`${url}?table=${lockedCode}&rooms=${roomsAt}`);
+  await waitFor(solo.page, "brain=running,edition=web,screen=play,flies=1,place=lab", 120_000);
   const soloCost = await frameCost(solo.page, 3000);
   const s = await readState(solo.page);
-  assert.equal(s.table, "", "not at a table");
+  assert.deepEqual([s.screen, s.table, s.company], ["play", "", ""], "one fly, no invitation prompt");
   assert.ok(!("online" in s) && !("player" in s) && !("others" in s), "nothing of a table's published");
   // Vite's own line for reloading the page is the only one there may be.
   const lines = solo.sockets.filter((u) => !/[?&]token=/.test(u));
@@ -603,7 +624,7 @@ try {
   assert.ok(soloCost.calls < MAX_CALLS && soloCost.triangles < MAX_TRIANGLES, "the frame's budget alone");
   await solo.page.context().close();
 
-  step(`a full table on every screen: one tab and ${MAX_FLIES - 1} fake flies walking round its fly, followed and close up, the frame in its budget`);
+  step(`a full table on every screen: one tab and ${MAX_FLIES - 1} fake flies walking round its fly, in Fly and Inside, the frame in its budget`);
   // A fake starts it, at midday in clear weather, so that each tab can take and give back a seat.
   const code = tableCode((bytes) => crypto.getRandomValues(bytes));
   const start = { place: "picnic", light: "noon", weather: "clear", zone: "UTC", offset: 0 };
@@ -631,23 +652,21 @@ try {
       const frame = frameFor(shape.width, shape.height, shape.safe, shape.coarse);
       await waitFor(page, `frame=${frame.width}x${frame.height}`, 5000);
       const line: string[] = [];
-      for (const view of ["follow", "close"] as const) {
-        await framing(page, view);
-        await waitFor(page, `view=${view}`, 3000);
+      for (const depth of [2, 3] as const) {
+        const { view } = await goToDepth(page, depth);
         // The camera comes round to its new view.
         await waitForGameTime(page, 1.5);
         const cost = await frameCost(page, 2000);
         const near = othersOf(await readState(page)).filter((o) => o.near).length;
-        const most = cost.eyeFrames ? `${cost.eyeCalls} refreshing the eyes (${cost.eyesOwn} of them the eyes')` : `at most ${cost.calls}`;
+        const most = cost.eyeCalls ? `${cost.eyeCalls} refreshing the eyes (${cost.eyesOwn} of them the eyes')` : `at most ${cost.calls}`;
         line.push(`${view}: ${cost.usual} draws, ${most}; ${cost.triangles.toLocaleString("en-US")} triangles at most; ${near} of the flies as the model`);
         worst.calls = Math.max(worst.calls, cost.calls);
         worst.triangles = Math.max(worst.triangles, cost.triangles);
         worst.eyes = Math.max(worst.eyes, cost.eyeCalls);
         assert.ok(cost.calls < MAX_CALLS, `${name}, ${view}: ${cost.calls} draws`);
-        assert.ok(cost.triangles < MAX_TRIANGLES, `${name}, ${view}: ${cost.triangles} triangles`);
+        assert.ok(cost.triangles < MAX_TRIANGLES, `${name}, ${view}: ${cost.triangles} triangles at ${cost.peakAt}`);
       }
       console.log(`  ${name} (${frame.width}x${frame.height}): ${line.join("; ")}`);
-
     }
     // Gives its seat back for the next.
     await fly(page, "g.leaveTable()");
@@ -672,8 +691,8 @@ try {
 } finally {
   for (const f of fakeFlies) f.close();
   await browser.close();
-  await rooms.stop();
-  vite?.kill();
-  rmSync(dataDir, { recursive: true, force: true });
+  await rooms?.stop();
+  if (vite) await stopServer(vite);
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

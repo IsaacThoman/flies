@@ -1,38 +1,35 @@
 import assert from "node:assert/strict";
+import { parseArgs } from "node:util";
 import type { Browser } from "playwright";
 import {
   openGame,
   readState,
   startServer,
+  stopServer,
   waitFor,
   waitForGameTime,
 } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { framing, pickKind, pickSlot } from "./shell.ts";
+import { goToDepth } from "./shell.ts";
 import { travelToPlace } from "./places.ts";
-import { TOOLS } from "../src/tools/hands.ts";
+import { feedWeather, weatherKinds } from "./settings.ts";
 
-const { url, server } = await startServer();
+const { values } = parseArgs({ options: { url: { type: "string" } } });
+const served = values.url ? null : await startServer();
+const url = values.url ?? served!.url;
 let browser: Browser | undefined;
 try {
-  const opened = await openGame({ url, steady: true });
+  const opened = await openGame({ url, steady: true, edition: "rooms" });
   browser = opened.browser;
   const { page, errors } = opened;
-  await waitFor(page, "screen=play");
+  await waitFor(page, "screen=play,brain=running", 120_000);
   await page.evaluate(() => {
-    const { __fly: game } = globalThis as unknown as { __fly: Game };
-    // The draw and triangle counts don't depend on world pixel size.
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    // World pixel size doesn't affect the draw or triangle counts.
     game.settings.pixels = "chunkier";
     game.applySettings();
   });
-  const press = async (key: string, count = 1) => {
-    for (let i = 0; i < count; i++) {
-      await page.keyboard.press(key);
-      await waitForGameTime(page, 0.12);
-    }
-  };
-  await travelToPlace(page, "kitchen");
-  const arrived = await waitFor(page, "place=kitchen,moving=");
+  const arrived = await travelToPlace(page, "kitchen");
   assert.equal(arrived.prints, "0");
   assert.equal(arrived.gl, "ok");
   const food = await page.evaluate(() => {
@@ -56,37 +53,31 @@ try {
       .sort(),
     ["honey", "orange juice", "orange juice", "peach juice"],
   );
-  await framing(page, "table");
-  await waitFor(page, "view=table");
+  await goToDepth(page, 1);
   const calls: number[] = [];
-  const weathers = TOOLS.find(({ id }) => id === "sky")!.second!.slice(1).map(({ id }) => id);
-  await pickSlot(page, "sky");
-  for (const time of ["morning", "noon", "golden", "dusk", "night"]) {
-    await pickKind(page, time);
-    await waitFor(page, `time=${time}`);
-    await waitFor(page, `sky=${time}/now`);
-    for (const weather of weathers) {
-      await press("Enter");
-      await waitFor(page, `sky=${time}/${weather},weather=${weather}`);
+  const lights = [[7, "morning"], [12, "noon"], [18, "golden"], [20, "dusk"], [0, "night"]] as const;
+  for (const weather of weatherKinds) {
+    await feedWeather(page, weather);
+    await waitFor(page, `weather=${weather},weatherFrom=outside`);
+    for (const [hour, time] of lights) {
+      await page.evaluate((hour) => (globalThis as unknown as { __fly: Game }).__fly.setLight(hour), hour);
+      await waitFor(page, `time=${time},hours=${hour.toFixed(2)}`);
       await waitForGameTime(page, 4);
       const s = await readState(page);
-      assert.equal(s.place, "kitchen");
-      assert.equal(s.gl, "ok");
+      assert.deepEqual([s.place, s.view, s.time, s.weather, s.gl], ["kitchen", "table", time, weather, "ok"]);
       assert.ok(Number(s.triangles) < 180_000, s.triangles);
       calls.push(Number(s.calls));
     }
-    await press("Enter");
-    await waitFor(page, `sky=${time}/now`);
   }
   calls.sort((a, b) => a - b);
   assert.ok(calls[Math.floor(calls.length / 2)] <= 35, JSON.stringify(calls));
+  await travelToPlace(page, "greenhouse");
+  await travelToPlace(page, "lab");
   assert.deepEqual(errors, []);
   console.log(
-    `kitchen: traveled through Places, all food tastable, ${calls.length} light/weather combinations, median ${calls[Math.floor(calls.length / 2)]} draws`,
+    `kitchen: chosen on the shelf, all food tastable, ${calls.length} light/weather combinations, median ${calls[Math.floor(calls.length / 2)]} draws`,
   );
-  await travelToPlace(page, "picnic");
-  await waitFor(page, "place=picnic,moving=");
 } finally {
   await browser?.close();
-  server.kill();
+  if (served) await stopServer(served.server);
 }

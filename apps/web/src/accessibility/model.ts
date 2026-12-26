@@ -1,7 +1,10 @@
-// The host projects the current canvas surface and sends commands through the same actions.
+// All hosts read the same controls, including named targets for people who
+// can't aim a pointer. A command still goes through the living simulation.
 import type { SemanticCommand, Surface, WidgetSemantics } from "@fly/ui";
 import { MAX_FLIES } from "@fly/net";
 import { placeInfo } from "../places/catalog.ts";
+import { STOPS } from "../instrument.ts";
+import { TRAY_TOOLS, trayIndex } from "../tools/hands.ts";
 import type { Game } from "../game.ts";
 
 type AccessibleScreen = {
@@ -12,118 +15,140 @@ type AccessibleScreen = {
   focus: string;
   items: WidgetSemantics[];
   body?: string;
+  announcement?: { id: number; text: string };
 };
-
-type Source = { surface: Surface | null; accessBody?: string };
 
 export class MenuAccess {
   readonly game: Game;
   constructor(game: Game) { this.game = game; }
 
-  #source(): Source | null {
-    const g = this.game;
-    switch (g.screen) {
-      case "play": return g.ring.isOpen ? g.ring : g.hud;
-      case "places": return { surface: g.placesScreen?.accessSurface ?? null, accessBody: g.placesScreen?.accessBody };
-      case "online": return { surface: g.screens.online.accessSurface, accessBody: g.screens.online.message || undefined };
-      default: return g.screens[g.screen];
-    }
-  }
-
   read(): AccessibleScreen {
     const g = this.game;
     if (g.loading) {
       const failed = g.brain.status === "failed";
-      return { key: "loading", name: "Flies", status: failed ? "The brain could not wake. Try again." : "The brain is waking", focus: "retry", items: failed ? [{ id: "retry", kind: "action", name: "Try again" }] : [] };
+      return {
+        key: "loading", name: "Flies", status: failed ? "The brain could not wake." : "Waking up",
+        focus: "retry", items: failed ? [{ id: "retry", kind: "action", name: "Try again" }] : [],
+      };
     }
     if (g.wallpaper) return {
       key: "watch", name: "Watch", status: "", focus: "leave-watch",
-      items: [{ id: "leave-watch", name: "Leave Watch", kind: "action" }],
+      items: [{ id: "leave-watch", name: "Return to fly", kind: "action" }],
     };
+    if (g.screen === "play") {
+      if (!g.replaying) return this.#play();
+      const items = g.why.accessItems();
+      return { key: "rewind", name: "Rewind", status: "", items,
+        focus: items.find((i) => i.kind === "slider" || i.kind === "action")?.id ?? "why-exit" };
+    }
+    if (g.screen === "online") return this.#online();
     const id = g.screen;
+    const screen = g.screens[id];
+    const surface = screen.surface;
+    const shelf = id === "shelf";
+    const name = shelf ? "Shelf" : g.screens[id].accessName;
+    const body = shelf ? undefined : g.screens[id].accessBody;
+    const items = shelf ? g.screens.shelf.accessItems() : surface.describe();
+    if (shelf) {
+      if (!items.some((item) => item.id === "back")) items.push({ id: "back", kind: "action", name: "Return to fly" });
+    } else if (!items.some((item) => item.id === "back" || item.id === "exit" || item.name === "Back") &&
+      (id !== "sync" || g.syncView().canGoBack)) items.push({ id: "back", kind: "action", name: "Back" });
+    return { key: id, surface, name, status: "", focus: surface.semanticFocusId ?? "back", items, body };
+  }
+
+  #play(): AccessibleScreen {
+    const g = this.game;
+    const index = trayIndex(g.hands);
+    const selected = TRAY_TOOLS[index];
+    const items: WidgetSemantics[] = TRAY_TOOLS.map((tool, i) => ({
+      id: "tool:" + tool.id, name: tool.name, kind: "action", selected: index === i,
+      group: "Tools", position: i + 1, size: TRAY_TOOLS.length, bounds: g.tray.keyRect(i),
+    }));
+    if (g.accessTarget) items.push({ id: "stop", kind: "action", name: g.accessTarget === "air" ? "Stop blowing" : "Stop stroking" });
+    else if (selected.id === "feather") items.push(
+      { id: "face", kind: "action", name: "Stroke its face" },
+      { id: "back-stroke", kind: "action", name: "Stroke its back" },
+    );
+    else if (selected.id === "air") items.push({ id: "air", kind: "action", name: "Blow air" });
+    else items.push({ id: "use", kind: "action", name: selected.id === "ball" ? "Send the ball" : "Drop " + selected.name.toLowerCase() });
+    // The intended value advances immediately, even midway through a zoom.
+    const value = Math.round(g.depth.target);
+    items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: 4, step: 1,
+      value, valueText: STOPS[value] });
+    const scale = g.panel.widgets.get("scale")?.describe();
+    if (scale) items.push(scale);
+    const eyes = g.accessEyes;
+    if (eyes) items.push({ id: "eyes-lens", kind: "text", name: "Fly’s eyes", description: eyes });
+    if (g.xray.amount > 0.1 || g.eyesView.state === "bench") {
+      items.push({ id: "nerves-lens", kind: "text", name: "Nervous system", description: g.accessNerves });
+    }
+    for (const item of g.trace.accessItems()) {
+      if (item.kind === "action") item.bounds = g.tray.traceRect;
+      items.push(item);
+    }
+    items.push({ id: "shelf", kind: "action", name: "Shelf" });
+    return { key: "play", name: placeInfo(g.here).name, status: "", surface: g.panel, items,
+      focus: g.accessTarget ? "stop" : "tool:" + selected.id, announcement: g.announcement };
+  }
+
+  #online(): AccessibleScreen {
+    const g = this.game;
     const online = g.screens.online;
+    if ((import.meta.env?.FLY_BUNDLE ?? "rooms") !== "rooms" || !online) return this.#play();
+    const surface = online.accessSurface;
     const table = g.table;
-    const atDoor = online.view === "door";
-    const source = this.#source();
-    const surface = source?.surface;
-    const owner = surface?.owner;
-    const ring = owner === "ring";
-    const roomStatus = online.view === "rooms" || online.view === "directory" ?
+    const door = online.view === "door";
+    const rooms = online.view === "rooms" || online.view === "directory" ?
       g.lobbyStatus === "lost" ? "Room server offline" : g.lobbyStatus === "stale" ? "Reconnecting to rooms" :
-      g.lobbyStatus === "version" ? "Update needed" : g.rooms === null ? "Finding public tables" : g.rooms.some((room) => !room.everyone) ? "" : "No player tables listed" : "";
-    const status = id === "online" ? online.message || (atDoor ? "Password required" : table ?
-      table.joined ? `Joined ${table.name ?? "room"}. Code ${table.code}` : "Joining room" :
-      g.tableEnded === "left" ? "Left the room" : roomStatus) : id === "home" && g.brain.status === "failed" ? "Its brain could not wake" : "";
-    const context = id === "online" && table?.joined
-      ? `${placeInfo(table.place).name}. ${table.flies} of ${MAX_FLIES} flies. ${g.online?.room?.locked ? "Password required" : "No password"}.` : undefined;
+      g.lobbyStatus === "version" ? "Update needed" : g.rooms === null ? "Finding public tables" :
+      g.rooms.some((room) => !room.everyone) ? "" : "No player tables listed" : "";
+    const status = online.message || (door ? "Password required" : table ?
+      table.joined ? "Joined " + (table.name ?? "room") + ". Code " + table.code : "Joining room" :
+      g.tableEnded === "left" ? "Left the room" : rooms);
+    const context = table?.joined ? placeInfo(table.place).name + ". " + table.flies + " of " + MAX_FLIES +
+      " flies. " + (g.online?.room?.locked ? "Password required" : "No password") + "." : undefined;
     const items = surface?.describe() ?? [];
-    if (id === "play" && owner === "play") {
-      for (const companion of g.accessCompanions()) {
-        items.push({ ...companion, kind: "action", group: "Companions" });
-      }
-      const eyes = g.accessEyes;
-      if (eyes) items.push({ id: "eyes-lens", kind: "text", name: "Fly’s eyes", description: eyes });
-      if (g.nerves.state !== "hidden") items.push({
-        id: "nerves-lens", kind: "text", name: "Nervous system",
-        description: g.accessNerves,
-      });
-      if (g.statsPanel.state !== "hidden") items.push({ id: "stats-lens", kind: "text", name: "Fly stats", description: g.accessStats });
-      items.push(...g.why.accessItems());
-      items.push({ id: "open-ring", name: "Open tool ring", kind: "action", expanded: false });
-      if (table?.joined && g.online) {
-        const visit = items.find((item) => item.id === "visit-table");
-        if (visit) visit.name = `Visit, ${table.name ?? "Table"}, ${g.online.others.list.length + g.online.mine.length} of ${MAX_FLIES} flies`;
-      }
-    }
-    const back = id === "home" ? "Play" : id === "play" ? ring ? "Close tool ring" : "Home" : "Back";
-    const backWidget = items.find((item) => item.id === "back");
-    if (backWidget) backWidget.name = back;
-    else if (id !== "sync" || g.syncView().canGoBack) {
-      if (!items.some((item) => item.name === "Back" || item.id === "exit" || (item.id === "home" && owner === "play") || (item.id === "play" && id === "home"))) {
-        items.push({ id: "back", name: back, kind: "action", expanded: ring || undefined });
-      }
-    }
-    const name = id === "home" ? "Flies" : id === "online" ? (atDoor ? `Join ${g.knock?.name ?? "room"}` : online.heading) : id === "settings" ? "Settings" : id === "play" ? ring ? "Tool ring" : "Playing" : id === "about" ? g.screens.about.accessName : id === "places" ? "Places" : g.screens.sync.accessName;
-    const focus = surface?.semanticFocusId ?? "back";
-    const key = id === "online" ? `online:${online.view}` : id === "play" ? owner ?? id : id;
-    return { key, surface, name, status, focus, items, body: source?.accessBody ?? context };
+    if (!items.some((item) => item.id === "back" || item.name === "Back")) items.push({ id: "back", name: "Back", kind: "action" });
+    return { key: "online:" + online.view, surface, status, items, focus: surface?.semanticFocusId ?? "back",
+      name: door ? "Join " + (g.knock?.name ?? "room") : online.heading, body: online.message || context };
   }
 
   send(command: SemanticCommand) {
     const g = this.game;
+    const { action, id } = command;
+    const activate = action === "activate";
     if (g.wallpaper) {
-      if (command.action === "activate") {
-        g.accessInput();
-        g.menuChanged();
-      }
+      if (activate) { g.accessInput(); g.menuChanged(); }
       return;
     }
-    if (command.id === "leave-watch") return;
-    g.accessInput();
-    const source = this.#source();
-    const surface = source?.surface;
-    const activate = command.action === "activate";
-    if (command.id === "retry") {
-      if (activate && g.loading && g.brain.status === "failed") g.retryBrain();
-    } else if (g.loading) return;
-    else if (command.id === "back" && activate) {
-      switch (g.screen) {
-        case "places": g.placesScreen?.press("back", false); break;
-        case "about": g.screens.about.press("back", false); break;
-        case "online": g.screens.online.press("back", false); break;
-        default: g.back();
-      }
-    } else if (g.screen === "online") g.screens.online.access(command);
-    else if (g.screen === "settings") g.screens.settings.access(command);
-    else if (surface?.owner === "play" && command.id.startsWith("why-")) {
-      g.why.access(command);
-    } else if (surface?.owner === "play" && command.id.startsWith("follow:")) {
-      if (activate) g.accessFollow(Number(command.id.slice("follow:".length)));
-    } else if (surface?.owner === "play" && command.id === "open-ring") {
-      if (activate) g.accessOpenRing();
-    } else {
-      surface?.access(command);
+    if (id === "leave-watch") return;
+    if (g.loading) {
+      if (activate && id === "retry" && g.brain.status === "failed") g.retryBrain();
+      return;
     }
+    g.accessInput();
+    if (id === "back") {
+      if (!activate) {
+        if (g.screen === "shelf") g.screens.shelf.access(command);
+        return;
+      }
+      if (g.screen === "about" || g.screen === "online") g.screens[g.screen]?.press("back", false);
+      else g.back();
+    } else if (g.screen === "play") {
+      if (g.replaying) g.why.access(command);
+      else if (id === "fader" && action === "value") {
+        const value = Number(command.value);
+        if (Number.isFinite(value) && value >= 0 && value <= 4) g.setDepth(Math.round(value));
+      } else if (activate) {
+        if (id === "shelf") g.open("shelf");
+        else if (id === "open-rewind") g.openRewind();
+        else if (id.startsWith("tool:")) g.chooseTool(TRAY_TOOLS.findIndex((tool) => tool.id === id.slice(5)));
+        else if (id === "stop" || id === "use" || id === "face" || id === "air") g.useAccessible(id);
+        else if (id === "back-stroke") g.useAccessible("back");
+      }
+    } else if (g.screen === "online") g.screens.online?.access(command);
+    else if (g.screen === "shelf") g.screens.shelf.access(command);
+    else g.screens[g.screen].surface.access(command);
     g.menuChanged();
   }
 }

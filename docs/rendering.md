@@ -4,55 +4,40 @@
 
 ## Its nervous system
 
-The fly's brain, nerve cord and nerves can be watched at work, in two ways
-that draw the same model with the same glow, so they never disagree, and
-played back in a third:
+The living fly and its diagram share the same nerve geometry and activity.
+[Rewind](playing.md#rewind) has a separate copy of the activity.
 
-- **The X-ray** (Settings → Display → X-ray: off, in the screensaver, or
-  always; or Camera → Inside it while playing, which also brings the camera in
-  close). The fly's cuticle turns to smoky glass, faint across its face and
-  stronger at its edges, still glossy, and its nervous system shows through
-  inside it, posed by the same rig as the body: the head turns the brain, the
-  legs carry their nerves as they walk, the proboscis its labial nerves as it
-  feeds. When the fly is under about 110 pixels long on screen (a wide shot,
-  the whole table) the X-ray eases back, and below 60 the fly is its ordinary
-  self: its brain would be a smudge of a few pixels. It is sorted with the
-  places' glass jars by distance, so a jar in front of the fly is in front of
-  it.
-- **The panel** (Settings → Display → Nervous system: off, in the
-  screensaver, the default, or always): the same model from above, head up,
-  the fly's left on the left, standing at rest so that it holds still,
-  cropped to the brain and the cord and marked with the Inside icon. It shares
-  its corner with what it sees, under it (over it at the bottom; beside it,
-  smaller, where the screen is too short, as a phone on its side), at the
-  corner itself when that isn't shown, and moves round the corners with it;
-  while playing it keeps to the top right. It never shows over a menu or
-  Camera → Fly's eyes.
-- **Why?** (Camera → Why?, while playing; [playing.md](playing.md#why)): the
-  panel's drawing in a glass card, centered or docked to the side when
-  the screen is wide enough, glowing from the last seconds kept
-  (`apps/web/src/why/recorder.ts`) instead of the live brain, slowed to a
-  quarter. Its glow is the same envelope run over the recorded rates from the
-  start of what was kept (`glowSeries` in `apps/web/src/why/replay.ts`), so a
-  moment shows as the live panel showed it; it has a glow array of its own,
-  so the X-ray and the corner go on with the live fly. While it marks an
-  action, the parts it doesn't mark glow at 0.35 of that. Rings round the
-  marked command group's somata are drawn over the drawing, on the card, at
-  the positions the drawing puts them (`somaPlaces`). The corner pictures make
-  way for it, as for Camera → Fly's eyes.
+- **Inside.** The cuticle turns to smoky glass as the lens approaches the fly.
+  The head turns the brain, the legs carry their nerves as they walk and the
+  proboscis carries its labial nerves as it feeds. The X-ray follows the
+  camera from 8.5 to 5.5 mm, even if you reverse the move. It also fades out
+  as the fly shrinks from 110 to 60 world pixels long. In Watch it comes and
+  goes on occasional shots (`apps/web/src/nerves/xray.ts`).
+  Touching a structure at Inside projects the posed triangles on demand.
+  The nearest hit wins, giving the transparent rind lower priority. Just
+  outside a triangle, a vertex within seven design units can still give a
+  name and mean firing rate (`apps/web/src/nerves/region-at.ts`).
+- **The bench.** In landscape on a touch screen at least 400 design units
+  high, the world takes the left 60%. On the right, the brain and cord hold
+  a fixed pose seen from above, head up, the fly's left on the left. The
+  first two triangles fill the field behind them with a dark matte.
+  [Eyes](simulation.md#the-eyes) replaces the diagram in that space.
+- **[Rewind](playing.md#rewind)** shows the nervous system alongside the
+  recorded Trace. `glowSeries` in `apps/web/src/why/replay.ts` runs the live
+  envelope over the recorded rates and keeps the result separate from the
+  living fly. The chart is drawn once per event. Playback moves the playhead
+  and changes the rate digits by swapping masks on the atlas.
 
 **A mirrored fly** ([Handedness](simulation.md#handedness)). The wiring
 drawn and run is one real male's, and half the flies are his mirror image.
 For one of those, each side's rates are exchanged before anything is drawn
 (`apps/web/src/brain/mirror.ts`): its left optic lobe, its left DNa02 and
 every region on its left glow with what the brain's right side does, which is
-what that side of the mirrored fly does, and so do the stats' In and out and
-Why?. The neuropils are drawn symmetric (below), so the drawing is the
-mirrored fly's as much as the traced one's; the command groups' cell bodies
-stay where the traced fly's are, not reflected, a few micrometres off for a
-mirrored fly. The corner picture of what it sees is what its own eyes see:
-its left eye is the brain's right, reflected, with the 12 facets the right
-eye has more.
+what that side of the mirrored fly does. The Trace and Rewind use the
+same convention. The neuropils are drawn symmetrically. The command groups'
+cell bodies stay at their traced positions, a few micrometres off for a
+mirrored fly. In Eyes its left eye is the brain's right, reflected, with
+the 12 extra facets of that eye.
 
 **The anatomy** (`packages/fly/src/nerves/`). The neuropils are measured from
 the FlyEM male CNS v1.0's own neuropil meshes (one male's brain, neck and
@@ -190,52 +175,43 @@ carried by a few hardly shows: each side's giant fibre is one neuron among rough
 visual projection neurons and the motor neurons it sets going (the jump's
 are among the middle leg's). The cord's interneurons light their side's
 whole cord together, for now. The region shapes are an anatomical drawing; only the command-group somata
-are individual measured positions. The canvas's `data-xray` (how far the fly is glass),
-`data-nerves` (the panel's corner, or `hidden`) and `data-glow` (each region
-glowing at 0.05 or more, brightest first) say what is shown; Why? says what
-it plays (`data-why`: the action, `nothing`, or empty when it isn't shown),
-what it marks (`data-why-neurons`, `data-why-commands`, `data-why-senses`,
-`data-why-regions`) and where it is (`data-why-at`, seconds from when the body
-acted).
+are individual measured positions. The canvas reports
+the live view in `data-xray`, `data-bench` and `data-eyes-view`. `data-glow`
+lists regions glowing at 0.05 or more, brightest first. With `data-rewind`
+true, `data-why` names the recorded action or says `nothing`. The
+`data-why-neurons`, `data-why-commands`, `data-why-senses` and
+`data-why-regions` fields identify the marked signals. `data-why-at` gives
+the playhead time in seconds relative to the selected event.
 
 ## The frame
 
-On the Apple TV the world renders at 640×480 by default, laid out for 16:9.
-The host scales it with linear filtering into a 1280×720 drawable, where
-the game composites the menus and HUD. Elsewhere (`apps/web/src/display.ts`) the frame takes the
-screen's shape with square pixels between aspect ratios 1:4 and 4:1
-(more extreme shapes stretch), with rounded dimensions near 640×480 =
-307,200 pixels: 739×416 in a 16:9 window, exactly 640×480 at 4:3, 376×815 on a phone
-held upright, 853×360 on an ultrawide. The GPU fills approximately the same
-number of world pixels across screen sizes. Visible geometry and layout
-costs can still vary.
+Apple TV draws a 16:9 view into 640×480. The host stretches it to 1280×720
+before the controls are drawn. Heat can reduce the world to 320×240 or
+214×160. The UI and the fly's eye targets keep their own resolutions.
 
-Settings → Display → Pixels uses up to four hardware coverage samples per
-world pixel in Classic, at the same frame dimensions. The renderer selects a
-sample count supported by both the color and depth attachments. Software
-renderers such as SwiftShader and llvmpipe use a single sample. Classic
-keeps linear upscaling at either sample count. Chunky and Chunkier
-use one sample and render at a half or a third of the frame each way (on the
-TV 320×240 or 214×160). Adaptive quality uses those same modes when it needs
-to save work. Resizing or turning the screen lays the frame and every layout
-out again at the start of the next frame; nothing in the world is built again.
+In browsers and on iOS the frame follows the window between aspect ratios
+1:4 and 4:1. The two dimensions are rounded independently around 614,400
+pixels, twice the TV's area (`apps/web/src/display.ts`). The UI uses device
+pixels up to 2 per CSS pixel and 2560×1600 pixels in total, with at least
+enough room for that frame. The controls and pointer share design units
+regardless of resolution.
 
-The menus and HUD are composited at more pixels than the world: 1280×720 on
-the TV, and in a browser the window's own device pixels (at most 2 to a CSS
-pixel and 2560×1600 in all, `uiPixelsFor`). The world is resolved into the
-canvas at the frame's size for photos and the touch loupe, then scaled up
-before the UI is drawn over it (`apps/web/src/stage.ts`, `beginUi`). Chunky
-settings use nearest sampling at both enlargement steps to keep the
-blocks visible. The fly's eyes render into their own targets. The design
-units (854×480 on the TV) stay the same at any number of pixels, and so does
-where a pointer lands.
+Where multisampling is supported, the renderer keeps single-sample and
+multisample targets in the same format at full frame size. A change in
+[quality](web.md#running-on-what-people-have) changes the viewport.
+`WorldViewport` moves each dimension by at most 4% per picture toward the
+new scale. Only a full-size world can use multisampling. Normally the
+world resolves straight to the UI size. When the touch loupe needs to read
+it, it resolves to the frame first (`apps/web/src/stage.ts`). Resizing or
+turning the screen changes the layout without rebuilding the place.
 
 ## The UI layer
 
-Everything over the world is drawn by one retained layer
-(`packages/ui/src/cards/`, on the GPU in `apps/web/src/ui/cards.ts`), in one
-instanced draw call. A full-canvas redraw and upload every frame cost the
-Apple TV a quarter of its frame rate at 720p, so motion never draws:
+The controls share a retained layer (`packages/ui/src/cards/`, on the GPU
+in `apps/web/src/ui/cards.ts`) drawn in one instanced call. The eye maps
+and nervous system have their own draws. A full-canvas redraw and upload
+every frame once cost Apple TV a quarter of its frame rate at 720p. Moving
+a card leaves its pixels alone.
 
 - A **card** (a panel, a tile, a sheet) owns a rectangle of an atlas page, a
   shared 2D canvas, and draws its content there with the kit's usual
@@ -247,64 +223,54 @@ Apple TV a quarter of its frame rate at 720p, so motion never draws:
   Springs (`Spring`, critically damped or bouncy, solved exactly each step)
   and tweens drive them; `slideIn`, `popIn`, `fadeTo` and the rest move a
   card without drawing it again.
-- The soap-bubble focus ring (`FocusRing`), glass panes (`Glass`, lit but not
-  frosted: nothing reads the world back) and dimming scrims (`Scrim`) are
-  drawn by the shader from their shapes' signed distances, so their shimmer
-  and motion cost no drawing either.
-- Icons (`packages/ui/src/icons/`, one illustrated family: Ring slots, foods,
-  kit pieces, needs, activities, chapters, places, stamps, Home tiles,
-  settings, actions, and the remote's, a pad's and a keyboard's buttons) are
-  drawn onto the atlas the first time each is wanted (`Kit.icon`) and shown
-  as sprites after that.
+- The shader draws the steady ink outline (`FocusRing`), matte surfaces
+  (the kit's `Glass` quad) and scrims (`Scrim`) from signed distances.
+  They need no clock or texture. The gap and line width match the focus
+  outline on an atlas keycap.
+- Icons (`packages/ui/src/icons/`) are drawn onto the atlas the first time
+  each is wanted (`Kit.icon`) and shown as sprites after that.
 - A pointer is mapped back through each card's current transform to the
   target its drawing recorded (`UiLayer.hitAt`), and a card belongs to a
   screen (`Card.owner`) as the legacy hit map does.
 
 ### The component kit
 
-Screens are built from the kit (`packages/ui/src/kit/`), on the layer. Its
-tokens (`packages/ui/src/kit/tokens.ts`) are the design's look in numbers: one material (calm
-frosted glass, aqua jelly for the primary action), aqua focus, the type
-scale (nothing under 14 design units), spacing, radii and motion. Text goes
-through `packages/ui/src/kit/type.ts`, which cuts a label that doesn't fit with an ellipsis and
-wraps a sentence to a few lines; the words themselves are all in
-`apps/web/src/ui/strings.ts`. A `Surface` is one screen's widgets: it owns
-their focus, the soap-bubble ring that glides to it, and their pointer
-targets. Focus moves spatially (`packages/ui/src/kit/focus.ts`): an arrow goes to what is
-nearest that way as things are drawn now, preferring the same row or column,
-a group is entered where it was left, and an edge can wrap. It shows only
-after an arrow; a pointer hides it. Each widget (panel, pill button, icon
-bubble, tile, list row, toggle, stepper, slider, tabs, paged grid, tooltip,
-dialog, toast, print drop with sparkles, stamp, gauge, counter chip, book
-spread, carousel) is a few quads: shader glass, a card drawn once, shared
-icon sprites. Hover, focus, presses and comings and goings only move them.
+The kit (`packages/ui/src/kit/`) uses the [instrument palette and type
+scale](design.md#look) from `packages/ui/src/instrument.ts`. Labels are
+measured and drawn in the same face. `packages/ui/src/kit/type.ts` cuts
+a long label with an ellipsis and wraps a sentence to a few lines.
 
-Home, the Ring, the Play controls, Settings and About use the kit. The
-legacy overlay (`apps/web/src/ui/overlay.ts`) still draws the loading
-screen, Online, frame stats and labels for the fly's-eye picture
-onto a canvas the frame's size. It is the layer's first quad.
-`?ui=gallery` shows every component
-of the kit over the game (`&sky=night` or `&sky=noon` for the light behind),
-for developers and reviewers
-(`apps/web/src/ui/gallery.ts`; `node scripts/play.ts --query ui=gallery`); its
-soak on a TV is `npm run tvos:soak -- --device <udid> --minutes 2 --url '?alone&ui=gallery'`.
+A `Surface` owns the widgets on one screen, their focus outline and their
+pointer targets. Spatial focus (`packages/ui/src/kit/focus.ts`) prefers the
+same row or column and remembers where a group was left. Arrows use the
+settled layout, ignoring the lift of a focused key. The outline and pointer
+targets follow its drawn bounds through the move.
+
+`?ui=gallery` opens the two palettes side by side or stacked, followed
+by the kit samples (`apps/web/src/ui/gallery.ts`). Use `&sky=night` or
+`&sky=noon` for the light behind them. Run it with
+`node scripts/play.ts --query ui=gallery`. Its TV soak is
+`npm run tvos:soak -- --device <udid> --minutes 2 --url '?alone&ui=gallery'`.
 The layer's per-frame CPU cost has a budget (`apps/web/tests/ui-cards.budget.ts`),
 and so does a screen full of the kit's components animating at once
 (`apps/web/tests/ui-kit.budget.ts`).
 
-The shots are framed for 16:9. On a wider screen the camera keeps their
-height and sees more to the sides; on a narrower one it keeps seven tenths of
-the extra height as field of view (`display.ts`, `fieldOfView`), so on a phone
-held upright the fly is about two fifths of the screen across in Follow (on
-the TV, a quarter of its width) rather than a quarter (keeping the TV's width,
-a small fly in a great deal of sky and table) or a half (keeping its pixels,
-too big to turn round in). The whole table keeps its width, so it always
-fits. The Play layout (`ui/layout.ts`, `hudLayout`) places the fly badge,
-In-hand carousel, weather bubble, Home button and hint. The corner pictures
-keep clear of them. Layouts use design units (480 to the shorter side, and
-at least 1.25 CSS pixels on a touch screen) and use the screen's safe area.
+## Framing and drawing the world
 
-At the picnic, the backdrop (sky, clouds, hills, lollipop trees, lawn, daisies,
+Shots are framed for 16:9. A wider screen sees more to the sides. A narrower
+one keeps seven tenths of the extra height as field of view (`fieldOfView`
+in `display.ts`). Place keeps the whole table in view. The Tray, Fader and
+Trace share the safe area with the shot. A design unit is 1/480 of the
+shorter side, with a minimum of one CSS pixel or 1.25 on touch screens.
+Apple TV uses 854×480 design units.
+
+`apps/web/src/tools/contact.ts` draws the falling shadows and landing rings
+together, gives a new crystal a short hop and bends the feather's barbs.
+The shadow and ring feedback stays out of the fly's visual input. The list
+in `apps/web/src/tools/view.ts` includes the food, the feather, the ball
+and the ball's own shadow.
+
+At the Garden table, the backdrop (sky, clouds, hills, lollipop trees, lawn, daisies,
 lake) and the table are two passes with their own depth ranges. Static things
 are merged by material into a handful of meshes with vertex colours and frozen
 matrices (the crumbs, pips and saucer go into those too, and the small things'
@@ -324,46 +290,43 @@ The overlay canvas uploads when dirty, normally at most 30 times a second
 between resizes. A resize permits an immediate redraw. The kit composites
 its cards from the atlas.
 
-Historical measurements in Chromium on an M-series Mac (exact model and capture date not recorded) (Settings → Display → Frame stats shows it live,
-and the canvas's `data-calls`, `data-triangles`, `data-frame-ms` and
-`data-eyes-ms`): playing, 23 draws and about 106,000 triangles a frame (in
-rain 26 and 118,000, and about 0.07 ms more JavaScript; with a butterfly, a
-ladybird, a falling leaf, the gull, the boat and a drop of juice all about at
-once, a draw for each in view and 0.04 ms; with footprints, one more draw
-and at most 256 triangles, and about 7 µs of JavaScript a frame in V8's
-interpreter); on a
-frame the eyes refresh, about 70 draws and 280,000 triangles (the most the
-end-to-end run sees is about 85 draws and 300,000), the eyes' own part about 45
-draws and 1.5 to 2.5 ms (mostly the read-back). JavaScript per frame about 1 to
-2.5 ms in the browser. The corner picture of what it sees (in the screensaver,
-or always) is one more draw (its panel and every facet are instances of one
-quad, drawn with the menus) and about 3,500 triangles, with no measurable
-JavaScript. The X-ray is one more draw (the nervous system: one mesh, posed by
-the body's joint uniforms, its glow a uniform array of 24 vec4s, a float for each of its 93 parts) and about
-16,000 triangles; the panel one more draw (the same geometry, its backdrop the
-first two triangles) and the same triangles; JavaScript per frame within the
-noise of none (the glow, the X-ray's easing and the corners together are
-about 12 µs a frame in V8's interpreter alone). Keeping the last six seconds
-for Why? goes on every frame: under 100 numbers copied into one ring of
-floats allocated at the start, 30 times a second, and each value's peak kept
-between (0.18 µs a frame on an M5 Pro, `apps/web/tests/why.budget.ts`).
-Asking for it copies the ring out and works out every part's glow through it
-once (0.16 ms on an M5 Pro). Shown, it is two draws (the drawing on its glass,
-and the card over it, a canvas drawn again at most 15 times a second while it
-plays) and the drawing's triangles again; hidden, none. These historical counts and timings
-are not current multi-fly or anatomy budgets; the glow-array layout above is a
-historical description too, not the current geometry's uniform capacity. The end-to-end test fails at or above 150
-draws or 500,000 triangles. Physical Apple TV measurements and the unattended
-soak command are in [docs/apple-tv.md](apple-tv.md).
+## Performance
 
-In a browser the game watches its own pace (`apps/web/src/quality.ts`): frames
-falling behind, or the brain running slower than real time, and it draws less
-(multisampling and the eyes' finer detail, then 30 frames a second, then bigger pixels, then the
-eyes refreshing half as often, then bigger pixels still), never more than
-Settings asks for, and never at the brain's expense. `docs/web.md` has the
-measurements. On the Apple TV it is held instead to what the TV can sustain as
-it warms: the frame rate first, then the pixels (`docs/apple-tv.md`, "Holding to what
-it can sustain").
+Read the current counts and times from `data-calls`, `data-triangles`,
+`data-frame-ms` and `data-eyes-ms`. The Play, pointer and rooms end-to-end
+checks fail at 150 draws or 500,000 triangles. See [web quality](web.md#running-on-what-people-have)
+and [physical Apple TV measurements](apple-tv.md) for the separate limits.
+
+### Earlier Chromium measurements
+
+These figures describe the former picnic view, corner panels and six-second
+Why? recorder on an M-series Mac. The exact model and capture date were
+not recorded. The current [Trace](simulation.md#trace-and-rewind) holds
+twelve seconds.
+
+| Earlier scene | Draws | Triangles | Cost |
+| --- | --- | --- | --- |
+| Ordinary play | 23 | About 106,000 | Browser JavaScript took about 1–2.5 ms per frame. |
+| Rain | 26 | 118,000 | About 0.07 ms more JavaScript. |
+| Eye refresh, whole frame | About 70 | 280,000 | The end-to-end run saw up to about 85 draws and 300,000 triangles. |
+| Eye refresh alone | About 45 | | 1.5–2.5 ms, mostly read-back. |
+| Footprints | 1 extra | Up to 256 extra | About 7 µs per frame in V8’s interpreter. |
+| Corner view of the eyes | 1 extra | About 3,500 extra | No measurable JavaScript. The panel and facets shared one instanced quad. |
+| X-ray | 1 extra | About 16,000 extra | The corner panel repeated the draw and geometry with two backdrop triangles. |
+
+A butterfly, ladybird, falling leaf, gull, boat and juice drop together
+added 0.04 ms and a draw per visible visitor. The X-ray used one mesh,
+the body’s joint uniforms and 24 vec4s for 93 glow values. The glow,
+X-ray easing and corners together took about 12 µs per frame in V8’s
+interpreter.
+
+The old recorder kept each peak between samples and copied fewer than
+100 numbers into a preallocated ring at 30 Hz. Earlier M5 Pro measurements
+recorded 0.18 µs per frame for recording and 0.16 ms to copy the ring
+and compute the glow on opening Why? The open panel added two draws,
+one for the anatomy and one for a card redrawn at most 15 times a second
+during playback. It added none while hidden. The current budget lives in
+`apps/web/tests/why.budget.ts`.
 
 <!-- docs-check: base apps/web/src -->
 

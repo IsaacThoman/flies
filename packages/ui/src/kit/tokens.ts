@@ -1,44 +1,38 @@
-// The look in numbers (docs/design.md, "Look"): one material, aqua for focus
-// and the primary action, rounded type at a few sizes, a spacing scale, corner
-// radii and the timings of motion. Every component reads these and nothing
-// else, so the whole interface changes together.
-//
-// Sizes are design units: the screen is 480 of them tall, so on a 1080p
-// television one is 2.25 pixels.
+// Widgets from the original kit share the instrument's daylight palette.
+// Sizes and motion use design units and seconds throughout.
+import { instrumentFont, instrumentTheme } from "../instrument.ts";
 
 /** Colours as [r, g, b] from 0 to 1, for the shader's tint, and as CSS, for the 2D kit. */
 export type Rgb = readonly [number, number, number];
 
 const css = ([r, g, b]: Rgb, a = 1) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
 
-/** The one material: frosted white glass, a soft gloss, a thin aqua rim. Colour is kept for meaning. */
+const theme = instrumentTheme(false);
+function rgb(hex: string): Rgb {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+/** The old widget names still occur in the screens that use them. All faces are opaque. */
 export const GLASS = {
-  /** The body, nearly white, so the world behind keeps its own colour. */
-  body: [0.97, 0.99, 1] as Rgb,
-  /** A glass that is the primary action: aqua jelly. */
-  jelly: [0.27, 0.78, 0.9] as Rgb,
-  /** Pressed or chosen: a paler aqua. */
-  chosen: [0.8, 0.95, 0.98] as Rgb,
+  housing: rgb(theme.housing),
+  body: rgb(theme.cap),
+  jelly: rgb(theme.ink),
+  chosen: rgb(theme.ink),
 } as const;
 
 export const COLOR = {
-  /** Primary text. */
-  ink: "#163a5c",
-  /** Secondary text: a softer blue-grey. */
-  inkSoft: "#5b7894",
-  /** Text on aqua jelly. */
-  onJelly: "#ffffff",
-  aqua: "#38c6e0",
-  aquaDeep: "#1590b4",
-  /** The thin rim round every pane, and a hairline divider. */
-  rim: "rgba(56, 198, 224, 0.55)",
-  hairline: "rgba(22, 58, 92, 0.12)",
-  /** What a pane's own drawing (a row, a page) is filled with. */
-  paper: "#fbfdff",
-  paperShade: "#eef5fa",
-  /** Locked, unseen, unearned: greyed, never hidden. */
-  muted: "#a9b8c6",
-  mutedInk: "#8798a8",
+  ink: theme.ink,
+  inkSoft: theme.soft,
+  onJelly: theme.cap,
+  aqua: theme.soft,
+  aquaDeep: theme.ink,
+  rim: css(GLASS.jelly, 0.3),
+  hairline: css(GLASS.jelly, 0.12),
+  paper: theme.cap,
+  paperShade: theme.housing,
+  muted: "#B2AEA4",
+  mutedInk: theme.soft,
   /** Needs (hunger, thirst, crop, sleep), each its own hue. */
   hunger: "#f29a38",
   thirst: "#3aa4e8",
@@ -50,7 +44,7 @@ export const COLOR = {
 } as const;
 
 /** What dims the world behind a dialog or Home, which keeps moving underneath. */
-export const DIM = { color: [0.02, 0.07, 0.14] as Rgb, opacity: 0.5, ring: 0.18 } as const;
+export const DIM = { color: GLASS.jelly, opacity: 0.5, ring: 0.18 } as const;
 
 /** Chapters' colours: the notebook's tabs and the entries in them. */
 export const CHAPTER_COLOR = {
@@ -77,15 +71,15 @@ export const TYPE = {
 } as const;
 export type TypeSize = keyof typeof TYPE;
 
-/** Rounded and friendly: Nunito, which the game bundles (apps/web/src/ui/fonts.ts), with fallbacks for what it lacks. */
-export const FACE = '"Nunito", "Arial Rounded MT Bold", "Varela Round", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
-export const typeface = (size: number, weight = 700) => `${weight} ${Math.round(size * 100) / 100}px ${FACE}`;
+/** Legacy callers sometimes ask for regular or bold. Measure with the exact weight we draw. */
+export const typeface = (size: number, weight = size >= TYPE.emphasis ? 600 : 500) =>
+  instrumentFont(size, weight >= 600 ? 600 : 500);
 
 /** Spacing: generous on a television, never cramped on a phone. */
 export const SPACE = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
-/** Corner radii. A pill is half its height. */
-export const RADIUS = { chip: 10, control: 14, tile: 20, panel: 24, sheet: 30 } as const;
+/** Inner corners follow the housing inset. */
+export const RADIUS = { chip: 8, control: 8, tile: 12, panel: 16, sheet: 16 } as const;
 
 /** Sizes of the things a finger or the remote lands on. */
 export const SIZE = {
@@ -127,6 +121,6 @@ export const MOTION = {
 } as const;
 
 /** How much bigger a thing gets under a pointer or with focus. */
-export const LIFT = { hover: 1.05, focus: 1.08, press: -2.5 } as const;
+export const LIFT = { hover: 1.05, focus: 1.06, up: 4, press: -2.5 } as const;
 
 export const cssOf = css;

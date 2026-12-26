@@ -22,7 +22,7 @@ test("the held-tool lens stays outside a fingertip and inside phone and Split Vi
 
 test("clamping a lens sample at screen edges cannot shift the point under its crosshair", () => {
   const at = { x: 0, y: 0, u: 0, v: 0 };
-  for (const [w, h] of [[377, 816], [816, 377], [462, 665], [665, 462]]) {
+  for (const { width: w, height: h } of [frameFor(393, 852), frameFor(852, 393), frameFor(834, 1194), frameFor(1194, 834)]) {
     for (const [x, y] of [[0, 0], [1, 1], [0.01, 0.99], [0.99, 0.01], [0.5, 0.5]]) {
       sampleLens(w, h, x, y, at);
       assert.ok(at.x >= 0 && at.y >= 0 && at.x + 32 <= w && at.y + 32 <= h);

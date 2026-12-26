@@ -8,7 +8,9 @@ export const VOICE_OVER_EVENT = "flyvoiceoverchange";
 
 export function accessibilityEnabled(search: string): boolean {
   const setting = new URLSearchParams(search).get("accessibility");
-  return setting === "1" || (setting !== "0" && (globalThis as { __flyVoiceOver?: boolean }).__flyVoiceOver === true);
+  if (setting === "0" || setting === "1") return setting === "1";
+  // WebKit tells us when VoiceOver is enabled. Browsers have no such signal.
+  return (globalThis as { __flyVoiceOver?: boolean }).__flyVoiceOver ?? true;
 }
 
 export function browserAccessibility(game: Game) {
@@ -33,6 +35,8 @@ export function browserAccessibility(game: Game) {
   const groups = new Map<string, HTMLElement>();
   const composing = new WeakSet<Element>();
   let key = "";
+  let announced = 0;
+  let lastAnnouncement = -Infinity;
   let previousSurface: Surface | null | undefined;
   let previousFocus = "";
   let engaged = false;
@@ -120,7 +124,16 @@ export function browserAccessibility(game: Game) {
     setText(heading, state.name);
     setText(body, state.body ?? "");
     if (body.hidden !== !state.body) body.hidden = !state.body;
-    setText(live, state.status);
+    const event = state.announcement;
+    if (changed || state.key !== "play" || state.status) setText(live, state.status);
+    if (event && event.id !== announced) {
+      announced = event.id;
+      const now = performance.now();
+      if (!changed && now - lastAnnouncement >= 3000) {
+        lastAnnouncement = now;
+        live.replaceChildren(document.createTextNode(event.text));
+      }
+    }
 
     const ids = new Set(state.items.map((i) => i.id));
     const tabGroups = new Set(state.items.filter((item) => item.kind === "tab").map((item) => item.group ?? "Tabs"));
@@ -215,6 +228,7 @@ export function browserAccessibility(game: Game) {
   };
   sync();
   return () => {
+    if (game.accessTarget) game.useAccessible("stop");
     disposed = true;
     game.accessibilityChanged = null;
     canvas.removeAttribute("aria-hidden");

@@ -1,9 +1,10 @@
 import type { Page } from "playwright";
 import type { Game } from "../src/game.ts";
-import { gameUp, readState, waitFor } from "../../../scripts/play.ts";
+import type { WeatherKind } from "../src/scene/weather.ts";
+import { gameUp, readState, waitFor, waitWithin } from "../../../scripts/play.ts";
 
 /**
- * Idle time on a slow runner must not hide the controls between steps. A tab
+ * Idle time on a slow runner must not start the cameraman between steps. A tab
  * opened beside others already living several brains can take longer than 30 s
  * to draw its first frame on a CI runner, so this waits as long as a brain may.
  */
@@ -14,37 +15,48 @@ export async function disableScreensaver(page: Page) {
   });
 }
 
-/** Focus a Settings group and row through the remote's buttons. */
-export async function settingsRow(page: Page, tab: "screensaver" | "display" | "controls" | "about", row: string) {
-  const groups = ["screensaver", "display", "controls", "about"];
-  let { focus, tab: current } = await readState(page);
-  if (current === tab && focus === row) return;
-  if (!focus) {
-    await page.keyboard.press("ArrowUp");
-    ({ focus, tab: current } = await waitFor(page, "ring=true"));
+const rows = ["light", "pace", "delay", "weather", "about", "sync"] as const;
+
+/** Move between the controls on the plate below the shelf's worlds. */
+export async function focusPlate(page: Page, row: (typeof rows)[number]) {
+  let { focus } = await waitFor(page, "screen=shelf");
+  for (let step = 0; step <= rows.length && focus !== row; step++) {
+    const up = rows.findIndex((id) => id === focus) > rows.indexOf(row);
+    await page.keyboard.press(up ? "ArrowUp" : "ArrowDown");
+    ({ focus } = await waitWithin(page, `screen=shelf,focus~^(?!${focus}$).+`, 8));
   }
-  // Leave a row at its group's tab, then move horizontally between groups.
-  for (let i = 0; i < 12 && !focus.startsWith("page:"); i++) {
-    await page.keyboard.press("ArrowUp");
-    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
-  }
-  for (let i = groups.indexOf(current); groups[i] !== tab;) {
-    const dir = Math.sign(groups.indexOf(tab) - i);
-    i += dir;
-    await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
-    ({ focus } = await waitFor(page, `tab=${groups[i]},focus=page:${groups[i]}`));
-  }
-  for (let i = 0; i < 12 && focus !== row; i++) {
-    await page.keyboard.press("ArrowDown");
-    ({ focus } = await waitFor(page, `focus~^(?!${focus}$)`));
-  }
-  await waitFor(page, `focus=${row}`);
+  return waitWithin(page, `screen=shelf,focus=${row}`, 8);
 }
 
-/** Set up the desired local fly count, including when a room has fewer seats. */
+// WeatherKit observations for each condition the renderer can show.
+const observations: Record<WeatherKind, [condition: string, cloudCover: number, precipitation: number]> = {
+  clear: ["clear", 0, 0],
+  overcast: ["cloudy", 1, 0],
+  mist: ["foggy", 0.7, 0],
+  rain: ["rain", 1, 1],
+  heavyRain: ["heavyRain", 1, 8],
+  storm: ["thunderstorms", 1, 8],
+  snow: ["snow", 1, 1],
+  sleet: ["sleet", 1, 1],
+};
+export const weatherKinds = Object.keys(observations) as WeatherKind[];
+
+export async function feedWeather(page: Page, kind: WeatherKind, ageMs = 0) {
+  const [condition, cloudCover, precipitation] = observations[kind];
+  await page.evaluate(({ condition, cloudCover, precipitation, ageMs }) => {
+    const { outside } = (globalThis as unknown as { __fly: Game }).__fly;
+    outside.feed({
+      observedAt: Date.now() - ageMs, condition, cloudCover, precipitation,
+      visibility: 10_000, wind: 8, sunrise: 7, sunset: 17, noon: 12, daylight: true,
+    });
+  }, { condition, cloudCover, precipitation, ageMs });
+}
+
+/** Set up the desired local fly count in the rooms harness, even with fewer seats. */
 export async function chooseFlies(page: Page, count: number) {
   await page.evaluate((flies) => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;
+    if (game.edition !== "rooms") throw new Error("Selecting a roster requires the rooms harness");
     game.settings.flies = flies;
     game.settings.restingFlies = 0;
     game.applySettings();

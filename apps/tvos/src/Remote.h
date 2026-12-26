@@ -13,6 +13,8 @@
 /** While the system's keyboard is up the remote is its: the game gets nothing, and what it was
  *  holding is let go as the keyboard comes up. */
 @property(nonatomic) BOOL muted;
+/** VoiceOver takes navigation and activation, independently of the system keyboard. */
+@property(nonatomic) BOOL voiceOver;
 
 /** UIKit presses. Each returns the presses the game didn't take, for the responder chain:
  *  Back at the root of the game, and buttons the game has no key for. */

@@ -14,3 +14,4 @@ export * from "./socket.ts";
 export * from "./text-entry.ts";
 export * from "./invite.ts";
 export * from "./thermal.ts";
+export * from "./voice-over.ts";

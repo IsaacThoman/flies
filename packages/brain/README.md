@@ -341,7 +341,12 @@ together, after the display lands. This PR does none of that.
 
 ### Serving and future bundling
 
-Vite serves content-addressed multipart assets in dev, preview and production: `brain/anatomy.<n>.<hash>.bin` when the sidecar exists, and `brain/connectome.<n>.<hash>.bin`. Both are gzipped; the connectome also uses wire encoding (`scripts/webBuild.ts`). No game consumer fetches anatomy. A later tvOS
+Vite serves the connectome as content-addressed parts at
+`brain/connectome.<n>.<hash>.bin`. Development and the `instrument-test`
+build also serve `brain/anatomy.<n>.<hash>.bin` when it exists. Both are
+gzipped. The connectome also uses wire encoding (`scripts/webBuild.ts`).
+No live view fetches the positions file, so the public site and the iOS
+bundle omit it. A later tvOS
 change would need to copy the matching sidecar into its app resources, expose
 its bytes to the display and use the same hash validation (or an equivalently
 validated native reader); updating this web Vite plugin does not bundle it into

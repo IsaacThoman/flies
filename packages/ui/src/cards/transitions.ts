@@ -47,6 +47,7 @@ export function fadeTo(q: Quad, opacity: number, response = 0.3) {
 
 /** A nudge of its scale, as a press: it springs back by itself. */
 export function press(q: Quad, kick = -2.5) {
-  q.motion().scale.tune(0.3, 0.5).to(1, uiPreferences.reduceMotion ? 0 : kick);
+  const scale = q.motion().scale;
+  scale.tune(0.18, 0.7).to(scale.target, uiPreferences.reduceMotion ? 0 : kick);
   return q;
 }

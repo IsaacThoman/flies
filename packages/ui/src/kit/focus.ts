@@ -20,8 +20,8 @@ export interface Focusable {
   readonly focusable: boolean;
   /** Members of a group are entered at the one last focused. */
   readonly group: string;
-  /** Where it is laid out on the screen (design units), once anything moving it has settled, written into `out`. */
-  bounds(out: Box): Box;
+  /** Settled bounds in design units. Navigation ignores the cosmetic lift of focus. */
+  bounds(out: Box, navigation?: boolean): Box;
 }
 
 /** Which edges wrap round: none, Left/Right along a row, Up/Down along a column, or both. */
@@ -92,13 +92,13 @@ export class FocusMap<F extends Focusable = Focusable> {
   move(direction: Direction): F | null {
     const from = this.#current;
     if (!from || !from.focusable) return this.settle();
-    const a = from.bounds(this.#from);
+    const a = from.bounds(this.#from, true);
     let best: F | null = null;
     let bestScore = Infinity;
     let bestInBeam = false;
     for (const item of this.items) {
       if (item === from || !item.focusable) continue;
-      const b = item.bounds(this.#to);
+      const b = item.bounds(this.#to, true);
       const gap = ahead(a, b, direction);
       if (gap < 0) continue;
       const side = across(a, b, direction);
@@ -133,7 +133,7 @@ export class FocusMap<F extends Focusable = Focusable> {
     let far = -Infinity;
     for (const item of this.items) {
       if (item === from || !item.focusable) continue;
-      const b = item.bounds(this.#to);
+      const b = item.bounds(this.#to, true);
       if (across(a, b, direction) >= 0) continue;
       const reach = -ahead(a, b, direction);
       if (reach > far) {
@@ -149,7 +149,7 @@ export class FocusMap<F extends Focusable = Focusable> {
     let score = Infinity;
     for (const item of this.items) {
       if (!item.focusable) continue;
-      const b = item.bounds(this.#to);
+      const b = item.bounds(this.#to, true);
       const s = b.y * 4 + b.x;
       if (s < score) {
         score = s;

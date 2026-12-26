@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { TV_FRAME, WorldViewport, frameFor, uiPixelsFor, worldSize } from "../src/display.ts";
 import { LEVELS, Quality, WINDOW, cheaperEyes, cheaperPixels } from "../src/quality.ts";
+import { SHAPES } from "./shapes.ts";
 
 /** Runs `seconds` of frames `ms` apart, the brain at `speed` (negative: not living). */
 function run(q: Quality, seconds: number, ms: number, speed = 1) {
@@ -16,6 +18,46 @@ test("a device that keeps up stays at the top", () => {
   const q = new Quality();
   run(q, 120, 1000 / 60);
   assert.equal(q.level, 0);
+  assert.equal(q.current.scale, 1);
+});
+
+test("the extra world pixels come off first, preserving the old floor and the frame and eye caps", () => {
+  const budget = TV_FRAME.width * TV_FRAME.height;
+  const areas = [2, 1.5, 1, 0.5, 0.25, 1 / 9];
+  assert.deepEqual(LEVELS.map((l) => l.fps), [60, 60, 30, 30, 30, 30]);
+  assert.deepEqual(LEVELS.map((l) => l.antialias), [true, false, false, false, false, false]);
+  assert.deepEqual(LEVELS.map((l) => l.eyesRate), [1, 1, 1, 1, 0.5, 0.5]);
+  for (const { width: w, height: h } of Object.values(SHAPES)) {
+    const frame = frameFor(w, h);
+    for (const [i, level] of LEVELS.entries()) {
+      const { width, height } = worldSize(frame, level.pixels, level.scale);
+      assert.ok(Math.abs(width * height / (areas[i] * budget) - 1) < 0.01, `${w}×${h} at level ${i}`);
+    }
+  }
+});
+
+test("world resolution steps smoothly even on a full recovery, leaving the frame, projection and UI alone", () => {
+  for (const { width: w, height: h, safe, coarse } of Object.values(SHAPES)) {
+    const frame = frameFor(w, h, safe, coarse);
+    const initial = structuredClone(frame);
+    const ui = uiPixelsFor(frame, w, h, 2);
+    const world = new WorldViewport();
+    for (const level of [...LEVELS, LEVELS[0]]) {
+      const goal = worldSize(frame, level.pixels, level.scale);
+      world.set(frame, level.pixels, level.scale);
+      for (let i = 0; i < 50; i++) {
+        const { width, height } = world;
+        world.advance(frame);
+        assert.ok(Math.abs(world.width - width) <= 0.04 * width + 1);
+        assert.ok(Math.abs(world.height - height) <= 0.04 * height + 1);
+        assert.ok(Math.abs(world.width / world.height / frame.aspect - 1) < 0.01);
+        if (world.width === goal.width && world.height === goal.height) break;
+      }
+      assert.deepEqual([world.width, world.height], [goal.width, goal.height]);
+      assert.deepEqual(frame, initial);
+      assert.deepEqual(uiPixelsFor(frame, w, h, 2), ui);
+    }
+  }
 });
 
 test("frames that fall behind step the picture down, a step at a time, never past the bottom", () => {

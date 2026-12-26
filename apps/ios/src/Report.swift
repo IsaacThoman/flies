@@ -1,16 +1,9 @@
 import UIKit
 import WebKit
 
-/// For checks and measurements (`-FlyReport <seconds>` on the command line, as `npm run ios:check`
-/// launches it; off from the home screen). That often it reports the canvas's state, how fast the
-/// brain runs against real time and what that costs it, frames, taps and keys the page saw, what
-/// the browser's cache holds of the brain, where the menu's first row is, the table the game is
-/// at (the canvas says how its line to the room is, and who else is there), and the app's own
-/// memory, power and thermal state, as `report {json}` on the console and in
-/// `Library/Caches/report.log`, and as the value of an accessibility element, `fly-report`, where
-/// a UI test can read it. The page's errors and console warnings are passed on as they happen.
-/// `-FlySettings <json>` changes the game's settings through its own code once it has started, as
-/// its Settings screen would, for a check to see them kept across a relaunch.
+/// Optional diagnostics for `-FlyReport <seconds>`. The console, Library/Caches/report.log and
+/// the fly-report accessibility element carry the same sample. Targets describe what the game
+/// draws so XCUITest can use real touches, even when VoiceOver is off.
 @MainActor
 final class Report {
   static let identifier = "fly-report"
@@ -52,6 +45,7 @@ final class Report {
   }
 
   func received(_ body: [String: Any]) {
+    if let milestone = body["milestone"] as? String { log(milestone) }
     if let console = body["console"] as? String { write("page: \(console)") }
   }
 
@@ -62,7 +56,13 @@ final class Report {
   }
 
   private let file: FileHandle? = {
-    let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("report.log")
+    // The UI test needs both launches after it has checked persistence.
+    let name = switch ProcessInfo.processInfo.argument(after: "-FlyReportLaunch") {
+    case "first": "report-first.log"
+    case "relaunch": "report-relaunch.log"
+    default: "report.log"
+    }
+    let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
     FileManager.default.createFile(atPath: url.path, contents: nil)
     return try? FileHandle(forWritingTo: url)
   }()
@@ -108,20 +108,73 @@ final class Report {
   }
 
   private static let counters = """
-  globalThis.__hostReport = { frames: 0, pointers: 0, keys: 0, brainWallMs: 0, brainSimMs: 0, brainAt: 0 };
-  // Each new state's own cost: the brain's wall time per simulated time is its load on a core.
+  globalThis.__hostReport = { pointers: 0, keys: 0, brainWallMs: 0, brainSimMs: 0, brainAt: 0 };
+  const post = body => webkit.messageHandlers.\(PageScripts.channel).postMessage(body);
+  const tell = line => post({ console: line });
+  // These can happen in either order, between canvas updates and before XCTest's first poll.
   const frame = () => {
     const r = __hostReport;
-    r.frames++;
-    const brain = globalThis.__fly?.life?.brain;
+    const fly = globalThis.__fly;
+    const brain = fly?.life?.brain;
+    if (!r.play && fly?.canvas.dataset.ready === "true" && !fly.loading && fly.screen === "play" &&
+        fly.controlsVisible && fly.panel.root.visible) {
+      r.play = true;
+      post({ milestone: "Play controls" });
+    }
+    if (!r.running && brain?.status === "running") {
+      r.running = true;
+      post({ milestone: "brain running" });
+    }
+    // Each new state's own cost: the brain's wall time per simulated time is its load on a core.
     if (brain?.state && brain.stateAt !== r.brainAt) {
+      if (!r.brainAt) post({ milestone: "first brain state" });
       r.brainAt = brain.stateAt;
       r.brainWallMs += brain.state.stats.wallMs;
       r.brainSimMs += brain.state.stats.simMs;
     }
+    if (r.release && fly && fly.time !== r.release.time) {
+      if (fly.hands.variant !== r.release.variant) {
+        tell("first Tray change in " + Math.round(performance.now() - r.release.at) + " ms");
+        removeEventListener("pointerup", trayRelease, true);
+      }
+      r.release = null;
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  // The Tray selects on lift. Only credit a change in the frame that handles the tap.
+  const trayRelease = (event) => {
+    const fly = globalThis.__fly;
+    if (event.pointerType !== "touch" || !fly?.controlsVisible || !fly.panel.root.visible) return;
+    const { width, height } = fly.shape.design;
+    if (fly.tray.hit(event.clientX * width / innerWidth, event.clientY * height / innerHeight) < 0) return;
+    __hostReport.release = { at: performance.now(), time: fly.time, variant: fly.hands.variant };
+  };
+  addEventListener("pointerup", trayRelease, true);
+  // There may be no timer callbacks in the background. Remember the game's actual
+  // pause and resume on the page so the first foreground report can include both.
+  addEventListener("DOMContentLoaded", () => {
+    const canvas = document.getElementById("game");
+    if (!canvas) return;
+    let away;
+    const observer = new MutationObserver(() => {
+      const fly = globalThis.__fly;
+      if (!fly || !canvas.dataset.drawn) return;
+      if (canvas.dataset.hidden === "true") {
+        away ??= { at: Date.now(), life: fly.life.time, drawn: Number(canvas.dataset.drawn) };
+      } else if (away) {
+        __hostReport.lastHidden = {
+          count: (__hostReport.lastHidden?.count ?? 0) + 1,
+          ms: Date.now() - away.at,
+          lifeMs: (fly.life.time - away.life) * 1000,
+          drawn: Number(canvas.dataset.drawn) - away.drawn,
+        };
+        away = null;
+      }
+    });
+    observer.observe(canvas, { attributes: true, attributeFilter: ["data-hidden"] });
+    addEventListener("pagehide", () => observer.disconnect(), { once: true });
+  }, { once: true });
   // What the browser's cache holds for the brain (apps/web/src/brain/download.ts), for a check that nothing is copied there.
   const cached = () => {
     if (typeof caches === "undefined") return void (__hostReport.cached = null);
@@ -133,7 +186,6 @@ final class Report {
   setInterval(cached, 1000);
   addEventListener("pointerdown", () => __hostReport.pointers++, true);
   addEventListener("keydown", () => __hostReport.keys++, true);
-  const tell = (line) => webkit.messageHandlers.\(PageScripts.channel).postMessage({ console: line });
   addEventListener("error", (e) => tell(`error: ${e.message} (${e.filename}:${e.lineno})`));
   addEventListener("unhandledrejection", (e) => tell(`unhandled rejection: ${e.reason}`));
   for (const level of ["warn", "error"]) {
@@ -156,23 +208,60 @@ final class Report {
 
   private static let read = """
   (() => {
-    // Where the first row of the menu showing is, 0 to 1 across and down (the canvas fills the page), for a UI test to tap.
-    const firstRow = (fly) => {
-      const hits = fly?.overlay?.hits, design = fly?.shape?.design;
-      for (let i = (hits?.count ?? 0) - 1; i >= 0; i--) {
-        const h = hits.get(i);
-        if (h.kind === "row" && h.index === 0) return [(h.x + h.w / 2) / design.width, (h.y + h.h / 2) / design.height];
-      }
-      return null;
-    };
     const canvas = document.getElementById("game");
     const fly = globalThis.__fly;
     const r = globalThis.__hostReport;
     if (!r) return null;
+    const targets = {}, places = [];
+    if (fly && !fly.loading) {
+      const { width, height } = fly.shape.design;
+      const point = (x, y) => [x / width, y / height];
+      const centre = (box) => point(box.x + box.w / 2, box.y + box.h / 2);
+      if (fly.screen === "shelf") {
+        const shelf = fly.screens.shelf;
+        const target = (key, id, v = 0.5) => {
+          const box = shelf.surface.widgets.get(id).drawnBounds({});
+          const x = box.x + box.w / 2, y = box.y + box.h * v;
+          // A postcard in the scrollable row can be outside its clip.
+          if (fly.ui.hitAt(x, y, 0, "shelf")?.hit.id === id) targets[key] = point(x, y);
+        };
+        for (const item of shelf.accessItems()) {
+          if (item.group !== "Places") continue;
+          places.push([item.id, item.name]);
+          target(item.id, item.id);
+        }
+        target("light", "light");
+        target("noon", "light", 0.9);
+      } else if (fly.replaying) {
+        // Both sizes of the replay card put 44-unit targets in the top right and the footer.
+        const { x, y, w, h } = fly.why.bounds;
+        targets.close = point(x + w - 25, y + 24);
+        targets.play = point(x + w / 2, y + h - 28);
+      } else if (fly.screen === "play" && fly.controlsVisible && fly.panel.root.visible) {
+        const { fader, tray } = fly;
+        for (let i = 0; i < 5; i++) {
+          targets["tray:" + i] = centre(tray.keyRect(i));
+          targets["depth:" + i] = point(fader.root.x + fader.root.w / 2, fader.stopY(i));
+        }
+        targets.trace = centre(tray.traceRect);
+        // The camera follows the fly on the left of a landscape iPad. Held tools
+        // aim 28 design units above the finger, while taps land at the finger.
+        const camera = fly.director.camera, p = fly.life.body.position;
+        const v = camera.position.clone().set(p.x, p.y + 0.75, p.z).project(camera);
+        targets.fly = [(v.x + 1) / 2, (1 - v.y) / 2];
+        targets.hold = [targets.fly[0], targets.fly[1] + 28 / height];
+      } else if (fly.screen === "play") {
+        // End a wake gesture over the returning Tray to cancel a drop.
+        targets.cancel = centre(fly.tray.keyRect(2));
+      }
+    }
+    // A short use may finish between samples. The Trace keeps it independently
+    // of whether the fly sensed it or chose to respond.
+    const inputs = fly?.trace.events.bars.filter((bar) => bar.start >= 0 && bar.input > 0).map((bar) => bar.input);
     return JSON.stringify({
       dataset: canvas ? { ...canvas.dataset } : null,
-      speed: fly?.meter?.speed ?? null,
-      frames: r.frames,
+      targets, places, inputs,
+      lastHidden: r.lastHidden,
       pointers: r.pointers,
       keys: r.keys,
       brainWallMs: Math.round(r.brainWallMs),
@@ -180,19 +269,16 @@ final class Report {
       brainKept: fly?.life?.brain?.source?.kept ?? null,
       cached: r.cached ?? null,
       digest: !!globalThis.crypto?.subtle,
-      firstRow: firstRow(fly),
       visibility: document.visibilityState,
       safeArea: globalThis.\(PageScripts.safeAreaProperty) ?? null,
       size: [innerWidth, innerHeight, devicePixelRatio],
-      // The table the game is at, which it keeps in the page's address (apps/web/src/online/invite.ts).
-      table: new URL(location.href).searchParams.get("table"),
     });
   })()
   """
 }
 
 extension ProcessInfo {
-  /// What follows `name` on the command line (`-FlyRooms ws://…`), as it is: the defaults would read
+  /// What follows `name` on the command line (`-FlySettings <json>`), as it is: the defaults would read
   /// it as an old-style property list, which JSON and URLs aren't.
   func argument(after name: String) -> String? {
     guard let at = arguments.firstIndex(of: name), at + 1 < arguments.count else { return nil }

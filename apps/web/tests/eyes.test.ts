@@ -57,6 +57,7 @@ test("eyes keep the last complete light and allow only one asynchronous read in 
   eyes.beforeStep();
   assert.equal(life.light!.left[0], 1);
   assert.equal(life.light!.right[0], 1);
+  assert.equal(eyes.light, life.light, "the map reads the same light as the brain");
   assert.equal(eyes.updates, 1);
   eyes.render(1 / 60, false, true);
   assert.equal(reads.length, 2);
@@ -124,15 +125,33 @@ test("eyes with no picture yet refresh even in a frame that rebuilt the reflecti
 });
 
 
+test("when eye input is off only an open Eyes view requests a picture, and it never goes to the brain", async () => {
+  const { eyes, life, reads } = setup();
+  eyes.detail = "off";
+  eyes.render(1, false);
+  assert.equal(reads.length, 0);
+  eyes.render(1, true);
+  assert.equal(eyes.inUse, false);
+  assert.equal(reads.length, 1);
+  reads[0].finish();
+  await settled();
+  eyes.beforeStep();
+  assert.ok(eyes.light);
+  assert.equal(life.light, null);
+  eyes.render(1, false);
+  assert.equal(eyes.active, false);
+  assert.equal(reads.length, 1);
+});
+
 test("an arriving brain never receives a picture sampled for stand-in eyes", async () => {
   const { eyes, life, reads, brain } = setup();
   const actual = life.brain.eyes;
   brain.eyes = null;
   brain.status = "loading";
-  eyes.render(1, false, false, true);
+  eyes.render(1, true);
   reads[0].finish();
   await settled();
-  assert.ok(eyes.light, "the loading inset has a complete stand-in picture");
+  assert.ok(eyes.light, "the Eyes view has a complete stand-in picture");
   brain.eyes = actual;
   brain.status = "running";
   eyes.beforeStep();

@@ -1,10 +1,11 @@
 # Self-hosting Flies
 
-The web image builds the web game and serves only `dist/` with Caddy. Node
-runs during its build, never in the running web container; the room server for
-tables with others is a second, small Node service (below). Both `linux/amd64`
-and `linux/arm64` are supported. The repository does not deploy this web stack
-automatically.
+The web image builds the single-fly [Lab bench edition](web.md) and
+serves `dist/` with Caddy. Node runs during its build. The Compose stack
+also starts a separate Node service for the [rooms protocol](online.md)
+and existing clients. The shipped site runs without a room connection.
+Both `linux/amd64` and `linux/arm64` are supported. The repository does
+not deploy this web stack automatically.
 
 There are two ways to run it. [Coolify](#coolify) builds and runs
 `compose.yaml` behind its Traefik, for production and for each pull request.
@@ -38,9 +39,8 @@ Coolify v4 with its default Traefik proxy.
    (`FLY_SITE_URL` overrides it; don't set it, or every preview gets
    production's). Behind Cloudflare (proxied DNS or a tunnel) set
    `CLIENT_IP_HEADERS=CF-Connecting-IP X-Forwarded-For` (see
-   [visitors' addresses](#visitors-addresses)). App links are on by default;
-   `APPLE_TEAM_ID` overrides the team, or `0` disables them ([the iPhone and
-   iPad app's links](#the-iphone-and-ipad-apps-links)). To publish `/privacy`,
+   [visitors' addresses](#visitors-addresses)). [Legacy app links](#the-iphone-and-ipad-apps-links)
+   are off by default. To publish `/privacy`,
    supply the four public [owner build variables](#privacy-publication).
 5. **Deploy**, and check `https://flies.isaacthoman.com/`. Coolify shows a
    service healthy when its Docker health check passes: `web` serves its
@@ -254,7 +254,9 @@ node scripts/checkDeploy.ts --url http://localhost:8080/ --dir "$deploy_dist"
 This checks every built file's cache and MIME headers, uncompressed brain
 and PNG responses, gzip JavaScript, byte-range contents, SPA fallback and
 missing assets, then loads the real brain with progress and reloads fully
-offline from the service worker and brain cache. To inspect headers by hand,
+offline from the service worker and brain cache. Both visits check that
+the policy matches the build or returns 404 when the owner details are
+missing. To inspect headers by hand,
 use `curl -I` on `/`, `/index.html`, `/sw.js`, `/manifest.webmanifest` and the
 actual hashed paths under `dist/assets/` and `dist/brain/` (see
 [the web build](web.md#what-to-upload)). The brain's WebAssembly module
@@ -264,16 +266,15 @@ connectome's parts never get a `Content-Encoding` header.
 
 ## The room server
 
-Tables of people's flies (`docs/online.md`) are the `rooms` service: one Node
-process, built from the same `Dockerfile` (its `rooms` stage), that the
-first start and every update bring up with the site. It needs nothing beyond
-`docker compose up -d --build --wait`, and no settings: Caddy proxies `/rooms`
-and `/rooms/*` on the site's own origin, WebSocket upgrades included, to
-`rooms:3000`, and browsers connect to `wss://flies.isaacthoman.com/rooms`
-through your proxy. It counts visitors by the address Caddy passes on in
-`X-Forwarded-For` (`TRUST_PROXY=1`; see [visitors' addresses](#visitors-addresses)). It
-has no public port, and no `depends_on`: the site works while it is down
-(`/rooms` and `/rooms/*` fail while its upstream is unavailable).
+The `rooms` stage of the Dockerfile builds the retained [room
+server](online.md). The default Compose stack runs one instance.
+Caddy proxies `/rooms` and `/rooms/*`, including WebSocket upgrades, to
+`rooms:3000` by default. A compatible test client can use the site’s
+`wss://` endpoint. The service counts connections using the address Caddy
+passes in `X-Forwarded-For` (`TRUST_PROXY=1`, see [visitors’
+addresses](#visitors-addresses)). It has no published port and no
+`depends_on`. If it stops, requests to the room paths fail but the site
+can still serve the app.
 
 ```sh
 docker compose ps                    # rooms should be healthy too
@@ -286,15 +287,11 @@ when changed on a 30 s timer, and force-saved when it stops: each room with
 its name, whether it is listed, and, for a locked one, a salted scrypt hash of
 its password (never the password; nor does the log ever have one). Older
 records without listing or password fields load as unlisted and without a
-password. The current protocol is 5. Browser tabs can reload on a version
-refusal when session storage is available. If the same protocol comes back,
-reloads are retried with a delay starting at 30 s and doubling up to 30
-minutes. Without session storage, reload manually; bundled native apps need an
-app update. Rooms open to everyone were added within protocol 3, and each
-place's own within protocol 5, but later protocol changes still require
-compatible clients. Deploy the room server before a web build that asks for a
-place's own room: one from before them refuses it as unknown, and the game
-stays alone for that launch.
+password. The [current protocol](online.md#the-wire) is 7.
+Use matching room clients. After a version refusal a browser harness with
+session storage can reload immediately, then retry after 30 seconds with
+backoff to 30 minutes. Without session storage, reload manually. This
+affects only clients that open room connections.
 
 Rolling the server back to before protocol 3 can discard names, listing flags
 and password hashes on its next save, and compatible older clients can enter
@@ -320,15 +317,13 @@ down grows with the table, about 1 KB/s for each other fly: a full table of 128
 is about 127 KB/s down to each device, and about 16 MB/s out of the server. Actual
 traffic depends on activity and protocol overhead. Rolling back works as for
 the site: tag `flies-rooms:local` as `flies-rooms:rollback` before an update.
-By default the iPhone and iPad app reaches the same
-`wss://flies.isaacthoman.com/rooms` (docs/ios.md, "Tables with others").
 
 ## Privacy publication
 
 The game and its offline acknowledgements work without owner details. By
 default the build writes no privacy page: `/privacy`, `/privacy/` and
-`/privacy/index.html` answer 404, including in Vite dev/preview. No privacy
-link is added to the game. The source policy and store listing in `docs/`
+`/privacy/index.html` answer 404, including in Vite dev/preview. The same configuration enables the
+offline policy under **Shelf → About → Privacy** when all four values are set. The source policy and store listing in `docs/`
 are owner drafts, not public build files.
 
 To publish the policy, set **all four** public build variables in Coolify
@@ -365,36 +360,26 @@ contents through `checkGenerated()`; builds then emit the same notice text.
 
 ## The iPhone and iPad app's links
 
-By default the build writes `/.well-known/apple-app-site-association`: the
-site's side of the app's Associated Domains. Its app-link rule matches the
-root path with a ten-character `table` query value. It does not validate the
-invitation-code alphabet or exclude other query parameters. It also declares
-the app for the site's password AutoFill. It names the app as
-`PX72AL9366.com.isaacthoman.flies`, using the Apple apps' default team from
-`scripts/appleConfig.ts`. No setting is needed for a normal Docker or Coolify
-deploy. To use another team, set `APPLE_TEAM_ID` (a build variable in Coolify,
-or in `.env`) and rebuild. The Team ID is on [the developer
-account](https://developer.apple.com/account) under Membership details: ten
-capital letters and digits. It is public, and appears in every signed app.
+The solo apps ignore old room invitations. The web build omits
+`/.well-known/apple-app-site-association` by default. Caddy should return
+404 for that path. Direct builds and TestFlight archives omit the
+[Associated Domains entitlement](ios.md#universal-links) by default too.
+
+Only for a host supporting legacy clients, set `APPLE_TEAM_ID` as a build
+variable in Coolify or in `.env` and rebuild. It takes the public Team ID
+from the [developer account](https://developer.apple.com/account), ten
+capital letters or digits. Unset, empty or `0` disables the association.
+An invalid ID stops the build. This legacy file associates the app with
+the site's password AutoFill and root links with a ten-character
+`table` query value. The native entitlement requires `IOS_LINKS=1`.
 
 ```sh
 docker compose up -d --build --wait
 curl -i https://flies.isaacthoman.com/.well-known/apple-app-site-association
 ```
 
-That must answer 200 with `Content-Type: application/json` and no redirect,
-as Apple requires; Caddy serves it so (the file has no extension), and never
-answers that path with the game's page. To turn it off, set `APPLE_TEAM_ID=0`
-and rebuild/redeploy: the build writes no file
-and the path is a 404: phones then open table links in Safari, which plays
-them as well. A value that isn't a Team ID stops the build rather than
-publish an association that names nobody. Unset or blank uses the default team.
-The fallback is inside the build script, so Coolify's build arguments cannot
-bypass it. Apple's devices fetch the file
-through Apple's CDN, which can take hours to see a change. The app's own side
-is enabled by default in TestFlight releases; confirm Associated Domains is
-enabled on the App ID (docs/ios.md, "On a device, and in TestFlight"). Set the
-repository variable `IOS_LINKS=0` to omit the entitlement from releases.
+For a configured legacy host, expect 200 with `Content-Type: application/json`
+and no redirect. Allow for Apple's CDN to cache the previous value.
 
 `scripts/checkDeploy.ts` checks the file's type, contents and absence of redirects
 when the build has one, and that the path is a 404 when it doesn't.

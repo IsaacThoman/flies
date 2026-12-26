@@ -3,7 +3,7 @@ import { Glass, Group, Scrim, Sprite, Target } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
 import { SHORT_FADE, uiPreferences } from "../../preferences.ts";
-import { DIM, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { DIM, GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { lines, measure, paragraph } from "../type.ts";
 import { Surface } from "../widget.ts";
 import type { Kit, KitButton, KitOutcome, KitPoint } from "../widget.ts";
@@ -54,6 +54,7 @@ export class Dialog {
     layer.add(this.#glass, this.#panel);
     this.#glass.radius = RADIUS.sheet;
     this.#glass.solid = true;
+    this.#glass.tint(...GLASS.housing);
     this.#icon = layer.sprite(kit.icon("chevron-right"), this.#panel);
     this.#icon.visible = false;
     this.#card = layer.card(`${owner}:dialog:text`, 1, 1, (g, w, h) => {

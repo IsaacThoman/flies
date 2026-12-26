@@ -47,8 +47,8 @@ Signing uses TVOS_TEAM_ID (default ${DEFAULT_TEAM_ID}) and TVOS_BUNDLE_ID (defau
 TVOS_WEATHERKIT=1 builds in the weather outside (WeatherKit and Core Location), which signing for
 a device needs an explicit App ID with the WeatherKit capability for: see docs/apple-tv.md.
 FLIES_ICLOUD=1 builds in iCloud saves and requires the app's iCloud capabilities for signing.
-ROOMS_URL (ws:// or wss://) builds in another room server in place of the site's, and FLY_SITE_URL
-the site its invitations open.
+The TV edition runs locally. Room endpoints are for development scenes only.
+Archives reject ROOMS_URL.
 
 ${ARCHIVE_USAGE}`;
 
@@ -147,7 +147,7 @@ function main() {
   if (cmd === 'build') return build({ sim: has('--sim'), testScene: has('--test-scene'), standInBrain: has('--stand-in-brain'), standInWeather: has('--stand-in-weather'), localRooms: has('--local-rooms') });
   if (cmd === 'archive') {
     if (process.env.TVOS_ENTRY !== undefined) throw Error('An archive is a release: unset TVOS_ENTRY, which selects a diagnostic entry instead of the game.');
-    // A release reaches the site's room server; ROOMS_URL is for development builds (and a ws:// one adds an ATS exception).
+    // A plain ws:// development endpoint would add an ATS exception.
     if (process.env.ROOMS_URL) throw Error('An archive is a release: unset ROOMS_URL, which points a development build at another room server.');
     const options = archiveOptions(flag('--version'), flag('--build-number'), has('--upload'));
     const env = prepare({ sim: false, testScene: false, standInBrain: false, standInWeather: false, localRooms: false });

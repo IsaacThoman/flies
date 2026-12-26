@@ -1,9 +1,14 @@
 # Headless life fuzzing
 
-The harness drives the existing worlds without drawing. It never supplies an
-extra decision to the live brain. Recovery probes run separate copies of the
-body, with deliberately chosen intents, to ask whether physics permits an
-escape.
+The harness drives the six [private room worlds](world.md#private-room-fixtures)
+without drawing. They include Garden table (`picnic`), Windowsill and Lab
+bench. The `restaurant` run uses the original Restaurant, with its tables,
+bar and floor. The full edition's Café table shares that id and has separate
+tests in `packages/world/tests/cafe.test.ts` and `apps/web/tests/cafe.test.ts`.
+
+The harness never supplies an extra decision to the live brain. Recovery
+probes run separate copies of the body, with deliberately chosen intents,
+to ask whether physics permits an escape.
 
 ```sh
 npm run --silent fuzz -- --kind body --place all --seeds 1,2,3 --duration 21600
@@ -120,10 +125,12 @@ domain. The high-start seed is retained as a regression in
 npm run --silent fuzz -- --kind body --place windowsill --seeds 4 --duration 2017 --high-starts
 ```
 
-The basil uses collision crowns rather than individual leaf colliders
-(`packages/world/src/windowsill.ts`). Main foliage is held to those crowns
-with a small drawing allowance; flowering-tip bracts use their own columns
-(`apps/web/src/places/windowsill/sill.ts`).
+On the Windowsill each succulent leaf has its own stack of elliptical
+slabs and a domed tip (`packages/world/src/windowsill.ts`). A fly can
+land on a leaf or pass beneath it. The water lies lower still, in the
+saucer under the pot's rim. The alarm clock's sloping strips leave room
+to walk between its feet. `packages/world/tests/windowsill.test.ts`
+checks these surfaces and the gaps beneath them.
 
 The restaurant's pass is open through the back wall above its shelf. The
 kitchen behind it now has a bench and side walls, defined by `PASS.kitchen` in

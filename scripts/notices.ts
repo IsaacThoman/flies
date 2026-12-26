@@ -93,7 +93,15 @@ export function notices(): Notice[] {
   const fdlibm = read("packages/brain-native/src/fdlibm.cpp");
   result.push({ heading: "fdlibm / V8", body: fdlibm.slice(fdlibm.indexOf("// The following is adapted"), fdlibm.indexOf("\n#include")).replace(/^\/\/ ?/gm, "").trim() });
   const sources: Record<string, string> = JSON.parse(read("docs/licenses/sources.json"));
-  for (const [file, url] of Object.entries(sources)) result.push({ heading: file === "cc-by-4.0.txt" ? "CC BY 4.0 — legal terms" : file === "v8.txt" ? "V8 — BSD licence" : file === "nunito.txt" ? "Nunito — SIL Open Font License 1.1" : `WebAssembly runtime: ${file.replace(/\.txt$/, "")}`, body: `Source: ${url}\n\n${read(`docs/licenses/${file}`)}` });
+  const headings: Record<string, string> = {
+    "cc-by-4.0.txt": "CC BY 4.0 — legal terms",
+    "v8.txt": "V8 — BSD licence",
+    "ibm-plex.txt": "IBM Plex — SIL Open Font License 1.1",
+  };
+  for (const [file, url] of Object.entries(sources)) {
+    const heading = headings[file] ?? `WebAssembly runtime: ${file.replace(/\.txt$/, "")}`;
+    result.push({ heading, body: `Source: ${url}\n\n${read(`docs/licenses/${file}`)}` });
+  }
   return result;
 }
 
@@ -103,7 +111,7 @@ export function noticeText(sections = notices()): string {
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** All owner fields are public build inputs; an incomplete configuration publishes no policy. */
-export function privacyHtml(env: NodeJS.ProcessEnv = process.env): string | null {
+export function privacyDocument(env: NodeJS.ProcessEnv = process.env) {
   const fields = ["FLIES_OPERATOR_NAME", "FLIES_CONTACT_EMAIL", "FLIES_SUPPORT_URL", "FLIES_MARKETING_URL"] as const;
   const values = fields.map((field) => env[field]?.trim() ?? "");
   if (values.some((value) => !value)) return null;
@@ -118,13 +126,36 @@ export function privacyHtml(env: NodeJS.ProcessEnv = process.env): string | null
     if (url.protocol !== "https:" || url.username || url.password) throw new Error(`${field} must be an HTTPS URL without credentials`);
   }
   const markdown = fs.readFileSync(path.join(ROOT, "docs/privacy.md"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
-  const body = markdown.trim().split(/\n\s*\n/).map((block) => {
+  const blocks = markdown.trim().split(/\n\s*\n/);
+  const body = blocks.map((block) => {
     const heading = /^(#{1,3}) (.*)$/.exec(block);
     const inline = (s: string) => escape(s).replace(/\[([^\]]+)\]\((https:\/\/[^)]+)\)/g, '<a href="$2">$1</a>');
     return heading ? `<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>` : `<p>${inline(block.replace(/\n/g, " "))}</p>`;
   }).join("\n");
-  const published = body.replaceAll("&lt;operator name&gt;", escape(operator)).replaceAll("&lt;contact email&gt;", escape(email));
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy — flies</title><style>body{font:18px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1.2rem;color:#183b50;background:#fafcfd}h1,h2{line-height:1.2}a{color:#065f9a}</style><main>${published}<p><a href="${escape(support)}">Support</a> · <a href="${escape(marketing)}">Website</a></p></main></html>\n`;
+  const published = body.replaceAll("&lt;operator name&gt;", () => escape(operator)).replaceAll("&lt;contact email&gt;", () => escape(email));
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy — flies</title><style>body{font:18px/1.6 system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1.2rem;color:#1e1d1a;background:#f7f4ec}h1,h2{line-height:1.2}a{color:#1a5fc4;overflow-wrap:anywhere}</style><main>${published}<p><a href="${escape(support)}">Support</a> · <a href="${escape(marketing)}">Website</a></p></main></html>\n`;
+  // A TV cannot hand the reader to a browser. Give the same text and link
+  // destinations to the in-app reader, with no HTML or network dependency.
+  const pages: { heading?: string; body: string }[] = [];
+  let heading: string | undefined;
+  for (const block of blocks) {
+    if (block.startsWith("# ")) continue;
+    const section = /^#{2,3} (.*)$/.exec(block);
+    if (section) {
+      heading = section[1];
+      continue;
+    }
+    const text = block.replace(/\n/g, " ").replace(/\[([^\]]+)\]\((https:\/\/[^)]+)\)/g, "$1 ($2)")
+      .replaceAll("<operator name>", () => operator).replaceAll("<contact email>", () => email);
+    pages.push({ heading, body: text });
+    heading = undefined;
+  }
+  pages.push({ heading: "Support", body: support }, { heading: "Website", body: marketing });
+  return { html, pages };
+}
+
+export function privacyHtml(env: NodeJS.ProcessEnv = process.env): string | null {
+  return privacyDocument(env)?.html ?? null;
 }
 
 export function bundledPackageNames(ids: Iterable<string>): Set<string> {
@@ -145,7 +176,8 @@ export function shippedDependencyGuard(): Plugin {
 
 /** Also inspect the actual bundle: this catches imports from devDependencies and nested packages. */
 export function releasePaperwork(): Plugin {
-  const policy = privacyHtml();
+  const publication = privacyDocument();
+  const policy = publication?.html ?? null;
   let base = "/";
   const serve = (read: () => string | null): Connect.NextHandleFunction => (req, res, next) => {
     const url = req.url?.split("?")[0];
@@ -159,6 +191,7 @@ export function releasePaperwork(): Plugin {
   };
   return {
     name: "fly-release-paperwork",
+    config: () => ({ define: { __FLY_PRIVACY__: JSON.stringify(publication?.pages ?? null) } }),
     configResolved(config) { base = config.base.startsWith("/") ? config.base : "/"; },
     configureServer(server) { server.middlewares.use(serve(() => policy)); },
     configurePreviewServer(server) {

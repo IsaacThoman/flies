@@ -1,50 +1,13 @@
-import type { Page } from "playwright";
-import { canvasPoint, readState, targetOf, waitFor, waitWithin } from "../../../scripts/play.ts";
-import type { Pt } from "../../../scripts/play.ts";
+import type { BrowserContext, Page } from "playwright";
+import { canvasPoint, targetOf, waitFor, waitWithin } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { TOOLS } from "../src/tools/hands.ts";
-import type { HomeTileId } from "../src/ui/shell/home.ts";
-import type { CameraKind } from "../src/ui/shell/ring.ts";
-import { FRAMINGS, SLOTS } from "../src/ui/shell/slots.ts";
-import type { SlotId } from "../src/ui/shell/slots.ts";
+import { TOOLS, TRAY_TOOLS } from "../src/tools/hands.ts";
 
-type Tap = (point: Pt) => Promise<void>;
-const homeOrder: readonly HomeTileId[] = ["places", "visit", "watch", "settings"];
-
-export async function focusHome(page: Page, id: HomeTileId | "play") {
-  const wait = (spec: string) => waitWithin(page, `screen=home,${spec}`, 8);
-  let { focus } = await wait("ring=true");
-  const wanted = homeOrder.indexOf(id as HomeTileId);
-  for (let step = 0; step < homeOrder.length + 2 && focus !== id; step++) {
-    const from = homeOrder.indexOf(focus as HomeTileId);
-    const key = id === "play" ? "ArrowDown" : from < 0 ? "ArrowUp"
-      : from < wanted ? "ArrowRight" : "ArrowLeft";
-    await page.keyboard.press(key);
-    ({ focus } = await wait(`focus~^(?!${focus}$).+`));
-  }
-  if (focus !== id) throw new Error(`Home focus is ${focus}, expected ${id}`);
-}
-
-export async function focusRingSlot(page: Page, slot: SlotId) {
-  const { focus } = await waitWithin(page, "screen=play,ringOpen=true,ring=true", 8);
-  const from = SLOTS.findIndex(({ id }) => id === focus);
-  const to = SLOTS.findIndex(({ id }) => id === slot);
-  if (from < 0) throw new Error(`Tool ring focus ${focus}`);
-  const right = (to - from + SLOTS.length) % SLOTS.length;
-  const dir = right <= SLOTS.length / 2 ? 1 : -1;
-  for (let i = from; i !== to;) {
-    i = (i + dir + SLOTS.length) % SLOTS.length;
-    await page.keyboard.press(dir === 1 ? "ArrowRight" : "ArrowLeft");
-    await waitWithin(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8);
-  }
-}
-
-export async function waitForCameraFocus(page: Page, kind: CameraKind) {
-  const focused = await page.waitForFunction((id) => {
-    const { ring } = (globalThis as unknown as { __fly: Game }).__fly;
-    return ring.isOpen && ring.surface.focus.current?.id === id;
-  }, `camera-${kind}`, { timeout: 8_000 });
-  await focused.dispose();
+/** Install before navigation. Shipping builds ignore test edition overrides. */
+export async function useEdition(target: BrowserContext | Page, edition: "full" | "rooms") {
+  await target.addInitScript((edition) => {
+    Object.assign(globalThis, { __flyEdition: edition });
+  }, edition);
 }
 
 export async function clickKit(page: Page, id: string, index?: number) {
@@ -52,89 +15,62 @@ export async function clickKit(page: Page, id: string, index?: number) {
   await page.mouse.click(p.x, p.y);
 }
 
-/** Home is the root. Opening a tile waits for its grow animation. */
-export async function homeTile(page: Page, tile: HomeTileId, screen: string, tap?: Tap) {
-  const at = await waitFor(page, "screen~^(?:play|home)$", 120_000);
-  if (at.screen === "play") {
-    if (tap) await tap(await targetOf(page, "kit:home"));
-    else await page.keyboard.press("Escape");
-    await waitFor(page, "screen=home");
+async function awake(page: Page) {
+  let state = await waitFor(page, "screen~^(?:play|shelf)$", 120_000);
+  // Watching consumes the first input everywhere. The TV also consumes
+  // it after the controls have faded, before watching begins.
+  if (state.wallpaper === "true" || (state.edition === "tv" && state.screen === "play" &&
+    state.controls === "false" && state.rewind === "false")) {
+    await page.keyboard.press("Escape");
+    state = await waitWithin(page, "screen=play,wallpaper=false,controls=true", 8);
   }
-  if (tap) await tap(await targetOf(page, `kit:${tile}`));
-  else await clickKit(page, tile);
-  return waitFor(page, `screen=${screen}`);
+  return state;
 }
 
-export async function pickSlot(page: Page, slot: SlotId) {
-  if ((await readState(page)).slot !== slot) {
-    await page.keyboard.press(`Digit${SLOTS.findIndex(({ id }) => id === slot) + 1}`);
+/** Back leaves rewind and the closer views before it opens the shelf. */
+export async function openShelf(page: Page) {
+  let state = await awake(page);
+  if (state.screen === "shelf") return state;
+  if (state.rewind === "true") {
+    await page.keyboard.press("Escape");
+    state = await waitWithin(page, "screen=play,rewind=false", 8);
   }
-  return waitFor(page, `slot=${slot},ringOpen=false`);
-}
-
-export async function pickKind(page: Page, kind: string) {
-  const state = await readState(page);
-  const kinds = state.kinds.split(" ");
-  const to = kinds.indexOf(kind);
-  if (to < 0) throw new Error(`${kind} isn't offered in ${state.slot}: ${state.kinds}`);
-  const from = kinds.indexOf(state.variant);
-  const forward = (to - from + kinds.length) % kinds.length;
-  const back = kinds.length - forward;
-  const dir = forward <= back ? 1 : -1;
-  for (let i = 1; i <= Math.min(forward, back); i++) {
-    await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
-    await waitFor(page, `variant=${kinds[(from + i * dir + kinds.length) % kinds.length]}`);
+  if (Number(state.depth) > 2 || state.view === "inside" || state.view === "eyes") {
+    await page.keyboard.press("Escape");
+    await waitWithin(page, "screen=play,view=follow,depth=2.00", 8);
   }
-  return waitFor(page, `variant=${kind}`);
+  await page.keyboard.press("Escape");
+  return waitWithin(page, "screen=shelf", 8);
 }
 
-export async function pickCameraKind(page: Page, kind: "above" | "eyes" | "inside" | "why") {
-  await pickSlot(page, "camera");
-  const state = await readState(page);
-  const kinds = state.kinds.split(" ");
-  if (!kinds.includes(state.variant)) {
-    await page.keyboard.press("ArrowRight");
-    await waitFor(page, `variant=${kinds[1]}`);
+/** The controls and readings the shelf presents to the host. */
+export const shelfItems = (page: Page) => page.evaluate(() =>
+  (globalThis as unknown as { __fly: Game }).__fly.screens.shelf.accessItems());
+
+/** Number keys pick a tray tool without using it. */
+export async function pickTool(page: Page, slot: (typeof TRAY_TOOLS)[number]["id"]) {
+  const index = TRAY_TOOLS.findIndex((key) => key.id === slot);
+  const { tool, variant } = TRAY_TOOLS[index];
+  await page.keyboard.press(`Digit${index + 1}`);
+  return waitWithin(page, `screen=play,slot=${slot},tool=${TOOLS[tool].id},variant=${TOOLS[tool].variants[variant].id}`, 8);
+}
+
+const views = ["table", "follow", "inside", "eyes"] as const;
+
+/** Step the fader with the remote, waiting for each stop before the next press. */
+export async function goToDepth(page: Page, wanted: 1 | 2 | 3 | 4) {
+  let state = await awake(page);
+  if (state.screen === "shelf" || state.rewind === "true") {
+    await page.keyboard.press("Space");
+    state = await waitWithin(page, "screen=play,rewind=false", 8);
   }
-  await pickKind(page, kind);
-}
-
-export async function pickWeather(page: Page, wanted: string) {
-  const weather = TOOLS.find(({ id }) => id === "sky")!.second!.map(({ id }) => id);
-  if (!weather.includes(wanted)) throw new Error(`No Sky weather ${wanted}`);
-  let state = await waitFor(page, "tool=sky");
-  for (let i = 0; i < weather.length; i++) {
-    const [time, current] = state.sky.split("/");
-    if (current === wanted) return state;
-    const next = weather[(weather.indexOf(current) + 1) % weather.length];
-    await page.keyboard.press("Enter");
-    state = await waitFor(page, `sky=${time}/${next}`);
+  let depth = Number(state.depth);
+  for (let step = 0; step < views.length && depth !== wanted; step++) {
+    const deeper = depth < wanted;
+    const next = deeper ? Math.floor(depth) + 1 : Math.ceil(depth) - 1;
+    await page.keyboard.press(deeper ? "ArrowUp" : "ArrowDown");
+    state = await waitWithin(page, `screen=play,depth=${next.toFixed(2)},view=${views[next - 1]}`, 8);
+    depth = Number(state.depth);
   }
-  throw new Error(`Sky did not reach ${wanted}: ${state.sky}`);
-}
-
-export async function tapSlot(page: Page, slot: SlotId, tap: Tap) {
-  await tap(await targetOf(page, "kit:in-hand"));
-  await waitFor(page, "ringOpen=true");
-  await tap(await targetOf(page, `kit:slot-${slot}`));
-  return waitFor(page, `slot=${slot},ringOpen=false`);
-}
-
-/** Steps to the next kind in hand. */
-export async function tapNextKind(page: Page, tap: Tap, dir: -1 | 1 = 1) {
-  const state = await readState(page);
-  const kinds = state.kinds.split(" ");
-  const wanted = kinds[(kinds.indexOf(state.variant) + dir + kinds.length) % kinds.length];
-  await tap(await targetOf(page, "kit:in-hand", kinds.indexOf(wanted)));
-  return waitFor(page, `variant=${wanted}`);
-}
-
-export async function framing(page: Page, wanted: (typeof FRAMINGS)[number]) {
-  for (let i = 0; i < FRAMINGS.length; i++) {
-    const before = (await readState(page)).view;
-    if (before === wanted) return;
-    await page.keyboard.press("ArrowDown");
-    await waitFor(page, `view~^(?!${before}$)`);
-  }
-  await waitFor(page, `view=${wanted}`);
+  return waitWithin(page, `screen=play,depth=${wanted.toFixed(2)},view=${views[wanted - 1]}`, 8);
 }

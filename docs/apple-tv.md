@@ -8,6 +8,7 @@
 <!-- docs-check: generated src/generated/ops.h -->
 <!-- docs-check: generated www/runtime.js -->
 <!-- docs-check: generated www/game.js -->
+<!-- docs-check: generated www/real-game.js -->
 <!-- docs-check: generated www/config.json -->
 <!-- docs-check: generated www/brain/connectome.bin -->
 <!-- docs-check: generated runtime.js -->
@@ -22,6 +23,12 @@ fakes enough of the DOM and Web APIs for three.js and the game. three's ordinary
 buffers, which native code replays on OpenGL ES 3.0. 2D canvases are CoreGraphics, and the fly's
 brain is C++ on a thread of its own, one per fly. Built with WeatherKit, a Swift service tells the game the
 weather outside. The target links public frameworks; that does not establish App Review acceptance.
+
+The app follows one fly. The [Shelf](playing.md#the-shelf) starts with
+Lab bench and also offers Garden table and Windowsill. The
+[physical-device soak](#physical-device-soak) exercises Café table as a
+fourth place. Its inclusion on the TV Shelf awaits a qualifying result.
+Room sockets and extra brain threads remain available to bridge tests.
 
 Paths beginning `src/`, `runtime/`, `weather/` or `tests/` in this document are relative to
 `apps/tvos/`; `packages/`, `apps/`, `scripts/` and `assets/` are relative to the repository root.
@@ -46,8 +53,8 @@ Three principal host execution contexts in the default render mode, plus one thr
 
 Built with WeatherKit, the weather outside is found on the main thread (Core Location, timers)
 and in Swift's own tasks (the request), and read from the JavaScript thread
-([The weather outside](#the-weather-outside)). A table's line to its room is handled on a queue of
-its own, and the system keyboard on the main thread ([Playing together](#playing-together)).
+([The weather outside](#the-weather-outside)). The main thread also
+handles [VoiceOver](#accessibility) and the system keyboard.
 
 WebGL calls that return nothing are encoded into one of four 4 MiB command buffers and run later on the render thread. Object handles are numbered in
 JavaScript, so creating a buffer or texture doesn't wait. Calls that need an answer
@@ -74,8 +81,9 @@ Uses a Mac with Xcode (the recorded toolchain was Xcode 27) and XcodeGen (`brew 
 The app used to be `com.isaacthoman.appletvfly`: a TV with that one installed gets this as a
 separate app, with its settings starting fresh, and the old one can be deleted.
 `TVOS_WEATHERKIT=1` builds in the weather outside, which needs the App ID set up first: see
-[Turning it on](#turning-it-on-for-the-owner). Without it the app is built as it always was, with
-no Swift, no WeatherKit, no location and no entitlements.
+[Turning it on](#turning-it-on-for-the-owner). A normal build without
+the switch omits WeatherKit and location access. [iCloud saves](#enable-icloud-saves)
+have a separate build switch.
 
 ```sh
 npm run tvos -- build                    # the game, for an Apple TV
@@ -85,11 +93,7 @@ TVOS_WEATHERKIT=1 npm run tvos -- build  # with the weather outside (WeatherKit)
 npm run tvos -- run --sim <udid>         # install and launch, printing the console
 npm run tvos -- run --device <udid> --config '{"script":"game.js","stats":2}'
 npm run tvos -- run --device <udid> --detached --config '{"script":"game.js","stats":10,"logFile":true}'
-npm run tvos:soak -- --device <udid> --minutes 30
-npm run tvos:soak -- --device <udid> --minutes 20 --table   # ...in a room of eight
-npm run tvos:soak -- --device <udid> --minutes 10 --flies 3 # ...living three flies (also with --table)
-npm run tvos -- build --local-rooms      # ...that can reach a room server over plain ws://
-ROOMS_URL=ws://192.168.1.20:8787/rooms npm run tvos -- build   # with that room server built in
+npm run tvos:soak -- --device <udid> --minutes 30 --warmup 5
 npm run tvos:check                       # the simulator check (below)
 npm run tvos:check -- --weatherkit       # ...with the real weather service
 npm run tvos -- archive --version 0.1.1   # archive for the App Store (docs/release.md)
@@ -101,8 +105,10 @@ npm run tvos -- archive --version 0.1.1   # archive for the App Store (docs/rele
    `assets/` (`scripts/tvosAssets.ts`);
 2. bundles the runtime (`runtime/index.ts`) with rolldown into `www/runtime.js`;
 3. builds the page as one classic script, `www/game.js`, with Vite (`apps/tvos/vite.config.ts`):
-   `apps/web/src/main.ts`, or `apps/tvos/tests/scene.ts` with `--test-scene`. The host has no
-   module loader, so everything is inlined; any configured public assets are copied beside it;
+   `apps/web/src/main.ts`. With `--test-scene`, the game is saved as
+   `www/real-game.js` and `apps/tvos/tests/scene.ts` becomes
+   `game.js`. The host
+   has no module loader. The build inlines modules and copies public assets.
 4. copies `packages/brain/data/connectome.bin` to `www/brain/` (and stops, saying how to get
    it, if it isn't there);
 5. generates `Flies.xcodeproj` (XcodeGen, `project.yml`, with `weather.yml` and
@@ -145,34 +151,70 @@ JSON, from `--config` on the command line, else `www/config.json` (what the home
 JavaScript down in historical observations (about 1.5x; capture date and machine unknown).
 Use detached runs for measurements.
 
-Use `--detached` with `logFile` for device measurements. `tvos:soak`
-installs and launches the last physical-device build without attaching. It
-logs when the splash lifts (`drive: {"ready":"true"}`). The line's
-`[js ms]` is the time since the host started.
+### Physical-device soak
 
-The single-player and table soak sequences in `scripts/tvosSoak.ts` drive the
-shell as a player would: the Ring for tools, Left and Right for kinds, Home's
-tiles for Settings, Places and Watch. The solo sequence exercises feeding, ball throws,
-Vision detail at Low and High (Settings → Display), and each place in every weather and light for five seconds. Before a solo
-soak, make Picnic table home in Places. The drive
-travels via the six postcards and keeps Picnic table as home. It expects the
-Sky's time of day to start on Now and leaves it there. It splits
-`--minutes` between midday and night screensavers and restores Low vision
-detail. A historical 30-minute
-soak took about 55 minutes. The
-`--flies N` option sets the roster and waits for that many flies before
-the soak. At a table the fakes take the other seats. The count stays set
-afterward.
+Build for the paired Apple TV with the real brain and local storage.
+`tvos:soak` installs the last device build and launches it detached in
+an isolated profile. Its URL `?soak=1&alone` exposes the full place list
+for this measurement. Running the command only starts the drive.
 
-For final measurements, leave `profile`, `gpuTiming` and `glDebug` off and
-keep the console detached. Pull the log while it runs or after
-`drive: soak complete`:
+```sh
+FLIES_ICLOUD=0 npm run tvos -- build
+npm run tvos:soak -- --device <udid> --minutes 30 --warmup 5
+```
+
+`scripts/tvosSoak.ts` first checks the controls. It waits for the native
+brain, tests the eight-second fade and wake presses, visits the Shelf and
+About, exercises all five tools and opens Inside and Eyes. It pairs 100
+tagged swipes with 100 opposing or perpendicular clicks, checking each
+result. It plays, pauses and scrubs Rewind, steps between events and
+checks Back at the root. These are injected inputs. A physical remote
+still needs a separate check.
+
+An optional warmup at Café table precedes the timed sections. Each
+place gets an active run followed by a comparison in Fly with controls
+hidden, the Tray moving between Sugar and Bitter, then controls hidden
+again. `--minutes` sets the active Café table interval alone. Allow extra
+time for the other places, comparison windows and state waits. A timed
+warmup cannot guarantee a hot start. On an already hot Apple TV, use
+`--warmup 0`. Drawing the Café beforehand can trigger the thermal governor
+and leave that place at a reduced resolution when the measured run begins.
+Check the first active samples for heat and picture size. A cool start or
+a reduced picture already rules out qualification, though the rest of the
+run can still reveal performance problems. Keep the normal governor on.
+
+Keep `profile`, `gpuTiming` and `glDebug` off. Wait for `drive: done` in
+`Library/Caches/performance.log`. Copy the log out **before relaunching**
+and check it with the analyzer.
 
 ```sh
 xcrun devicectl device copy from --device <udid> \
   --domain-type appDataContainer --domain-identifier com.isaacthoman.flies \
   --source Library/Caches/performance.log --destination /tmp/fly-performance.log
+npm run tvos:soak -- --analyze /tmp/fly-performance.log
 ```
+
+`scripts/tvosMeasurements.ts` reads two-second samples. It counts game
+frames drawn and uses their timestamps, since the host may receive
+display callbacks on which the game draws nothing. An incomplete drive,
+missing samples or a nonempty `issues` list fails the check.
+
+- Each place must report serious or critical heat at the start of its
+  active phase **and** at the first sample. Leave the thermal override
+  unset. A cool run can diagnose an issue but cannot qualify the scene.
+- Active coverage must reach 60 seconds each at Lab bench, Garden table
+  and Windowsill, and 1,800 seconds at Café table. Every complete
+  two-second sample must reach 30 fps. The report also shows the slowest
+  rolling ten-second active window. All phases must keep Classic at
+  640×480 with a 1280×720 UI.
+- The moving Tray may add at most 0.5 ms of JavaScript per drawn frame
+  over the mean of the two hidden comparisons for that place. Check the
+  worst complete Tray sample as well as the average. The first counter
+  reading in each phase can include activity from the previous phase
+  and only supplies the starting point.
+- The exercise must continue throughout. It checks for changing regional
+  glow, Feather contact, full Air, eye updates, each camera depth and
+  Rewind. The script also reports memory and host timing tails.
 
 Reports include the canvas state, elapsed `atMs`, and `thermalState` (0 nominal, 1 fair,
 2 serious, 3 critical). `intervalMs` measures animation-frame starts; `completedIntervalMs`
@@ -182,7 +224,8 @@ growth. `bitmapUploadBytes` totals the converted canvas and image texture bytes 
 each stats window. The host retains 4096 frame records (about 68 seconds at 60 FPS). Choose a stats interval
 shorter than the history at the measured frame rate.
 
-Pass `--url` with a query string to sample a page. The drive waits for `data-ready="true"`,
+A separate `--url` run samples a single page. It skips the exercise
+and cannot qualify a place. The drive waits for `data-ready="true"`,
 logs `drive: page sample start`, then logs `drive: page sample complete` after the requested
 duration. Stats are logged every five seconds. Use `--overlay legacy` or `--overlay 720p`
 to choose the composite resolution.
@@ -231,10 +274,12 @@ desktop browser; capture date, workload and comparison machine are unknown.
   `strokeText`, `measureText`, `letterSpacing`. Not: `filter` (accepted, ignored),
   `isPointInPath`/`isPointInStroke` (always false), `direction` (stored but not passed to native drawing).
   Text uses the fonts the page has loaded with `FontFace`, else a system font, with a monospaced fallback for monospace.
-- **Fonts**: `new FontFace(family, 'url(fonts/x.woff2)' or bytes, { weight, style })`,
-  `face.load()`, `document.fonts.add(face)`, `document.fonts.ready`, with TTF, OTF or WOFF
-  files from the app's bundle; WOFF2 has no retained verification here. No CSS
-  `@font-face`.
+- **Fonts.** The runtime implements `FontFace`, `face.load()`,
+  `document.fonts.add(face)` and `document.fonts.ready`. The game bundles
+  IBM Plex Sans 500 and 600 and IBM Plex Mono 500 as WOFF2
+  (`apps/web/src/ui/fonts.ts`). `src/Fonts.mm` asks CoreText for font
+  descriptors from the data and can fall back to system fonts. Verify
+  the faces and line breaks on a TV. There is no CSS `@font-face`.
 - **Images**: `Image`/`<img>`, `createImageBitmap` (from a `Blob`, an image or a canvas),
   `ImageBitmap`, from the app's files, `blob:` and `data:` URLs (PNG, JPEG, anything ImageIO
   reads). Decoding happens off the JavaScript thread. No remote images.
@@ -243,7 +288,7 @@ desktop browser; capture date, workload and comparison machine are unknown.
   `blob`, `bytes`; `body` gives the whole file as one chunk), `Request`, `Headers`, `Blob`,
   `File`, `URL`, `URLSearchParams`, `URL.createObjectURL`. This fetch shim serves local files only: anything
   else rejects. (The weather service's requests are native: [The weather outside](#the-weather-outside);
-  so is a table's line to its room, `__native.socket`: [Playing together](#playing-together).) No
+  the [test socket bridge](#playing-together) is native too.) No
   `XMLHttpRequest`, `WebSocket`, `EventSource`.
 - **Storage**: `localStorage`, kept in `NSUserDefaults`, which tvOS limits to 500 KB in all (keep it
   small: settings, and each fly's record of at most 96 KB, [From launch to launch](simulation.md#from-launch-to-launch)).
@@ -260,7 +305,7 @@ desktop browser; capture date, workload and comparison machine are unknown.
 - **Not there**: `Worker` (it is `undefined`: the brain is `__native.brain`), modules and
   `import()` at run time (Vite inlines them; `import.meta.url` is `http://fly.local/game.js`),
   WebGPU, WebXR, video, the Gamepad API, pointer and touch events, `alert` (logged), `confirm` (returns false),
-  `navigator.clipboard` and `navigator.share` (a phone scans a table's code instead).
+  `navigator.clipboard` and `navigator.share`.
 
 ## The remote
 
@@ -277,9 +322,10 @@ Per `packages/contracts/src/remote.ts`, all on `window`:
 
 Buttons come from UIKit presses (`src/Remote.mm`). A held button repeats: `keydown` with
 `repeat: true` after 400 ms, then every 100 ms, until `keyup`. Swipes (UIKit swipe recognisers)
-are an arrow `keydown` and `keyup` at once with `code: "Swipe"` and no repeat: Play ignores
-them because continuous `remotetouch` already moves the hand, while menus still step focus on
-swipes.
+are an arrow `keydown` and `keyup` at once with `code: "Swipe"` and no
+repeat. Play and Rewind ignore that pair because continuous
+`remotetouch` already moves the hand or playhead. On the Shelf a swipe
+steps focus.
 
 The touch surface's position comes from the GameController framework: the remote's micro
 gamepad with `reportsAbsoluteDpadValues`, whose dpad is where the finger is (UIKit only says how
@@ -289,13 +335,20 @@ app reads no buttons from GameController, so no press is reported twice. A click
 the surface too, so `remotetouch` events come with it; the game freezes touch-surface aim for
 80 ms on a centre press (`Select`) so clicking the dome doesn't spoil the aim.
 
-Back from Play opens Home (Places, Visit, Watch, Settings). Hold Up in Play to
-switch to the next fly when multiple flies are active (Settings → Screensaver →
-Flies). Back on Home leaves the app, as tvOS requires. The game sets
-`window.__flyAtRoot` (`AT_ROOT_PROPERTY`) to say whether it is at its root; the runtime forwards changes in its boolean value to native code, and the main thread
-reads it the moment a Back press begins.
-When it is true the game never sees that press: tvOS takes it and goes to the home screen.
-Assign the property; don't `defineProperty` over it.
+In [Play](playing.md#controls-in-play), Left and Right move along the
+Tray and Up and Down move between depth stops. Centre uses the tool.
+Play/Pause opens Rewind. There, Left and Right step through events,
+Centre toggles playback and a slide scrubs. Play/Pause or Back closes
+Rewind. The first click after the controls hide wakes them and consumes
+the press through repeats and release.
+
+Back from Eyes or Inside returns to Fly. From Fly or Place it opens
+the Shelf. Play/Pause on the Shelf returns to Play. The Shelf is the
+root. The game assigns `window.__flyAtRoot` (`AT_ROOT_PROPERTY`) and
+the runtime forwards changes to native code. At the start of a Back
+press, the main thread reads that flag. At the root, tvOS takes the
+press and can leave the app. The scripted drive logs that handoff and
+keeps running. See [Accessibility](#accessibility) for VoiceOver input.
 
 ## The brain
 
@@ -332,39 +385,31 @@ implemented in `src/BrainBridge.mm` over `packages/brain-native/include/fly_brai
 A historical simulator observation of the real brain (`packages/brain-native` as of 15 November 2026) loads in about 150 ms
 and keeps up with real time at 60 submits a second, on an M5 Pro. This is not a direct Apple TV brain-throughput measurement; hardware game observations are below.
 
-Home → Your fly → Companions keeps one to three here (`NATIVE_MOST` in
-`apps/web/src/brain/create.ts`; four in a browser). The roster is saved
-with the other settings. A count saved as more than three shows and runs
-three on the TV. An older host
-without `spawn()` runs one fly. Each extra
-fly has its own body, senses and eyes (`apps/web/src/company.ts`); the camera, pointer and
-readouts follow the one the player chooses. The eyes take turns, at most one fly's refresh a frame, whichever
-is most overdue; four at 60 fps each get about 15 Hz rather than 20. While a ball comes the
-followed fly takes priority at up to 60 Hz and the others usually wait, so a frame never refreshes two. A companion fly
-whose brain thread fails is given a new one twice (after 5 s, then 30 s) and is then taken off.
-
-Each native brain takes about 58 MB, on its own thread. On peev none ran short: a brain thread
-averaged 8 to 39% of a core and its busiest 10 seconds 87%. The limit is the frame, measured in
-[Several flies on peev](#several-flies-on-peev): with four the screensaver falls below 60 fps
-even at the picnic, with three it keeps 58 to 60 there. From three flies on an eye refresh comes
-every frame (the eyes' frame is about 80 draws against 34), and the bar and the restaurant,
-already held by the render thread with one fly, fall to 30 and about 20 fps.
+The app opens one brain, even with an older multi-fly save. The bridge
+still supports `spawn()` and `stop()`. The [November 2026 multi-fly
+measurements](#several-flies-on-peev) put the memory increment at about
+58 MB per native brain on peev. Those tests used a different roster,
+camera and scenes.
 
 ## The weather outside
 
-Built with `TVOS_WEATHERKIT=1`, the app can tell the game the real weather where the TV is, and
-today's sunrise and sunset (what the game makes of them is in [the README](../README.md), "The
-weather outside", and `apps/web/src/scene/outside.ts`). `globalThis.__native.weather` is
+Build with `TVOS_WEATHERKIT=1` to offer **Real weather** on the Shelf.
+It starts off on a fresh install. Until it is enabled the game uses its
+generated forecast and summer day. Turning it on lets the app use local
+conditions, sunrise and sunset ([Outside weather](world.md#outside-weather)
+and `apps/web/src/scene/outside.ts`).
+
+`globalThis.__native.weather` is
 `NativeWeatherBridge` (`packages/contracts/src/weather.ts`), made by `src/WeatherBridge.mm` over a
 Swift service it finds by its Objective-C name (`FlyOutsideWeather`). A build without the service
-has no Swift and no `__native.weather`, and the game keeps its made-up forecast.
+has no `__native.weather`, and the game keeps its made-up forecast.
 
 - `weather/Shared/OutsideWeather.swift` holds what the JavaScript thread reads (status, error,
   the last answer as JSON, Apple Weather's attribution, a version that counts answers) under a
   lock it holds only to copy, and keeps the last answer in `NSUserDefaults` (the conditions and
   when they were fetched, never where) for the next run.
 - `weather/WeatherKit/Service.swift` finds the answer, on the main actor. `start()` (the game
-  calls it once the game enters Play, and when Settings → Screensaver → Real weather is turned on) asks for When
+  calls it on entering Play with **Real weather** enabled, or when enabled on the Shelf) asks for When
   In Use location permission the first time; after that it takes one location fix at a time
   (`requestLocation`) and uses it for six hours, a TV not being one to move. It rounds the
   coordinates to two decimal places (about a kilometre) and asks WeatherKit for the current
@@ -377,10 +422,8 @@ has no Swift and no `__native.weather`, and the game keeps its made-up forecast.
   success, with another attempt after a weather answer if retrieval failed, so a kept weather
   answer can also have attribution. `stop()` stops it asking.
 - `start` and `stop` dispatch to the main actor; other bridge reads copy under a lock.
-  Alone and in rooms open to everyone, the game polls `version()` every two seconds and parses conditions on a
-  change. Status/error strings are also read for canvas diagnostics; this is not a blanket
-  zero-allocation guarantee. In a player-created room the shared simulated weather takes precedence; rooms open to
-  everyone retain the player's own light and weather.
+  The game polls `version()` every two seconds and parses conditions
+  on change. The status and error strings also feed canvas diagnostics.
 - What JavaScript gets (`OutsideConditions`): cloud cover, precipitation (mm an hour), visibility
   (m), wind speed (m/s), WeatherKit's condition (`foggy`, `snow`...), whether it is day, the
   observation's time, and sunrise, sunset and solar noon as local hours (null where the sun
@@ -423,21 +466,19 @@ documentation before enabling the service:
   modified". tvOS can't open the link, and
   [`legalAttributionText`](https://developer.apple.com/documentation/weatherkit/weatherattribution/legalattributiontext)
   (tvOS 16.4) is the "text that should be made available to users for apps that cannot display
-  the attributionURL contents in a Safari view". About the fly shows the mark, that the game
+  the attributionURL contents in a Safari view". The Shelf’s About page shows the mark, that the game
   has modified the data, the legal text and the legal page's address, all from
-  `WeatherService.attribution`; the screensaver shows none of it. The game shows no weather
+  `WeatherService.attribution`. Watch keeps the display clear. The game shows no weather
   alerts, which have rules of their own.
 - [Quotas](https://developer.apple.com/weatherkit/): 500,000 calls a month come with the
   developer membership; more is a subscription (a million a month for US$49.99, up to 200
   million). Unused calls don't roll over.
-- Privacy. The [privacy manifest](../apps/tvos/src/PrivacyInfo.xcprivacy) declares Online's retained
-  identifiers, user content, gameplay and operational data, including time-zone settings.
-  See the [policy](privacy.md) and [App Privacy draft](app-store-answers.md) for the full audit.
-  WeatherKit's rounded location goes directly to Apple to answer the request; the app never
-  sends coordinates, returned conditions or sun times to the room server. Player-created rooms use a shared simulated forecast; rooms open to everyone retain
-  local weather and light choices. Apple excludes responsibility for data collected by Apple in its
+- Privacy. See the [privacy manifest](../apps/tvos/src/PrivacyInfo.xcprivacy),
+  [policy](privacy.md) and [App Privacy draft](app-store-answers.md).
+  WeatherKit receives a rounded location. The JavaScript bridge receives
+  conditions and solar times without coordinates. Apple excludes responsibility for data collected by Apple in its
   [App Privacy guidance](https://developer.apple.com/app-store/app-privacy-details/).
-  This WeatherKit distinction does not exempt Online's separate persistent collection.
+  The shipping edition never joins a room or contacts its directory.
   The weather service's required-reason API is `NSUserDefaults` for its last answer (CA92.1);
   Core Location is not a required-reason API.
 
@@ -464,10 +505,13 @@ unless requested, and the game uses its made-up forecast.
    `npm run tvos -- run --device <udid>`. Xcode's automatic signing (`-allowProvisioningUpdates`)
    makes an explicit development profile for the App ID with the entitlement, in place of the
    wildcard one.
-4. On the TV, when the game first enters Play, allow the app to use your location while it is
-   in use. Settings → Screensaver now has Real weather (on); on the Sky the weather's "Now" becomes "Outside" within
-   a few seconds; About the fly ends with Apple Weather's attribution.
-5. If it stays "Now", read the console (`run --device` prints it) for `weather outside: …`:
+4. On a fresh install, check that Play opens without a location request.
+   Open the Shelf, turn **Real weather** on and allow location access
+   while the app is in use. Check the Apple Weather attribution in
+   **About**. With Light at **Now**, inspect
+   `data-weather-from` and `data-sun-from` separately.
+5. If conditions are missing, check the device console for
+   `weather outside: …`. The status
    `unauthorised` with a `WDSJWTAuthenticator` error means WeatherKit doesn't accept the App ID
    yet (check both tabs; Apple's side can take a while), `denied` that location was refused
    (Settings → Privacy → Location Services on the TV).
@@ -486,18 +530,15 @@ it also checks that the service reports `fetching` then `ok`, and that stopped i
 `unauthorised`. It does not assert a particular error string. A real answer needs a signed build on an App ID
 with the capability.
 
-In a browser there is no service: scripts feed the game conditions (`__fly.outside.feed`, in the
-README's Tests).
+In browser tests, `feedWeather` in `apps/web/e2e/settings.ts` supplies
+observations directly to `__fly.outside.feed`.
 
 ## Playing together
 
-The Apple TV plays online, in rooms with others, as a browser does (`docs/online.md`).
-The fly is at home, alone, until the player takes it to visit a room open to everyone from
-Online; on a visit, once the brain is running, the game tries that room, this launch and later
-ones, until Online → Go home. A player-created room's invitation or a retained one is resumed
-instead, and `?alone` suppresses a visit's attempt for the launch. Failed attempts leave
-the fly alone and may retry. Its runtime has no
-`WebSocket`, so the host gives it one, and tvOS's own keyboard for typing a table's code.
+The shipping Apple TV edition does not start a room client or listen
+for invitations. These retained bridges are exercised by the simulator
+test scene. The [rooms harness](online.md#running-it-locally) runs in
+a browser. The device measurements below describe earlier builds.
 
 ### The line to the room
 
@@ -520,35 +561,12 @@ whose delegate runs on a queue of the bridge's own, never the JavaScript or main
   the room's own close keeps its code and reason. The line reports closed only once everything
   that came before the close has been taken, as a browser hands on its messages before its close
   event.
-- When the app goes to the background (`sceneDidEnterBackground`, in `src/main.mm`) the game
-  hears it first (`visibilitychange`: at a table, the room is told at once that its flies are
-  away), then every line is closed with 1001, both on the JavaScript thread
-  and in a short background task, before tvOS suspends the app. Its flies rest together at the table,
-  and after 10 minutes away they leave (the room's rule). Coming back, the game wakes as a shown tab
-  does and opens its line again at once, rather than waiting out its retry.
+- On backgrounding (`sceneDidEnterBackground` in `src/main.mm`), the
+  page sees `visibilitychange` and open lines close with code 1001.
 
-### Where the room is
-
-The app's room server is the site's, `wss://flies.isaacthoman.com/rooms` (`APP_ROOMS` in
-`apps/web/src/online/invite.ts`), and the links it hands on are the site's
-(`https://flies.isaacthoman.com/?table=<code>`), which open in a browser, or in the iPhone app
-where it is installed. For development:
-
-- `ROOMS_URL=ws://192.168.1.20:8787/rooms npm run tvos -- build` builds another room server in
-  (and `FLY_SITE_URL` another site for the links); `scripts/webBuild.ts`, `appSite()`.
-- The launch config's `url` can name one for a single run, as a page's address does:
-  `{"script":"game.js","url":"http://fly.local/?rooms=ws://192.168.1.20:8787/rooms"}`, with
-  `&table=<code>` to sit at a table straight away.
-
-App Transport Security wants `wss://` to a site with a valid certificate, which is all the real
-room server needs: a release build has no exception. A room server on the Mac or the local
-network (`npm run rooms`) is plain `ws://`. Reached by its IP address (`ws://192.168.1.20:8787/rooms`)
-it needs nothing: ATS leaves addresses alone (checked in the simulator: the check passes with and
-without the exception). Reached by a name (`ws://my-mac.local:8787/rooms`), it needs
-`NSAllowsLocalNetworking`, which a build for a local room server adds
-(`apps/tvos/local-rooms.yml`, merged into `project.yml` by XcodeGen only when it is wanted):
-`npm run tvos -- build --local-rooms`, any build whose `ROOMS_URL` is `ws://`, and the simulator
-check. Never ship one of those.
+The simulator test build uses `--local-rooms` to exercise the bridge
+against a local echo server. That setting, `ROOMS_URL` and launch URL
+parameters do not expose rooms in the TV edition.
 
 ### Typing
 
@@ -567,53 +585,16 @@ go as it comes up.
 The game types through a `TextEntry`, polled each frame, as it does a browser's hidden input:
 `NativeTextEntry` (`apps/web/src/ui/text-entry.ts`) asks the bridge when a field is begun, and
 when the keyboard answers the field takes the whole of what was typed at once (to its length),
-ending as Return (`done`) or Escape (`cancel`) would. Visit uses it for table
-names, passwords, and the code field above the invitation keypad.
-
-### In a room, with the remote
-
-Open Visit from Home to browse the public directory, choose a postcard,
-make a table, or join one by its code. Enter the ten letters and digits
-with the keypad, or select the code field to bring up the tvOS keyboard.
-At a table, Visit shows its code in two groups of five and a QR code for
-a phone to scan. The invitation is drawn on a retained card
-(`apps/web/src/ui/screens/visit-art.ts`) using the QR encoder
-(`packages/ui/src/qr.ts`, level M, versions 1 to 10).
-tvOS shares the invitation through the code and QR.
+ending as Return (`done`) or Escape (`cancel`) would.
 
 ### Eight flies on a TV
 
-The simulator check (below) sits the app at a table of eight and requires sampled canvas draw
-counts and host window-average draws below 150, but
-the simulator draws in software and has a Mac's CPU, so whether eight flies hold 60 fps on an
-Apple TV has to be measured there before it is promised. `tvos:soak --table` does it: seven fake
-flies from this Mac (`fakeFly`, `scripts/tables.ts`: no brain, each walking a small circle round
-the TV's fly and sending its state 20 times a second, as a device does) start an unlisted room at
-midday in clear weather, and the TV, launched detached with `stats` and `logFile` and the room's
-code in its URL, sits down in it and plays: feeding, the ball every 20 s, then watching them as the screensaver, half the minutes each.
-The process keeps the fakes walking for an estimate based on scripted sleeps plus five
-minutes; it does not observe the TV's completion signal.
-
-Against the real room server, with a release build as it is:
-
-```sh
-npm run tvos -- build
-npm run tvos:soak -- --device <udid> --minutes 20 --table
-```
-
-Or against a room server on the Mac, which the TV reaches over the local network (find the Mac's
-address with `ipconfig getifaddr en0`):
-
-```sh
-npm run rooms                                  # in one terminal: ws://0.0.0.0:8787/rooms
-npm run tvos -- build --local-rooms
-npm run tvos:soak -- --device <udid> --minutes 20 --table --rooms ws://192.168.1.20:8787/rooms
-```
-
-Pull `performance.log` as for any soak. The `stats` lines from `drive: table play` and
-`drive: table wallpaper` on are eight flies; `state.others` lists the seven others (`id:1:0:…`
-is one there and living) and `state.calls` the game's draws a frame. Compare them with the
-single-player soak above.
+This earlier drive paired one native fly with seven synthetic clients
+walking in circles and sending state 20 times a second. It opened an
+unlisted room at midday in clear weather, fed the fly, threw a ball
+every 20 seconds and then watched the automatic camera. The timed
+phases each took half the requested duration. The current
+[soak](#physical-device-soak) uses a different drive and a single fly.
 
 Measured 16 November 2026 on an Apple TV 4K (3rd generation), tvOS 27.2.1, release build, against
 a room server on a Mac over the local network (by address, with no ATS exception), `--minutes 20`.
@@ -637,9 +618,10 @@ decodes to the room's link.
 
 ## Reading pixels back
 
-With one local fly, the game renders its eyes into small targets at 20 Hz with Low eyes,
-30 Hz with High eyes, or up to 60 Hz for urgent updates. Several flies share refresh slots as
-described above. Both of three's ways work and are checked by the test scene (`tests/scene.ts`, a
+The TV targets 30 Hz for six 32×32 views of the world and up to 60 Hz
+while a ball swoops. The 20 Hz observations below used the earlier Low
+setting. See [The eyes](simulation.md#the-eyes) for how a view becomes
+facet samples. Both of three's ways work and are checked by the test scene (`tests/scene.ts`, a
 32×16 target, red on the left and green on the right, checking red, green and alpha at one sampled pixel on each side; blue and other pixels are not asserted):
 
 - `renderer.readRenderTargetPixels(target, ...)` is synchronous: one `readPixels` query, so
@@ -691,19 +673,18 @@ commands; this is not a fully asynchronous native transfer.
 
 ## Holding to what it can sustain
 
-A TV that draws a heavy place flat out at 60 frames a second warms until tvOS slows its GPU and
-CPU, and then it draws far fewer than a steady lower rate would have (the restaurant fell to 15,
-"Measured on peev"). So the host says how hot the device is (`thermalState()` on `__native`,
-`ProcessInfo.thermalState`, and every change of it in the log as `thermal state: …`), and the
-game holds itself to what the TV can sustain (`Warmth` in `apps/web/src/quality.ts`):
+The host exposes `ProcessInfo.thermalState` through
+`__native.thermalState()` and logs changes. `Warmth` in
+`apps/web/src/quality.ts` lowers the frame cap first and then the
+world resolution. The UI stays at 1280×720 in the standard composite.
 
-| Level | Frames a second | Pixels |
+| Level | Frame cap | World pixels |
 | --- | --- | --- |
-| 0 | 60 | as chosen |
-| 1 | 40 | as chosen |
-| 2 | 30 | as chosen |
-| 3 | 30 | no finer than Chunky |
-| 4 | 30 | no finer than Chunkier |
+| 0 | 60 fps | 640×480 |
+| 1 | 40 fps | 640×480 |
+| 2 | 30 fps | 640×480 |
+| 3 | 30 fps | 320×240 |
+| 4 | 30 fps | 214×160 |
 
 - It asks once a second. Fair for 15 s steps down a level, and another each minute it stays fair;
   serious steps down at once and every 45 s while it lasts; critical every 15 s.
@@ -711,19 +692,15 @@ game holds itself to what the TV can sustain (`Warmth` in `apps/web/src/quality.
   minutes at first, twice that each time a place warms the TV (once a spell, however many steps
   it took), up to two hours. A step up that warms the TV within 10 minutes comes straight back
   down.
-- Each place starts where it was last held, with the wait it had earned there, kept in
-  `localStorage` (`flies.warmth`): the lab and the restaurant warm the TV very differently. peev
-  goes from nominal straight to serious, never through fair, so a place that has once made it hot
-  starts where it stayed cool.
-- Only the frame rate and the pixels change. The brain is handed the same time whatever the frame
-  rate, and its senses and the eyes are the same at every level. At 40 a second on a 60 Hz screen
-  the frames alternate one and two refreshes apart (`apps/web/src/main.ts`).
-- The canvas says where it is held (`data-warmth`, the level), how hot the TV says it is
-  (`data-thermal`) and the frame rate it is held to (`data-fps`), so the `stats` lines of a soak
-  show them. The iPhone app doesn't pass its thermal state to the page, so a browser keeps to its
-  frame-time quality alone.
+- Each place keeps its last level and recovery wait in
+  `localStorage` (`flies.warmth`). The thermal governor leaves the brain
+  clock and eye detail alone. At 40 fps on a 60 Hz display the frames
+  alternate one and two refreshes apart (`apps/web/src/main.ts`).
+- Read `data-warmth` for the level, `data-thermal` for the device state
+  and `data-fps` for the cap. Browsers and iOS use the separate
+  [adaptive quality](web.md#running-on-what-people-have) path.
 
-On peev on the night of 16 November, starting cool: the picnic's, the windowsill's, the lab's
+**Historical comparison.** On peev on the night of 16 November 2026, starting cool, the picnic's, the windowsill's, the lab's
 and the bar's screensavers at midday and at night held 59.9–60 FPS at level 0, nominal
 throughout. The restaurant, from a fresh install, held 59.7–60 FPS in every 10-second window of
 10 minutes of its midday screensaver and 10 of its night one, at level 0 and nominal; run again
@@ -734,6 +711,13 @@ the launch config's `thermal`. Earlier the same day, on a TV already hot from ho
 the restaurant at 60 sank as low as 15 FPS ("Measured on peev").
 
 ## Checking it
+
+For current measurements, use the [physical-device soak](#physical-device-soak).
+For bridge and input checks, use the [simulator check](#simulator-correctness-check).
+The following runs used earlier interfaces, place rosters and scripts.
+Their **Restaurant** was the full bistro. None of them qualifies the
+single-table Café scene. The `--flies` and `--table` flags mentioned in
+the November records belonged to those older scripts.
 
 ### Measured on peev
 
@@ -841,7 +825,7 @@ Over each whole run:
 | Memory | 162–221 MB | 271–334 MB | 327–405 MB | 333–336 MB |
 | Thermal state, share of windows | serious 95%, critical 1% | nominal 34%, serious 63%, critical 4% | nominal 30%, serious 70% | serious 98% |
 
-- **Three is the most an Apple TV lives** (`NATIVE_MOST`). With four the screensaver misses 60 fps
+- **The earlier client capped the TV roster at three** (`NATIVE_MOST`). With four the screensaver misses 60 fps
   at the picnic (54.7, windows down to 45) and the windowsill (53.8); with three it keeps 58 to 60
   in the lighter places, as one fly does.
 - **No brain ran short.** Each thread stayed well under a core, the busiest 10 seconds of any at
@@ -872,7 +856,7 @@ the High-eye interaction phase. The runs were detached, with 10-second stats wri
 app's cache; no console, GPU timing or GL debug was attached.
 
 The measured build completed `tvos:soak --minutes 20` in 23 minutes 3 seconds: interaction phases
-followed by ten minutes each of midday and night screensaver. It was left running on Rufus.
+followed by ten minutes each of midday and night screensaver.
 
 | Phase | FPS in steady 10-second windows | Mean JavaScript per frame | Highest window's JavaScript p95 | Memory |
 | --- | --- | --- | --- | --- |
@@ -893,10 +877,11 @@ git; this table is the retained summary.
 
 ### Simulator correctness check
 
-`npm run tvos:check` (`apps/tvos/tests/simulator.tvos.ts`; `--no-build` to reuse the last
-build, `--runtime tvOS-26-0` for the older system) builds the app with the test scene, the
-stand-in brain and plain `ws://` to room servers on the Mac (`--local-rooms`), creates and boots a fresh Apple TV 4K simulator, installs and launches the app
-with a `drive` and `?alone` (suppressing automatic room joining), and checks what the scene reports:
+`npm run tvos:check` (`apps/tvos/tests/simulator.tvos.ts`) builds the
+test scene and the game with a stand-in brain, iCloud disabled and the
+local echo server permitted. It boots a fresh Apple TV 4K simulator.
+Use `--no-build` to reuse a compatible build or `--runtime tvOS-26-0` to
+select the older system. The first launch checks the native bridges.
 
 - a held Right repeats (the check accepts two to four repeats in 650 ms), Select, a swipe, Back and Play/Pause arrive as
   the right keys in order; a second Back, after the scene has said it is at its root, doesn't
@@ -930,31 +915,20 @@ with a `drive` and `?alone` (suppressing automatic room joining), and checks wha
   scene, and the press that asked is let go as it comes up; frames go on meanwhile;
 - the host's frame stats.
 
-It then launches the bundled real game with the same stand-in brain, at a table of eight in a
-room server it runs (a full table, of 128, is `apps/web/e2e/tables.e2e.ts`'s) (keeping its rooms in a temporary folder): seven fake flies
-(`scripts/tables.ts`) start an unlisted room and walk round the game's fly, and the game, given
-the room server and `alone` by its launch config's URL, goes to Online, Code, and is answered the room's code
-(in capitals) by `typed`. It checks the game publishes its own readiness (the test scene's can't
-stand in for it). It selects two flies in Settings and checks a second running native brain
-in the canvas diagnostics. With seven fake flies already seated, it checks that the TV joins
-with one fly and one local seat, then photographs Online in the room, its QR code and code; in play, sees
-all seven others in each joined sample across five 2-second stats windows. It requires sampled
-canvas draw counts and host window-average draws below 150, rather than checking each frame
-against the budget, and prints JavaScript cost a frame; then stops the room server, sees the game lose the room, starts it
-again on the same port and sees the game come back to the same seat.
+The second launch runs the bundled game with the same stand-in brain in
+a fresh profile. It uses `instrumentDrive()`, the controls section of the
+[physical-device soak](#physical-device-soak). The game must publish
+its own readiness, fade and wake the controls, use the tools, navigate
+the Shelf, change places, show Inside and Eyes and replay a real clip
+of the stand-in’s actions. The stand-in has no named region rates.
+Its regional glow must stay empty. Sampled game draw counts and host
+window means must stay below 150 during the measured interaction.
 
-The recorded simulator observation was slow with the real game (capture date unknown): a few frames a second at best, and now and
-then none for seconds. After such a stall the others read as resting for a moment (what arrived
-meanwhile is taken as heard at the frame before it), and after one of more than about 12 s the
-line has more waiting than it keeps and is opened again, as a browser's would be. The check prints
-both. These stall observations do not establish that steady frame rate prevents resting or
-reconnections: network stalls can cause them too.
-
-It saves screenshots in a temporary folder outside the repo and prints their paths, then shuts
-the simulator down and deletes it. It takes a few minutes after the build, most of it the real
-game starting on the simulator's software renderer. The simulator draws OpenGL ES in software,
-so it says nothing about the GPU's speed; its JavaScript times are a Mac's, without the TV's slower
-CPU, and its draw counts are what the TV would draw.
+The check writes screenshots of the test scene, Inside and paused Rewind,
+and an instrument log, to a temporary directory outside the repository.
+It prints the paths and shuts down and deletes its simulator. The
+simulator’s software renderer and the Mac’s CPU cannot establish frame
+rates or thermal limits on a TV.
 
 ### The simulator's renderer loses clipped triangles
 
@@ -993,20 +967,18 @@ before shipping. [Enable iCloud saves on both targets](ios.md#enable-icloud-save
 Build for a device with `FLIES_ICLOUD=1 npm run tvos -- build`, or compile
 without signing using `FLIES_ICLOUD=1 npm run tvos -- build --sim`.
 Use the signed development build on the Apple TV's default user, with the
-same test Apple Account as the iPhone or iPad. Choose **Use iCloud** inside
-Flies. Verify pull and handoff after foregrounding the TV, operation through
-network loss, and photo upload and download. The TV can live up to three
-flies and keeps the fourth slot in the cloud roster. TV's cached iCloud
-snapshots and pending photos are purgeable. The original local saves remain
-available through **Play locally**.
+same test Apple Account as the iPhone or iPad. Open **iCloud**
+on the Shelf and choose **Use iCloud**. Check handoff to the other device
+and back, including a foreground transition and loss of network. The
+app follows one fly. The original local save remains available through
+**Play locally**. The TV runtime lacks the compression streams needed
+for manual code and file transfer.
 
 ## What isn't verified
 
-The original simulator-only notes predate the hardware observations above. Remaining limits
-are not a claim that the app has never run on a TV:
-
-- **Performance**: the dated observations above are not measurements of current `dev`,
-  an overnight bound, or an isolated benchmark of the brain or readback. No fresh run was made.
+- **Performance.** The older runs cannot establish the current
+  [hot-device result](#physical-device-soak), an overnight bound or the
+  cost of an individual brain step or readback.
 - **The real remote**: the original check did not use the Simulator window or keyboard; every press, swipe and touch in the check is
   scripted, through the same native code as real input from the point UIKit hands it over. The
   headless simulator does connect a micro gamepad, so the GameController path is set up there.
@@ -1024,29 +996,34 @@ are not a claim that the app has never run on a TV:
   CoreText's font fallback should give it); refreshing across suspend and resume over a day;
   the calls a day it really makes.
 - The home-screen icon's parallax and the Top Shelf banner on the home screen.
-- **Playing together** (eight flies' frame, the QR code on screen, plain `ws://` by address and
-  going to the background and back were checked on a TV: [Eight flies on a
-  TV](#eight-flies-on-a-tv)): the keyboard with a real remote (that it comes up at once, that
-  Back from it answers null, that a code typed there joins); `wss://` to the real room server
-  through a TV's network; plain `ws://` to a room server on the local network by name (from a
-  `--local-rooms` build); and the QR code scanned off a TV across a room by a phone's camera.
+- **VoiceOver.** The bridge and its automated checks still need validation
+  with VoiceOver and a Siri Remote on an Apple TV.
 
 ## Accessibility
 
-The JavaScriptCore host's DOM is a shim. The game's OpenGL layer has no VoiceOver elements
-for the menus or the fly. The native keyboard and system sheets retain their own platform
-accessibility. The host forwards Reduce Motion and the preferred text size into the game.
+The OpenGL layer has no native controls. With VoiceOver active,
+`apps/web/src/accessibility/tvos.ts` reads the same `MenuAccess` model as
+the [browser mirror](web.md#accessibility). It publishes the active
+surface’s ordered controls, labels, values, focus and design-space bounds
+through `__native.voiceOver` (`packages/contracts/src/voice-over.ts`).
+Session and surface numbers guard against stale updates. Secret fields
+omit their contents. Announcements of new action results are spaced at
+least three seconds apart.
 
-The shared kit projection can supply a native bridge. When VoiceOver turns on, the JavaScript
-thread should publish the active surface's ordered controls, focus, and design-space bounds on
-changes. On the main thread, cache `UIAccessibilityElement` instances by control ID, convert
-bounds through the display's stretch or letterbox transform, and expose the active elements
-from the game view. Preserve element identity as values change. Send activation, increment,
-decrement, and accessibility focus back to the JavaScript thread through the projection's
-commands. For scene text entry, activation should request the system keyboard. Post a screen or
-layout notification when the active surface changes. The native focus path needs a Siri Remote test with VoiceOver, including Back at the
-root, focus returning from system sheets, and avoiding duplicate activation by the remote
-handlers.
+On the main thread, `src/VoiceOverBridge.mm` reuses
+`UIAccessibilityElement` objects by id. They also act as tvOS focus
+items. Their bounds follow the displayed canvas, including letterboxing.
+Focus, activation, adjustment and Escape return to the JavaScript
+thread. The host avoids announcing over a system sheet or keyboard.
+Turning VoiceOver off removes the elements and releases a held tool.
+The host also forwards Reduce Motion and the preferred text size.
+
+While VoiceOver is on, `src/Remote.mm` lets the system handle navigation
+and suppresses ordinary gesture input. Play/Pause retains its direct
+path. Back can dismiss the current surface and passes to tvOS on the
+Shelf. `apps/web/tests/tvos-accessibility.test.ts` checks the JavaScript
+bridge. Verify speech, focus after changes and system sheets, single
+activation, adjustment, held-tool release and Back at the root on a TV.
 
 ## Host components
 
@@ -1057,9 +1034,9 @@ the runtime (`dom.ts`, `web.ts`, `webgl.ts`, `canvas2d.ts`, `color.ts`, `glConst
 spec, the privacy manifest, the build script, the asset-catalog pipeline and App Store archiving
 (`scripts/apple.ts`, [release.md](release.md)).
 
-The runtime has no network HTTP `fetch`, browser `WebSocket` or `EventSource`,
-`crypto.subtle`, or Now Playing integration. Native room sockets and optional weather supply
-the network access described above.
+The runtime has no network HTTP `fetch`, browser `WebSocket` or
+`EventSource`, `crypto.subtle` or Now Playing integration. Optional
+weather and iCloud services use native networking.
 
 Other components include: the remote (its own `Remote` class; Play/Pause is its own key; key repeat;
 the touch surface through GameController; the root flag pushed from JavaScript instead of polled
@@ -1067,5 +1044,4 @@ from the game's state), the brain bridge and its stand-in, real WebGL fences, `F
 place of fonts bundled by file name, `sessionStorage` in memory instead of sharing
 `localStorage`'s store, readiness from `data-ready`, nearest-neighbour
 stretch by default, the test scene and the simulator check, game artwork rendered by script, and
-a WebSocket bridge of its own (polled, with cached views for binary messages) and the system keyboard, for
-tables with others.
+the test socket bridge, the system keyboard and the VoiceOver bridge.

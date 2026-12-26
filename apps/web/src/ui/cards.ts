@@ -6,11 +6,8 @@
 // uploads nothing but its numbers.
 
 import * as THREE from "three";
-import { MAX_PAGES, QUAD_ATTRIBUTES, QUAD_FLOATS, UI_FRAGMENT, UI_VERTEX, uiPreferences } from "@fly/ui";
+import { MAX_PAGES, QUAD_ATTRIBUTES, QUAD_FLOATS, UI_FRAGMENT, UI_VERTEX } from "@fly/ui";
 import type { AtlasCanvas, AtlasPage, UiLayer } from "@fly/ui";
-
-/** The shimmer's clock wraps round, so the shader's floats keep their precision all evening. */
-const CLOCK_WRAP = 3600;
 
 /** A detached canvas for an atlas page. */
 export const pageCanvas = (width: number, height: number): AtlasCanvas => {
@@ -62,7 +59,6 @@ export class UiRenderer {
       fragmentShader: UI_FRAGMENT,
       uniforms: {
         uView: { value: new THREE.Vector2(layer.width, layer.height) },
-        uTime: { value: 0 },
         uPage0: { value: legacy },
         uPage1: { value: this.#blank },
         uPage2: { value: this.#blank },
@@ -95,7 +91,7 @@ export class UiRenderer {
   }
 
   /** After the layer's update, before the frame is rendered: its numbers and its drawn pixels go to the GPU. */
-  prepare(renderer: THREE.WebGLRenderer, time: number) {
+  prepare(renderer: THREE.WebGLRenderer, _time: number) {
     const layer = this.layer;
     if (layer.instances !== this.#buffer.array) {
       // The block grew: the GPU's buffer is made again at the new size.
@@ -108,7 +104,6 @@ export class UiRenderer {
     this.mesh.visible = layer.count > 0;
     const u = this.#material.uniforms;
     (u.uView.value as THREE.Vector2).set(layer.width, layer.height);
-    u.uTime.value = uiPreferences.reduceMotion ? 0 : time % CLOCK_WRAP;
     const pages = layer.atlas.pages;
     for (let i = 0; i < MAX_PAGES; i++) {
       const page = pages[i] ?? null;

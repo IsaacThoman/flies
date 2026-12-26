@@ -38,8 +38,9 @@ final class BundleSchemeHandlerTests: XCTestCase {
     XCTAssertNil(served("fly://app/missing.js"))
   }
 
-  func testJavaScriptIsServedAsJavaScript() {
+  func testBundleContentTypes() {
     XCTAssertEqual(BundleSchemeHandler.mimeType(of: URL(fileURLWithPath: "/a/index.js")), "text/javascript")
+    XCTAssertEqual(BundleSchemeHandler.mimeType(of: URL(fileURLWithPath: "/a/assets/ibm-plex-sans-500.woff2")), "font/woff2")
     XCTAssertEqual(BundleSchemeHandler.mimeType(of: URL(fileURLWithPath: "/a/index.html")), "text/html")
     XCTAssertEqual(BundleSchemeHandler.mimeType(of: URL(fileURLWithPath: "/a/brain/connectome.bin")), "application/octet-stream")
   }

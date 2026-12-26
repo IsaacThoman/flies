@@ -1,65 +1,75 @@
-# Store listing — English (release draft)
+# Flies — English App Store draft
 
 ## Name
 
-flies
+Flies
 
 ## Subtitle
 
-A tiny fly. A real connectome.
+One fly. 166,700 neurons.
 
 ## Promotional text
 
-Leave a little world on your screen. Offer sugar, stir the air, and watch a fly whose simulated nervous system responds to what it sees and feels.
+What does a ball look like to a fruit fly? See the light reaching each eye, then rewind a few seconds of activity in its simulated nervous system.
 
 ## Description
 
-A fruit fly, a small world, and time to watch.
+Drop a grain of sugar in front of a fruit fly. Will it stop for a taste?
 
-Set out a crumb. Blow a gentle puff. Roll a ball past its eyes. Or leave flies alone and let its world carry on as a living wallpaper.
+Try something bitter. Brush its back with a feather, stir the air or send a ball past its eyes. You choose what the fly encounters. Its simulated nervous system supplies the movement commands. Sometimes it just keeps walking.
 
-Under the tiny body is a simulation of 166,700 spiking neurons, connected using the FlyEM male central nervous system dataset. The simulation runs on your device. Sensory inputs reach its neurons; activity in its own neural circuits becomes walking, steering, grooming and feeding.
+Slide closer. At Inside, the body turns to glass and you can watch activity spread through the nervous system. At Eyes, two maps show the light reaching the facets of each compound eye.
 
-This is a model, not a living animal. The neurons are simplified. The game supplies hunger, thirst and sleep drives; the body supplies physics and a flight reflex. A made-up visual background stands in for missing biological input. About explains these stand-ins and the model's limits.
+The Trace keeps the last few seconds in view. Look above the line for your tools and changes in sensation, and below it for what the fly did. Rewind to see which groups of neurons fired. The fly carries on in the background.
 
-Watch its nervous system glow with the simulation's activity. Explore its little places, change the light and weather, or share a room with other people's flies through Online. Each fly keeps its own simulation running on its own device. No account needed.
+Start at a lab bench. Take the fly out to a garden table or watch it explore a windowsill. Turn the light down to dusk. Leave the fly alone and the controls slip away.
 
-Made for iPhone, iPad and Apple TV. No ads. No sound. Just a little life to look in on.
+Flies is silent. The simulation runs on your device, with 166,700 simplified neurons wired from a fruit fly’s mapped connections. The app models hunger, sleep pressure and background visual activity separately. A body reflex helps keep the wings beating after take-off. About explains how the model works and where it falls short.
 
-Connectome and anatomy data: FlyEM male CNS project, HHMI Janelia Research Campus and collaborators, CC BY 4.0; modified and repacked for flies. Full credits and licences are in About → Acknowledgements.
+Connectome and anatomy adapted from the FlyEM male CNS project, HHMI Janelia Research Campus and collaborators (CC BY 4.0). Full credits and licences are in About.
 
 ## Keywords
 
-fruit,fly,connectome,neuroscience,simulation,nature,screensaver,brain,neurons,insect,relax
+fruit fly,connectome,neuroscience,simulation,biology,brain,insect,vision,nature,quiet
 
 ## What's new
 
-First release. Meet the fly, explore its world, and watch its simulated nervous system at work.
+Choose from five tools, slide from a whole world to a pair of compound eyes, and rewind the Trace to see what fired.
+
+## Price and availability
+
+Set the US price to **$0.99** in App Store Connect. Confirm territories and local pricing before submission.
+
+| Edition | Worlds |
+| --- | --- |
+| iPhone and iPad | Lab bench, Garden table, Windowsill and Café table |
+| Apple TV | Lab bench, Garden table and Windowsill |
+| Free web edition | Lab bench |
+
+Leave Café table out of Apple TV materials unless a 30-minute run starting hot holds at least 30 fps at the shipping picture quality. Keep web captures separate from the paid apps.
 
 ## URLs and contact fields
 
-Support URL: <support URL>
-
-Marketing URL: <marketing URL>
-
-Privacy policy URL: <privacy policy URL> (publish the completed policy at /privacy on the release host)
-
-Review contact: <review contact name>, <contact email>, <review contact phone>
-
-The planned $0.99 paid price is a submission setting, not a promise in the copy. Confirm final pricing, platform availability and territories before submission.
+| Field | Owner to supply |
+| --- | --- |
+| Support URL | <support URL> |
+| Marketing URL | <marketing URL> |
+| Privacy policy URL | <privacy policy URL> |
+| App Review contact | <review contact name>, <contact email>, <review contact phone with country code> |
 
 ## App Review notes
 
-No account, sign-in, demo credentials or in-app purchases are needed. Launch the app and wait for its locally bundled brain to wake. The app opens in Play. To open Home, press Back on Apple TV, press Escape in the browser, or tap the Home button on a phone or tablet. Choose Watch to use the screensaver, or Visit to open Online.
+Open Flies to meet one simulated fruit fly. No sign-in, demo credentials or in-app purchases are needed. The app bundles its brain data. It is silent by design.
 
-In Online, browse listed rooms or choose New room, enter a name, and create one. You can leave it unlisted and share its room link/code with a second device. Optional passwords lock a room. Online needs internet and the room service to be reachable. A room holds up to eight flies. There is no text, voice or video chat; user-entered room names can be publicly listed. The room creator can remove a fly. The app starts at home, in solo play, and joins no room until you choose one; Go home in Online returns to solo play. Review room service URL: <room service URL>; use the production service configured into the submitted build, not development localhost.
+On iPhone or iPad, tap a tool in the Tray, then tap the world to drop sugar or bitter food or send the ball. Hold to stroke with Feather or blow with Air. Move the Fader up to Inside and Eyes, or down through Place to the Shelf. Open the Trace above the tools to rewind the recording.
 
-Only WeatherKit-enabled Apple TV builds offer real outside weather. Allow location when prompted and keep real weather enabled in Settings to see it; deny permission or turn it off to use the simulated forecast. WeatherKit failure does not prevent solo play. iPhone and iPad do not request location. Apple Weather's service attribution appears in About after the service responds.
+On Apple TV, press left or right to choose a tool and the centre to use it. Hold the centre for Feather or Air. Press up to go closer, down to pull back. Play/Pause opens rewind and returns to the live view. Back from Inside or Eyes returns to Fly. Back from Fly opens the Shelf.
 
-Home → Settings → About → About Flies opens About. Acknowledgements contains the offline third-party notices. Left/right moves between notices, up/down scrolls, Back returns to About. Touch has previous/next and back controls. Privacy is served as a static web page at the privacy URL above.
-
-The connectome drives a simplified neuron simulation; body physics, the sustained-flight reflex and visual background are explicit stand-ins, not a claim to reproduce all fly biology. There is deliberately no audio. No place depicts alcohol. Do not submit as a Kids Category app.
+Rewind shows recorded signals while the scene continues. The fly may respond differently on each attempt. The Shelf has the world selector, light control and About, including credits and licences.
 
 ## Submission checks
 
-Name and subtitle are each at most 30 characters, promotional text at most 170, description at most 4,000, keywords at most 100 ASCII characters, and What's New at most 4,000. `apps/web/tests/notices.test.ts` checks these fields. Do not name competing products or add unimplemented features. A lawyer should review the legal texts. Complete every placeholder before publishing the policy or submitting the listing; `docs/app-store-answers.md` contains the draft privacy and age-rating answers.
+- Replace the contact and URL placeholders, publish the completed policy and supply its text for Apple TV. Reconcile the signed builds with the [questionnaire draft](app-store-answers.md).
+- Use the update text only for a subsequent version. Check [Apple’s version fields](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) and verify the review instructions on the submitted builds. Add steps for any optional iCloud or WeatherKit features enabled there.
+- Run `npm run store:shots -- --list` to inspect the set. After integration, run `npm run store:shots -- --out /tmp/flies-release --verify` with a fresh external directory. Inspect the PNGs against the shipping layouts. Keep the JSON records for review. These are fixed-step browser captures of the game, with simulated screen insets and the TV layout. They provide no hardware or usability measurements.
+- Check [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) before upload. Use portrait iPhone, landscape iPad and the two TV sizes. Upload just the approved PNGs.

@@ -126,9 +126,12 @@ test("a surface reveals focus with the first arrow, then moves it; Select uses w
   assert.equal(s.focus.current?.id, "tile0");
   assert.equal(s.press("right"), "moved");
   settle();
-  assert.ok(tiles[1].root.scale > 1.05, "focus lifts it");
+  assert.equal(tiles[1].root.scale, 1.06);
+  assert.equal(tiles[1].root.dy, -4);
   assert.ok(s.ring.opacity > 0.9);
   assert.equal(s.press("select"), "activated");
+  settle();
+  assert.equal(tiles[1].root.scale, 1.06, "a press returns to the focused scale");
   assert.equal(used, "tile1");
   assert.equal(s.press("down"), "moved");
   assert.equal(s.focus.current?.id, "ok");
@@ -157,7 +160,14 @@ test("pointing hides focus; a tap on a widget uses it, a drag off it doesn't", (
   const point = { x: 156, y: 156, tap: true, dx: 0, dy: 0, hit: hit!.screen };
   s.point({ ...point, type: "down" });
   assert.equal(s.showingFocus, false);
+  layer.update(DT);
+  assert.equal(tiles[0].root.dy, 2);
+  assert.equal(tiles[0].root.scale, 0.97);
+  settle();
+  assert.equal(tiles[0].root.dy, 2, "the key stays down while held");
   s.point({ ...point, type: "up" });
+  layer.update(DT);
+  assert.ok(tiles[0].root.dy < 2 && tiles[0].root.scale > 0.97, "release starts back immediately");
   assert.equal(used, 1);
   s.point({ ...point, type: "down" });
   s.point({ ...point, type: "up", tap: false, hit: null });
@@ -187,7 +197,7 @@ test("hits follow a widget through its transform: a grown tile takes the tap at 
   s.showFocus(true);
   s.focusOn("tile0");
   settle();
-  // 112 units scaled 1.08 about the middle reaches 4.5 units past each edge.
+  // 112 units scaled 1.06 about the middle reaches 3.36 units past each edge.
   assert.equal(layer.hitAt(97, 156, 0, "test")?.screen.id, "tile0");
   assert.equal(layer.hitAt(95, 156, 0, "test"), null);
 });

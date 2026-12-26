@@ -132,7 +132,6 @@ test("the X-ray: asked for by the setting or the View tool, and only where the f
   assert.equal(xrayForSize(170), 1);
   assert.equal(xrayForSize(57), 0);
   assert.equal(DEFAULT_SETTINGS.xray, "off");
-  assert.equal(DEFAULT_SETTINGS.nerves, "off");
 });
 
 // As the fly's own probe does: the game's part of drawing the nervous system
@@ -142,7 +141,7 @@ test("the nervous system's per-frame work allocates nothing but boxed numbers, e
   const result = spawnSync(process.execPath, ["--no-opt", "--no-maglev", "--no-sparkplug", probe], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   const { micros, numberSize, sizes } = JSON.parse(result.stdout) as { micros: number; numberSize: number; sizes: Record<string, string[]> };
-  console.log(`  glow, X-ray and corners: ${micros.toFixed(0)} µs a frame in V8's interpreter (no JIT)`);
+  console.log(`  glow, X-ray, Eyes and bench: ${micros.toFixed(0)} µs a frame in V8's interpreter (no JIT)`);
   const others = Object.entries(sizes).filter(([size]) => Number(size) !== numberSize);
   assert.deepEqual(others, [], `allocations other than ${numberSize}-byte numbers`);
 });

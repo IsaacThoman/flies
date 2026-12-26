@@ -260,7 +260,10 @@ export class Atlas {
   /** Draws every image marked dirty. Returns how many were. */
   draw(): number {
     let n = 0;
-    for (const image of this.images) {
+    // This scan runs even on a clean frame. Avoid an iterator result per
+    // image on the television's non-JIT JavaScriptCore.
+    for (let i = 0; i < this.images.length; i++) {
+      const image = this.images[i];
       if (!image.dirty) continue;
       if (image.page < 0) {
         // Shown with no place at all: its targets are still recorded, so it can be pressed.

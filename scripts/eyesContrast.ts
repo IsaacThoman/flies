@@ -1,6 +1,6 @@
 // What the fly's eyes take from coloured things, measured in the game's own
 // eyes (apps/web/src/eyes/eyes.ts) in a GPU Chromium: the fly held on a clear
-// stretch of the picnic table at midday, a thing set down in front of it in
+// stretch of the garden table at midday, a thing set down in front of it in
 // the layer only the eyes see, and the same scene seen with it and without
 // it. The facets that differ are the thing's; printed for each: how many,
 // their light with it and without it, and the contrast (1 - with / without).
@@ -10,9 +10,9 @@
 //
 // The things: a fingertip's size and shape (a flattened capsule 15 mm wide,
 // 9 high and 27 long, lying 6 mm ahead of the head, pointing at it) in white,
-// skin as a photograph shows it (#eab39a, the Finger tool's first) and as it
-// reflects (#cb9b89, the Finger tool's now; glossy as that skin is, and matte), and near
-// black; the Build kit's colours as a dish (22 mm across, 5 high) and a tile
+// skin as a photograph shows it (#eab39a) and as it reflects (#cb9b89,
+// glossy as that skin is, and matte), and near black; test colours as
+// a dish (22 mm across, 5 high) and a tile
 // (14 mm square, 0.5 high); and the ball's stripes as a 20 mm sphere. Each is
 // a plain MeshStandardMaterial, not the tool's own mesh.
 
@@ -20,7 +20,8 @@ import type { ChildProcess } from "node:child_process";
 import { parseArgs } from "node:util";
 import type * as Three from "three";
 import type { Game } from "../apps/web/src/game.ts";
-import { pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
+import { travelToPlace } from "../apps/web/e2e/places.ts";
+import { setClimate } from "./webPerfControls.ts";
 import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "./play.ts";
 
 const TEST_COLOURS = { blue: "#438fe5", yellow: "#ffbd25", red: "#cc3c2c" } as const;
@@ -47,13 +48,12 @@ if (!url) {
 }
 let opened: Awaited<ReturnType<typeof openGame>> | undefined;
 try {
-  opened = await openGame({ url: `${url}${url.includes("?") ? "&" : "?"}alone`, steady: true });
+  opened = await openGame({ url, steady: true, edition: "full" });
   const { page } = opened;
   await waitFor(page, "brain=running,screen=play", 180_000);
-  await pickSlot(page, "sky");
-  await pickKind(page, "noon");
-  await pickWeather(page, "clear");
-  await waitFor(page, "time=noon,weather=clear");
+  await travelToPlace(page, "picnic");
+  await setClimate(page, "noon", "clear");
+  await waitFor(page, "place=picnic,time=noon,hours=12.00,weather=clear,weatherFrom=outside");
   await page.evaluate(async () => {
     const g = globalThis as unknown as Hooked;
     // The game's own three.js, so that its renderer draws what is made here.
@@ -62,7 +62,7 @@ try {
     g.__three = (await import(/* @vite-ignore */ three)) as typeof Three;
     const game = g.__fly;
     const world = game.life.world;
-    // A clear stretch of the picnic table: nothing standing within 60 mm, and well inside its edge.
+    // A clear stretch of the garden table: nothing standing within 60 mm, and well inside its edge.
     for (let r = 0; r < 300 && !g.__spot; r += 10) {
       for (let a = 0; a < 16 && !g.__spot; a++) {
         const x = Math.cos((a / 16) * Math.PI * 2) * r;
@@ -92,7 +92,7 @@ try {
   };
   await waitForGameTime(page, 6);
   const bare = await picture();
-  console.log(`Midday on the picnic table, eyes' gain ${(await readState(page)).eyesGain}: all ${bare.length} facets average ${(bare.reduce((s, x) => s + x, 0) / bare.length).toFixed(2)}`);
+  console.log(`Midday on the garden table, eyes' gain ${(await readState(page)).eyesGain}: all ${bare.length} facets average ${(bare.reduce((s, x) => s + x, 0) / bare.length).toFixed(2)}`);
   for (const [name, colour, shape, roughness] of THINGS) {
     await page.evaluate(([colour, shape, roughness]) => {
       const g = globalThis as unknown as Hooked;

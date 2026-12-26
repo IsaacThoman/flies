@@ -3,7 +3,7 @@
 // (globalThis.__host). The host evaluates this before the app's own script. docs/apple-tv.md
 // lists what is here and what isn't.
 import { AT_ROOT_PROPERTY, REMOTE_TOUCH_EVENT, UI_COMPOSITE_PROPERTY, UI_PREFERENCES_EVENT, UI_PREFERENCES_PROPERTY } from '@fly/contracts';
-import type { PlatformUiPreferences } from '@fly/contracts';
+import type { PlatformUiPreferences, VoiceOverAction } from '@fly/contracts';
 import type { RemoteTouch, UiComposite } from '@fly/contracts';
 import { native } from './native.ts';
 import { OP } from './ops.ts';
@@ -223,6 +223,14 @@ const host = {
   uiPreferences(reduceMotion: boolean, textScale: number) {
     g[UI_PREFERENCES_PROPERTY] = { reduceMotion, textScale } satisfies PlatformUiPreferences;
     dom.windowTarget.dispatchEvent(new dom.EventShim(UI_PREFERENCES_EVENT));
+  },
+  voiceOver(session: number) {
+    // The game may still be waiting for fonts or its save when VoiceOver starts.
+    N.voiceOver.session = session;
+    N.voiceOver.onSession?.(session);
+  },
+  voiceOverCommand(surface: number, id: string, action: VoiceOverAction) {
+    N.voiceOver.onCommand?.(surface, id, action);
   },
   saveChanged() { dom.windowTarget.dispatchEvent(new dom.EventShim('flies-save-changed')); },
   error: web.reportError,

@@ -518,16 +518,14 @@ export class Pointers {
 
 /**
  * The keys a keyboard has that the remote hasn't (the arrows, Enter, Escape,
- * Tab and the space bar are the remote's): the number keys pick a slot of the
- * Ring, R or Home takes the camera back to Follow's distance and height;
+ * and the space bar are the remote's). The number keys pick a tool. R or Home takes the camera back to Follow's distance and height;
  * held, Q and E turn the camera round the fly, W and S up and down, and + and
  * − bring it in and take it out.
  */
 export type KeyAction = { kind: "slot"; index: number } | { kind: "home" };
 
 export function keyAction(code: string, key: string): KeyAction | null {
-  // 1 to 8 round the Ring, clockwise from the top.
-  const digit = /^(?:Digit|Numpad)([1-8])$/.exec(code);
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
   if (digit) return { kind: "slot", index: Number(digit[1]) - 1 };
   if (code === "KeyR" || key === "Home") return { kind: "home" };
   return null;

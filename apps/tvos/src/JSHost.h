@@ -4,7 +4,7 @@
 #import <JavaScriptCore/JavaScriptCore.h>
 
 class Renderer;
-@class Remote;
+@class Remote, VoiceOverBridge;
 
 @interface JSHost : NSObject
 @property(nonatomic, readonly) NSString *wwwRoot;
@@ -14,6 +14,8 @@ class Renderer;
 @property(atomic) BOOL atRoot;
 /** Where scripted input (the launch config's "drive") goes. */
 @property(nonatomic, weak) Remote *remote;
+/** The game view's accessibility container. Main thread. */
+@property(nonatomic, strong) VoiceOverBridge *voiceOver;
 /** Called once on the main thread when the page is showing its first screen. */
 @property(nonatomic, copy) void (^onReady)(void);
 - (instancetype)initWithConfig:(NSDictionary *)config display:(DisplayTarget *)display;

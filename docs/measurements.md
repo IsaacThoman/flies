@@ -1,12 +1,14 @@
 # Measurement provenance
 
-The reference keeps historical measurements rather than replacing them with
-estimates. They are observations of the revision and setup used at the time,
-not guarantees for today's `dev`. The source documents did not preserve exact
-capture dates for every table. For historical rows without a capture date, dates below refer to the retained
-source revisions, **not invented measurement dates**. A row marked “captured”
-records a fresh measurement date. A missing machine or capture date remains
-unknown; remeasure before using those figures as a current performance claim.
+Each result belongs to the revision and setup recorded with it. Dates
+without “captured” identify source revisions. Where the original capture
+date or machine is unknown, it stays unknown.
+
+The historical frame, browser and fingertip runs predate the Tray, Fader
+and Trace. Measurements of the full Restaurant do not cover Café table,
+even though both use the ID `restaurant`. Record the edition, actual
+world dimensions, eye settings and workload for new [browser runs](web-perf.md).
+The [TV soak](apple-tv.md#physical-device-soak) requires its own hardware evidence.
 
 | Evidence | Retained source revision and date | Machine or runtime recorded with it |
 | --- | --- | --- |
@@ -44,7 +46,7 @@ The smell refresh applies to the current brain README. The pre-registered
 retain their original commit-bound captures and are not relabelled. Historical
 timings are retained.
 
-[Apple TV](apple-tv.md#checking-it-1) and [iOS](ios.md) retain their own dated,
+[Apple TV](apple-tv.md#physical-device-soak) and [iOS](ios.md) retain their own dated,
 named-device measurements. CPU budget thresholds are separate from historical
 wall-time observations: `scripts/cpuBudget.ts` calibrates them in M5 Pro CPU
 milliseconds, and tests run the budgets serially.

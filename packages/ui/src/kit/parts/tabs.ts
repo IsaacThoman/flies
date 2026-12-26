@@ -1,14 +1,14 @@
 import { Glass, Scrim, Target } from "../../cards/quad.ts";
 import type { Card, Quad, Sprite } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
-import { COLOR, GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { COLOR, GLASS, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import type { Rgb } from "../tokens.ts";
 import { KIT_HIT, Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 import { LabelPill } from "./pill.ts";
 import { measure, write } from "../type.ts";
 
-export type TabItem = { id: string; icon: IconId; label: string; shortLabel?: string; compactLabel?: string; color?: Rgb | `#${string}` };
+export type TabItem = { id: string; icon?: IconId; label: string; shortLabel?: string; compactLabel?: string; color?: Rgb | `#${string}` };
 export type TabsOptions = { tabs: readonly TabItem[]; selected: number; followFocus?: boolean; labelsAbove?: boolean; hideSelectedLabel?: boolean; quiet?: boolean; gap?: number };
 
 function colorOf(color: TabItem["color"]): Rgb {
@@ -22,7 +22,7 @@ class Tab extends Widget {
   readonly #glass = new Glass();
   readonly #rim: Scrim;
   readonly #underline: Scrim;
-  readonly #icon: Sprite;
+  readonly #icon: Sprite | null;
   readonly #label: LabelPill;
   readonly #shortLabel: Card | null;
   readonly #shortLabelText?: string;
@@ -47,7 +47,7 @@ class Tab extends Widget {
     this.#rim = this.layer.add(new Scrim(...accent, 0.5), this.root);
     this.#rim.visible = false;
     this.layer.add(this.#glass, this.root);
-    this.#icon = this.layer.sprite(this.kit.icon(item.icon), this.root);
+    this.#icon = item.icon ? this.layer.sprite(this.kit.icon(item.icon), this.root) : null;
     this.#underline = this.layer.add(new Scrim(...accent), this.root);
     this.#underline.visible = false;
     this.#glass.shadow = this.#quiet ? 0.32 : 0.55;
@@ -55,23 +55,29 @@ class Tab extends Widget {
     this.#target.owner = surface.owner;
     this.layer.add(this.#target, this.root).is(KIT_HIT, index, 0, id);
     this.#label = new LabelPill(this.kit, surface.owner, `${id}:label`, this.root, item.label);
-    const short = this.#shortLabelText = item.shortLabel;
-    this.#shortLabel = short ? this.card("short", 1, 1, (g, w, h) =>
-      write(g, item.compactLabel && measure(g, short, TYPE.min) > w ? item.compactLabel : short, w / 2, h / 2, { size: TYPE.min, width: w, align: "center" })) : null;
+    const short = this.#shortLabelText = item.icon ? item.shortLabel : item.label;
+    this.#shortLabel = short ? this.card("short", 1, 1, (g, w, h) => {
+      const size = !item.icon && measure(g, short, TYPE.label) <= w - SPACE.sm ? TYPE.label : TYPE.min;
+      const label = item.compactLabel && measure(g, short, size) > w ? item.compactLabel : short;
+      write(g, label, w / 2, h / 2, { size, width: w, align: "center", color: "#FFFFFF" });
+    }) : null;
     if (this.#shortLabel) {
       this.#shortLabel.hittable = false;
+      this.#shortLabel.tint(...GLASS.jelly);
       this.#shortLabel.visible = !this.#quiet;
     }
-    this.root.motion().dy.tune(MOTION.spring.response, MOTION.spring.damping);
   }
 
   choose(on: boolean) {
     this.#chosen = on;
     this.#showLabel();
-    this.#rim.visible = on && !this.#quiet;
-    this.#underline.visible = on;
-    this.#glass.shadow = this.#quiet ? 0.32 : on ? 1.2 : 0.55;
-    if (!this.#quiet) this.root.motion().dy.to(on ? -SPACE.xs : 0);
+    const inverted = on && !this.#quiet && !this.#icon;
+    this.#rim.visible = on && !this.#quiet && !inverted;
+    this.#underline.visible = on && !inverted;
+    this.#glass.jelly = inverted;
+    this.#glass.tint(...(inverted ? GLASS.chosen : GLASS.body));
+    this.#shortLabel?.tint(...(inverted ? GLASS.body : GLASS.jelly));
+    this.#glass.shadow = this.#quiet || inverted ? 0.32 : 0.55;
   }
 
   protected layout(w: number, h: number) {
@@ -82,10 +88,11 @@ class Tab extends Widget {
     this.#glass.place(0, 0, w, h).radius = r;
     const iconRoom = this.#shortLabel ? h - 14 : h;
     const icon = Math.min(44, w * 0.8, iconRoom * (this.#shortLabel ? 0.84 : 0.8));
-    this.#icon.place((w - icon) / 2, (iconRoom - icon) / 2 - (this.#shortLabel ? 0 : SPACE.xs / 2), icon, icon);
+    this.#icon?.place((w - icon) / 2, (iconRoom - icon) / 2 - (this.#shortLabel ? 0 : SPACE.xs / 2), icon, icon);
     if (this.#shortLabel) {
-      this.resize(this.#shortLabel, w, 15);
-      this.#shortLabel.place(0, h - 17, w, 15);
+      const height = this.#icon ? 15 : h;
+      this.resize(this.#shortLabel, w, height);
+      this.#shortLabel.place(0, this.#icon ? h - 17 : 0, w, height);
     }
     const mark = Math.min(this.#quiet ? 34 : 2 * SPACE.sm, w * (this.#quiet ? 0.58 : 1 / 3));
     const thickness = this.#quiet ? 4 : 2;
@@ -99,8 +106,8 @@ class Tab extends Widget {
     } else this.#label.placeAt(w / 2, h + SPACE.sm);
   }
 
-  protected override lift() {
-    if (!this.#quiet) super.lift();
+  protected override lift(released = false) {
+    if (!this.#quiet) super.lift(released);
   }
 
   protected override restyle() {

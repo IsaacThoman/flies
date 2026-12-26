@@ -3,11 +3,12 @@
 // this device can afford (quality.ts); if it can't draw at all, it says so.
 
 import { accessibilityEnabled, browserAccessibility, VOICE_OVER_EVENT } from "./accessibility/browser.ts";
+import { connectTvOSAccessibility } from "./accessibility/tvos.ts";
 import { AT_ROOT_PROPERTY } from "@fly/contracts";
 import type { NativeThermal } from "@fly/contracts";
 import { HitMap } from "@fly/ui";
 import { Display } from "./display.ts";
-import { createBrains } from "./brain/create.ts";
+import { createBrains, prepareBrain, type Brains } from "./brain/create.ts";
 import { Game } from "./game.ts";
 import type { Inputs } from "./game.ts";
 import { Devices, Gamepads, Keyboard, Pointers, Remote, initialDevice } from "./input.ts";
@@ -18,7 +19,6 @@ import { loadingLayout } from "./ui/layout.ts";
 import { loadFonts } from "./ui/fonts.ts";
 import { Gallery } from "./ui/gallery.ts";
 import { drawFailure } from "./ui/loading.ts";
-import { drawWordmark } from "./ui/wordmark.ts";
 
 let canvas = document.getElementById("game") as HTMLCanvasElement;
 if (canvas.dataset.boot) {
@@ -33,9 +33,12 @@ if (canvas.dataset.boot) {
 const native = !!(globalThis as { __native?: unknown }).__native;
 const display = new Display(native);
 const devices = new Devices(initialDevice(native, display.frame.coarse));
-// With the accessible controls on, Tab moves focus into them rather than opening the Ring.
-const remote = new Remote(window, undefined, devices, native ? "remote" : "keys");
-const inputs: Inputs = { devices };
+// Leave Tab to the browser for assistive navigation.
+const remote = new Remote(window, undefined, devices, native ? "remote" : "keys", ["Tab"]);
+const inputs: Inputs = {
+  devices,
+  transfer: !native && typeof CompressionStream !== "undefined" && (location.protocol !== "fly:" || saveStore.native),
+};
 if (!native) {
   const pointers = new Pointers(() => canvas.getBoundingClientRect(), undefined, devices);
   pointers.attach(canvas);
@@ -43,15 +46,28 @@ if (!native) {
   inputs.keyboard = new Keyboard(window, remote, devices);
   inputs.pads = new Gamepads(remote, devices, () => navigator.getGamepads?.() ?? [], window);
 }
-(window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = true;
+(window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = false;
 
-function start() {
+async function start(ready: Promise<unknown>) {
   const query = new URLSearchParams(location.search);
-  const showGallery = query.get("ui") === "gallery";
+  const harness = import.meta.env.DEV || import.meta.env.MODE === "instrument-test"
+    ? (globalThis as { __flyEdition?: "full" | "rooms" }).__flyEdition : undefined;
+  inputs.edition = native ? (query.get("soak") === "1" ? "full" : "tv")
+    : location.protocol === "fly:" ? "full" : harness === "full" || harness === "rooms" ? harness : "web";
+  const showGallery = (import.meta.env.DEV || import.meta.env.MODE === "instrument-test") && query.get("ui") === "gallery";
   let game: Game | null = null;
+  let brains: Brains | undefined;
+  const boot = native ? null : new AbortController();
   try {
-    game = new Game(canvas, remote, createBrains(), display, showGallery ? { devices } : inputs);
+    // Fetch while the fonts and save open, but let Game queue the saved memory
+    // before the driver can act on even an already finished download.
+    const source = boot ? prepareBrain(boot.signal) : undefined;
+    await ready;
+    brains = createBrains(source);
+    game = new Game(canvas, remote, brains, display, showGallery ? { devices } : inputs);
   } catch (error) {
+    boot?.abort();
+    brains?.first.dispose();
     if (native) throw error;
     cannotDraw(error);
   }
@@ -80,7 +96,6 @@ function start() {
       let disconnectAccess: (() => void) | undefined;
       const connectAccess = () => {
         const enabled = accessibilityEnabled(location.search);
-        remote.leaveKey("Tab", enabled);
         if (enabled) {
           disconnectAccess ??= browserAccessibility(game);
         } else if (disconnectAccess) {
@@ -92,6 +107,7 @@ function start() {
       window.addEventListener(VOICE_OVER_EVENT, connectAccess);
       Page.keepForOffline();
     } else {
+      connectTvOSAccessibility(game);
       // The host stops frames in the background and says so: a room hears at once that the fly is
       // away, and coming back the line to it is opened again at once.
       let hiddenAt = 0;
@@ -152,11 +168,18 @@ const fonts = loadFonts(() => {
   for (const image of game.ui.atlas.images) image.dirty = true;
   game.overlay.dirty = true;
 });
-void Promise.all([fonts, saveStore.native ? saveStore.open() : null]).then(start);
+void start(Promise.all([fonts, saveStore.native ? saveStore.open() : null]));
 
-/** No WebGL 2 (or it couldn't start): the failure, drawn in 2D on the same canvas at the screen's shape, and a reload to try again. */
+/** A failed WebGL context can still own the canvas. Give the retry control its own 2D surface. */
 function cannotDraw(error: unknown) {
   console.error(error);
+  const fallback = document.createElement("canvas");
+  fallback.id = canvas.id;
+  canvas.replaceWith(fallback);
+  canvas = fallback;
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "button");
+  canvas.setAttribute("aria-label", "Graphics unavailable. Enable WebGL 2. Try again.");
   const g = canvas.getContext("2d");
   if (canvas.dataset) {
     canvas.dataset.screen = "loading";
@@ -173,24 +196,19 @@ function cannotDraw(error: unknown) {
       canvas.height = frame.height;
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const sky = g.createLinearGradient(0, 0, 0, frame.height);
-    sky.addColorStop(0, "#5aa9ec");
-    sky.addColorStop(1, "#cfeaff");
-    g.fillStyle = sky;
+    g.fillStyle = "#24262a";
     g.fillRect(0, 0, frame.width, frame.height);
     g.setTransform(frame.width / frame.design.width, 0, 0, frame.height / frame.design.height, 0, 0);
     const layout = loadingLayout(frame);
-    drawWordmark(g, layout.wordmark.x, layout.wordmark.y, layout.wordmark.size);
     hits.begin("loading");
     drawFailure(g, "webgl", "", null, layout, hits);
-    requestAnimationFrame(draw);
   };
   draw();
-  // Anything at all tries again: there is nothing else to do here.
+  window.addEventListener("resize", draw);
   const retry = (event: Event) => {
-    if (event instanceof KeyboardEvent && event.key !== "Enter") return;
+    if (event instanceof KeyboardEvent && event.key !== "Enter" && event.key !== " ") return;
     location.reload();
   };
   window.addEventListener("keydown", retry);
-  canvas.addEventListener("pointerup", retry);
+  canvas.addEventListener("click", retry);
 }

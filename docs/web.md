@@ -1,18 +1,24 @@
 # The web build
 
-The game is a web page underneath, and the web build is a real way to have
-the fly: a link to open in a supported browser on a laptop, phone or tablet,
-leave as a screensaver, or install where the browser offers it. It is plain
-files for a static host serving the types below, including from a subfolder.
-Solo play needs no application server; tables with others need the room
-server ([online.md](online.md)).
+The free web edition runs one fly on the Lab bench, with all five
+[tools, depth stops and the full Trace](playing.md). Upload the static
+files to a host, including a subfolder if needed. No room server is
+required. The [rooms harness](online.md) is separate.
 
 ## Accessibility
 
-Add `?accessibility=1` to enable the semantic controls. Tab enters the controls, arrow keys move
-within tab groups and lists, and Escape goes back. The mirror follows the same controls and
-actions as the canvas. The game also reads the browser's Reduce Motion and font-size
-preferences.
+The browser exposes semantic controls by default. Tab moves into them,
+arrow keys adjust sliders and Escape goes back. The mirror supplies
+named targets for Feather, start and stop actions for holds, a Depth
+slider, the Trace summary and the Rewind controls. It comes from the
+same `MenuAccess` model as the Apple TV bridge. The visible controls
+and pointer hit testing stay on the canvas.
+
+Use `?accessibility=0` to disable the browser mirror or `?accessibility=1`
+to force it on. The iOS host normally follows VoiceOver changes. The
+game reads Reduce Motion and the text size preference, with text scaling
+up to 1.2×. Automated checks do not establish screen reader usability.
+Real screen reader and remote sessions remain to be checked.
 
 ## Building it
 
@@ -31,31 +37,34 @@ previews need; without it the picture is relative and `og:url` is omitted.
 
 ## What to upload
 
-Upload `dist/` to the game's folder. If that is a subfolder, also place the
-app association at the host root; its table-link matcher still covers only
-`/`. The sizes below are
-historical estimates, not current build totals; their capture date and exact
-machine were not recorded. About 17 MB in that build:
+Upload `dist/` to the site's base path. For legacy table links, also place
+the association file at the host root. Regular builds ignore room invites.
+
+Measured on 26 December 2026 with `npm run build`, Node 24.24.0 on an
+Apple M5 Pro running macOS 27.0.1. The standalone build totals 17.19 MB
+across 22 files, before the optional policy and association. Sizes use
+decimal units, rounded per row. Gzip figures use Node's default `gzipSync`.
+Actual transfer depends on server compression and what the browser caches.
 
 | Path | Size | Cache-Control | Content-Type |
 | --- | --- | --- | --- |
-| `index.html` | 2 KB | `no-cache` | `text/html` |
-| `sw.js` (the service worker) | 1 KB | `no-cache` | `text/javascript` |
-| `manifest.webmanifest` | 1 KB | `no-cache` | `application/manifest+json` |
-| `assets/index-<hash>.js` | 1 MB, 295 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
-| `assets/brain.worker-<hash>.js` | 108 KB | the same | `text/javascript` |
-| `assets/*-<hash>.png` | icons and the link preview, 1.3 MB | the same | `image/png` |
-| `brain/connectome.<n>.<hash>.bin` | the brain, in four parts of at most 4 MiB, 14.2 MB in all | the same | `application/octet-stream` (any will do) |
-| `brain/fly-brain.0.<hash>.wasm` | the brain's simulation as WebAssembly, 268 KB (106 KB gzipped) | the same | `application/wasm` (what hosts send for `.wasm`; any will do) |
-| `brain/anatomy.<n>.<hash>.bin` | where each neuron is (`packages/brain/src/anatomy.ts`), 0.9 MB, if `npm run brain:fetch` built it; nothing loads it yet | the same | `application/octet-stream` |
-| `THIRD_PARTY_NOTICES` | generated legal notices | `no-cache` | `text/plain` |
+| `index.html` | 5.3 KB | `no-cache` | `text/html` |
+| `sw.js` (the service worker) | 2.8 KB | `no-cache` | `text/javascript` |
+| `manifest.webmanifest` | 0.9 KB | `no-cache` | `application/manifest+json` |
+| `assets/index-<hash>.js` | 1.48 MB, 431 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
+| `assets/brain.worker-<hash>.js` | 153 KB, 57 KB gzipped | the same | `text/javascript` |
+| `assets/*-<hash>.woff2` | IBM Plex Sans and Mono, 63 KB | the same | `font/woff2` |
+| `assets/*-<hash>.png` | icons and link preview, 575 KB | the same | `image/png` |
+| `assets/*-<hash>.jpg` | opening picture and Lab postcard, 66 KB | the same | `image/jpeg` |
+| `brain/connectome.<n>.<hash>.bin` | four parts of at most 4 MiB, 14.2 MB total | the same | `application/octet-stream` |
+| `brain/fly-brain.0.<hash>.wasm` | 474 KB, 173 KB gzipped | the same | `application/wasm` |
+| `THIRD_PARTY_NOTICES` | 174 KB, 23 KB gzipped | `no-cache` | `text/plain` |
 | `privacy/index.html` | static policy when owner variables are complete, at `privacy/` under the deployment base | `no-cache` | `text/html` |
-| `.well-known/apple-app-site-association` | which links open the iPhone and iPad app, on by default (`APPLE_TEAM_ID=0` disables it; [deploy.md](deploy.md#the-iphone-and-ipad-apps-links)); it must be at the host's root, with no redirect, and is never kept by the service worker | `no-cache` | `application/json` |
+| `.well-known/apple-app-site-association` | [Legacy app links](deploy.md#the-iphone-and-ipad-apps-links) only with an explicit web `APPLE_TEAM_ID`. Serve at the host's root without redirects. Omitted by default and never cached by the service worker. | `no-cache` | `application/json` |
 
 Files under `assets/` and `brain/` carry content hashes in their names and can
-use immutable caching. The page, manifest, service
-worker, legal documents and
-app association have fixed names and use `no-cache`, allowing browser
+use immutable caching. The page, manifest, service worker, legal
+documents and app association have fixed names and use `no-cache`, allowing browser
 revalidation rather than forbidding storage with `no-store`.
 `scripts/serve.ts` sets these types and cache headers; with a subfolder base
 it does not also expose the association at the host's root. The generated
@@ -81,10 +90,10 @@ What matters, and why:
 - **Solo hosting.** No extra headers, rewrites, application server code or
   cross-origin isolation are needed for solo play.
 
-The page assets need no external fonts, scripts, analytics
-or CDNs. `apps/web/tests/build.test.ts` checks the built files for external asset URLs;
-`apps/web/e2e/web.e2e.ts` rejects external requests captured in its initial
-browser context, apart from data and blob URLs. Online play also connects to the room server.
+The page loads its fonts, scripts and artwork locally.
+`apps/web/e2e/web.e2e.ts` checks for off-site requests in its initial
+browser context, allowing data and blob URLs. It also compares the Trace
+fill with bytes received during a deliberately interrupted download.
 
 ## Getting the brain to the browser
 
@@ -97,22 +106,15 @@ WebAssembly was faster in Chromium and used about half the brain memory.
 `?brain=typescript` or `?brain=wasm` on the page's address
 picks one, for tests and comparisons; nothing shows it to players.
 
-Settings → Screensaver → Flies keeps one to four.
-Each has its own brain in its own worker, its own body, senses and eyes;
-the camera and readouts follow the one the player chooses. `InTurn`
-(`apps/web/src/brain/create.ts`) loads their files one brain after another
-from the same cache, so loads do not
-overlap. Completed cache writes can be reused; where parts were not kept they are fetched again, still in turn. The eyes take turns too: at most one fly's refresh a frame, normally the most overdue; while a ball comes the
-followed
-fly gets priority when its readback is ready. A companion whose worker fails
-is retried after 5 s and 30 s, and taken off if both retries fail. At a table the same flies travel
-in one batch over one connection, up to the table's eight-fly limit
-([online.md](online.md)).
+The fly has one worker. Only the private rooms harness can start
+companions. There `InTurn` (`apps/web/src/brain/create.ts`) serializes
+worker loads so completed cache writes can be reused. The eyes share
+one refresh opportunity per frame.
 
 The module, `brain/fly-brain.0.<hash>.wasm`, is fetched first (it is small)
 and kept the same way as the connectome's parts, in a cache of its own
-(`fly-brain-module`), counted with them by the waking pill at the bottom of Play (its bar is the
-bytes come of the whole). It isn't gzipped by the build, so a host serves it as it serves any
+(`fly-brain-module`). The Trace fills with the fraction of the combined
+download received. It isn't gzipped by the build, so a host serves it as it serves any
 `.wasm` and may compress it on the way; the worker compiles it from its bytes,
 so the type it is served with doesn't matter. The worker then unzips the
 connectome straight into the module's memory and builds the brain there:
@@ -136,7 +138,7 @@ contents (`scripts/webBuild.ts`), and `apps/web/src/brain/download.ts`:
 - takes each part from the browser's cache (the Cache API, `fly-brain`) when
   it is there, checked against the SHA-256 the build recorded when digest support
   works, and otherwise
-  fetches it, counting the bytes for the waking pill;
+  fetches it, counting bytes for the Trace;
 - carries a broken or stalled part (nothing for 20 s) on from where it
   stopped, with a range request where the host serves them. It stops after
   four consecutive attempts without new progress, with growing pauses;
@@ -145,8 +147,7 @@ contents (`scripts/webBuild.ts`), and `apps/web/src/brain/download.ts`:
   writes completed; an unfinished part starts again;
 - tries to delete other part names from that cache on loading. Cleanup can
   fail, and tabs using different builds can keep different parts;
-- runs on without keeping it if the browser's storage is full, and says so
-  in a "Storage full" note once the brain is awake.
+- continues without a persistent copy if storage is full.
 
 A brain that can't wake brings up a panel over the world that says what went wrong in a word or two, with **Try again**
 (Select or Enter, a tap or a click): you're offline (and it tries by itself
@@ -173,58 +174,44 @@ Historical TypeScript timings were about 0.12 s elapsed per simulated second at
 rest and up to 0.4 s with the eyes busy (`packages/brain/README.md`). A slow
 brain advances less simulated time: `WorkerBrainDriver.tick` caps pending
 work at 100 ms and drops excess time. The body still advances on the game's
-frame time; the stats' real-time figure describes the brain.
+frame time. The canvas reports the brain's speed as `data-brain-speed`.
 
-In a browser the game watches its own pace (`apps/web/src/quality.ts`): the
-time between frames, and how fast the brain runs against real time, judged
-every two seconds. Two bad judgements in a row and it draws less, a step at a
-time. These are caps: coarser pixels or eyes set to Off stay as chosen, and
-frame rates are targets rather than achieved rates:
+The browser and the bundled iPhone and iPad app use
+`apps/web/src/quality.ts`. The full frame targets 614,400 pixels,
+twice the TV world's area. Its dimensions follow the screen from 1:4 to
+4:1, rounded independently. More extreme screens stretch the picture.
+The following caps apply to the world pass. The UI keeps its own
+resolution. Only level 0 enables world multisampling.
 
-| Level | Frames | Pixels | The eyes |
-| --- | --- | --- | --- |
-| 0 | 60 a second | as chosen | as chosen |
-| 1 | 60 | as chosen | no finer than Low |
-| 2 | 30 | as chosen | Low |
-| 3 | 30 | no finer than Chunky (half the frame each way) | Low |
-| 4 | 30 | Chunky | Low, refreshing half as often |
-| 5 | 30 | Chunkier (a third of it each way) | Low, half as often |
+| Level | Target fps | Linear scale of full frame | Eye detail | Eye rate multiplier |
+| --- | ---: | ---: | --- | ---: |
+| 0 | 60 | 1 | High | 1 |
+| 1 | 60 | √(3/4) | Low | 1 |
+| 2 | 30 | 1/√2 | Low | 1 |
+| 3 | 30 | 1/2 | Low | 1 |
+| 4 | 30 | 1/(2√2) | Low | 0.5 |
+| 5 | 30 | 1/(3√2) | Low | 0.5 |
 
-The eye rates above are normal rates; a flying ball requests faster updates
-(`eyes/eyes.ts`), still limited by rendering. The frame follows the screen's shape between aspect ratios 1:4 and 4:1 (`display.ts`); more extreme screens
-stretch it. Within that range, the pixel steps keep approximately square
-pixels, at a quarter and a ninth of the pixels: 370×208 and
-247×139 in a 16:9 window; for a portrait example with a 376×816 full frame,
-188×408 and 126×272. Pixel and eye-detail
-changes recreate render targets and eye samplers, without rebuilding the world
-scene. Never
-more than Settings asks for, and the player choosing pixels or eyes in
-Settings is taken at their word until the device shows again that it can't
-keep up. After 30 s of easy going it tries a step back up; if that goes badly
-it steps straight back and waits twice as long before trying again. When it
-is the brain that falls behind, it steps down until the brain keeps up (on a
-phone whose cores share one power budget, less drawing might leave more
-for the brain); if even the cheapest picture doesn't get it there and frames are
-keeping up, the picture goes
-back to where it was, and the brain is left running as fast as the
-device allows. Steps taken for the brain are saved when
-it catches up, or at the bottom if frames are also behind. The neural model is
-not simplified, but the eyes do sample less detail and refresh less often. The
-governor never chooses Off for the eyes. Hidden tabs, the
-moment a place is
-built and the launch are not held
-against the device. The level it settled at is kept and the next start
-begins a step better. 120 Hz screens are
-capped at the current level's 60 or 30 frames.
-(A screen only a little faster than
-60 Hz is left alone: holding it to 60 would drop a frame every few seconds.
-And an iPhone in Low Power Mode, which offers 30 frames a second, costs a
-level or two the first time, since a capped screen and a slow one look alike
-from the page.)
+The world viewport moves at most 4% along each axis per picture after
+the initial selection (`apps/web/src/display.ts`). `data-world` gives
+the actual dimensions. The pixel-mode label alone can cover several
+scales. The eye rates apply to ordinary sampling. A swooping ball
+requests faster updates. The governor never switches the eyes off.
+
+The governor evaluates two-second windows of frame interval and brain
+speed. Two bad windows normally cost one level. After 30 seconds of good
+windows it tries a step up. A failed trial steps back and doubles the
+wait, up to 300 windows. If even the cheapest picture cannot help the
+brain and frames keep up, the governor restores the earlier picture.
+The neural model stays the same. Loading, place construction and hidden
+time are excluded. A saved level starts one step better on the next
+visit. Target frame rates are caps for substantially faster displays.
+A slow display can itself cause a step down.
 
 ### Measured
 
-Historical runs of `node scripts/measure.ts` (capture date unknown), on an M5 Pro shared the whole time with many
+Historical runs of `node scripts/measure.ts` (capture date unknown, before
+the current pixel budget, controls and place roster), on an M5 Pro shared the whole time with many
 other jobs (load averages of 7 to 180 on 18 cores), so the times are on the
 slow side; each run is a minute of the screensaver ("watch") or of play with
 the ball thrown every 3 s ("play"). Chromium can slow a page's own thread by
@@ -342,26 +329,25 @@ what more speed would cost.
   tick already in flight may finish.
   Shown again, it carries on from where it was; the frame loop caps the
   resumed step at 100 ms. After more than half a minute away,
-  clock-following sky and forecast-following weather settle to now before that frame is drawn. Manually chosen conditions stay as chosen; an online
-  table follows its shared light where applicable.
+  clock-following sky and forecast-following weather settle to now before that frame is drawn. An hour chosen on the Shelf stays fixed.
 - **A frozen or sleeping page** (a laptop lid closed with the tab showing, a
   phone in a pocket, a tab frozen in the background) wakes the same way: the
   game notices the wall clock has jumped between two frames, since no event
   says so. Nor is it taken for a stalled brain: only time while frames are
   coming counts toward the brain's 10 s stall limit.
-- **The screen stays awake** (the Screen Wake Lock API) while the screensaver
-  shows in a visible tab, and is let go otherwise. Browsers without it, or that
-  refuse it, let the screen sleep as usual.
+- **Watch** requests a screen wake lock while the tab is visible and
+  releases it otherwise. A browser can lack the API or refuse the request,
+  in which case the screen can still sleep.
 - **A lost graphics context** (a GPU reset, a phone reclaiming memory) is
   waited out with the fly living on unseen, and when it is given back three.js
   rebuilds its state and the game draws its reflections again.
 - **The back-forward cache**: leaving and coming back either restores the
   page as it was, asleep since it left, or loads it afresh, using caches where available.
 - **Days open**: `npm run soak:web -- --built` leaves the built game running
-  from a subfolder, with its service worker. It samples page and brain-worker
+  from a subfolder in instrument-test mode, with its service worker. It samples page and brain-worker
   heaps after collection, three.js resources, DOM counts, frame cost
   and brain speed. Place circuits, weather/daylight, tools, menus, eyes and
-  uninterrupted screensaver are separate phases; `npm run e2e:soak` is the fast
+  uninterrupted Watch are separate phases; `npm run e2e:soak` is the fast
   resource regression. See [the soak guide](web-soak.md) for durations,
   comparable checkpoints and what still needs an Apple TV. Hidden-tab sleep,
   context loss, caching and offline recovery remain in `npm run e2e`.
@@ -372,8 +358,7 @@ successful caching, it can open offline. On navigation it asks the network for t
 first, falling back to the cached page after four seconds or a
 failure. A new version's
 service worker waits until every tab of the old one has closed, so a page
-left open as a screensaver continues using its loaded
-code. Navigating again can fetch a different version. The brain is not the
+left open in Watch continues using its loaded code. Navigating again can fetch a different version. The brain is not the
 service worker's: the page keeps it, with its own progress and checks.
 
 ## Installing it
@@ -384,23 +369,23 @@ round the picture, and icons rendered from the game (`scripts/art.ts`,
 middle, a 180 px home-screen icon for iPhone and iPad, and a favicon of the
 fly alone. The page and social descriptions credit the connectome (FlyEM male CNS,
 Janelia Research Campus, CC-BY 4.0), as the About screen does. The title
-is just the name; the link preview is 1200×630, the launch shot with the
-wordmark. In a production build with service-worker support,
+is just the name. The 1200×630 link preview uses a tighter crop of the
+morning Top Shelf scene. In a production build with service-worker support,
 `Page.keepForOffline` asks for persistent storage
 (`navigator.storage.persist()`) when the display mode is standalone or
 fullscreen. This can reduce eviction risk if granted; ordinary browser-mode
 tabs do not ask. The recorded reason was to avoid a Firefox prompt, without
 a retained platform capture.
 
-It is named "flies". The installed name is `APP_NAME` in
-`scripts/webBuild.ts`; `apps/web/index.html` also sets the title and social
-metadata, and `ui/wordmark.ts` draws the name over a brain's failure panel.
+The installed name is `APP_NAME` in `scripts/webBuild.ts`.
+`apps/web/index.html` sets the title and link preview. If the script
+cannot load, the page itself provides a keyboard-accessible retry button.
 
 ## In an iPhone or iPad app
 
 `apps/ios` ([ios.md](ios.md)) shows the web build in a WKWebView, loading `index.html` from its
-own bundle through a custom URL scheme (`WKURLSchemeHandler`). That works
-as it is, with no network for solo play.
+own bundle through a custom URL scheme (`WKURLSchemeHandler`). The
+`fly:` scheme selects the full four-place edition. Play works offline.
 The platform observations below were recorded without a retained capture or
 exact device/date metadata:
 
@@ -419,9 +404,8 @@ exact device/date metadata:
   digest when the API is available and working; otherwise the check is skipped, and gzip's own check and
   the connectome's loader also validate the input; these are not a
   substitute for a working digest check;
-- its WebSocket and `navigator.share` work as in Safari, so a table with
-  others needs nothing of the app beyond the room server's address and the
-  site's links, which the game knows it is in an app for (`fly:`).
+- earlier builds also exercised WebSocket and `navigator.share` in the
+  web view. The current app has no room interface.
 
 The iOS app uses the worker; it does not implement the Apple TV's native brain
 bridge (`NativeBrainBridge` in `packages/contracts/src/brain.ts`).

@@ -1,6 +1,4 @@
-// A round glass bubble holding one icon: a Ring slot, the In-hand bubble, a
-// Home or Back button for a pointer. Colour, if any, tints the glass for
-// meaning (what you hold), never for decoration.
+// A round icon key. The caption appears on focus or hover.
 
 import { Glass, Sprite, Target } from "../../cards/quad.ts";
 import type { Quad } from "../../cards/quad.ts";

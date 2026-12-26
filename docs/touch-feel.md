@@ -1,11 +1,10 @@
 # Touch feel experiment
 
-Scope: browser touch and the iPhone/iPad shell; no sound, changes to the
-brain, camera implementation, signing, or menu artwork.
-
-The measurements below describe the touch experiment before the app shell
-changed. The current game uses Home, the Ring and the In-hand carousel.
-[Controls in Play](playing.md#controls-in-play)
+This experiment was recorded on 16 November 2026, through the icon
+revision `8f5e5f52`. It covered browser touch and the iPhone and iPad
+shell. The scores, timings, validation results and room forms below belong
+to those revisions. See [Controls in Play](playing.md#controls-in-play)
+for the current Tray, Fader, Trace and camera gestures.
 
 ## Rubric
 
@@ -317,7 +316,7 @@ using gpt-6.1-sol with reasoningEffort high.
 | M5 | W5 | 9 | 9 | 9 | 9 | 10 | 9 | 9 | 9.14 |
 
 Mean **9.19** versus **9.05** for S8. All three rank W5 first; accepted.
-The hill climb stops at the requested mean of at least 9. These are fresh
+The experiment reached its target mean of nine. These are fresh
 absolute judgments, so adjacent rounds' means are not paired measurements.
 
 A pending shelf press now names its tool in the existing caption above or beside
@@ -353,8 +352,7 @@ results and post-merge validation are recorded in the PR.
 
 ## Landing revision
 
-The owner requested icons in place of the pending-tool name in #134. The landing
-revision draws the existing tool icon in that same unobscured HUD pill, with
+The landing revision in #134 draws the existing tool icon in that same unobscured HUD pill, with
 unchanged selection and hit targets. The 9.19 blind score above belongs to the
 text prototype; it is retained as experiment history, not assigned to the icon
 revision. The updated layout check verifies icon drawing and absence of pending
@@ -366,6 +364,5 @@ this branch adds no drag/pinch mapping. Input/controls checks pass on all three
 stack layers (39, 40, 40), with 17 additional layout checks on the icon revision.
 Typecheck and lint pass on each layer. The older farm run passed units but failed
 remote-play wallpaper wake at 0.14x simulation speed; the current local remote-play
-rerun passed. Remaining older farm/browser sweeps were stopped for this requested
-integration rather than left running. Their partial results are not a green full
-e2e claim for the updated stack.
+rerun passed. The remaining older farm and browser sweeps stopped before completion.
+The updated stack had only partial end-to-end results.

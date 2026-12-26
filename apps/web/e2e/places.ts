@@ -1,31 +1,36 @@
 import type { Page } from "playwright";
-import { readState, waitFor, waitForGameTime } from "../../../scripts/play.ts";
-import type { Game } from "../src/game.ts";
+import { waitFor, waitWithin } from "../../../scripts/play.ts";
 import type { PlaceId } from "../src/places/catalog.ts";
-import { POSTCARD_ORDER, placesLayout } from "../src/ui/screens/places-model.ts";
-import { clickKit, homeTile } from "./shell.ts";
+import { openShelf, shelfItems } from "./shell.ts";
 
-/** Travel to a destination for scene tests. */
-export async function travelToPlace(page: Page, place: PlaceId) {
-  const state = await waitFor(page, "screen=play,moving=", 120_000);
-  if (state.place === place) return;
-  await page.keyboard.press("Escape");
-  await waitFor(page, "screen=home");
-  // Let the returning board settle before aiming at its Places tile.
-  await waitForGameTime(page, 0.6);
-  await homeTile(page, "places", "places");
-  const frame = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape);
-  const { columns, rows } = placesLayout(frame);
-  const destination = Math.floor(POSTCARD_ORDER.findIndex(({ id }) => id === place) / (columns * rows));
-  let current = Number((await readState(page)).placesPage);
-  while (current !== destination) {
-    const step = Math.sign(destination - current);
-    await clickKit(page, "places:grid", step);
-    current += step;
-    await waitFor(page, `placesPage=${current}`);
+/** The full edition's published order. The rooms harness also carries older worlds. */
+export const shelfOrder: readonly PlaceId[] = ["lab", "picnic", "windowsill", "restaurant"];
+
+export async function focusPlace(page: Page, place: PlaceId) {
+  let { focus } = await waitFor(page, "screen=shelf");
+  for (let i = 0; i < 8 && !focus.startsWith("place:"); i++) {
+    await page.keyboard.press("ArrowUp");
+    ({ focus } = await waitWithin(page, `screen=shelf,focus~^(?!${focus}$).+`, 8));
   }
-  await clickKit(page, `places:${place}`);
-  await waitFor(page, `placesDetail=${place}`);
-  await clickKit(page, "places:travel");
-  await waitFor(page, `screen=play,place=${place},moving=`, 240_000);
+  const cards = (await shelfItems(page)).map((item) => item.id).filter((id) => id.startsWith("place:"));
+  const from = cards.indexOf(focus);
+  if (from < 0) throw new Error(`Unexpected shelf focus ${focus}`);
+  const to = cards.indexOf(`place:${place}`);
+  if (to < 0) throw new Error(`No ${place} on this shelf (${cards.join(", ")})`);
+  const direction = Math.sign(to - from);
+  for (let i = from; i !== to;) {
+    i += direction;
+    await page.keyboard.press(direction > 0 ? "ArrowRight" : "ArrowLeft");
+    await waitWithin(page, `screen=shelf,focus=${cards[i]}`, 8);
+  }
+}
+
+/** Choose a world with one press, then wait for it to finish building. */
+export async function travelToPlace(page: Page, place: PlaceId) {
+  const state = await waitFor(page, "screen~^(?:play|shelf)$,moving=", 120_000);
+  if (state.screen === "play" && state.place === place) return state;
+  await openShelf(page);
+  await focusPlace(page, place);
+  await page.keyboard.press("Enter");
+  return waitFor(page, `screen=play,place=${place},moving=`, 240_000);
 }

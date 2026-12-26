@@ -1,3 +1,8 @@
+# Earlier first-minute experiment
+
+This historical study used the retired game interface. The current
+[first-use protocol](../testing/first-use.md) covers the instrument.
+
 Score each criterion 0–10 (10 described below), absolute scores for each evidence set, forced ranking with reasons, three worst problems, and one suggested experiment. Treat missing evidence as uncertainty, not success. Inspect the actual images and code.
 
 | Criterion | 10 looks like |
@@ -55,11 +60,10 @@ the page draws nothing; only if that script fails to load does a temporary 2D
 canvas offer a reload, and the game replaces that canvas before WebGL starts.
 The native TV skips this prelude.
 
-## Reproducing evidence
+## Historical capture conditions
 
-Build, serve, then run `node scripts/first-minute.ts --url <local-url> --out
-<scratch-directory>` under a heavy slot with `CHROMIUM_PATH` set. Fresh browser
-contexts block service workers and disable HTTP cache. 4G is 9 Mbps down,
+The retired capture driver used a local build and a fresh browser context
+for each run. Browser contexts block service workers and disable HTTP cache. 4G is 9 Mbps down,
 0.9 Mbps up, 170 ms latency; slow 3G is 400 kbps each way, 400 ms latency.
 The local static server serves uncompressed JavaScript. Phone is Chromium's
 iPhone 15 descriptor without CPU throttling, not a physical phone or TV.

@@ -24,8 +24,7 @@ COPY . .
 ARG FLY_SITE_URL
 # Coolify's address for the web service, a preview's own in a preview.
 ARG SERVICE_URL_WEB
-# Optional team override (0 disables app links). The default lives in scripts/appleConfig.ts,
-# not Compose: Coolify passes --build-arg KEY for variables it knows (see #52).
+# Legacy Associated Domains for hosts that opt in with a Team ID.
 ARG APPLE_TEAM_ID
 # Public owner details: missing values leave /privacy unpublished.
 ARG FLIES_OPERATOR_NAME

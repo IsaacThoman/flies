@@ -99,8 +99,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hints: true,
   rumble: true,
   stats: false,
-  realWeather: true,
-  place: "picnic",
+  realWeather: false,
+  place: "lab",
   wallpaperPlaces: "home",
   flies: 1,
   restingFlies: 0,
@@ -174,7 +174,8 @@ export function write(store: Storage | null, key: string, value: unknown) {
 /** Saves what is already JSON. */
 export function writeText(store: Storage | null, key: string, text: string) {
   try {
-    store?.setItem(key, text);
+    if (!store) return false;
+    store.setItem(key, text);
     return true;
   } catch {
     // Full or blocked: it lasts until the app closes.
@@ -246,7 +247,7 @@ export const KEPT: { readonly [D in DialId]: { readonly for: number; readonly no
 };
 
 /** A kind chosen on the shelf (its id in its dial's kinds), and when (ms since 1970). */
-export type Chosen = { kind: string; at: number };
+export type Chosen = { kind: string; at: number; hours?: number | null };
 /**
  * Saved by the dial it was chosen on ("light" and "weather" are the Sky's two,
  * by the names of the tools they were before the Sky had both, so a choice
@@ -267,7 +268,9 @@ export function loadShelf(now: number, store: Storage | null = storage()): Shelf
     const { kind, at } = chosen;
     if (typeof kind !== "string" || typeof at !== "number" || !(now - at < kept.for)) continue;
     if (kept.not?.includes(kind) || !kindsOf(tool, DIALS[id].dial).some((v) => v.id === kind)) continue;
-    shelf[id] = { kind, at };
+    const { hours } = chosen;
+    shelf[id] = id === "light" && kind === "clock" && typeof hours === "number" && hours >= 0 && hours < 24
+      ? { kind, at, hours } : { kind, at };
   }
   return shelf;
 }

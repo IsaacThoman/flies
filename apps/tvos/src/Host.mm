@@ -7,6 +7,7 @@
 #import "KeyboardBridge.h"
 #import "Remote.h"
 #import "SocketBridge.h"
+#import "VoiceOverBridge.h"
 #import "WeatherBridge.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <ImageIO/ImageIO.h>
@@ -425,6 +426,18 @@ NATIVE(N_setAtRoot) {
   gHost.atRoot = argc && JSValueToBoolean(ctx, argv[0]);
   return JSValueMakeUndefined(ctx);
 }
+NATIVE(N_publishVoiceOver) {
+  if (!argc || !JSValueIsString(ctx, argv[0])) return JSValueMakeUndefined(ctx);
+  NSData *json = [ToNS(ctx, argv[0]) dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *screen = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+  if (![screen isKindOfClass:NSDictionary.class]) return JSValueMakeUndefined(ctx);
+  NSString *announcement = argc > 1 && JSValueIsString(ctx, argv[1]) ? ToNS(ctx, argv[1]) : nil;
+  JSHost *host = gHost;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [host.voiceOver publish:screen announcement:announcement];
+  });
+  return JSValueMakeUndefined(ctx);
+}
 // thermalState(): how hot the device is, as tvOS says (ProcessInfo.thermalState): 0 nominal, 1 fair, 2 serious, 3
 // critical; or as the launch config's "thermal" says, to check what the game does as a device warms.
 static NSNumber *gPretendThermal;
@@ -628,6 +641,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   // A table's line to its room, and tvOS's keyboard for typing its code.
   Define(ctx, native, "socket", MakeSocketBridge(ctx));
   Define(ctx, native, "keyboard", MakeKeyboardBridge(ctx, self.config[@"typed"]));
+  JSObjectRef voiceOver = JSObjectMake(ctx, nullptr, nullptr);
+  Define(ctx, native, "voiceOver", voiceOver);
+  Define(ctx, voiceOver, "session", JSValueMakeNumber(ctx, 0));
+  Define(ctx, voiceOver, "publish", JSObjectMakeFunctionWithCallback(ctx, nullptr, N_publishVoiceOver));
   NSData *json = [NSJSONSerialization dataWithJSONObject:self.config options:0 error:nil];
   Define(ctx, native, "config", MakeString(ctx, [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]));
   Define(ctx, JSContextGetGlobalObject(ctx), "__native", native);

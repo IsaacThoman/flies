@@ -64,7 +64,7 @@ export const DROPPED: Readonly<Record<FoodKind, Ink | null>> = {
   honey: INKS.honey,
   berry: sticky(0xc22c4c),
   water: WATER,
-  // Coffee is thin, and dries as water does; the lump it spoiled is sticky with it, as the espresso's dregs are.
+  // A Coffee drop dries like water. Café espresso and the Restaurant's sugared dregs stain like Bitter.
   coffee: { tint: INKS.espresso.tint, wet: true },
   laced: INKS.espresso,
   jam: INKS.jam,
@@ -80,13 +80,11 @@ export const inkOf = (food: Food): Ink | null => (isDropped(food) ? DROPPED[food
 
 /** Things standing in the world that are water (dew, a drop): a foot set on one comes away wet. */
 export const WET_SOLIDS: ReadonlySet<string> = new Set(["dew", "drop"]);
-/**
- * Where a print would not lie on what is drawn: a drink's surface (the
- * restaurant's juice in its glass, the espresso's dregs in its cup), water,
- * and things drawn rougher than the world's smooth shape of them (a crumpled
- * wipe, a brush's bristles, a bush of basil).
- */
-export const NO_PRINTS: ReadonlySet<string> = new Set(["greenhouse leaves", "seedling crown", "water saucer", "kitchen glass", "juice glass", "espresso cup", "dew", "drop", "wipe", "bristles", "stems"]);
+/** Where the drawing differs from the smooth solid enough for a print to float. */
+export const NO_PRINTS: ReadonlySet<string> = new Set([
+  "espresso cup", "kitchen glass", "juice glass", "water saucer", "dew", "drop",
+  "wipe", "bristles", "greenhouse leaves", "seedling crown",
+]);
 
 /** How many prints there can be at once; a new one takes the oldest's place. */
 export const PRINTS = 128;
@@ -330,6 +328,8 @@ export class Footprints {
     const ink = food ? inkOf(food) : wet ? WATER : null;
     const strength = this.feet.plant(leg, inFood, ink, this.#rnd.next());
     if (strength <= 0 || NO_PRINTS.has(solid) || Math.abs(p.y - surface.y) > TOUCHING) return;
+    // Keep marks off the rolled lips of the two open tumblers. The Restaurant's are upside down.
+    if (solid === "lemonade" || (solid === "tumbler" && world.solids[surface.solid].top.kind === "dish")) return;
     // The foot points out from the middle of the body, as its last segments do.
     const e = matrix.elements;
     const heading = Math.atan2(p.x - e[12], p.z - e[14]) + (this.#rnd.next() - 0.5) * 0.4;

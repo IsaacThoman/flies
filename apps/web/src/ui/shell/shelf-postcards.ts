@@ -1,0 +1,219 @@
+import { Group, KIT_HIT, Target, drawIcon, instrumentFont, paintKeycap, uiPreferences } from "@fly/ui";
+import type { Card, Quad, Sprite } from "@fly/ui";
+import { placeInfo } from "../../places/catalog.ts";
+import type { PlaceId } from "../../places/catalog.ts";
+import { PlateKey, chevron, lettering } from "./plate.ts";
+import type { PlateScreen } from "./plate.ts";
+import type { ShelfOptions } from "./shelf.ts";
+
+const GAP = 18;
+const ASPECT = 16 / 9;
+const TURN_SPACE = 41;
+const LIFT_SPACE = 14;
+
+type PrintRow = { visible: number; edge: number; w: number; h: number };
+
+class Postcard extends PlateKey {
+  readonly placeId: PlaceId;
+  readonly picture: Card;
+  readonly #single: boolean;
+  #image?: HTMLImageElement;
+  #loading = false;
+
+  constructor(screen: PlateScreen, place: PlaceId, parent: Quad, single: boolean) {
+    super(screen, "place:" + place, placeInfo(place).name, parent);
+    this.group = "Places";
+    this.placeId = place;
+    this.#single = single;
+    this.picture = this.card("picture", 1, 1, (g, w, h) => {
+      const image = this.#image;
+      g.beginPath();
+      g.roundRect(0, 0, w, h, 5);
+      g.clip();
+      if (image) g.drawImage(image, 0, 0, w, h);
+      else {
+        g.fillStyle = screen.theme.housing;
+        g.fillRect(0, 0, w, h);
+        const icon = Math.min(w, h) * 0.84;
+        g.translate((w - icon) / 2, (h - icon) / 2);
+        drawIcon(g, `place-${place}`, icon);
+      }
+    });
+    this.picture.hittable = false;
+  }
+
+  load(load: ShelfOptions["loadPostcard"]) {
+    if (!load || this.#image || this.#loading) return;
+    this.#loading = true;
+    void load(this.placeId).then((image) => {
+      this.#image = image;
+      this.picture.invalidate();
+    }, () => { this.#loading = false; });
+  }
+
+  protected override describeContents() { return { selected: this.selected }; }
+
+  protected override layout(w: number, h: number) {
+    super.layout(w, h);
+    const width = Math.min(w - 10, (h - 10) * ASPECT);
+    const height = width / ASPECT;
+    this.resize(this.picture, width, height);
+    this.picture.place(5, 5, width, height);
+  }
+
+  protected override paint(g: CanvasRenderingContext2D, w: number, h: number) {
+    const { night, theme } = this.screen;
+    // An only print is a way back to the fly. There is no choice to highlight.
+    const marked = this.selected && !this.#single;
+    paintKeycap(g, 0, 0, w, h, night, marked);
+    const side = w > h * ASPECT;
+    const left = side ? this.picture.w + 5 : 0;
+    const top = side ? 0 : this.picture.h + 5;
+    lettering(g, this.label, (w + left) / 2, (h + top) / 2, w - left - 14,
+      marked ? theme.cap : theme.ink, side ? 22 : 18, 600);
+  }
+}
+
+/** Every print is a real action, including the ones just beyond the clip.
+ *  Focus scrolls that same row for the remote, a drag and assistive tech. */
+export class Postcards {
+  readonly cards: Postcard[];
+  readonly #window = new Group();
+  readonly #rail = new Group();
+  readonly #arrows: Card[];
+  readonly #zoom: Sprite;
+  #index = 0;
+  #visible = 1;
+  #pitch = 1;
+  #first = 0;
+
+  constructor(screen: PlateScreen, parent: Quad, options: ShelfOptions) {
+    const { layer } = screen.surface.kit;
+    layer.add(this.#window, parent).clipChildren = true;
+    layer.add(this.#rail, this.#window).motion().dx.tune(0.24);
+    this.cards = options.places.map((place) => {
+      const card = new Postcard(screen, place, this.#rail, options.places.length === 1);
+      card.onActivate = () => {
+        options.choose(place);
+        // The host may decline travel while the previous world is settling.
+        if (screen.shown) return;
+        const q = card.picture;
+        if (!uiPreferences.reduceMotion && !q.culled && q.wx < q.cx1 && q.wx + q.w > q.cx0) {
+          const w = q.w * q.wa, h = q.h * q.wd;
+          this.#zoom.visible = true;
+          this.#zoom.image = q.image;
+          this.#zoom.place(q.wx, q.wy, w, h);
+          const motion = this.#zoom.motion();
+          motion.scale.tune(0.26).snap(1).to(Math.max(layer.width / w, layer.height / h));
+          motion.dx.tune(0.26).snap(0).to((layer.width - w) / 2 - q.wx);
+          motion.dy.tune(0.26).snap(0).to((layer.height - h) / 2 - q.wy);
+        }
+      };
+      return card;
+    });
+    this.#zoom = layer.sprite(this.cards[0].picture.image, screen.surface.root);
+    this.#zoom.visible = false;
+    this.#arrows = [-1, 1].map((step) => {
+      const arrow = layer.card("shelf:turn:" + step, 44, 44, (g, w, h) => {
+        chevron(g, w / 2, h / 2, step, screen.theme.ink, 7);
+      }, parent);
+      arrow.owner = screen.id;
+      arrow.hittable = false;
+      const hit = layer.add(new Target(), arrow);
+      hit.owner = screen.id;
+      hit.is(KIT_HIT, step, 0, "turn").place(0, 0, 44, 44);
+      return arrow;
+    });
+  }
+
+  get current() { return this.cards[this.#index]; }
+  get scrolls() { return this.#visible < this.cards.length; }
+
+  enter(place: PlaceId, load: ShelfOptions["loadPostcard"]) {
+    this.#zoom.visible = false;
+    const here = Math.max(0, this.cards.findIndex((card) => card.placeId === place));
+    this.cards.forEach((card, i) => {
+      card.selected = i === here;
+      card.load(load);
+    });
+    this.focus(here, true);
+  }
+
+  #columns(width: number, pad: number) {
+    const count = this.cards.length;
+    if (count === 1 || width < 440) return 1;
+    // A longer name or larger type may need one fewer print between the arrows.
+    const g = this.cards[0].screen.surface.kit.g;
+    g.font = instrumentFont(14, 600);
+    let min = 104;
+    for (const card of this.cards) min = Math.max(min, Math.ceil(g.measureText(placeInfo(card.placeId).name).width) + 14);
+    if (count <= 4 && count * min + (count - 1) * GAP <= width - 2 * pad) return count;
+    const room = width - 2 * (TURN_SPACE + LIFT_SPACE);
+    return Math.max(1, Math.min(4, Math.floor((room + GAP) / (min + GAP))));
+  }
+
+  measure(width: number, limit: number, coarse: boolean, pad: number): PrintRow {
+    const count = this.cards.length;
+    const visible = this.#columns(width, pad);
+    const scrolls = visible < count;
+    const peek = coarse && scrolls && visible === 1;
+    const inset = scrolls ? TURN_SPACE + LIFT_SPACE : count === 1 ? Math.ceil(width * 0.03) + 10 : pad;
+    const gaps = (visible - 1) * GAP;
+    const slot = peek ? width * 0.69 : (width - 2 * inset - gaps) / visible;
+    // The props reach the edges of a 16:9 print. Narrow the whole key on
+    // a short shelf. A lone web print can share its width with the name.
+    const side = count === 1 && width >= 440;
+    const share = side ? 0.64 : 1;
+    const caption = side ? 0 : Math.ceil(22 * uiPreferences.textScale);
+    const photo = Math.min((slot - 10) * share, (Math.min(limit, 160) - caption - 10) * ASPECT);
+    const h = photo / ASPECT + caption + 10;
+    const w = photo / share + 10;
+    const margin = (width - w * visible - gaps) / 2;
+    const edge = !scrolls ? 0 : peek ? 6 : Math.max(TURN_SPACE, margin - LIFT_SPACE);
+    return { visible, edge, w, h };
+  }
+
+  layout(width: number, { visible, edge, w, h }: PrintRow, short: boolean) {
+    this.#visible = visible;
+    const y = short ? 16 : 20;
+    const clip = this.#window.place(edge, 0, width - 2 * edge, h + y + LIFT_SPACE);
+    this.#pitch = w + GAP;
+    this.#rail.place(0, 0, this.#pitch * this.cards.length, clip.h);
+    this.cards.forEach((card, i) => card.place(i * this.#pitch, y, w, h));
+    this.#arrows[0].place(0, y + h / 2 - 22, 44, 44);
+    this.#arrows[1].place(width - 44, y + h / 2 - 22, 44, 44);
+    this.focus(this.#index, true);
+  }
+
+  focus(index: number, snap = false) {
+    this.#index = Math.max(0, Math.min(this.cards.length - 1, index));
+    this.#first = Math.max(0, Math.min(this.cards.length - this.#visible, this.#index - Math.floor(this.#visible / 2)));
+    const dx = this.#origin - this.#first * this.#pitch;
+    const spring = this.#rail.motion().dx;
+    if (snap) this.#rail.dx = spring.snap(dx).value;
+    else spring.to(dx);
+    this.#arrows[0].visible = this.#window.x >= TURN_SPACE && this.#first > 0;
+    this.#arrows[1].visible = this.#window.x >= TURN_SPACE && this.#first + this.#visible < this.cards.length;
+  }
+
+  step(direction: number) { this.focus(this.#index + direction); }
+
+  turn(direction: number) {
+    const centre = this.#first + Math.floor(this.#visible / 2);
+    this.focus(centre + direction);
+  }
+
+  drag(dx: number, start: number) {
+    const spring = this.#rail.motion().dx;
+    const end = this.#origin - (this.cards.length - this.#visible) * this.#pitch;
+    this.#rail.dx = spring.snap(Math.max(end, Math.min(this.#origin, start + dx))).value;
+  }
+
+  get #origin() { return (this.#window.w - this.#visible * this.#pitch + GAP) / 2; }
+  get offset() { return this.#rail.dx; }
+  release(dx: number) {
+    const distance = Math.abs(dx);
+    if (distance < 18) this.focus(this.#index);
+    else this.turn(-Math.sign(dx) * Math.max(1, Math.round(distance / this.#pitch)));
+  }
+}

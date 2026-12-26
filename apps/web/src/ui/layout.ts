@@ -3,7 +3,6 @@
 // checked in Node at every shape; at the Apple TV's 854×480 each comes out
 // where it always was. Rects are in design units.
 
-import { TV_FRAME } from "../display.ts";
 import type { Frame } from "../display.ts";
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -24,181 +23,22 @@ export function sheetWidth(available: number, margin: number, preferred: number)
   return Math.max(1, Math.min(preferred, available - margin - flyRoom));
 }
 
-/** A bottom sheet keeps some of the world in view on an upright screen. */
-export function sheetHeight(available: number, margin: number, preferred: number) {
-  return Math.max(1, Math.min(preferred, available - margin - Math.min(124, available * 0.24)));
-}
-
 /** How far past a target's edge a finger still counts as on it. */
 export const touchSlop = (frame: Frame) => (frame.coarse ? 8 : 0);
 
-/** Play's HUD (ui/shell/hud.ts) and the room it leaves the pictures in the corners. */
-export type HudLayout = {
-  /** The middle of the safe area, across, and its width. */
-  cx: number;
-  width: number;
-  /** The fly badge, top left; the Home button, top right (for a pointer). */
-  badge: Rect;
-  home: Rect;
-  /** Where the top corners may start: under the badge on the left; on the right, under the Home button while a pointer shows it. And the lower of the two. */
-  topLeft: number;
-  topRight: number;
-  topClear: number;
-  /** What's in hand: the strip of kinds at the bottom (the bubble in its middle), the weather beside it, the hint of the button that opens the Ring on its other side, and where the kind's name shows under it. */
-  hand: Rect;
-  weather: Rect;
-  hint: Rect;
-  /** All of it together, hint to weather: what the pictures in the corners keep clear of at the bottom. */
-  handZone: Rect;
-  nameY: number;
-  /** The picture through the fly's eyes: the panel, the scale of its dots (design units per radian of azimuth), the room over them for saying what it is, and how it says it: as on the TV, in two lines on a narrow screen, small on a short one. */
-  picture: Rect;
-  pictureScale: number;
-  pictureHeading: number;
-  pictureText: "full" | "wrapped" | "small";
-  /** Frame stats: their right edge and baseline. */
-  statsX: number;
-  statsY: number;
-};
-
-const EDGE = 16;
-const BADGE_H = 48;
-const HOME = 52;
-/** What's in hand: the bubble, the strip's height, the label pill under it, and the bubbles beside it. */
-const BUBBLE = 64;
-const HAND_H = BUBBLE + 10;
-const NAME_ROOM = 30 + 8;
-const SIDE = 48;
-const HINT = 44;
-/**
- * The picture through the fly's eyes, as the TV has it: the share of the
- * width its panel takes, its top and bottom as shares of the height, the
- * room round the dots (sides as a share of the width, heading and foot in
- * design units), and how much wider a radian of azimuth is drawn than one of
- * elevation.
- */
-const PICTURE = { width: 0.92, sides: 0.04, heading: 46, under: 30, stretch: (0.76 * 427) / (0.45 * 480), wrapsUnder: 480 };
-
-export function hudLayout(frame: Frame, pointing = false): HudLayout {
-  const a = safeRect(frame);
-  const cx = a.x + a.w / 2;
-  // A television may cut its picture's edges, so off a touch screen everything sits about 5% in from the
-  // screen's edge, as on the TV. The TV's safe area is its title-safe area already: there only what that
-  // leaves of the 5% is added.
-  const tv = frame === TV_FRAME;
-  const { width: dw, height: dh } = frame.design;
-  const ex = frame.coarse ? EDGE : tv ? Math.max(0, dw * 0.045 - a.x) : Math.max(EDGE, a.w * 0.045);
-  const ey = frame.coarse ? EDGE : tv ? Math.max(0, dh * 0.05 - a.y) : Math.max(EDGE, a.h * 0.05);
-  const left = a.x + ex;
-  const top = a.y + ey;
-  const right = a.x + a.w - ex;
-  const bottom = a.y + a.h - (phoneLayout(frame) ? 8 : ey);
-  const badge = { x: left, y: top, w: Math.min(240, a.w - 2 * EDGE - HOME - EDGE), h: BADGE_H };
-  const home = { x: right - HOME, y: Math.max(a.y, top - 2), w: HOME, h: HOME };
-  // The bubble and one kind either side, a little apart (the carousel shrinks the neighbours to about three quarters).
-  const strip = Math.min(a.w - 2 * EDGE - 2 * (HINT + 12), BUBBLE * 2.9);
-  const hy = bottom - HAND_H - NAME_ROOM;
-  const hand = { x: cx - strip / 2, y: hy, w: strip, h: HAND_H };
-  const weather = { x: cx + strip / 2 + 12, y: hy + (HAND_H - SIDE) / 2, w: SIDE, h: SIDE };
-  const hint = { x: cx - strip / 2 - 12 - HINT, y: hy + (HAND_H - HINT) / 2, w: HINT, h: HINT };
-  const topLeft = top + BADGE_H + 8;
-  // The badge reaches into the right half on a narrow screen: the right corner keeps under it too.
-  const underBadge = badge.x + badge.w > cx ? topLeft : a.y + 8;
-  const topRight = Math.max(underBadge, pointing ? top + HOME + 8 : a.y + 8);
-  const topClear = Math.max(topLeft, topRight);
-  // The picture between the top row and what's in hand: as big as fits, keeping the dots' proportions.
-  const beside = a.w >= a.h * 1.25;
-  const ptop = topClear + 6;
-  const room = {
-    w: a.w * (beside ? 0.56 : PICTURE.width),
-    h: (beside ? hy - 12 : Math.min(hy - 12, a.y + a.h * 0.48)) - ptop,
-  };
-  const sides = room.w * PICTURE.sides;
-  // Narrow, what it is says it in two lines; short, in small type.
-  const pictureText = room.h < 220 ? "small" : room.w < PICTURE.wrapsUnder ? "wrapped" : "full";
-  const heading = pictureText === "small" ? 38 : pictureText === "wrapped" ? PICTURE.heading + 10 : PICTURE.heading;
-  const scale = Math.max(1, Math.min((room.w - 2 * sides) / (2 * Math.PI), ((room.h - heading - PICTURE.under) * PICTURE.stretch) / Math.PI));
-  // Short, the panel is wider than its dots, for the line saying what they are.
-  const pw = Math.max(2 * Math.PI * scale + 2 * sides, pictureText === "small" ? Math.min(room.w, 400) : 0);
-  const ph = (Math.PI * scale) / PICTURE.stretch + heading + PICTURE.under;
-  return {
-    cx,
-    width: a.w,
-    badge,
-    home,
-    topLeft,
-    topRight,
-    topClear,
-    hand,
-    weather,
-    hint,
-    handZone: { x: hint.x, y: hy, w: weather.x + weather.w - hint.x, h: HAND_H },
-    nameY: hy + HAND_H + 8,
-    picture: { x: beside ? right - pw : cx - pw / 2, y: ptop + (room.h - ph) / 2, w: pw, h: ph },
-    pictureScale: scale,
-    pictureHeading: heading,
-    pictureText,
-    statsX: a.x + a.w - 10,
-    statsY: a.y + a.h - 10,
-  };
-}
-
-/** Where the picture's dots go: the middle of their space, and design units per radian of azimuth and of elevation. */
-export function pictureDots(hud: HudLayout) {
-  const p = hud.picture;
-  return {
-    x: p.x + p.w / 2,
-    y: p.y + hud.pictureHeading + (p.h - hud.pictureHeading - PICTURE.under) / 2,
-    azimuth: hud.pictureScale,
-    elevation: hud.pictureScale / PICTURE.stretch,
-  };
-}
-
-/** The wordmark's size for a width: a 6.5th of it, in proportion to the brain's state under it. */
-const wordmarkFor = (width: number, most: number) => Math.max(24, Math.min(most, (width - 32) / 6.5));
-
 export type LoadingLayout = {
-  wordmark: { x: number; y: number; size: number };
   /** Why the brain couldn't wake, with "Try again" in it. */
   failure: Rect;
   retry: Rect;
 };
 
-/** A brain that couldn't wake: the name at the top, why in a pane at the bottom with a button to try again, the world behind them. */
+/** Leave the world visible around the shortest useful explanation. */
 export function loadingLayout(frame: Frame): LoadingLayout {
   const a = safeRect(frame);
-  const under = Math.min(56, a.h * 0.117);
-  const pane = (width: number, h: number) => {
-    const w = Math.min(width, a.w - 24);
-    return { x: a.x + (a.w - w) / 2, y: a.y + a.h - h - under, w, h };
-  };
-  const failure = pane(520, 150);
-  const rw = Math.min(180, failure.w - 40);
-  const retry = { x: failure.x + (failure.w - rw) / 2, y: failure.y + failure.h - 46, w: rw, h: 34 };
-  // The name over the pane, its letters (from 0.8 of its size above the baseline to a quarter below) clear of it.
-  const room = failure.y - a.y - 16;
-  const size = Math.min(wordmarkFor(a.w, 64), room / 1.05);
-  const wordmark = { x: a.x + a.w / 2, y: Math.min(a.y + Math.max(size * 0.9 + 12, a.h * (150 / 480)), failure.y - 8 - size * 0.25), size };
-  return { wordmark, failure, retry };
-}
-
-/** The room the HUD leaves the fly while playing, between the badge and what's in hand: its share of the height, and where the fly's middle falls in it (a share of the half-height below the middle), about two thirds of the way down. */
-function playSpot(frame: Frame, hud: HudLayout) {
-  const top = hud.topClear;
-  const bottom = hud.handZone.y - 8;
-  const half = frame.design.height / 2;
-  return { share: (bottom - top) / frame.design.height, low: (top + 0.7 * (bottom - top) - half) / half };
-}
-
-/**
- * Where the fly goes while playing, against where the shots put it for the
- * TV's HUD: how much lower (a share of the half-height; negative is higher),
- * and how much wider the field of view (1 on the TV). On a short screen the
- * shelf and the label take more of the height, so the fly rises to stay clear
- * of them and is drawn a little smaller to fit the room left.
- */
-export function playRoom(frame: Frame): { lower: number; wider: number } {
-  const here = playSpot(frame, hudLayout(frame));
-  const tv = playSpot(TV_FRAME, hudLayout(TV_FRAME));
-  return { lower: here.low - tv.low, wider: Math.max(1, Math.sqrt(tv.share / here.share)) };
+  const w = Math.max(1, Math.min(440, a.w - 24));
+  const h = Math.min(a.h, 166);
+  const failure = { x: a.x + (a.w - w) / 2, y: a.y + (a.h - h) / 2, w, h };
+  const rw = Math.max(1, Math.min(166, w - 32));
+  const retry = { x: failure.x + (w - rw) / 2, y: failure.y + h - 59, w: rw, h: 44 };
+  return { failure, retry };
 }

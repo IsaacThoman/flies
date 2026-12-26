@@ -7,7 +7,7 @@
 	<array>
 		<dict>
 			<key>FooterText</key>
-			<string>Feel the feather on the fly, and its take-offs, while you play.</string>
+			<string>Feel tools, depth stops and take-offs. At the Inside stop, rest a finger on a region to feel its average firing rate.</string>
 			<key>Type</key>
 			<string>PSGroupSpecifier</string>
 		</dict>

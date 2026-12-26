@@ -1,10 +1,9 @@
-// A pane of the one material: frosted glass a screen's parts sit on, with an
-// optional title. It never takes focus; what is on it does.
+// A flat housing with an optional title. Only its controls take focus.
 
 import { Glass } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import { write } from "../type.ts";
-import { RADIUS, SPACE, TYPE } from "../tokens.ts";
+import { GLASS, RADIUS, SPACE, TYPE } from "../tokens.ts";
 import { Widget } from "../widget.ts";
 import type { Surface } from "../widget.ts";
 
@@ -18,6 +17,8 @@ export class Panel extends Widget {
   constructor(surface: Surface, id: string, options: PanelOptions = {}, parent: Quad | null = null) {
     super(surface, id, parent, false);
     this.#text = options.title ?? "";
+    this.glass.solid = true;
+    this.glass.tint(...GLASS.housing);
     this.glass.radius = options.radius ?? RADIUS.panel;
     this.glass.shadow = options.shadow ?? 1;
     this.layer.add(this.glass, this.root);

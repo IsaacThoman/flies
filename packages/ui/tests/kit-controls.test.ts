@@ -271,13 +271,16 @@ test("tabs remember selection when returning from the grid and page edges keep l
   assert.ok(layer.quads.some((q) => q instanceof Group && q.parent === grid.root && q.clipChildren));
   assert.equal(grid.cells[4].focusable, false);
   part(...centre(tabs.widgets[1]), tabs.widgets[1].id, 1);
-  assert.ok(tabs.widgets[1].root.dy < 0);
+  assert.equal(tabs.widgets[1].describe()?.selected, true);
+  assert.equal(tabs.widgets[1].root.dy, 0, "selection alone doesn't lift a tab");
   part(...centre(grid.cells[0]), grid.cells[0].id);
   tap(...centre(grid.cells[0]));
   assert.deepEqual(entries, [0]);
 
   surface.focusOn(tabs.widgets[1]);
   surface.showFocus(true);
+  settle();
+  assert.equal(tabs.widgets[1].root.dy, -4, "focus lifts the selected tab");
   assert.equal(surface.press("left"), "moved");
   assert.equal(surface.focus.current, tabs.widgets[0]);
   assert.equal(surface.press("down"), "moved");

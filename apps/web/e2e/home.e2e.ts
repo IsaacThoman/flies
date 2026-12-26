@@ -1,169 +1,132 @@
-// The fly at home, under its sky: the Sky reaches every time of day and every
-// weather from the remote (Left and Right step time, Select steps weather)
-// and from a mouse (the carousel, weather bubble, wheel and drag); and the fly goes round the places only in the screensaver,
-// when chosen, and is carried home when play begins.
+// The public browser starts with one fly on the lab bench. Exercise the shelf,
+// its plate and the transition from play to watching with a real brain.
 //
 //   node apps/web/e2e/home.e2e.ts [--url http://localhost:5173/]
-//
-// Needs the connectome (npm run brain:fetch) and a Playwright Chromium.
 
 import assert from "node:assert/strict";
-import type { ChildProcess } from "node:child_process";
 import { parseArgs } from "node:util";
-import type { Page } from "playwright";
-import { canvasPoint, contextFor, Fingers, holdSteady, mouseDrag, openGame, readState, startServer, stopServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
-import { clickKit, pickSlot, tapNextKind } from "./shell.ts";
-import { LABEL_SWIPE } from "../src/controls.ts";
+import {
+  canvasPoint, mouseDrag, openGame, startServer, stopServer, targetOf, waitFor, waitWithin,
+} from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import { PLACES } from "../src/places/catalog.ts";
-import { LEVELS } from "../src/quality.ts";
-import { TOOLS } from "../src/tools/hands.ts";
+import { focusPlate } from "./settings.ts";
+import { clickKit, goToDepth, openShelf, pickTool, shelfItems } from "./shell.ts";
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
-let url = values.url;
-let server: ChildProcess | null = null;
-if (!url) {
-  const started = await startServer();
-  url = started.url;
-  server = started.server;
-}
-const sky = TOOLS.find((t) => t.id === "sky")!;
-const TIMES = sky.variants.map((v) => v.id);
-const WEATHERS = sky.second!.map((v) => v.id);
-const step = (what: string) => console.log(`- ${what}`);
-const game = <T>(page: Page, js: string) => page.evaluate((js) => new Function("g", `return (${js});`)((globalThis as unknown as { __fly: Game }).__fly) as T, js);
-
+const served = values.url ? null : await startServer();
+const url = values.url ?? served!.url;
 let opened: Awaited<ReturnType<typeof openGame>> | undefined;
 try {
   opened = await openGame({ url, width: 1280, height: 720, steady: true });
   const { page, errors } = opened;
-  await waitFor(page, "brain=running,screen=play", 120_000);
-  await page.keyboard.press("Enter");
-  const press = async (key: string, times = 1) => {
-    for (let i = 0; i < times; i++) {
-      await page.keyboard.press(key);
-      await waitForGameTime(page, 0.12);
-    }
+  const press = async (key: string, expected: string) => {
+    await page.keyboard.press(key);
+    return waitWithin(page, expected, 8);
   };
+  const solo = "edition=web,screen=play,place=lab,flies=1,followedFly=0,company=,table=,visit=-1,slot=sugar,view=follow,depth=2.00,atRoot=false";
+  const first = await waitFor(page, `brain=running,${solo}`, 120_000);
+  assert.match(first.kept, /^0:[a-f0-9]{32}:\d+$/);
 
-  step("Home returns to Play from the footer or the uncovered world");
-  async function openHome() {
-    await page.keyboard.press("Escape");
-    await waitFor(page, "screen=home");
-    await waitForGameTime(page, 0.45);
+  console.log("Back leaves Eyes for Fly, then opens the single-world shelf");
+  await pickTool(page, "feather");
+  await goToDepth(page, 4);
+  await press("Escape", "screen=play,view=follow,depth=2.00,slot=feather,atRoot=false");
+  const shelf = await openShelf(page);
+  assert.deepEqual([shelf.focus, shelf.atRoot], ["place:lab", "true"]);
+  const items = await shelfItems(page);
+  const controls = items.filter((item) => item.kind !== "meter" && item.kind !== "text");
+  const canTransfer = await page.evaluate(() => typeof CompressionStream !== "undefined");
+  const expected = ["place:lab", "light", "pace", "delay", "about"];
+  if (canTransfer) expected.push("sync");
+  expected.push("back");
+  assert.equal(controls.at(-1)?.name, "Return to fly");
+  assert.deepEqual(controls.map((item) => item.id), expected);
+  assert.equal(controls[0].name, "Lab bench");
+  assert.ok(controls[0].selected);
+  for (const [id, value] of [["hunger", Number(shelf.hunger)], ["pressure", Number(/pressure ([\d.]+)/.exec(shelf.rhythm)?.[1])]] as const) {
+    const dial = items.find((item) => item.id === id);
+    assert.equal(dial?.kind, "meter");
+    assert.match(dial.valueText ?? "", /modelled/);
+    assert.ok(Math.abs(Number(dial.value) - 100 * value) <= 1, `${id} tracks the fly`);
   }
-  await openHome();
-  await mouseDrag(page, [0.08, 0.52], [0.20, 0.57]);
-  assert.equal((await readState(page)).screen, "home", "moving across the world leaves Home open");
-  const uncovered = await canvasPoint(page, [0.10, 0.55]);
-  await page.mouse.click(uncovered.x, uncovered.y);
-  await waitFor(page, "screen=play");
-  await openHome();
-  await clickKit(page, "play");
-  await waitFor(page, "screen=play");
+  await press("Space", "screen=play,view=follow,slot=feather,atRoot=false");
+  await goToDepth(page, 1);
+  await press("Escape", "screen=shelf,focus=place:lab,atRoot=true");
+  await press("Enter", "screen=play,view=follow,depth=2.00,slot=feather");
 
-  step("an idle Home wakes into Play, with the wake press spent");
-  await openHome();
-  // Put the fly on a clear part of the table so a meal can't postpone Watch.
-  await game(page, "(g.life.setDown(-40, -190, 0), g.settings.wallpaperAfter = 1)");
-  await waitFor(page, "wallpaper=true,screen=play");
-  await game(page, "g.settings.wallpaperAfter = 0");
-  await page.keyboard.press("Escape");
-  await waitFor(page, "wallpaper=false,screen=play");
+  console.log("The remote turns the light wheel through every hour and resets it to Now");
+  await openShelf(page);
+  await focusPlate(page, "light");
+  const atHour = (hour: number) => `screen=shelf,hours=${hour.toFixed(2)},sunFrom=chosen`;
+  for (let hour = 0; hour < 24; hour++) await press("ArrowRight", atHour(hour));
+  await press("ArrowRight", "screen=shelf,sunFrom=clock");
+  await press("ArrowLeft", atHour(23));
+  await press("Enter", "screen=shelf,sunFrom=clock");
 
-  step("the remote: the Sky slot, Right through every time of day, Select round every weather");
-  await pickSlot(page, "sky");
-  await waitFor(page, "tool=sky,sky=clock/now");
-  for (const time of TIMES.slice(1)) {
-    await press("ArrowRight");
-    await waitFor(page, `sky=${time}/now,time=${time},sunFrom=chosen`);
-  }
-  for (const weather of [...WEATHERS.slice(1), WEATHERS[0]]) {
-    await press("Enter");
-    await waitFor(page, `sky=night/${weather}`);
-  }
-  await waitFor(page, "weatherFrom=forecast");
-  await press("ArrowRight");
-  await waitFor(page, "sky=clock/now,sunFrom=clock");
-  assert.equal(await game<boolean>(page, "g.hands.fixed.size === 0"), true, "cycling the Sky leaves no tool fixed to the table");
-
-  step("a mouse: carousel neighbours, a wheel notch and a drag step time, and the weather bubble cycles weather");
-  const click = async (point: [number, number]) => {
-    const p = await canvasPoint(page, point);
-    await page.mouse.click(p.x, p.y);
-  };
-  for (const time of TIMES.slice(1)) {
-    await tapNextKind(page, click);
-    await waitFor(page, `sky=${time}/now`);
-  }
-  for (const time of TIMES.slice(0, -1).reverse()) {
-    await tapNextKind(page, click, -1);
-    await waitFor(page, `sky=${time}/now`);
-  }
-  const centre = await canvasPoint(page, await targetOf(page, "kit:in-hand"));
+  console.log("A mouse can roll or drag the wheel and click the hub to return to Now");
+  const centre = await canvasPoint(page, await targetOf(page, "kit:light"));
   await page.mouse.move(centre.x, centre.y);
   await page.mouse.wheel(0, 100);
-  await waitFor(page, "sky=morning/now");
+  await waitWithin(page, atHour(0), 8);
   await page.mouse.wheel(0, -100);
-  await waitFor(page, "sky=clock/now");
-  const along = ((LABEL_SWIPE * 1.5) / (await game<number>(page, "g.shape.design.width"))) * centre.width;
-  await page.mouse.down();
-  await page.mouse.move(centre.x - along, centre.y, { steps: 6 });
-  await page.mouse.up();
-  await waitFor(page, "sky=morning/now");
-  for (const weather of [...WEATHERS.slice(1), WEATHERS[0]]) {
-    await clickKit(page, "weather");
-    await waitFor(page, `sky=morning/${weather}`);
+  await waitWithin(page, "screen=shelf,sunFrom=clock", 8);
+  // The focused wheel drops back into the plate when the mouse takes over.
+  const hub = await targetOf(page, "kit:light");
+  const radius = await page.evaluate(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    return game.screens.shelf.surface.widgets.get("light")!.root.w / (2 * game.shape.design.width);
+  });
+  await mouseDrag(page, hub, [hub[0] + radius * 0.9, hub[1]]);
+  await waitWithin(page, atHour(6), 8);
+  await clickKit(page, "light");
+  await waitWithin(page, "screen=shelf,sunFrom=clock", 8);
+
+  console.log("Pace reaches the fly's clock, About returns focus, and the idle delay is saved");
+  await focusPlate(page, "pace");
+  await press("ArrowRight", "screen=shelf,rhythm~pace natural");
+  await focusPlate(page, "delay");
+  // The steady test context starts at Never. Select cycles back to the first delay.
+  await page.keyboard.press("Enter");
+  await focusPlate(page, "about");
+  const settings = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.settings")!));
+  assert.equal(settings.pace, "natural");
+  assert.equal(settings.wallpaperAfter, 15);
+  await press("Enter", "screen=about,atRoot=false");
+  await press("Escape", "screen=shelf,focus=about,atRoot=true");
+  if (canTransfer) {
+    assert.equal(controls.find((item) => item.id === "sync")?.name, "Transfer fly");
+    await focusPlate(page, "sync");
+    await press("Enter", "screen=sync,focus=transfer-make,atRoot=false");
+    await press("Escape", "screen=shelf,focus=sync,atRoot=true");
   }
+  await press("Space", "screen=play,controls=true,wallpaper=false");
 
-  step("the places go round only in the screensaver, and play is at home");
-  await game(page, "(g.settings.wallpaperPlaces = 'turns', g.tour.turn = 2, g.applySettings())");
-  await waitForGameTime(page, 5);
-  assert.equal((await readState(page)).place, "picnic", "playing, it stays home");
-  await game(page, "g.settings.wallpaperAfter = 1");
-  await waitFor(page, "wallpaper=true");
-  const away = await waitFor(page, `place=${PLACES[1].id},moving=`, 240_000);
-  assert.equal(away.home, "picnic", "home stays where it is");
-  await game(page, "(g.tour.turn = 1e9, g.settings.wallpaperAfter = 0)");
-  await page.keyboard.press("ArrowLeft");
-  await waitFor(page, "wallpaper=false");
-  await waitFor(page, "place=picnic,moving=", 240_000);
-  // Staying home: watched as long, it goes nowhere.
-  await game(page, "(g.settings.wallpaperPlaces = 'home', g.applySettings(), g.watch())");
-  await waitFor(page, "wallpaper=true");
-  await waitForGameTime(page, 6);
-  assert.deepEqual([(await readState(page)).place, (await readState(page)).moving], ["picnic", ""], "staying home, it goes nowhere");
+  console.log("Controls fade before the cameraman takes over, and a press wakes the fly");
+  // A meal postpones watching. Start the idle interval on a clear part of the bench.
+  await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.setDown(-120, 200, 0));
+  await waitFor(page, "screen=play,controls=false,wallpaper=false");
+  await waitFor(page, "screen=play,controls=false,wallpaper=true");
+  await press("Escape", "screen=play,controls=true,wallpaper=false");
 
-  await page.close();
-
-  step("touch returns to the fly in both orientations and on a tablet")
-  for (const [device, landscape] of [["iPhone 15", false], ["iPhone 15", true], ["iPad Pro 11", true]] as const) {
-    const context = await opened.browser.newContext(contextFor({ url, device, landscape }));
-    try {
-      await holdSteady(context, LEVELS.length - 1);
-      const touch = await context.newPage();
-      await touch.goto(url);
-      await waitFor(touch, "brain=running,screen=play", 120_000);
-      const fingers = await Fingers.on(touch);
-      const home = async () => {
-        await fingers.tap(await targetOf(touch, "kit:home"));
-        await waitFor(touch, "screen=home");
-        await waitForGameTime(touch, 0.45);
-      };
-      await home();
-      await fingers.tap(await targetOf(touch, "kit:play"));
-      await waitFor(touch, "screen=play");
-      await home();
-      await fingers.tap([0.45, 0.12]);
-      await waitFor(touch, "screen=play");
-    } finally {
-      await context.close();
-    }
-  }
-
+  console.log("An older roster, room and world cannot move a web launch away from its one fly");
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem("flies.settings")!);
+    localStorage.setItem("flies.settings", JSON.stringify({
+      ...saved, place: "kitchen", wallpaperPlaces: "turns", visit: 0,
+      flies: 3, restingFlies: 1, followedFly: 1,
+    }));
+  });
+  // An older browser without compression must still have a usable shelf.
+  await page.addInitScript(() => { Reflect.deleteProperty(globalThis, "CompressionStream"); });
+  await page.reload();
+  const reloaded = await waitFor(page, `brain=running,${solo},rhythm~pace natural`, 120_000);
+  assert.equal(reloaded.kept, first.kept);
+  await openShelf(page);
+  assert.ok(!(await shelfItems(page)).some((item) => item.id === "sync"));
+  await press("Space", "screen=play,view=follow");
   assert.deepEqual(errors, []);
-  console.log("home e2e passed");
+  console.log("Shelf and plate e2e passed");
 } finally {
   await opened?.browser.close();
-  if (server) await stopServer(server);
+  if (served) await stopServer(served.server);
 }

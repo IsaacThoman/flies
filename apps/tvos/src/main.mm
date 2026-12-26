@@ -9,6 +9,7 @@
 #import "JSHost.h"
 #import "Remote.h"
 #import "SocketBridge.h"
+#import "VoiceOverBridge.h"
 
 // The launch config: --config <json> on the command line, else www/config.json (written by
 // scripts/tvos.ts build), which is what runs from the home screen.
@@ -21,7 +22,7 @@ static NSDictionary *LaunchConfig() {
   return [config isKindOfClass:NSDictionary.class] ? config : @{ @"script": @"game.js" };
 }
 
-@interface GameViewController : UIViewController
+@interface GameViewController : UIViewController <UIGestureRecognizerDelegate>
 @property(nonatomic, strong) JSHost *host;
 @property(nonatomic, strong) Remote *remote;
 @property(nonatomic, strong) DisplayTarget *display;
@@ -69,6 +70,7 @@ static NSDictionary *LaunchConfig() {
   self.host = [[JSHost alloc] initWithConfig:config display:self.display];
   self.remote = [[Remote alloc] initWithHost:self.host];
   self.host.remote = self.remote;
+  self.host.voiceOver = [[VoiceOverBridge alloc] initWithHost:self.host controller:self display:self.display];
   self.host.onReady = hideSplash;
   [self.host start];
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(uiPreferencesChanged:)
@@ -87,6 +89,7 @@ static NSDictionary *LaunchConfig() {
   for (NSNumber *dir in @[ @(UISwipeGestureRecognizerDirectionUp), @(UISwipeGestureRecognizerDirectionDown),
                            @(UISwipeGestureRecognizerDirectionLeft), @(UISwipeGestureRecognizerDirectionRight) ]) {
     UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swiped:)];
+    swipe.delegate = self;
     swipe.direction = dir.unsignedIntegerValue;
     swipe.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:swipe];
@@ -108,8 +111,21 @@ static NSDictionary *LaunchConfig() {
 
 - (void)viewDidAppear:(BOOL)animated {
   [super viewDidAppear:animated];
+  [self.host.voiceOver refresh];
   // The fly is something to watch: no screen saver while the app is open.
   UIApplication.sharedApplication.idleTimerDisabled = YES;
+}
+
+- (BOOL)accessibilityPerformEscape { return [self.host.voiceOver escape]; }
+
+- (NSArray<id<UIFocusEnvironment>> *)preferredFocusEnvironments {
+  id<UIFocusEnvironment> control = self.host.voiceOver.preferredFocus;
+  return control ? @[control] : super.preferredFocusEnvironments;
+}
+
+// Leave the recognizers out of the gesture entirely when tvOS is navigating.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+  return !self.remote.voiceOver && !self.remote.muted;
 }
 
 - (void)swiped:(UISwipeGestureRecognizer *)swipe {
@@ -156,6 +172,7 @@ static NSDictionary *LaunchConfig() {
 - (void)sceneDidBecomeActive:(UIScene *)scene {
   GameViewController *game = (GameViewController *)self.window.rootViewController;
   [game tellUiPreferences];
+  [game.host.voiceOver refresh];
   [game.host setActive:YES];
 }
 - (void)sceneDidEnterBackground:(UIScene *)scene {

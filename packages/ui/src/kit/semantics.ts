@@ -1,7 +1,11 @@
+import type { Box } from "./focus.ts";
+
 /** The host projection uses the same values as the painted widget. */
 export type WidgetSemantics = {
   id: string;
   name: string;
+  /** Screen bounds in design units for a control drawn outside the kit. */
+  bounds?: Box;
   kind: "action" | "text" | "choice" | "slider" | "field" | "meter" | "tab" | "switch";
   description?: string;
   disabled?: boolean;

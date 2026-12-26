@@ -125,7 +125,7 @@ test("Visit shows live postcards and public listings, with one calm action for a
   state.rooms = [EVERYONE_ROOM, { code: lab, name: "Lab bench", place: "lab", flies: 2, locked: false, everyone: true }, ...ROOMS];
   state.lobbyStatus = "open";
   step();
-  assert.match(screen.accessSurface.describe().find((item) => item.id === `room:${EVERYONE}`)!.name, /picnic table.*128 flies/i);
+  assert.match(screen.accessSurface.describe().find((item) => item.id === `room:${EVERYONE}`)!.name, /Garden table.*128 flies/i);
   assert.match(screen.accessSurface.describe().find((item) => item.id === `room:${lab}`)!.name, /Lab bench.*2 flies/i);
   assert.ok(!screen.accessSurface.describe().some((item) => item.id === "home"));
   screen.access({ id: "room:cccccccccc", action: "activate" });

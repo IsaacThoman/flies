@@ -1,8 +1,8 @@
 // How much picture this device can afford, in a browser. The game watches how
 // long its frames take and how fast the brain runs against real time, and
-// when either falls behind it draws less: first multisampling and the eyes' finer detail, then
-// half the frames, then bigger pixels, then the eyes refreshing half as often,
-// then bigger pixels still. Never more than the player chose in Settings.
+// when either falls behind it draws less. The world sheds its extra pixels
+// first, along with multisampling and the eyes' finer detail. By 30 fps it
+// has the old pixel budget, with cheaper pictures still for slower devices.
 // When things have been easy for a while it tries one step back up, and if
 // that goes badly it steps down again and waits longer before the next try.
 //
@@ -28,6 +28,8 @@ export type Level = {
   fps: 60 | 30;
   /** The biggest pixels may get no finer than this. */
   pixels: PixelSize;
+  /** Fraction of the full frame along each axis, independent of the UI. */
+  scale: number;
   /** Whether to multisample the Classic world. */
   antialias: boolean;
   /** The eyes no finer than this. */
@@ -36,13 +38,15 @@ export type Level = {
   eyesRate: 1 | 0.5;
 };
 
+// Keep the saved levels and their eye and frame-rate caps. The frame has
+// twice the old area, so a scale of 1/√2 restores the old world resolution.
 export const LEVELS: readonly Level[] = [
-  { fps: 60, pixels: "classic", antialias: true, eyes: "high", eyesRate: 1 },
-  { fps: 60, pixels: "classic", antialias: false, eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "classic", antialias: false, eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "chunky", antialias: false, eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "chunky", antialias: false, eyes: "low", eyesRate: 0.5 },
-  { fps: 30, pixels: "chunkier", antialias: false, eyes: "low", eyesRate: 0.5 },
+  { fps: 60, pixels: "classic", scale: 1, antialias: true, eyes: "high", eyesRate: 1 },
+  { fps: 60, pixels: "classic", scale: Math.sqrt(3 / 4), antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "classic", scale: Math.SQRT1_2, antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "chunky", scale: 0.5, antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "chunky", scale: Math.SQRT1_2 / 2, antialias: false, eyes: "low", eyesRate: 0.5 },
+  { fps: 30, pixels: "chunkier", scale: Math.SQRT1_2 / 3, antialias: false, eyes: "low", eyesRate: 0.5 },
 ];
 
 /** Seconds a judgement is made over. */

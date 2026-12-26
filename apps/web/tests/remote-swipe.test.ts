@@ -1,35 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REMOTE_SWIPE_CODE, REMOTE_TOUCH_EVENT } from "@fly/contracts";
-import type { RemoteButton, RemoteTouch } from "@fly/contracts";
+import type { RemoteTouch } from "@fly/contracts";
 import { Devices, Gamepads, Remote, SELECT_AIM_FREEZE, acceptsPress } from "../src/input.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
-import { TV_FRAME } from "../src/display.ts";
-import { Ring } from "../src/ui/shell/ring.ts";
-import { SettingsScreen } from "../src/ui/shell/settings.ts";
-import { FRAMINGS, SLOTS, kindsOf } from "../src/ui/shell/slots.ts";
-import type { ScreenId, Shell } from "../src/ui/screens/types.ts";
-import { homeRig, kitRig } from "./shell-rig.ts";
-
-/** Mulberry32 deterministic PRNG for reproducible mixed-input trials. */
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { playAction } from "../src/instrument.ts";
+import { screenRig } from "./shell-rig.ts";
 
 const ARROW_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const;
 type ArrowKey = typeof ARROW_KEYS[number];
 
-function remoteRig(keys: "remote" | "keys" = "remote") {
+function remoteRig() {
   let now = 0;
   const target = new EventTarget();
-  const devices = new Devices(keys);
-  const remote = new Remote(target as unknown as Window, () => now, devices, keys);
+  const remote = new Remote(target, () => now);
   const tick = (ms: number) => { now += ms; };
   const dispatchKey = (type: "keydown" | "keyup", key: string, code: string, repeat = false) => {
     target.dispatchEvent(Object.assign(new Event(type), { key, code, repeat }));
@@ -67,120 +50,76 @@ function remoteRig(keys: "remote" | "keys" = "remote") {
     tick(8);
     touch(startX + dirX * totalUnits, startY + dirY * totalUnits, false);
   };
-  return { remote, devices, target, tick, now: () => now, dispatchKey, touch, ringClick, swipeGesture };
+  return { remote, tick, dispatchKey, touch, ringClick, swipeGesture };
 }
 
-test("240+ mixed slow/medium/fast swipes and physical ring clicks in Play produce 0 wrong tool or depth changes and 0 dropped ring clicks", () => {
-  const { remote, tick, ringClick, swipeGesture } = remoteRig("remote");
-  const next = rng(0xa2_2026);
-  const foodKinds = kindsOf(SLOTS[0]);
-  let kindIndex = 0;
-  let framingIndex = 0;
-  let ringOpens = 0;
-  let handX = 0;
-  let handY = 0;
+test("256 mixed swipe, ring click and hold sequences never issue a stray command in Play or Rewind", () => {
+  const { remote, tick, ringClick, dispatchKey, swipeGesture } = remoteRig();
+  const play = ["previousTool", "nextTool", "deeper", "farther"];
+  const rewind = ["previousEvent", "nextEvent", null, null];
+  const speeds = [0.25, 1.5, 4, 12];
+  const deltas = [[-0.9, 0], [0.9, 0], [0, 0.9], [0, -0.9]];
 
-  let expectedKindChanges = 0;
-  let expectedFramingChanges = 0;
-  let expectedRingOpens = 0;
-  let actualKindChanges = 0;
-  let actualFramingChanges = 0;
-  let actualRingOpens = 0;
-  let swipeCount = 0;
-  let ringClickCount = 0;
-  let postFastSwipeRingClicks = 0;
-
-  const consumePlayFrame = () => {
-    for (const press of remote.presses) {
-      if (!acceptsPress(press, true)) continue;
-      if (press.button === "left" || press.button === "right") {
-        const dir = press.button === "left" ? -1 : 1;
-        kindIndex = (kindIndex + dir + foodKinds.length) % foodKinds.length;
-        actualKindChanges++;
-      } else if (press.button === "down") {
-        framingIndex = (framingIndex + 1) % FRAMINGS.length;
-        actualFramingChanges++;
-      } else if (press.button === "up") {
-        ringOpens++;
-        actualRingOpens++;
-      }
-    }
-    handX += remote.dx;
-    handY += remote.dy;
+  function frame(expectedPlay: (string | null)[], expectedRewind: (string | null)[], context: string) {
+    assert.deepEqual(remote.presses.map((press) => playAction(press, false)), expectedPlay, context);
+    assert.deepEqual(remote.presses.map((press) => playAction(press, true)), expectedRewind, context);
     remote.endFrame();
-  };
-
-  // Run 260 mixed interactions covering slow, medium, fast, ultra-fast swipes,
-  // 2nd/3rd-gen physical ring clicks, legacy empty-code arrow keys, 1st-gen edge taps,
-  // and ring clicks immediately following fast swipes (within 5-30 ms).
-  const TOTAL = 260;
-  for (let i = 0; i < TOTAL; i++) {
-    const key = ARROW_KEYS[Math.floor(next() * ARROW_KEYS.length)];
-    const kindBefore = kindIndex;
-    const framingBefore = framingIndex;
-    const ringBefore = ringOpens;
-    const roll = next();
-
-    if (roll < 0.56) {
-      // Swipe: cover slow (0.25-0.9), medium (1.0-2.4), fast (3.0-6.5), ultra-fast (7.0-12.0).
-      const band = i % 4;
-      const speed = band === 0
-        ? 0.25 + next() * 0.65
-        : band === 1
-          ? 1.0 + next() * 1.4
-          : band === 2
-            ? 3.0 + next() * 3.5
-            : 7.0 + next() * 5.0;
-      const beforeX = handX;
-      const beforeY = handY;
-      swipeGesture(key, speed);
-      swipeCount++;
-      consumePlayFrame();
-      assert.equal(kindIndex, kindBefore, `swipe #${i} (${key} at ${speed.toFixed(2)} w/s) must not change tool/kind`);
-      assert.equal(framingIndex, framingBefore, `swipe #${i} (${key} at ${speed.toFixed(2)} w/s) must not change depth/framing`);
-      assert.equal(ringOpens, ringBefore, `swipe #${i} (${key} at ${speed.toFixed(2)} w/s) must not open Ring`);
-      assert.ok(Math.hypot(handX - beforeX, handY - beforeY) > 0.2, `swipe #${i} must still move hand continuously`);
-
-      // Frequently follow a fast swipe with an immediate physical ring click (5-30 ms later),
-      // verifying the old velocity-grace heuristic no longer drops intentional ring presses.
-      if (band >= 2 && next() < 0.5) {
-        tick(5 + Math.floor(next() * 25));
-        const ringKey = ARROW_KEYS[Math.floor(next() * ARROW_KEYS.length)];
-        ringClick(ringKey, ringKey, 20);
-        ringClickCount++;
-        postFastSwipeRingClicks++;
-        if (ringKey === "ArrowLeft" || ringKey === "ArrowRight") expectedKindChanges++;
-        else if (ringKey === "ArrowDown") expectedFramingChanges++;
-        else expectedRingOpens++;
-        consumePlayFrame();
-      }
-    } else {
-      // Physical ring click (2nd/3rd-gen code=key, legacy code="", or 1st-gen edge tap holdMs=4).
-      const mode = i % 3;
-      const code = mode === 0 ? key : mode === 1 ? "" : key;
-      const holdMs = mode === 2 ? 4 : 30;
-      ringClick(key, code, holdMs);
-      ringClickCount++;
-      if (key === "ArrowLeft" || key === "ArrowRight") expectedKindChanges++;
-      else if (key === "ArrowDown") expectedFramingChanges++;
-      else expectedRingOpens++;
-      consumePlayFrame();
-    }
-    tick(16);
   }
 
-  assert.ok(swipeCount >= 120, `exercised ${swipeCount} synthetic swipes`);
-  assert.ok(ringClickCount >= 100, `exercised ${ringClickCount} physical ring clicks`);
-  assert.ok(swipeCount + ringClickCount >= 260, `exercised ${swipeCount + ringClickCount} total events`);
-  assert.ok(postFastSwipeRingClicks >= 20, `exercised ${postFastSwipeRingClicks} immediate post-fast-swipe ring clicks`);
-  assert.equal(actualKindChanges, expectedKindChanges, "0 wrong and 0 missed tool/kind changes");
-  assert.equal(actualFramingChanges, expectedFramingChanges, "0 wrong and 0 missed depth/framing changes");
-  assert.equal(actualRingOpens, expectedRingOpens, "0 wrong and 0 missed Ring opens");
+  // Every direction × speed × subsequent arrow, holding either that arrow
+  // or Select, with the swipe and click in the same frame or adjacent frames.
+  for (let i = 0; i < 256; i++) {
+    const dir = i % 4;
+    const speed = speeds[Math.floor(i / 4) % 4];
+    const next = Math.floor(i / 16) % 4;
+    const select = Math.floor(i / 64) % 2 === 0;
+    const together = i < 128;
+    const key = ARROW_KEYS[next];
+    const context = "trial " + i + ", " + ARROW_KEYS[dir] + " at " + speed + " widths/s";
+    swipeGesture(ARROW_KEYS[dir], speed);
+    assert.deepEqual([remote.dx, remote.dy], deltas[dir], context);
+    assert.equal(remote.held.size + remote.released.size, 0, context);
+    if (!together) frame([null], [null], context);
+    tick(5 + i % 26);
+    // Native key name, old empty code, and a first-generation edge tap.
+    ringClick(key, i % 3 === 1 ? "" : key, i % 3 === 2 ? 4 : 30);
+    assert.equal(remote.held.size, 0);
+    assert.equal(remote.released.size, 1);
+    frame(together ? [null, play[next]] : [play[next]], together ? [null, rewind[next]] : [rewind[next]], context);
+
+    const held = select ? "Enter" : key;
+    dispatchKey("keydown", held, held);
+    const button = remote.presses[0].button;
+    frame([select ? "use" : play[next]], [select ? "togglePlayback" : rewind[next]], context);
+    tick(400);
+    dispatchKey("keydown", held, held, true);
+    swipeGesture(key, speed);
+    assert.deepEqual([remote.dx, remote.dy], deltas[next], context);
+    assert.deepEqual([...remote.held], [button], context);
+    assert.equal(remote.released.size, 0, context);
+    frame([select ? null : play[next], null], [select ? null : rewind[next], null], context);
+    dispatchKey("keyup", held, held);
+    assert.equal(remote.held.size, 0, context);
+    assert.deepEqual([...remote.released], [button], context);
+    frame([], [], context);
+  }
+});
+
+test("Back and Play/Pause act once per press in Play and Rewind", () => {
+  const { remote, dispatchKey } = remoteRig();
+  for (const key of ["Escape", "MediaPlayPause", " "]) {
+    dispatchKey("keydown", key, key);
+    dispatchKey("keydown", key, key, true);
+    dispatchKey("keyup", key, key);
+    assert.deepEqual(remote.presses.map((p) => playAction(p, false)), [key === "Escape" ? "back" : "openRewind", null]);
+    assert.deepEqual(remote.presses.map((p) => playAction(p, true)), [key === "Escape" ? "back" : "closeRewind", null]);
+    remote.endFrame();
+  }
 });
 
 test("80 ms centre-press aim freeze absorbs pre-click and post-click thumb jitter with zero snap on resume", () => {
   assert.equal(SELECT_AIM_FREEZE, 80);
-  const { remote, tick, dispatchKey, touch } = remoteRig("remote");
+  const { remote, tick, dispatchKey, touch } = remoteRig();
 
   // Aim onto a 2.5 mm fly at (0.30, -0.15).
   touch(0, 0, true);
@@ -234,7 +173,7 @@ test("80 ms centre-press aim freeze absorbs pre-click and post-click thumb jitte
 });
 
 test("centre-press freeze handles rapid double-click, mid-freeze lift, and never re-freezes on held Select key repeats", () => {
-  const { remote, tick, dispatchKey, touch } = remoteRig("remote");
+  const { remote, tick, dispatchKey, touch } = remoteRig();
   touch(0.1, 0.1, true);
   remote.endFrame();
 
@@ -278,106 +217,37 @@ test("centre-press freeze handles rapid double-click, mid-freeze lift, and never
   assert.ok(Math.abs(remote.dx - 0.05) < 1e-9 && Math.abs(remote.dy) < 1e-9, "resumes cleanly from re-landed position");
 });
 
-test("menus (Home, Settings) still accept Swipe arrows as discrete focus steps, while Ring in Play ignores Swipe and uses continuous aim", () => {
-  const { remote, swipeGesture, ringClick } = remoteRig("remote");
-  const { kit, step } = kitRig(TV_FRAME);
-  const shell = {
-    shape: TV_FRAME,
-    glyphs: {},
-    maxFlies: 1,
-    weatherOutside: false,
-    settings: { ...DEFAULT_SETTINGS },
-    weatherAttribution: () => null,
-    applySettings: () => {},
-    open: (_id: ScreenId) => {},
-    back: () => {},
-    play: () => {},
-    watch: () => {},
-    canPlayOnline: false,
-    table: null,
-    tableLink: null,
-    canShare: false,
-    rooms: null,
-    lobbyStatus: "connecting",
-    knock: null,
-    tableEnded: null,
-    visiting: false,
-    placesAvailable: true,
-    syncAvailable: false,
-  } as unknown as Shell;
-
-  // Home screen: Swipe right/left steps tile focus discretely.
-  const home = homeRig(shell, kit);
-  home.layout(TV_FRAME);
-  home.show();
-  home.enter();
-  step((dt) => home.update(dt));
-  const initialFocus = home.surface.focus.current?.id;
-  assert.ok(initialFocus, "Home has initial focus");
-
-  swipeGesture("ArrowRight", 2.0);
-  for (const press of remote.presses) {
+test("Swipe arrows step Shelf focus once, even across the boundary between postcards and the plate", () => {
+  const { remote, swipeGesture, dispatchKey } = remoteRig();
+  const { shelf } = screenRig();
+  const choices: string[] = [];
+  const screen = shelf("tv", { choose: (id) => choices.push(id) });
+  const swipe = (key: ArrowKey, speed: number, destination: string) => {
+    swipeGesture(key, speed);
+    dispatchKey("keydown", key, REMOTE_SWIPE_CODE, true);
+    assert.equal(remote.presses.length, 1);
+    const press = remote.presses[0];
     assert.equal(press.swipe, true);
-    assert.equal(acceptsPress(press, false), true, "menus accept Swipe");
-    home.press(press.button, press.repeat);
-  }
-  remote.endFrame();
-  const afterRight = home.surface.focus.current?.id;
-  assert.notEqual(afterRight, initialFocus, "Swipe right stepped Home focus");
-
-  swipeGesture("ArrowLeft", 0.5);
-  for (const press of remote.presses) {
     assert.equal(acceptsPress(press, false), true);
-    home.press(press.button, press.repeat);
-  }
-  remote.endFrame();
-  assert.equal(home.surface.focus.current?.id, initialFocus, "slow Swipe left stepped Home focus back");
-  home.hide();
-
-  // Settings screen: Swipe right/down steps tabs and rows.
-  const settings = new SettingsScreen(shell, kit);
-  settings.layout(TV_FRAME);
-  settings.show();
-  settings.enter();
-  settings.surface.showFocus(true);
-  step((dt) => settings.update(dt));
-  const startTab = settings.tab;
-  swipeGesture("ArrowRight", 3.5);
-  for (const press of remote.presses) {
-    assert.equal(acceptsPress(press, false), true);
-    settings.press(press.button, press.repeat);
-  }
-  remote.endFrame();
-  assert.notEqual(settings.tab, startTab, "fast Swipe right stepped Settings tab");
-  settings.hide();
-
-  // Ring open in Play: Swipe arrow is ignored (continuous aim steers), physical ring click steps.
-  const ring = new Ring(kit);
-  ring.layout(TV_FRAME);
-  ring.open(400, 240, 0, true);
-  step((dt) => ring.update(dt));
-  const slotBefore = ring.pointed;
-  swipeGesture("ArrowRight", 0.6, 0.1); // tiny swipe below Ring AIMED threshold
-  for (const press of remote.presses) {
-    if (!acceptsPress(press, true)) continue;
-    ring.press(press.button as "left" | "right" | "up" | "down" | "select" | "back" | "playPause", press.repeat);
-  }
-  remote.endFrame();
-  assert.equal(ring.pointed, slotBefore, "Swipe arrow ignored when Ring is open in Play");
-
-  ringClick("ArrowRight");
-  for (const press of remote.presses) {
-    if (!acceptsPress(press, true)) continue;
-    ring.press(press.button as "left" | "right" | "up" | "down" | "select" | "back" | "playPause", press.repeat);
-  }
-  remote.endFrame();
-  assert.equal(ring.pointed, (slotBefore + 1) % SLOTS.length, "physical ring click steps Ring slot");
+    assert.equal(playAction(press, false), null);
+    screen.press(press.button, press.repeat);
+    assert.equal(screen.focusId, destination);
+    remote.endFrame();
+  };
+  assert.equal(screen.focusId, "place:lab");
+  swipe("ArrowRight", 3.5, "place:picnic");
+  swipe("ArrowDown", 0.25, "light");
+  swipe("ArrowDown", 5, "pace");
+  swipe("ArrowUp", 2, "light");
+  swipe("ArrowUp", 4, "place:picnic");
+  swipe("ArrowLeft", 0.5, "place:lab");
+  assert.deepEqual(choices, []);
 });
 
 test("Swipe never enters held/released, cannot disrupt held physical buttons, and preserves keyboard/gamepad compatibility", () => {
-  const { remote, dispatchKey } = remoteRig("remote");
+  const { remote, dispatchKey } = remoteRig();
 
-  // Physical ArrowUp held (e.g. companion fly switch hold) while an interleaved Swipe ArrowUp fires.
+  // A physical Up is still held when the thumb finishes a swipe in the same direction.
   dispatchKey("keydown", "ArrowUp", "ArrowUp", false);
   assert.equal(remote.held.has("up"), true);
   dispatchKey("keydown", "ArrowUp", REMOTE_SWIPE_CODE, false);
@@ -398,7 +268,7 @@ test("Swipe never enters held/released, cannot disrupt held physical buttons, an
 
   // Gamepad buttons and left stick remain completely unaffected by Swipe or touch aim freeze.
   const devices = new Devices("pad");
-  const padRemote = new Remote(new EventTarget() as unknown as Window, () => 10, devices);
+  const padRemote = new Remote(new EventTarget(), () => 10, devices);
   const buttons: { pressed: boolean; value: number }[] = Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }));
   const axes = [1, 0, 0, 0];
   const pad = { connected: true, mapping: "standard", buttons, axes };
@@ -407,6 +277,6 @@ test("Swipe never enters held/released, cannot disrupt held physical buttons, an
   buttons[15].pressed = true; // D-pad right
   pads.poll(0.5, 10, false);
   assert.ok(padRemote.dx > 0.4, "gamepad left stick is not frozen by A press");
-  const rightPress = padRemote.presses.find((p: { button: RemoteButton }) => p.button === "right");
-  assert.ok(rightPress && acceptsPress(rightPress, true), "gamepad D-pad right accepted in Play");
+  const actions = padRemote.presses.map((press) => playAction(press, false));
+  assert.deepEqual(actions.sort(), ["nextTool", "use"]);
 });

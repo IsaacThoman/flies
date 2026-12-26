@@ -139,17 +139,34 @@ test("on the TV the remote's keys are the remote's, as they always were", () => 
   assert.equal(remote.held.size, 0);
 });
 
-test("a keyboard's own keys: the numbers pick tools, R or Home takes the camera back to Follow; held, Q and E turn it, W and S tilt it and + and − zoom it", () => {
+test("1–5 select the Tray keys on either number row or keypad, once per press", () => {
+  const devices = new Devices("mouse");
+  const target = new EventTarget();
+  const remote = new Remote(target, () => 1, devices, "keys");
+  const keyboard = new Keyboard(target, remote, devices, () => 7);
   for (const prefix of ["Digit", "Numpad"]) {
-    for (let slot = 1; slot <= 8; slot++) {
-      assert.deepEqual(keyAction(`${prefix}${slot}`, String(slot)), { kind: "slot", index: slot - 1 });
+    for (let digit = 0; digit <= 9; digit++) {
+      const code = prefix + digit;
+      const key = String(digit);
+      const action = digit >= 1 && digit <= 5 ? { kind: "slot", index: digit - 1 } : null;
+      assert.deepEqual(keyAction(code, key), action);
+      for (const extra of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, {}, { repeat: true }]) {
+        target.dispatchEvent(Object.assign(new Event("keydown"), { code, key, ...extra }));
+      }
+      target.dispatchEvent(Object.assign(new Event("keyup"), { code, key }));
+      assert.deepEqual(keyboard.actions, action ? [action] : [], code);
+      assert.deepEqual(remote.presses, []);
+      keyboard.endFrame();
     }
-    for (const digit of [0, 9]) assert.equal(keyAction(`${prefix}${digit}`, String(digit)), null);
   }
+  assert.equal(devices.current, "keys");
+  assert.equal(remote.lastInputAt, 7);
+});
+
+test("R or Home returns to Fly, Q and E turn, W and S tilt and + and − zoom", () => {
   assert.deepEqual(keyAction("KeyR", "r"), { kind: "home" });
   assert.deepEqual(keyAction("Home", "Home"), { kind: "home" });
   assert.equal(keyAction("KeyA", "a"), null);
-  // The tenth tool is 0, after 9, as the keys lie.
   assert.deepEqual(keyAxis("Equal", "+"), { axis: "zoom", dir: -1 });
   assert.deepEqual(keyAxis("Minus", "-"), { axis: "zoom", dir: 1 });
   assert.deepEqual(keyAxis("KeyQ", "q"), { axis: "turn", dir: -1 });

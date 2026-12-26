@@ -1,14 +1,13 @@
 // When the fly's brain can't wake: why, in a few words, and Try again. While
 // it is still on its way nothing here is drawn: the world and the fly are the
-// screen, with a small pill measuring the download (ui/shell/hud.ts).
+// screen, with the download measured along the Trace.
 
 import type { BrainDriver } from "@fly/contracts";
-import { INK, INK_SOFT, font, glassPanel, pill, text, wrap } from "@fly/ui";
+import { RADIUS, TYPE, glassPanel, measure, paragraph, pill } from "@fly/ui";
 import type { HitMap } from "@fly/ui";
 import { unmirrored } from "../brain/mirror.ts";
 import type { BrainFailure, BrainSource } from "../brain/worker-driver.ts";
 import type { LoadingLayout } from "./layout.ts";
-import { drawWordmark } from "./wordmark.ts";
 
 /** A brain that arrives over the network (worker-driver.ts): what the loading screen follows. */
 export type Arriving = BrainDriver & { phase: "download" | "build" | "done"; progress: number; failure: BrainFailure | null; source: BrainSource; retry(): void };
@@ -27,11 +26,9 @@ export const LOADING_HITS = { retry: "retry" } as const;
 
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
 
-/** A brain that couldn't wake, over the world: the name, why, and Try again. While it is on its way the world itself is the screen (the waking pill, ui/shell/hud.ts). */
+/** The world remains visible while the brain arrives. Only a failure needs this panel. */
 export function drawBrainFailure(g: CanvasRenderingContext2D, brain: BrainDriver, layout: LoadingLayout, hits: HitMap) {
   const loading = arrival(brain);
-  const { wordmark } = layout;
-  drawWordmark(g, wordmark.x, wordmark.y, wordmark.size);
   drawFailure(g, loading?.failure ?? "brain", brain.error ?? "", loading?.source ?? null, layout, hits);
 }
 
@@ -39,21 +36,27 @@ export function drawBrainFailure(g: CanvasRenderingContext2D, brain: BrainDriver
 function explain(failure: BrainFailure | PageFailure, error: string, source: BrainSource | null): [string, string] {
   switch (failure) {
     case "offline":
-      return ["You're offline", `Its brain (${megabytes(source?.total ?? 0)} MB) comes down once. It wakes when you're back online.`];
+      return ["You’re offline", source?.total
+        ? "Connect once to download the fly’s brain (" + megabytes(source.total) + " MB)."
+        : "Connect to download the fly’s brain."];
     case "download":
-      return ["The download stopped", source && source.received > 0 ? `${megabytes(source.received)} of ${megabytes(source.total)} MB arrived. It carries on from there.` : "The server couldn't be reached."];
+      return ["Download paused", source && source.received > 0
+        ? megabytes(source.received) + " of " + megabytes(source.total) + " MB saved. Try again to continue."
+        : "Check your connection and try again."];
     case "missing":
-      return ["Its brain isn't on this server", error];
+      return ["Brain unavailable", "The brain data is missing from this server."];
     case "damaged":
-      return ["Its brain arrived damaged", "It will be fetched again."];
+      return ["Incomplete download", "Try again to get a fresh copy of the brain."];
     case "memory":
-      return ["Not enough memory for its brain", "Close other tabs or apps, then try again."];
+      return ["Low on memory", "Close other tabs or apps, then try again."];
     case "unsupported":
-      return ["This browser can't run its brain", /DecompressionStream/.test(error) ? "It needs a newer browser, one that can unzip files itself." : "It needs a browser whose workers can load modules."];
+      return ["Browser unsupported", /DecompressionStream/.test(error)
+        ? "Use a newer browser to unpack the brain data."
+        : "Try an up-to-date browser with WebAssembly."];
     case "webgl":
-      return ["This browser can't draw its world", "It needs WebGL 2. Try another browser, or turn on graphics acceleration."];
+      return ["Graphics unavailable", "Enable graphics acceleration or try a browser with WebGL 2."];
     default:
-      return ["The fly's brain didn't wake", error];
+      return ["Brain unavailable", "The simulation stopped. Try again to restart it."];
   }
 }
 
@@ -62,14 +65,13 @@ export function drawFailure(g: CanvasRenderingContext2D, failure: BrainFailure |
   const { x, y, w } = layout.failure;
   const cx = x + w / 2;
   const [heading, line] = explain(failure, error, source);
-  glassPanel(g, x, y, w, layout.failure.h, 26);
-  // Narrower than the TV's, the heading comes down a size to fit.
-  g.font = font(22);
-  const size = Math.min(22, Math.floor((22 * (w - 32)) / Math.max(1, g.measureText(heading).width)));
-  text(g, heading, cx, y + 40, { size, align: "center", color: INK });
-  const lines = wrap(g, line, w - 60, 13);
-  for (let i = 0; i < Math.min(2, lines.length); i++) text(g, lines[i], cx, y + 66 + i * 18 - (lines.length > 1 ? 6 : 0), { size: 13, align: "center", color: INK_SOFT });
+  glassPanel(g, x, y, w, layout.failure.h, RADIUS.panel);
+  // A long phone heading can take two lines without shrinking the user's type.
+  const width = w - 32;
+  const size = measure(g, heading, TYPE.emphasis, 600) <= width ? TYPE.emphasis : TYPE.min;
+  paragraph(g, heading, cx, y + 27, width, { size, weight: 600, align: "center", lines: 2 });
+  paragraph(g, line, cx, y + 71, width, { size: TYPE.min, ink: "soft", align: "center", lines: 3 });
   const b = layout.retry;
-  pill(g, b.x, b.y, b.w, b.h, "Try again", { focused: true });
+  pill(g, b.x, b.y, b.w, b.h, "Try again", { focused: true, size: TYPE.label });
   hits.add(LOADING_HITS.retry, b.x, b.y, b.w, b.h);
 }

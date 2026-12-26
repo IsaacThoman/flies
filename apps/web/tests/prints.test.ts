@@ -7,11 +7,12 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
-import { FOODS, PICNIC, Pantry, World } from "@fly/world";
+import { createFly } from "@fly/fly";
+import { FOODS, FOUND_TASTES, PICNIC, Pantry, World, createSurface, topPeak } from "@fly/world";
 import type { FoodKind } from "@fly/world";
-import { PLACES } from "../src/places/catalog.ts";
-import { SCENES } from "../src/places/index.ts";
-import { DROPPED, EVERY, FAINTEST, Footprints, INKS, InkedFeet, KEEP, PRINTS, Prints, STICKY_LIFE, WATER, WET_LIFE, inkOf } from "../src/scene/prints.ts";
+import { availablePlaces } from "../src/instrument.ts";
+import { sceneFor } from "../src/places/edition.ts";
+import { DROPPED, EVERY, FAINTEST, Footprints, INKS, InkedFeet, KEEP, NO_PRINTS, PRINTS, Prints, STICKY_LIFE, WATER, WET_LIFE, inkOf } from "../src/scene/prints.ts";
 import { walker } from "./walker.ts";
 
 /** The foods that are dry, and leave nothing on a fly's feet. */
@@ -20,11 +21,16 @@ const HONEY = PICNIC.patches.find((p) => p.name === "honey")!;
 const rgb = (tint: number) => [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255];
 
 test("every food in every place either leaves an ink or is dry, and water leaves wet prints", () => {
-  for (const info of PLACES) {
-    for (const patch of SCENES[info.id].place.patches) assert.ok(INKS[patch.name] || DRY.has(patch.name), `${info.name}: what does ${patch.name} leave?`);
+  const solids = new Set<string>();
+  for (const edition of ["full", "rooms"] as const) {
+    for (const id of availablePlaces(edition)) {
+      const { place } = sceneFor(id, edition);
+      for (const { name } of place.solids) solids.add(name);
+      for (const { name } of place.patches) assert.ok(INKS[name] || DRY.has(name), `${edition}/${id}: what does ${name} leave?`);
+    }
   }
-  // What the picnic puts out to be found.
-  assert.ok(INKS["grape juice"] && INKS["strawberry juice"] && DRY.has("biscuit crumb"));
+  for (const name of NO_PRINTS) assert.ok(solids.has(name), `stale footprint exclusion: ${name}`);
+  for (const name of Object.keys(FOUND_TASTES)) assert.ok(INKS[name] || DRY.has(name), name);
   for (const kind of Object.keys(FOODS) as FoodKind[]) assert.ok(kind in DROPPED);
   assert.equal(DROPPED.sugar, null);
   assert.equal(DROPPED.water, WATER);
@@ -39,6 +45,53 @@ test("every food in every place either leaves an ink or is dry, and water leaves
   assert.equal(inkOf(pantry.drop("honey", 0, 0)), INKS.honey);
   assert.equal(inkOf(pantry.drop("sugar", 10, 0)), null);
   assert.equal(inkOf(pantry.foods.find((f) => f.name === "jam")!), INKS.jam);
+});
+
+test("a wet or sticky foot marks dry saucers, paper and upturned tumblers, leaving drink rims clear", () => {
+  const model = createFly();
+  const { feet, swinging } = model.rig.gait;
+  const trail = new Footprints(new THREE.Group());
+  for (const [edition, id, name, ink, prints] of [
+    ["full", "picnic", "lemonade", INKS.lemonade, 0],
+    ["full", "picnic", "saucer", INKS.lemonade, 1],
+    ["full", "windowsill", "saucer", WATER, 1],
+    ["full", "lab", "drop", WATER, 1],
+    ["full", "restaurant", "tumbler", WATER, 0],
+    ["full", "restaurant", "espresso cup", INKS.espresso, 0],
+    ["rooms", "greenhouse", "water saucer", WATER, 0],
+    ["rooms", "kitchen", "kitchen glass", INKS["orange juice"], 0],
+    ["rooms", "restaurant", "juice glass", INKS["orange juice"], 0],
+    ["rooms", "restaurant", "espresso cup", INKS.espresso, 0],
+    ["rooms", "restaurant", "tumbler", null, 1],
+  ] as const) {
+    const { place } = sceneFor(id, edition);
+    const world = new World(place);
+    const pantry = new Pantry(world, place.patches);
+    const label = `${edition}/${id}/${name}`;
+    const solid = place.solids.findIndex(s => s.name === name);
+    assert.ok(solid >= 0, label);
+    const { footprint: f, top } = place.solids[solid];
+    assert.equal(f.kind, "circle");
+    // Aim a single foot at the right layer, even under leaves or a room ceiling.
+    function plant(x: number, z: number) {
+      model.object.position.set(x - feet[0], world.heightAt(x, z, topPeak(top)), z - feet[2]);
+      swinging[0] = 1;
+      trail.update(model, true, false, world, pantry, 0);
+      swinging[0] = 0;
+      trail.update(model, true, false, world, pantry, 0);
+    }
+    trail.clear();
+    if (ink) {
+      const source = pantry.foods.find(p => world.surface(p.x, p.z, createSurface(), p.y).solid === solid) ?? f;
+      plant(source.x, source.z);
+      assert.equal(trail.feet.ink[0], ink, label);
+      assert.equal(trail.prints.count(0), 0, label);
+    } else trail.feet.plant(0, true, INKS.honey, 0);
+    const edge = top.kind === "dish" ? f.r * top.lip : name === "drop" ? f.r + 1 : f.r - 1;
+    plant(f.x + edge, f.z);
+    assert.equal(trail.feet.load[0], Math.fround(KEEP), label);
+    assert.equal(trail.prints.count(0), prints, label);
+  }
 });
 
 test("a foot loaded in food prints clearly at first, then fainter and fewer, about ten steps, and food loads it again", () => {
@@ -110,7 +163,7 @@ test("a fly walking out of the honey leaves a trail of honey prints on the table
   const foods = pantry.foods.map((f) => ({ ...f }));
   const footprints = new Footprints(new THREE.Group());
   const geometry = footprints.prints.mesh.geometry as THREE.InstancedBufferGeometry;
-  // In the honey, heading out of it toward +z, over the bare cloth.
+  // In the honey, heading out of it toward +z across the enamel.
   const fly = walker(world, HONEY.x, HONEY.z, 0);
   fly.pose.speed = 2;
   let time = 0;

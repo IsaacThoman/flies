@@ -3,7 +3,7 @@ import type { Quad } from "../../cards/quad.ts";
 import type { UiLayer } from "../../cards/layer.ts";
 import { GLASS } from "../tokens.ts";
 
-/** The slider's glass track, progress fill and movable thumb. */
+/** The slider's track, progress fill and movable thumb. */
 export class SlideTrack {
   readonly track = new Glass();
   readonly thumb = new Glass();
@@ -11,7 +11,10 @@ export class SlideTrack {
 
   constructor(layer: UiLayer, parent: Quad, jelly = false) {
     this.track.shadow = 0.4;
+    this.track.solid = true;
+    this.track.tint(...GLASS.housing);
     this.thumb.jelly = jelly;
+    if (jelly) this.thumb.tint(...GLASS.jelly);
     this.thumb.shadow = 0.65;
     layer.add(this.track, parent);
     layer.add(this.#fill, parent);

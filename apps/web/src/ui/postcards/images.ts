@@ -6,12 +6,14 @@ import picnic from "./picnic.jpg?url";
 import restaurant from "./restaurant.jpg?url";
 import windowsill from "./windowsill.jpg?url";
 
-// Offline renders of the game's sets keep the television from building a second world to open Places.
-const POSTCARDS: Readonly<Record<PlaceId, string>> = { greenhouse, kitchen, lab, picnic, restaurant, windowsill };
+// A static print lets the Shelf open without rendering a second live scene.
+const POSTCARDS: Record<PlaceId, string> = { greenhouse, kitchen, lab, picnic, restaurant, windowsill };
 
 const images = new Map<PlaceId, Promise<HTMLImageElement>>();
 
 export function loadPostcard(id: PlaceId) {
+  const src = POSTCARDS[id];
+  if (!src) return Promise.reject(new Error("No postcard for " + id));
   let pending = images.get(id);
   if (!pending) {
     pending = new Promise<HTMLImageElement>((resolve, reject) => {
@@ -21,7 +23,7 @@ export function loadPostcard(id: PlaceId) {
         images.delete(id);
         reject();
       };
-      image.src = POSTCARDS[id];
+      image.src = src;
     });
     images.set(id, pending);
   }

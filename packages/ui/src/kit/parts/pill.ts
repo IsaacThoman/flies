@@ -1,4 +1,4 @@
-// A small glass pill with a few words: a tile's label under it, a tooltip.
+// A small caption under a tile or in a tooltip.
 // It comes and goes by itself (a fade and a short rise) and is never a
 // target: it says what the thing it belongs to is.
 
@@ -6,7 +6,7 @@ import { Glass, Group } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { Kit } from "../widget.ts";
 import { measure, write } from "../type.ts";
-import { MOTION, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { GLASS, MOTION, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 
 export class LabelPill {
   readonly root = new Group();
@@ -28,6 +28,8 @@ export class LabelPill {
     this.root.originX = 0.5;
     this.root.originY = 0;
     layer.add(this.root, parent);
+    this.#glass.solid = true;
+    this.#glass.tint(...GLASS.housing);
     this.#glass.shadow = 0.6;
     layer.add(this.#glass, this.root);
     this.#card = layer.card(`${owner}:${name}`, 1, 1, (g, w, h) => write(g, this.#text, w / 2, h / 2, { size: this.size, align: "center", width: w - 2 * this.padding }), this.root);
@@ -58,7 +60,7 @@ export class LabelPill {
     const h = this.height;
     this.root.place(Math.round(cx - w / 2), Math.round(y), w, h);
     this.#glass.place(0, 0, w, h);
-    this.#glass.radius = h / 2;
+    this.#glass.radius = RADIUS.control;
     this.#kit.layer.resizeCard(this.#card, w, h);
     this.#card.place(0, 0, w, h);
     return this;

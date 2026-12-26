@@ -13,7 +13,7 @@ services:
         # Coolify's https:// address for this service, production's or a
         # preview's own; the build uses it when FLY_SITE_URL is unset.
         SERVICE_URL_WEB: ${SERVICE_URL_WEB:-}
-        # Empty uses the build script's team; 0 disables app links.
+        # Legacy room links and web credentials require an explicit team.
         APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
         FLIES_OPERATOR_NAME: ${FLIES_OPERATOR_NAME:-}
         FLIES_CONTACT_EMAIL: ${FLIES_CONTACT_EMAIL:-}

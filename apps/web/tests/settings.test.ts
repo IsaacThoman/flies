@@ -1,21 +1,14 @@
-// What the game keeps between launches: the settings and the shelf's choices
-// come back as they were left, a save from another build or a broken one never
-// stops the game, and the settings' tabs reach every setting without
-// scrolling.
+// Old saves still load. Only the choices on the plate can change them in play.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RemoteButton } from "@fly/contracts";
 import { World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
 import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDeviceSettings, saveDay, saveSettings, saveShelf } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
-import { Kit, UiLayer } from "@fly/ui";
-import { SettingsScreen } from "../src/ui/shell/settings.ts";
-import { blankCanvas } from "./canvas.ts";
-import type { ScreenId, Shell } from "../src/ui/screens/types.ts";
+import { screenRig } from "./shell-rig.ts";
 
 /** localStorage, in memory. */
 function memory(saved: Record<string, string> = {}) {
@@ -40,10 +33,11 @@ test("settings come back as they were saved", () => {
   assert.deepEqual(loadSettings(store), settings);
 });
 
-test("a fresh profile is at home in the picnic, staying home in the screensaver, and a visit chosen is kept until it goes home", () => {
+test("a fresh profile starts at the Lab bench with one fly, and a room visit persists until ended", () => {
   for (const settings of [DEFAULT_SETTINGS, loadSettings(null), loadSettings(memory()), loadSettings(settingsSaved({ hints: false }))]) {
     assert.equal(settings.visit, -1);
-    assert.equal(settings.place, "picnic");
+    assert.equal(settings.place, "lab");
+    assert.equal(settings.flies, 1);
     assert.equal(settings.wallpaperPlaces, "home");
   }
   const store = memory();
@@ -160,15 +154,15 @@ test("a saved wallpaper delay outside the menu's choices falls back to the defau
   for (const wallpaperAfter of [2, 45, 90, 600]) {
     const settings = loadSettings(settingsSaved({ wallpaperAfter }));
     assert.equal(settings.wallpaperAfter, DEFAULT_SETTINGS.wallpaperAfter);
-    const screen = settingsScreen(fakeShell(settings));
-    const after = screen.surface.describe().find(({ id }) => id === "wallpaperAfter");
+    const screen = screenRig(TV_FRAME, { settings }).shelf();
+    const after = screen.accessItems().find(({ id }) => id === "delay");
     assert.ok(after?.options && typeof after.value === "number");
     assert.equal(WALLPAPER_DELAYS[after.value].value, settings.wallpaperAfter);
     assert.equal(after.options[after.value], WALLPAPER_DELAYS[after.value].label);
   }
 });
 
-test("the shelf keeps the view and the Sky's time of day and weather, and nothing else", () => {
+test("the legacy save format keeps only the view, light and weather dials", () => {
   assert.deepEqual(Object.keys(KEPT).sort(), ["light", "view", "weather"]);
   const store = memory();
   saveShelf({ view: { kind: "wide", at: NOW - HOUR }, light: { kind: "dusk", at: NOW - HOUR }, weather: { kind: "rain", at: NOW - HOUR } }, store);
@@ -203,7 +197,7 @@ test("a kind or a tool the shelf no longer has is passed over, as is anything ma
   assert.deepEqual(loadShelf(NOW, shelfSaved({ light: null, weather: { kind: 4, at: NOW }, view: { kind: "wide", at: "yesterday" } })), {});
 });
 
-test("a time of day and a weather chosen on the Light and Weather tools come back on the Sky", () => {
+test("older Light and Weather saves still decode by dial id", () => {
   // As the shelf saved them before the Sky had both: by the tools' names, which are the Sky's dials' now.
   const kept = loadShelf(NOW, shelfSaved({ light: { kind: "golden", at: NOW - HOUR }, weather: { kind: "snow", at: NOW - HOUR }, view: { kind: "above", at: NOW - HOUR } }));
   const hands = new Hands(new World(bare), kept);
@@ -264,131 +258,67 @@ test("the weather kept is Now by its id, whether Now was the real weather outsid
   assert.equal(hands.variantOf(1).id, "now", "what is kept is the kind, not what it is called");
 });
 
-/** A game for the screens to ask things of: it keeps the settings and remembers what it was asked. */
-function fakeShell(settings: Settings = { ...DEFAULT_SETTINGS }, weatherOutside = false) {
-  const asked: string[] = [];
-  const shell = {
-    settings,
-    maxFlies: 4,
-    asked,
-    weatherOutside,
-    shape: TV_FRAME,
-    glyphs: "remote" as const,
-    open: (screen: ScreenId) => asked.push(`open ${screen}`),
-    back: () => asked.push("back"),
-    applySettings: () => asked.push("apply"),
-  };
-  return shell as typeof shell & Shell;
-}
-function settingsScreen(shell: Shell) {
-  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
-  const layer = new UiLayer(make);
-  layer.resize(TV_FRAME.design.width, TV_FRAME.design.height, TV_FRAME.design.width, TV_FRAME.design.height);
-  const screen = new SettingsScreen(shell, new Kit(layer, make));
-  screen.layout(shell.shape);
-  screen.enter();
+test("every editable plate setting round-trips through storage without changing a saved place or roster", () => {
+  const store = memory();
+  const settings = { ...DEFAULT_SETTINGS, place: "windowsill", flies: 3, followedFly: 1, pace: "natural" } satisfies Settings;
+  saveSettings(settings, store);
+  const { shelf } = screenRig(TV_FRAME, {
+    settings, here: settings.place, weatherOutside: true, applySettings: () => saveSettings(settings, store),
+  });
+  const screen = shelf("tv");
+  const rows = screen.accessItems().filter(({ kind }) => kind === "choice" || kind === "switch");
+  assert.deepEqual(rows.map(({ id }) => id), ["pace", "delay", "weather"]);
+  for (const row of rows) {
+    const values = row.id === "pace" ? ["lively", "natural"] : row.id === "delay" ? WALLPAPER_DELAYS.map((d) => d.value) : [true, false];
+    const key = row.id === "pace" ? "pace" : row.id === "delay" ? "wallpaperAfter" : "realWeather";
+    if (row.kind === "choice") assert.equal(row.options?.length, values.length);
+    for (const [i, value] of values.entries()) {
+      assert.ok(screen.access(row.kind === "switch" ? { id: row.id, action: "activate" } : { id: row.id, action: "value", value: i }));
+      assert.equal(settings[key], value);
+      assert.deepEqual(loadSettings(store), settings, row.id + " " + value);
+    }
+  }
+});
+
+test("opening the plate again reloads outside changes without saving or exposing retired settings", () => {
+  const settings = { ...DEFAULT_SETTINGS };
+  let saves = 0;
+  const screen = screenRig(TV_FRAME, { settings, weatherOutside: true, maxFlies: 4, applySettings: () => saves++ }).shelf("tv");
+  screen.hide();
+  Object.assign(settings, { pace: "natural", wallpaperAfter: 15, realWeather: false });
   screen.show();
-  screen.surface.showFocus(true);
-  for (let i = 0; i < 60; i++) {
-    screen.update(1 / 60);
-    layer.update(1 / 60);
-  }
-  return screen;
-}
-const press = (screen: SettingsScreen, ...buttons: RemoteButton[]) => buttons.forEach((b) => screen.press(b, false));
-
-test("Settings divides the saved choices across Screensaver, Display and Controls", () => {
-  for (const weatherOutside of [false, true]) {
-    const shell = fakeShell(undefined, weatherOutside);
-    const screen = settingsScreen(shell);
-    const ids: string[] = [];
-    for (const group of ["screensaver", "display", "controls", "about"]) {
-      assert.equal(screen.tab, group);
-      assert.equal(screen.focusId, `page:${group}`);
-      const rows = screen.surface.describe().filter((item) => item.group === group);
-      if (group === "about") {
-        assert.deepEqual(rows.map(({ id }) => id), ["about"]);
-        screen.access({ id: "about", action: "activate" });
-        break;
-      }
-      ids.push(...rows.map(({ id }) => id));
-      assert.ok(rows.every((row) => row.kind === "choice" || row.kind === "switch"));
-      press(screen, "down");
-      assert.equal(screen.focusId, rows[0].id);
-      press(screen, "up", "right");
-      assert.notEqual(screen.surface.describe().find((item) => item.kind === "tab" && item.selected)?.id, `page:${group}`);
-    }
-    assert.deepEqual(ids.sort(), Object.keys(DEFAULT_SETTINGS)
-      .filter((key) => !["visit", "restingFlies", "followedFly", "place"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
-    press(screen, "back");
-    assert.deepEqual(shell.asked, ["open about", "back"]);
-  }
-});
-
-test("every Settings choice round-trips through storage", () => {
-  const shell = fakeShell(undefined, true);
-  const screen = settingsScreen(shell);
-  for (const tab of ["screensaver", "display", "controls"]) {
-    screen.access({ id: `page:${tab}`, action: "activate" });
-    for (const row of screen.surface.describe().filter((item) => item.group === tab)) {
-      const options = row.kind === "switch" ? 2 : row.options?.length;
-      assert.ok(options);
-      const seen = new Set<unknown>();
-      for (let i = 0; i < options; i++) {
-        screen.access(row.kind === "switch" ? { id: row.id, action: "activate" } : { id: row.id, action: "value", value: i });
-        const key = row.id as keyof Settings;
-        const value = shell.settings[key];
-        const store = memory();
-        saveSettings(shell.settings, store);
-        assert.equal(loadSettings(store)[key], value, `${row.id}: ${i}`);
-        seen.add(value);
-      }
-      assert.equal(seen.size, options, row.id);
-    }
-  }
-});
-
-test("Settings reloads outside changes, and remote steps apply Activity, pixels and Rumble", () => {
-  const shell = fakeShell();
-  const screen = settingsScreen(shell);
-  shell.settings.pixels = "chunky";
   screen.enter();
-  const row = (id: string) => {
-    const item = screen.surface.describe().find((item) => item.id === id);
-    assert.ok(item?.options && typeof item.value === "number");
-    return item.options[item.value];
-  };
-  assert.ok(screen.surface.describe().every(({ id }) => id !== "place"));
-  assert.equal(row("pace"), "Lively");
-  screen.access({ id: "pace", action: "focus" });
-  press(screen, "right");
-  assert.equal(shell.settings.pace, "natural");
-  assert.equal(row("pace"), "Natural");
-  screen.access({ id: "page:display", action: "activate" });
-  assert.equal(row("pixels"), "Chunky");
-  screen.access({ id: "pixels", action: "focus" });
-  press(screen, "right");
-  assert.equal(shell.settings.pixels, "chunkier");
-  screen.access({ id: "page:controls", action: "activate" });
-  screen.access({ id: "rumble", action: "focus" });
-  press(screen, "left");
-  assert.equal(shell.settings.rumble, false);
-  assert.equal(screen.surface.describe().find((item) => item.id === "rumble")?.checked, false);
-  press(screen, "right");
-  assert.equal(shell.settings.rumble, true);
-  assert.equal(screen.surface.describe().find((item) => item.id === "rumble")?.checked, true);
-  assert.deepEqual(shell.asked, ["apply", "apply", "apply", "apply"]);
+  const rows = screen.accessItems();
+  const item = (id: string) => rows.find((row) => row.id === id);
+  assert.equal(item("pace")?.value, 1);
+  assert.equal(item("delay")?.value, 0);
+  assert.equal(item("weather")?.checked, false);
+  for (const id of ["flies", "stats", "hints", "eyesInset", "xray", "wallpaperPlaces"]) {
+    assert.equal(item(id), undefined);
+    assert.equal(screen.access({ id, action: "activate" }), false);
+  }
+  assert.equal(saves, 0);
 });
 
-test("Settings shows Flies count only on hosts with several brains", () => {
-  for (const maxFlies of [1, 2, 3, 4]) {
-    const shell = fakeShell();
-    shell.maxFlies = maxFlies;
-    const screen = settingsScreen(shell);
-    const row = screen.surface.describe().find(({ id }) => id === "flies");
-    if (maxFlies === 1) assert.equal(row, undefined);
-    else assert.deepEqual(row?.options, Array.from({ length: maxFlies }, (_, i) => String(i + 1)));
+test("a chosen hour survives relaunch until six hours pass, including midnight and the return to Now", () => {
+  const store = memory();
+  const saved = (now: number) => loadShelf(now, store).light?.hours ?? null;
+  const screen = screenRig().shelf("full", {
+    getLight: () => saved(NOW),
+    setLight: (hours) => saveShelf({ light: { kind: "clock", at: NOW, hours } }, store),
+  });
+  for (let hour = 0; hour < 24; hour++) {
+    screen.access({ id: "light", action: "value", value: hour });
+    assert.equal(saved(NOW + 6 * HOUR - 1), hour);
+    assert.equal(saved(NOW + 6 * HOUR), null);
   }
+  screen.access({ id: "light", action: "activate" });
+  assert.equal(saved(NOW), null);
+  for (const hours of [null, "12", -1, 24, true]) {
+    const light = loadShelf(NOW, shelfSaved({ light: { kind: "clock", at: NOW, hours } })).light;
+    assert.deepEqual(light, { kind: "clock", at: NOW });
+  }
+  assert.deepEqual(loadShelf(NOW, shelfSaved({ light: { kind: "golden", at: NOW, hours: 12 } })).light, { kind: "golden", at: NOW });
 });
 
 test("a kept weather expires exactly six hours after the choice, while a view is kept", () => {
