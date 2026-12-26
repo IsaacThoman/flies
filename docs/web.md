@@ -41,7 +41,7 @@ Upload `dist/` to the site's base path. For legacy table links, also place
 the association file at the host root. Regular builds ignore room invites.
 
 Measured on 26 December 2026 with `npm run build`, Node 24.24.0 and zlib
-1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The standalone build totals 16.98 MB
+1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The standalone build totals 16.99 MB
 across 22 files, before the optional policy and association. Sizes use
 decimal units, rounded per row. Gzip figures use Node's default `gzipSync`.
 Actual transfer depends on server compression and what the browser caches.
@@ -51,7 +51,7 @@ Actual transfer depends on server compression and what the browser caches.
 | `index.html` | 5.3 KB | `no-cache` | `text/html` |
 | `sw.js` (the service worker) | 2.8 KB | `no-cache` | `text/javascript` |
 | `manifest.webmanifest` | 0.9 KB | `no-cache` | `application/manifest+json` |
-| `assets/index-<hash>.js` | 1.48 MB, 431 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
+| `assets/index-<hash>.js` | 1.48 MB, 434 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
 | `assets/brain.worker-<hash>.js` | 153 KB, 57 KB gzipped | the same | `text/javascript` |
 | `assets/*-<hash>.woff2` | IBM Plex Sans and Mono, 63 KB | the same | `font/woff2` |
 | `assets/*-<hash>.png` | icons and link preview, 575 KB | the same | `image/png` |
@@ -116,10 +116,16 @@ companions. There `InTurn` (`apps/web/src/brain/create.ts`) serializes
 worker loads so completed cache writes can be reused. The eyes share
 one refresh opportunity per frame.
 
-The module, `brain/fly-brain.0.<hash>.wasm`, is fetched first (it is small)
-and kept the same way as the connectome's parts, in a cache of its own
+On the first online HTTP or HTTPS load, the browser starts the WebAssembly
+module and the first connectome part together so both can arrive while the
+game draws its first frame. The module must pass its integrity checks before
+the browser retries that part, requests another or retires an older connectome.
+If the module fails, the browser cancels the first part. Other loads that
+use WebAssembly still load the module first.
+
+The module, `brain/fly-brain.0.<hash>.wasm`, has its own cache
 (`fly-brain-module`). The Trace fills with the fraction of the combined
-download received. It isn't gzipped by the build, so a host serves it as it serves any
+download received. The module isn't gzipped by the build, so a host serves it as it serves any
 `.wasm` and may compress it on the way; the worker compiles it from its bytes,
 so the type it is served with doesn't matter. The worker then unzips the
 connectome straight into the module's memory and builds the brain there:

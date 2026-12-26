@@ -56,6 +56,9 @@ type Environment = {
   wait?: (ms: number) => Promise<void>;
 };
 
+/** Only the first request may run before the WebAssembly module has passed its checks. */
+type FirstPart = { module: Promise<ArrayBuffer>; request: AbortController };
+
 function wait(ms: number, signal?: AbortSignal | null) {
   return new Promise<void>((resolve) => {
     const finish = () => {
@@ -121,16 +124,17 @@ export class BrainDownload {
   }
 
   /** The brain's bytes: the gzipped wire form, whole (wire.ts unpacks it). */
-  load(onProgress?: () => void): Promise<ArrayBuffer>;
+  load(onProgress?: () => void, cacheOnly?: false, first?: FirstPart): Promise<ArrayBuffer>;
   /** A cache-only read returns null at the first missing or damaged part. */
   load(onProgress: () => void, cacheOnly: boolean): Promise<ArrayBuffer | null>;
-  async load(onProgress: () => void = () => {}, cacheOnly = false): Promise<ArrayBuffer | null> {
+  async load(onProgress: () => void = () => {}, cacheOnly = false, first?: FirstPart): Promise<ArrayBuffer | null> {
     this.#loaded = false;
     this.kept = null;
     this.#checkActive();
     const cache = this.#env.caches ? await this.#openCache() : null;
-    if (cache && !cacheOnly) await this.#letGoOfOthers(cache);
+    if (cache && !cacheOnly) await this.#letGoOfOthers(cache, first?.module);
     for (let i = 0; i < this.#parts.length; i++) {
+      if (i === 1 && first) await first.module;
       this.#checkActive();
       const part = this.file.parts[i];
       this.#parts[i] ??= cache ? await this.#fromCache(cache, i) : null;
@@ -138,7 +142,7 @@ export class BrainDownload {
       if (this.#parts[i]) continue;
       if (cacheOnly) return null;
       this.from = "network";
-      const bytes = await this.#download(i, onProgress);
+      const bytes = await this.#download(i, onProgress, i === 0 ? first : undefined);
       if (!(await this.#intact(bytes, part))) {
         this.#suspect.add(i);
         throw new BrainLoadError("damaged", "The fly's brain arrived damaged.");
@@ -198,15 +202,17 @@ export class BrainDownload {
   }
 
   /** The cache is shared by every install on this origin. Only retire parts beside ours. */
-  async #letGoOfOthers(cache: Cache) {
+  async #letGoOfOthers(cache: Cache, module?: Promise<ArrayBuffer>) {
+    let old: readonly Request[];
     try {
       const directories = new Set(this.urls.map((url) => new URL(".", url).href));
-      for (const request of await cache.keys()) {
-        if (directories.has(new URL(".", request.url).href) && !this.urls.includes(request.url)) await cache.delete(request);
-      }
+      old = (await cache.keys()).filter(({ url }) => directories.has(new URL(".", url).href) && !this.urls.includes(url));
     } catch {
-      // Unreadable: it will be overwritten or evicted in time.
+      return;
     }
+    // On an update, keep the installed parts until the new module is usable.
+    if (old.length && module) await module;
+    for (const request of old) await cache.delete(request).catch(() => {});
   }
 
   /** A kept part, if it is there and intact. */
@@ -256,7 +262,9 @@ export class BrainDownload {
     }
   }
 
-  async #download(i: number, onProgress: () => void): Promise<Uint8Array<ArrayBuffer>> {
+  async #download(i: number, onProgress: () => void, first?: FirstPart): Promise<Uint8Array<ArrayBuffer>> {
+    // The module may already have failed while the cache was opening.
+    if (first?.request.signal.aborted) throw first.request.signal.reason;
     if (this.#partial?.index !== i) {
       try {
         this.#partial = { index: i, bytes: new Uint8Array(this.file.parts[i].bytes), at: 0, best: 0 };
@@ -270,12 +278,17 @@ export class BrainDownload {
       for (;;) {
         this.#checkActive();
         try {
-          await this.#attempt(i, partial, onProgress);
+          await this.#attempt(i, partial, onProgress, first?.request);
           return partial.bytes;
         } catch (error) {
           this.#checkActive();
           if (error instanceof BrainLoadError && error.kind === "damaged") this.#suspect.add(i);
           if (error instanceof BrainLoadError && error.kind !== "download") throw error;
+          if (first) {
+            await first.module;
+            this.#checkActive();
+            first = undefined;
+          }
           // Progress is more of the part than ever before: a host without ranges starts it again each time, and a
           // connection that always breaks off near the same place mustn't count as getting anywhere.
           if (partial.at > partial.best) {
@@ -293,9 +306,8 @@ export class BrainDownload {
   }
 
   /** One request for a part, from where the last one stopped. */
-  async #attempt(i: number, partial: { bytes: Uint8Array<ArrayBuffer>; at: number }, onProgress: () => void) {
+  async #attempt(i: number, partial: { bytes: Uint8Array<ArrayBuffer>; at: number }, onProgress: () => void, abort = new AbortController()) {
     const resuming = partial.at > 0;
-    const abort = new AbortController();
     const cancel = () => abort.abort();
     this.#env.signal?.addEventListener("abort", cancel);
     let timer = setTimeout(cancel, STALL_TIMEOUT_MS);
@@ -354,8 +366,7 @@ export class BrainDownload {
 
 /**
  * The brain's files as one download, as the loading screen counts it: the
- * WebAssembly brain, when the page runs that one (small, so first: a broken
- * download never leaves the big file waiting on it), then the connectome.
+ * WebAssembly brain, when the page runs that one, and the connectome.
  * Each keeps its own cache.
  */
 export class BrainFiles implements BrainSource {
@@ -388,9 +399,22 @@ export class BrainFiles implements BrainSource {
     return this.#downloads.some((d) => d.storageFull);
   }
 
-  async load(onProgress: () => void = () => {}) {
+  async load(onProgress: () => void = () => {}, overlap = false) {
     if (this.module) this.#downloads = [this.module, this.connectome];
-    let module = this.module ? await this.module.load(onProgress, this.#offlineFallback?.() ?? false) : null;
+    const cacheOnly = !!this.module && (this.#offlineFallback?.() ?? false);
+    if (overlap && this.module && !cacheOnly) {
+      // The opening draw can block the main thread long after the module arrives.
+      // Start both requests now, and settle both before another load can start.
+      const module = this.module.load(onProgress);
+      const request = new AbortController();
+      void module.catch((error) => request.abort(error));
+      const data = this.connectome.load(onProgress, false, { module, request });
+      const [wasm, brain] = await Promise.allSettled([module, data]);
+      if (wasm.status === "rejected") throw wasm.reason;
+      if (brain.status === "rejected") throw brain.reason;
+      return { data: brain.value, module: wasm.value };
+    }
+    let module = this.module ? await this.module.load(onProgress, cacheOnly) : null;
     // A new page can be installed without its new WebAssembly module. The
     // worker already has the TypeScript brain if the whole connectome is here.
     if (this.module && !module) {

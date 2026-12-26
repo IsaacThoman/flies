@@ -117,7 +117,8 @@ export function prepareBrain(signal?: AbortSignal): BrainSource {
   };
   const module = BRAIN_MODULE && workerEngine(location.search) === "wasm" ? new BrainDownload(BRAIN_MODULE, document.baseURI, env, BRAIN_MODULE_CACHE) : null;
   const offlineFallback = () => !!env.caches && !env.online() && new URLSearchParams(location.search).get("brain") !== "wasm";
-  return new InTurn(new BrainDownload(BRAIN_FILE, document.baseURI, env), module, offlineFallback);
+  const overlap = !!module && (location.protocol === "https:" || location.protocol === "http:") && env.online();
+  return new InTurn(new BrainDownload(BRAIN_FILE, document.baseURI, env), module, offlineFallback, overlap);
 }
 
 /**
@@ -129,10 +130,10 @@ export class InTurn extends BrainFiles {
   #first: BrainFiles["load"] | null;
   #turn: Promise<void>;
 
-  constructor(connectome: BrainDownload, module: BrainDownload | null, offlineFallback?: () => boolean) {
+  constructor(connectome: BrainDownload, module: BrainDownload | null, offlineFallback?: () => boolean, overlap = false) {
     super(connectome, module, offlineFallback);
     let progress: (() => void) | undefined;
-    const first = super.load(() => progress?.());
+    const first = super.load(() => progress?.(), overlap);
     this.#first = (onProgress) => {
       progress = onProgress;
       return first;
