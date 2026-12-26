@@ -45,7 +45,7 @@ test("the mirror follows the Tray, Trace and Fader and gives each named action s
     const { panel, tray, trace, fader, recorder, draw, bench } = playRig(frame);
     const model = new MenuAccess({
       screen: "play", here: "lab", hands, panel, tray, trace, fader, depth: new Depth(),
-      xray: { amount: 0 }, eyesView: { state: bench ? "bench" : "hidden" },
+      accessScale: fader.scaleReading(2, 60), xray: { amount: 0 }, eyesView: { state: bench ? "bench" : "hidden" },
     } as unknown as Game);
     const layout = () => browserLayout(frame, model.read(), tray);
     matches(layout().items.get("trace"), tray.traceRect);

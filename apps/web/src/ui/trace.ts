@@ -51,6 +51,7 @@ export function traceTool(hands: Hands, holding: boolean): TraceTool {
 
 type Slot = { bar: Scrim; clip: Group; mask: Scrim; stamp: Sprite };
 type Word = { text: string; image: AtlasImage };
+type Download = { fraction: number | null; seconds: number };
 
 function hollow(g: CanvasRenderingContext2D, w: number, h: number) {
   g.beginPath();
@@ -100,7 +101,9 @@ export class Trace {
   #textScale = uiPreferences.textScale;
   #palette: ReturnType<typeof palette> | null = null;
   #progress: number | null = null;
+  #canRewind = false;
   #unit = TRACE_SPEED / SAMPLE_HZ;
+  #visibleSamples = 0;
   #time = 0;
   visibleIn = 0;
   visibleOut = 0;
@@ -192,7 +195,9 @@ export class Trace {
     this.#pendingMask.place(this.#pending.x - 2, this.#pending.y + 1, HEAD + 4, HEAD - 2);
     // A full-width tablet strip uses the whole recording without reaching
     // further back than it. Shorter strips share a fixed scrolling speed.
-    this.#unit = Math.max(TRACE_SPEED / SAMPLE_HZ, (w - 3 - GUTTER) / CAPACITY);
+    const span = w - 3 - GUTTER;
+    this.#unit = Math.max(TRACE_SPEED / SAMPLE_HZ, span / CAPACITY);
+    this.#visibleSamples = span / this.#unit;
     const atlas = this.#surface.kit.layer.atlas;
     atlas.resize(this.#stripe, Math.max(328, Math.ceil(w + PITCH)), BAR);
     if (this.#textScale !== uiPreferences.textScale) {
@@ -214,8 +219,18 @@ export class Trace {
     return draws;
   }
 
+  // The recording continues while the Tray is hidden. A reader can catch up
+  // without touching the quads or bringing the masks back onto the atlas.
+  #read(source: Recorder, download: Download | null) {
+    this.#progress = download?.fraction ?? null;
+    this.#canRewind = download === null && source.length > 0;
+    this.#time = source.time * SAMPLE_HZ;
+    this.events.sync(source);
+  }
+
   /** The line follows bytes immediately. Only the caption waits for time in view. */
-  sync(source: Recorder, night: boolean, download: { fraction: number | null; seconds: number } | null = null) {
+  sync(source: Recorder, night: boolean, download: Download | null = null) {
+    this.#read(source, download);
     if (this.root.culled) this.root.needsMasks = true;
     const colors = night ? NIGHT : DAY;
     if (this.#palette !== colors) {
@@ -228,19 +243,18 @@ export class Trace {
       tint(this.#pendingMask, colors.housing);
       for (let i = 0; i < this.#slots.length; i++) tint(this.#slots[i].mask, colors.housing);
     }
-    const progress = this.#progress = download?.fraction ?? null;
+    const progress = this.#progress;
     const caption = download !== null && download.seconds >= LOADING_DELAY;
     this.#now.visible = download === null;
-    this.#rewind.visible = download === null && source.length > 0;
+    this.#rewind.visible = this.#canRewind;
     const left = this.#rewind.visible ? GUTTER : 0, right = this.root.w - 3;
     this.#axis.x = left;
     this.#axis.y = this.root.h / 2 + (caption ? 8 : -1);
     this.#axis.w = right - left;
     this.#fill.visible = progress !== null && progress > 0;
     if (this.#fill.visible) this.#fill.place(0, this.#axis.y, this.#axis.w * progress!, 2);
-    this.events.sync(source);
     const unit = this.#unit, mid = this.root.h / 2;
-    const now = this.#time = source.time * SAMPLE_HZ;
+    const now = this.#time;
     const press = source.pendingTool, last = this.events.input;
     this.#pending.visible = progress === null && !!press && (!last || press !== last.input || now - last.end >= JOIN);
     this.#pendingMask.visible = this.#pending.visible && !!last && (now - last.end) * unit < HEAD + 2 * GAP;
@@ -326,9 +340,9 @@ export class Trace {
   /** Strings are built only when the host requests the accessible surface. */
   get summary() {
     if (this.#progress !== null) return WORDS.loading + ", " + Math.round(this.#progress * 100) + " percent";
-    if (!this.#rewind.visible) return WORDS.loading;
+    if (!this.#canRewind) return WORDS.loading;
     const { input, output, tool } = this.events;
-    const cutoff = this.#time - this.#axis.w / this.#unit;
+    const cutoff = this.#time - this.#visibleSamples;
     let a = input && input.end > cutoff ? input : null;
     const b = output && output.end > cutoff ? output : null;
     if (a && a.input < 0 && b && a.start <= b.onset && tool && tool.end > cutoff &&
@@ -341,9 +355,10 @@ export class Trace {
     return action;
   }
 
-  accessItems(): WidgetSemantics[] {
+  accessItems(source?: Recorder, download: Download | null = null): WidgetSemantics[] {
+    if (source) this.#read(source, download);
     const items: WidgetSemantics[] = [{ id: "trace", kind: "text", name: "Trace", description: this.summary }];
-    if (this.#rewind.visible) items.push({ id: "open-rewind", kind: "action", name: "Rewind" });
+    if (this.#canRewind) items.push({ id: "open-rewind", kind: "action", name: "Rewind" });
     return items;
   }
 }

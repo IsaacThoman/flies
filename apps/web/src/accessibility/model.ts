@@ -79,14 +79,14 @@ export class MenuAccess {
     const value = Math.round(g.depth.target);
     items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: 4, step: 1,
       value, valueText: STOPS[value] });
-    const scale = g.fader.scaleReading;
+    const scale = g.accessScale;
     if (scale) items.push(scale);
     const eyes = g.accessEyes;
     if (eyes) items.push({ id: "eyes-lens", kind: "text", name: "Fly’s eyes", description: eyes });
     if (g.xray.amount > 0.1 || g.eyesView.state === "bench") {
       items.push({ id: "nerves-lens", kind: "text", name: "Nervous system", description: g.accessNerves });
     }
-    for (const item of g.trace.accessItems()) {
+    for (const item of g.trace.accessItems(g.recorder, g.traceDownload)) {
       if (item.kind === "action") item.bounds = g.tray.traceRect;
       items.push(item);
     }

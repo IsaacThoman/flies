@@ -182,17 +182,21 @@ test("each named hold puts focus on Stop and returns it to the selected tool whe
 
 test("the scale remains available when Play fades, until the lens leaves the measured view", () => {
   const { panel, tray, trace, fader } = playRig();
+  let depth = 2, units = 60;
   const access = new MenuAccess({
     screen: "play", here: "lab", hands: new Hands(createLab()), depth: new Depth(),
     panel, tray, trace, fader, xray: { amount: 0 }, eyesView: {},
+    get accessScale() { return fader.scaleReading(depth, units); },
   } as unknown as Game);
   const scale = () => access.read().items.find((item) => item.id === "scale");
   const shown = scale();
   assert.equal(shown?.value, "1 millimetre");
   panel.root.visible = false;
   assert.deepEqual(scale(), shown);
-  for (const [depth, units] of [[4, 60], [0, 60], [2, 0]]) {
-    fader.update(1 / 60, depth, units, false);
+  units = 120;
+  assert.equal(scale()?.value, "500 micrometres");
+  assert.equal(fader.scaleBarLabel, "1 mm", "sampling the live projection leaves the last drawing alone");
+  for ([depth, units] of [[4, 60], [0, 60], [2, 0]]) {
     assert.equal(scale(), undefined);
   }
 });

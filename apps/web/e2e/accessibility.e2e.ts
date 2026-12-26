@@ -419,6 +419,10 @@ async function postcards(page: Page, url: string) {
   await page.goto(`${url}?accessibility=1`);
   await waitFor(page, "screen=play,edition=full,place=lab", 120_000);
   await voiceOver(page, false);
+  await tab(page.getByRole("slider", { name: "Depth" }));
+  await page.keyboard.press("ArrowRight");
+  await waitWithin(page, "depth=3.00", 8);
+  await page.getByText(/^Scale\./).waitFor();
   await activate("Shelf");
   await heading("Shelf");
   for (const place of ["Lab bench", "Garden table", "Windowsill", "Café table"]) {
@@ -447,12 +451,17 @@ async function postcards(page: Page, url: string) {
     };
   });
   // As soon as the controls return, a deliberate action can interrupt the wide shot.
-  const dropped = await button("Drop sugar").evaluate(node => {
+  const arrival = await button("Drop sugar").evaluate(node => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    // The wide arrival shot has no ruler. Don't offer the previous place's scale.
+    const staleScale = !game.panel.root.visible && Array.from(document.querySelectorAll("section p"))
+      .some(p => p.textContent?.startsWith("Scale."));
     (node as HTMLButtonElement).click();
-    return (globalThis as unknown as { __fly: Game }).__fly.hands.events.dropped;
+    return { staleScale, dropped: game.hands.events.dropped };
   });
-  assert.deepEqual({ about, shelf, travel, dropped }, {
-    about: false, shelf: true, travel: { status: "Moving to Garden table", actions: [] }, dropped: "sugar",
+  assert.deepEqual({ about, shelf, travel, arrival }, {
+    about: false, shelf: true, travel: { status: "Moving to Garden table", actions: [] },
+    arrival: { staleScale: false, dropped: "sugar" },
   });
   await waitFor(page, "screen=play,place=picnic,moving=,food=1", 240_000);
   await heading("Garden table");

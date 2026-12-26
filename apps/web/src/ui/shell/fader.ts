@@ -207,12 +207,12 @@ class Scale extends Widget {
   get label() { return this.root.visible ? STEPS[this.#step].label : ""; }
   get length() { return this.root.visible ? this.#bar.w : 0; }
 
-  // Fading the parent panel doesn't change the projection. Keep the reading
-  // available so an idle fade can't take VoiceOver focus away from the ruler.
-  get reading() { return this.root.visible ? { id: this.id, ...this.describeContents() } : null; }
+  reading(i: number) {
+    return i < 0 ? null : { id: this.id, ...this.describeContents(i) };
+  }
 
-  protected override describeContents() {
-    return { kind: "text" as const, name: "Scale", value: STEPS[this.#step].spoken };
+  protected override describeContents(i = this.#step) {
+    return { kind: "text" as const, name: "Scale", value: STEPS[i].spoken };
   }
 
   protected layout() {}
@@ -223,11 +223,9 @@ class Scale extends Widget {
     this.#label.image = f.units[this.#step];
   }
 
-  sync(units: number, f: Finish, depth: number) {
-    this.root.visible = depth > 0.5 && depth <= 3 && units > 0;
+  sync(units: number, f: Finish, i: number) {
+    this.root.visible = i >= 0;
     if (!this.root.visible) return;
-    let i = 0;
-    while (i < STEPS.length - 1 && STEPS[i].mm * units > SCALE_WIDTH - 4) i++;
     if (i !== this.#step) {
       this.#step = i;
       this.#label.image = f.units[i];
@@ -280,11 +278,24 @@ export class Fader {
   get root() { return this.#slider.root; }
   get dragging() { return this.#dragging; }
   get scaleBarLabel() { return this.#scale.label; }
-  get scaleReading() { return this.#scale.reading; }
   get scaleBarWidthDu() { return this.#scale.length; }
   // The name and scale both clear the map before the first facet moves.
   get leftEdge() { return this.root.x; }
   get topEdge() { return this.root.y; }
+
+  #scaleStep(depth: number, units: number) {
+    if (this.#dragging && this.#preview < 0.5) return -1;
+    if (!(depth > 0.5 && depth <= 3 && units > 0)) return -1;
+    let i = 0;
+    while (i < STEPS.length - 1 && STEPS[i].mm * units > SCALE_WIDTH - 4) i++;
+    return i;
+  }
+
+  // Play can fade while the camera is moving. Sample the same projection
+  // as the ruler without having to run the hidden panel's animations.
+  scaleReading(depth: number, units: number) {
+    return this.#scale.reading(this.#scaleStep(this.#moved ? this.#preview : depth, units));
+  }
 
   stopY(depth: number) {
     return this.root.y + this.#slider.y(depth);
@@ -402,7 +413,7 @@ export class Fader {
     slider.thumb.scale = 1 - 0.03 * this.#press.value;
     slider.thumb.shadow = 1 - 0.75 * this.#press.value;
     slider.thumb.y = slider.y(depth) - 8 + this.#give.value + this.#press.value;
-    this.#scale.sync(units, f, this.#dragging && this.#preview < 0.5 ? 0 : depth);
+    this.#scale.sync(units, f, this.#scaleStep(depth, units));
 
     // The first invitation sits on the actual Inside detent and takes a tap.
     // It yields to the selected stop on first use and to the fly after 6 s.

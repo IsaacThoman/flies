@@ -2,13 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Behavior } from "@fly/body";
 import { Kit, MAX_PAGES, Scrim, Sprite, Surface, UiLayer, uiPreferences } from "@fly/ui";
-import { World } from "@fly/world";
+import { World, createLab } from "@fly/world";
+import { MenuAccess } from "../src/accessibility/model.ts";
+import type { Game } from "../src/game.ts";
+import { Depth } from "../src/instrument.ts";
 import { Hands, selectTrayTool } from "../src/tools/hands.ts";
 import { Trace, traceTool, TRACE_POOL_SIZE } from "../src/ui/trace.ts";
 import { AT, CAPACITY, Clip, Recorder, SAMPLE_HZ, isReflexFlight } from "../src/why/recorder.ts";
 import { TOOL, SENSES } from "../src/why/signals.ts";
 import { blankCanvas } from "./canvas.ts";
 import { DT, fly, run } from "./recording.ts";
+import { playRig } from "./shell-rig.ts";
 
 function setup(width = 312) {
   const make = (w: number, h: number) => ({ width: w, height: h, getContext: blankCanvas });
@@ -97,6 +101,63 @@ test("a slow download shares the Trace with the byte line until real readings ta
   } finally {
     uiPreferences.textScale = scale;
   }
+});
+
+test("a faded Trace follows the recording across a wrap and a change of fly without waking the artwork", () => {
+  const { panel, tray, trace, fader, layer, recorder, draw } = playRig();
+  const game = {
+    screen: "play", here: "lab", hands: new Hands(createLab()), depth: new Depth(),
+    panel, tray, trace, fader, recorder, traceDownload: null, xray: { amount: 0 }, eyesView: {},
+  };
+  const access = new MenuAccess(game as unknown as Game);
+  const read = () => access.read().items.find((item) => item.id === "trace")!.description;
+  const f = fly();
+  f.intent.walking = true;
+  run(recorder, f, 0.2);
+  draw();
+  assert.equal(read(), "Walking");
+  panel.root.visible = false;
+  layer.update(DT);
+  assert.ok(trace.root.culled);
+  const draws = layer.atlas.draws;
+  f.intent.walking = false;
+  f.intent.groom = 0.9;
+  run(recorder, f, CAPACITY / SAMPLE_HZ + 1);
+  assert.equal(read(), "Grooming");
+  game.recorder = new Recorder();
+  assert.equal(read(), "Loading brain");
+  run(game.recorder, fly(), 0.1, TOOL.air);
+  assert.equal(read(), "Air");
+  assert.equal(trace.root.needsMasks, false);
+  assert.equal(trace.visibleIn, 0);
+  assert.equal(trace.visibleOut, 1);
+  layer.update(DT);
+  assert.equal(layer.atlas.draws, draws);
+  panel.root.visible = true;
+  trace.sync(game.recorder, false);
+  assert.equal(trace.summary, "Air");
+  assert.equal(trace.visibleIn, 1);
+  assert.equal(trace.visibleOut, 0);
+});
+
+test("a hidden Trace reads fresh download progress and offers Rewind as soon as it is usable", () => {
+  const { trace, recorder, f } = setup(224);
+  trace.sync(recorder, false, { fraction: 0.4, seconds: 2 });
+  trace.root.visible = false;
+  const loading = trace.accessItems(recorder, { fraction: 0.73, seconds: 0 });
+  assert.equal(loading[0].description, "Loading brain, 73 percent");
+  assert.equal(loading.length, 1);
+  run(recorder, f, 0.1, TOOL.sugar);
+  const waiting = trace.accessItems(recorder, { fraction: null, seconds: 0 });
+  assert.equal(waiting[0].description, "Loading brain");
+  assert.equal(waiting.length, 1);
+  const ready = trace.accessItems(recorder, null);
+  assert.equal(ready[0].description, "Sugar");
+  assert.equal(ready[1].id, "open-rewind");
+  // The Rewind gutter shortens the history even before the next draw.
+  run(recorder, f, 7);
+  assert.equal(trace.accessItems(recorder, null)[0].description, "No recent events");
+  assert.equal(trace.currentLabel, "Loading brain");
 });
 
 test("the rewind mark keeps a clear edge while bars, stripes and silhouettes scroll off", () => {

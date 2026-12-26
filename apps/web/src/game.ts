@@ -1138,6 +1138,11 @@ export class Game implements Shell {
 
   /** The host can mirror changing canvas state at the diagnostic publish cadence. */
   accessibilityChanged: (() => void) | null = null;
+
+  get accessScale() {
+    return this.#travelBeat ? null : this.fader.scaleReading(this.depth.value, this.director.duPerMm);
+  }
+
   get accessEyes() {
     if (!this.#showEyes()) return undefined;
     const { eyes } = this;
@@ -2519,6 +2524,8 @@ export class Game implements Shell {
     return this.recorder.length > 0 && this.brain.status === "running" && this.brain.state !== null;
   }
 
+  get traceDownload() { return this.#canRewind ? null : this.#download; }
+
   openRewind() {
     if (this.replaying || this.screen !== "play" || this.#loading || this.#moving || !this.#canRewind) return;
     this.replaying = true;
@@ -2934,7 +2941,7 @@ export class Game implements Shell {
     const down = this.#handInput.holding || hands.events.dropped || hands.events.swooped;
     this.tray.update(dt, night, selected, down ? selected : this.#press);
     this.fader.update(dt, this.depth.value, this.director.duPerMm, night);
-    this.trace.sync(this.recorder, night, this.#canRewind ? null : download);
+    this.trace.sync(this.recorder, night, this.traceDownload);
     this.regionReadout.update(dt, this.#region, this.brain.regionRates?.[this.#region] ?? 0, night);
     if (this.accessibilityChanged) this.#announce();
   }
