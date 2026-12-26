@@ -73,12 +73,18 @@ gap narrower than the legs in `packages/body/tests/reach.test.ts`.
 From the first step and then every 30 simulated seconds, recovery probes
 remove wind and wings, require a landing within 20 seconds, then try up to
 eight walking headings (up to 3 seconds each), stopping at success, and up to
-eight take-off headings. At least one walking heading must travel more than 3
-mm and at least one launch must rise more than 2 mm, except under something
-lower than that over its body, where the launch requirement is waived, and in
-a pocket whose sampled ways out within those 3 mm are narrower than its body,
-where the walking requirement is waived. These checks sample recovery; they
-are not an exhaustive proof of every point in the world.
+eight take-off headings. At least one launch must rise more than 2 mm unless
+the clearance above the body is less than that. At least one walking heading
+must travel more than 3 mm unless an independent geometry check finds a pocket.
+
+The pocket check samples 16 straight headings. Every 0.05 mm along the 3 mm
+walk it finds the highest surface no more than one step above the previous
+foot height. From there, three parallel rays check clearance out to the
+head's reach, one along the centre and one on each side of the thorax.
+All 16 headings must be blocked to waive the walk.
+On the Windowsill, for example, a level ray from the start can pass above
+a leaf that stands too high to step onto after the stem slopes down.
+These samples cannot prove recovery at every point in the world.
 
 The life fuzzer uses `InProcessBrain`, a synchronous `BrainDriver` backed by
 `createBrain`, sharing the same senses/commands contract as the worker and

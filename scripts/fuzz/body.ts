@@ -235,20 +235,31 @@ export function checkRecovery(body: FlyBody, world: World) {
 /** Half the width of the way its body needs to walk through, mm: its thorax's sides (BODY_REACH). */
 const HALF_WIDTH = BODY_REACH[5] * FLY_LENGTH;
 
-/**
- * Whether every way out from feet at `p` is narrower than its body within the 3 mm a walking probe
- * must go, its head's reach beyond: fallen into a pocket among things, it can only fly out.
- */
-function boxedIn(world: World, p: Vec3) {
+/** Whether every sampled way out of a pocket is blocked within the 3 mm walk and its head's reach beyond. */
+export function boxedIn(world: World, p: Vec3) {
   for (let k = 0; k < 16; k++) {
     const dx = Math.sin((k * Math.PI) / 8);
     const dz = Math.cos((k * Math.PI) / 8);
-    let narrow = false;
+    if (wayOut(world, p, dx, dz)) return false;
+  }
+  return true;
+}
+
+function wayOut(world: World, p: Vec3, dx: number, dz: number) {
+  // A ray at the start's height can pass over a wall downhill or hit a shelf the fly fits under.
+  // Both sides and the head share the height of the ground under the centre.
+  const steps = 60;
+  let y = p.y;
+  for (let i = 0; i <= steps; i++) {
+    const distance = (3 * i) / steps;
+    const x = p.x + dx * distance, z = p.z + dz * distance;
+    if (i > 0) y = world.heightAt(x, z, y + STEP_UP);
     for (const side of [-1, 0, 1]) {
-      const from = { x: p.x + dz * side * HALF_WIDTH, y: p.y, z: p.z - dx * side * HALF_WIDTH };
-      narrow ||= world.solidAt(from.x, from.y + STEP_UP + 1e-6, from.z) >= 0 || wallAlong(world, from, dx, dz, 3 + BODY_REACH[0] * FLY_LENGTH, true) >= 0;
+      const from = { x: x + dz * side * HALF_WIDTH, y, z: z - dx * side * HALF_WIDTH };
+      // A ray misses a solid it already starts inside, e.g. after climbing under a shelf.
+      if (world.underside(from.x, from.z, y + STEP_UP + 1e-6) < y + FLY_HEIGHT - 1e-4) return false;
+      if (wallAlong(world, from, dx, dz, BODY_REACH[0] * FLY_LENGTH, true) >= 0) return false;
     }
-    if (!narrow) return false;
   }
   return true;
 }
