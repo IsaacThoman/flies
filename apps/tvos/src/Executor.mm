@@ -129,9 +129,9 @@ void Executor::endFrame(uint64_t frame) {
     glFinish();
     gpuMs = NowMs() - t;
   }
-  gFrameStats.executed(frame, frameExecMs_, gpuMs, frameWords_, frameCopyMs_, framePresentMs_, frameBitmapUploadBytes_);
+  gFrameStats.executed(frame, frameExecMs_, gpuMs, frameWords_, frameCopyMs_, framePresentMs_, frameBitmapUploadBytes_, framePresentedAt_);
   frameExecMs_ = 0;
-  frameCopyMs_ = framePresentMs_ = 0;
+  frameCopyMs_ = framePresentMs_ = framePresentedAt_ = 0;
   frameWords_ = 0;
   frameBitmapUploadBytes_ = 0;
 }
@@ -278,7 +278,7 @@ void Executor::present() {
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, discard);
   }
   glBindRenderbuffer(GL_RENDERBUFFER, displayRB_);
-  [context_ presentRenderbuffer:GL_RENDERBUFFER];
+  if ([context_ presentRenderbuffer:GL_RENDERBUFFER] && gFrameStats.trackingDraws()) framePresentedAt_ = NowMs();
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(drawFB_));
   glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(readFB_));
   glBindRenderbuffer(GL_RENDERBUFFER, name(renderbuffer_));

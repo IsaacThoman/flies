@@ -13,7 +13,7 @@ type Arrow = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
 type Key = Arrow | "Enter" | "Escape" | "MediaPlayPause";
 type State = Record<string, string>;
 type Step =
-  | ["wait", State, number?] | ["press", Key, number?] | ["swipe", Arrow]
+  | ["wait", State, number?] | ["press", Key, number?, "reducedMotion"?] | ["swipe", Arrow]
   | ["touch", number, number, boolean] | ["sleep", number] | ["log", string];
 
 /** Only the simulator fixture can follow an input across individual game frames. */
@@ -128,7 +128,10 @@ export function instrumentDrive(target?: "simulator"): InstrumentStep[] {
     press("ArrowRight"), wait(sugar), press("Enter"),
     // Wait for the game to record the drop before it freezes the clip, even at low simulator FPS.
     press("ArrowRight"), wait({ slot: "bitter" }), press("ArrowLeft"), wait(sugar),
-    press("MediaPlayPause"), wait({ ...rewind, whyPlaying: "true" }),
+    press("MediaPlayPause"),
+    // With Reduce Motion, opening a clip deliberately leaves it paused.
+    ...(sim ? [] : [wait(rewind), ["press", "Enter", 100, "reducedMotion"] as Step]),
+    wait({ ...rewind, whyPlaying: "true" }),
     ...thumb(false), log("replay playing"), observe(5000), log("replay stop"),
     press("Enter"), wait({ ...rewind, whyPlaying: "false" }),
     log("replay paused"), observe(5000),
@@ -163,7 +166,7 @@ export function instrumentDrive(target?: "simulator"): InstrumentStep[] {
 // Host press steps include the hold and 50 ms for the release (runtime/report.ts).
 // A poll for the next published state can only lengthen the run.
 export const driveMs = (drive: Step[]) => drive.reduce((ms, step) =>
-  ms + (step[0] === "sleep" ? step[1] : step[0] === "press" ? (step[2] ?? 100) + 50 : 0), 0);
+  ms + (step[0] === "sleep" ? step[1] : step[0] === "press" && !step[3] ? (step[2] ?? 100) + 50 : 0), 0);
 
 /** Start and finish in Fly with Sugar. Keep using the controls even during the hot half hour. */
 function exercise(ms: number): Step[] {
@@ -223,7 +226,7 @@ export function soakConfig(minutes = 30, warmup = 5) {
     drive.push(log(`active ${place}`), ...exercise(duration + 2 * STATS_SECONDS * 1000), log(`active end ${place}`), ...comparison(place));
   }
   drive.push(["log", "soak complete"]);
-  return { script: "game.js", url: soakUrl, storage: `soak-${randomUUID()}`, stats: STATS_SECONDS, logFile: true, drive };
+  return { script: "game.js", url: soakUrl, instrumentSoak: true, storage: `soak-${randomUUID()}`, stats: STATS_SECONDS, logFile: true, drive };
 }
 
 function pageSoakConfig(minutes: number, query: string) {

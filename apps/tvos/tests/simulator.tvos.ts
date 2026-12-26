@@ -320,6 +320,8 @@ try {
     `frame ${r.readback?.frameMs} ms with it, ${r.readback?.plainFrameMs} ms without; async resolves in ${r.readbackAsync?.meanFrames} frames (${r.readbackAsync?.meanMs} ms), frame ${r.readbackAsync?.frameMs} ms`);
   const s = lastStats as Sample | null;
   assert.ok(s && s.fps > 0, 'the host logs frame stats');
+  assert.ok((s.nativeDrawn ?? 0) > 1 && (s.nativeJsMs ?? 0) > 0, 'successful presentations carry their cumulative JS cost');
+  assert.ok(s.nativeDrawnAt && s.nativeDrawnAt > 0 && s.nativeDrawnAt <= s.atMs + 0.5, 'the presentation uses the native stats clock');
   console.log(`Frame stats: ${s.fps} fps, ${s.jsMs.mean} ms JavaScript and ${s.execMs.mean} ms GL a frame, ${s.drawsPerFrame} draws`);
   console.log(`The socket bridge: a frame with nothing new costs ${sk.idleFrameUs} µs of native calls`);
   console.log(`Screenshot: ${shot}`);

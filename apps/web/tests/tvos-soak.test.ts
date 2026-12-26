@@ -21,6 +21,7 @@ test("the TV runs the instrument in a fresh profile with Restaurant explicitly e
   assert.ok(url.searchParams.has("alone"));
   assert.deepEqual(PLACES, ["lab", "picnic", "windowsill", "restaurant"]);
   assert.equal(config.logFile, true);
+  assert.equal(config.instrumentSoak, true);
   assert.equal(config.stats, STATS_SECONDS);
   assert.ok(config.storage && config.storage !== soakConfig().storage);
   for (const key of ["thermal", "profile", "gpuTiming", "glDebug"]) assert.ok(!(key in config));
@@ -38,6 +39,20 @@ test("the TV runs the instrument in a fresh profile with Restaurant explicitly e
   for (const minutes of [1, Number.NaN, Infinity, -1]) assert.throws(() => soakConfig(minutes), /--minutes/);
   assert.throws(() => soakConfig(30, -1), /--warmup/);
   assert.ok(!soakConfig(2, 0).drive.some(([kind, name]) => kind === "log" && name === "warmup"));
+});
+
+test("Reduce Motion gets an explicit Select only after the clip opens paused", () => {
+  const drive = instrumentDrive();
+  const start = drive.findIndex(step => step[0] === "press" && step[3] === "reducedMotion");
+  assert.ok(start > 0);
+  const opening = drive.slice(start - 2, start + 2);
+  assert.deepEqual(opening[0], ["press", "MediaPlayPause"]);
+  const state = { screen: "play", atRoot: "false", rewind: "true", view: "why" };
+  assert.deepEqual(opening[1], ["wait", state]);
+  assert.deepEqual(opening[2], ["press", "Enter", 100, "reducedMotion"]);
+  assert.deepEqual(opening[3], ["wait", { ...state, whyPlaying: "true" }]);
+  assert.equal(driveMs(opening), 150, "the shortest drive omits the conditional Select");
+  assert.ok(!instrumentDrive("simulator").some(step => step[0] === "press" && step[3]));
 });
 
 test("each Rewind observation closes before the next gesture can change the published event", () => {
@@ -139,7 +154,7 @@ test("Rewind stays in Play, Back belongs to tvOS only on the Shelf, and swipes t
   assert.ok(states.some((s) => s.screen === "about"));
   const replay = states.filter((s) => s.rewind === "true");
   assert.ok(replay.every((s) => s.screen === "play" && s.view === "why"));
-  assert.deepEqual(replay.map((s) => s.whyPlaying), ["true", "false", "true", undefined]);
+  assert.deepEqual(replay.map((s) => s.whyPlaying), [undefined, "true", "false", "true", undefined]);
   for (const [i, s] of drive.entries()) {
     if (s[0] !== "swipe" || i < marker(drive, "mixed input end")) continue;
     const next = drive[i + 1];

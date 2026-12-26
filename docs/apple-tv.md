@@ -157,6 +157,12 @@ Build for the paired Apple TV with the real brain and local storage.
 `tvos:soak` installs the last device build and launches it detached in
 an isolated profile. Its URL `?soak=1&alone` exposes the full place list
 for this measurement. Running the command only starts the drive.
+Keep the TV awake and the app in the foreground. An interruption after
+the measurements start invalidates them even if it fits between samples.
+The scripted gestures need the remote. When VoiceOver has it, the host
+logs an error and skips the drive. Check VoiceOver separately with the
+physical remote. Reduce Motion is supported. The drive presses Select
+to start the first Rewind clip if the preference opens it paused.
 
 ```sh
 FLIES_ICLOUD=0 npm run tvos -- build
@@ -206,7 +212,9 @@ missing samples or a nonempty `issues` list fails the check.
   and Windowsill, and 1,800 seconds at Café table. Every complete
   two-second sample must reach 30 fps. The report also shows the slowest
   rolling ten-second active window. All phases must keep Classic at
-  640×480 with a 1280×720 UI.
+  640×480 with a 1280×720 UI. Check both the canvas state and the
+  actual framebuffer and drawable sizes. The small temporary surface
+  used while the host starts is allowed before measurement.
 - The moving Tray may add at most 0.5 ms of JavaScript per drawn frame
   over the mean of the two hidden comparisons for that place. Check the
   worst complete Tray sample as well as the average. The first counter
@@ -214,7 +222,17 @@ missing samples or a nonempty `issues` list fails the check.
   and only supplies the starting point.
 - The exercise must continue throughout. It checks for changing regional
   glow, Feather contact, full Air, eye updates, each camera depth and
-  Rewind. The script also reports memory and host timing tails.
+  Rewind. Check that eye samples and native brain replies continue to
+  advance throughout each active minute. The script also reports
+  memory and host timing tails.
+
+Use a fresh log. The host snapshots `nativeDrawn`, `nativeDrawnAt`
+and `nativeJsMs` together at successful presentations. Subtract two
+snapshots to get draws, elapsed milliseconds and the JavaScript time
+spent through the same frame, including callbacks that skipped drawing.
+The last field accumulates unrounded times. Multiplying rounded averages
+by callback counts can hide a small overrun. The screen's `drawn`
+counter updates less often and does not prove presentation.
 
 Reports include the canvas state, elapsed `atMs`, and `thermalState` (0 nominal, 1 fair,
 2 serious, 3 critical). `intervalMs` measures animation-frame starts; `completedIntervalMs`

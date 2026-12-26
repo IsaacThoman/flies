@@ -8,12 +8,24 @@ import { checkSimulatorInstrument, measureSoak, PLACES, STATS_SECONDS } from "..
 import type { Sample, SimulatorFrame } from "../../../scripts/tvosMeasurements.ts";
 
 // The device reports two-second windows. The simulator logs each fresh canvas publication.
-type Change = (s: Sample, phase: string, index: number) => void;
+type Reading = Required<Sample>;
+type Change = (s: Reading, phase: string, index: number) => void;
+const framebuffer = "default framebuffer 640x480 4x MSAA, drawable 1280x720";
+const startup = "default framebuffer 300x150, drawable 300x150";
+
+// Only the human-readable callback mean is rounded. The cumulative clock includes skipped draws.
+function callbacks(s: Reading, ms: number, frames = s.frames) {
+  s.nativeJsMs += ms * frames - s.jsMs.mean * s.frames;
+  s.frames = frames;
+  s.jsMs.mean = Number(ms.toFixed(2));
+}
+
 const simulator = (change?: Change) => fixture(change, { simulator: true });
 function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: number } = {}) {
   const { simulator: sim, cafeSamples = 901 } = options;
-  let at = 1000;
+  let at = 1000, drawn = 0, jsMs = 0;
   const lines: string[] = [];
+  if (!sim) lines.push(`[js 80] ${startup}`, `[js 335] ${framebuffer}`);
   const log = (text: string) => lines.push(`[js ${at}] ${text}`);
   const mark = (name: string) => log(`drive: ${name}`);
   const readings = (phase: string, count: number, place = "lab") => {
@@ -24,12 +36,14 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
       const view = replay ? "why" : phase === "inside stroke" ? "inside" :
         phase === "active" ? ["inside", "eyes", "follow", "why", "table"][i % 5] : "follow";
       const air = phase === "air hold" || (phase === "active" && view === "inside" && i % 2);
-      const s: Sample = {
+      const mean = phase === "tray" ? 2.25 : 2;
+      const s: Reading = {
         atMs: at, frames: 120, fps: 60, thermalState: 2, memMB: 180 + i * 0.01, drawsPerFrame: 36,
-        jsMs: { mean: phase === "tray" ? 2.25 : 2, p95: 5.2, max: 8 },
+        nativeDrawn: drawn + 60, nativeDrawnAt: at, nativeJsMs: jsMs + 120 * mean,
+        jsMs: { mean, p95: 5.2, max: 8 },
         execMs: { mean: 8 }, completedIntervalMs: { p95: 33.3 },
         state: {
-          drawn: String(Math.floor(at * 0.03)), drawnAt: String(at), eyesUpdates: String(at / 200),
+          drawn: String(Math.floor(at * 0.03)), drawnAt: String(at), eyesUpdates: String(Math.floor(at / 200)),
           brain: "running", brainEngine: "native", gl: "ok", flies: "1", calls: "70",
           place, screen: "play", atRoot: "false", moving: "", wallpaper: "false", world: "640x480", ui: "1280x720", pixels: "classic",
           controls: String(view !== "why" && phase !== "idle" && phase !== "hidden"),
@@ -51,7 +65,10 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
           : air ? [["air", i ? 1300 : 550]] : phase === "release" ? [["quiet", 0]] : phase === "eyes" ? [["end", 1]] : [];
         log(`frame ${JSON.stringify({ state: s.state, memMB: s.memMB, drawsPerFrame: s.drawsPerFrame, cues })}`);
       } else {
+        s.state.brainAt = String(at - 25.5);
         change?.(s, phase, i);
+        drawn = s.nativeDrawn;
+        jsMs = s.nativeJsMs;
         log(`stats ${JSON.stringify(s)}`);
       }
     }
@@ -89,9 +106,9 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
 
 test("C1 measures rendered frames, isolates the moving Tray and reports early/late memory", () => {
   const r = measureSoak(fixture((s, phase, i) => {
-    if (phase === "hidden") { s.frames = 60; s.jsMs.mean = 3.8; }
-    if (phase === "idle") s.jsMs.mean = 2.1;
-    if (!i) s.jsMs.mean = 100; // The first window overlaps the previous phase.
+    if (phase === "hidden") callbacks(s, 3.8, 60);
+    if (phase === "idle") callbacks(s, 2.1);
+    if (!i) s.nativeJsMs += 1000; // The first window overlaps the previous phase.
   }));
   assert.deepEqual(r.issues, []);
   assert.equal(r.places.length, 4);
@@ -120,13 +137,18 @@ test("a two-second drop to 15 fps fails even among 40 fps draws in every phase",
   const phases = ["active", "hidden", "tray", "idle"];
   const r = measureSoak(fixture((s, phase, i) => {
     if (!phases.includes(phase)) return;
-    const slow = PLACES[phases.indexOf(phase)] === s.state.place && i >= 5;
-    s.state.drawn = String(Math.floor(s.atMs * 0.04) - (slow ? 50 : 0));
-    if (slow && i === 5) s.jsMs.mean = 0.75;
+    const slow = PLACES[phases.indexOf(phase)] === s.state.place && i === 5;
+    s.nativeDrawn += slow ? -30 : 20;
+    if (slow) callbacks(s, 0.75);
   }));
   const [active, before, moving, after] = r.places;
   assert.equal(active.minimum2sFps, 15);
   assert.equal(active.minimum10sFps, 35);
+  assert.equal(active.fps, 39.167);
+  assert.equal(active.earlyFps, 35.833);
+  assert.equal(active.lateFps, 40);
+  assert.equal(active.jsMs, 3);
+  assert.equal(active.worstJsMs, 3);
   assert.equal(before.hiddenBeforeMinimum2sFps, 15);
   assert.equal(moving.movingTrayMinimum2sFps, 15);
   assert.equal(after.hiddenAfterMinimum2sFps, 15);
@@ -139,9 +161,9 @@ test("a two-second drop to 15 fps fails even among 40 fps draws in every phase",
 test("one costly Tray window cannot hide in the mean or use another place's baseline", () => {
   const r = measureSoak(fixture((s, phase, i) => {
     if (s.state.place !== "restaurant") return;
-    if (phase === "hidden") s.jsMs.mean = 2.4;
-    if (phase === "idle") s.jsMs.mean = 2.6;
-    if (phase === "tray") s.jsMs.mean = i === 11 ? 3.5 : 2.6;
+    if (phase === "hidden") callbacks(s, 2.4);
+    if (phase === "idle") callbacks(s, 2.6);
+    if (phase === "tray") callbacks(s, i === 11 ? 3.5 : 2.6);
   }));
   const cafe = r.places.at(-1)!;
   assert.equal(cafe.addedTrayMs, 0.364);
@@ -151,17 +173,28 @@ test("one costly Tray window cannot hide in the mean or use another place's base
   assert.match(r.issues[0], /restaurant: Tray added 2 ms .*worst 2 s/);
 });
 
+test("a real 0.508 ms Tray cost fails even though the host means imply exactly 0.5 ms", () => {
+  const log = fixture((s, phase) => {
+    if (phase !== "tray" || s.state.place !== "restaurant") return;
+    callbacks(s, 2.254);
+    assert.equal(s.jsMs.mean, 2.25);
+  });
+  const r = measureSoak(log);
+  const cafe = r.places.at(-1)!;
+  assert.equal(cafe.addedTrayMs, 0.508);
+  assert.equal(cafe.worstAddedTrayMs, 0.508);
+  assert.equal(r.issues.length, 1);
+  assert.match(r.issues[0], /restaurant: Tray added 0\.508 ms/);
+});
+
 test("Tray windows charge their own callback count at their own draw rate", () => {
   const r = measureSoak(fixture((s, phase, i) => {
     if (phase !== "tray") return;
     // 30 draws/s in the first complete window, then 40. Only Lab still
     // receives 60 callbacks/s during the slowdown.
-    s.state.drawn = String(Math.floor(s.atMs * 0.04) - (i ? 20 : 0));
-    s.jsMs.mean = 2.8;
-    if (i === 1 && s.state.place !== "lab") {
-      s.frames = 60;
-      s.jsMs.mean = 4.2;
-    }
+    if (i > 1) s.nativeDrawn += 20;
+    if (i === 1 && s.state.place !== "lab") callbacks(s, 4.2, 60);
+    else callbacks(s, 2.8);
   }));
   assert.equal(r.issues.length, 1);
   assert.match(r.issues[0], /lab: Tray added 1.6 ms/);
@@ -171,19 +204,26 @@ test("Tray windows charge their own callback count at their own draw rate", () =
   assert.equal(r.places[1].worstAddedTrayMs, 0.2);
 });
 
-test("two seconds of host callbacks are charged at the actual draw rate despite uneven canvas publications", () => {
+test("only aligned native deltas count when reports and canvas publications cover different intervals", () => {
   const r = measureSoak(fixture((s, phase, i) => {
     if (phase !== "tray") return;
-    // The game publishes at most five times a second. Here it drew 54 then 66 frames
-    // in 1.8 then 2.2 s, while each host report still covers 120 callbacks over 2 s.
+    // Two consecutive native intervals cover 1.9 and 2.1 seconds. The callback
+    // reports still cover 2 seconds each, and the canvas trails the first draw.
     if (i === 1) {
+      s.nativeDrawnAt -= 100;
+      s.nativeDrawn -= 3;
+      s.nativeJsMs -= 3 * 4.5;
       s.state.drawnAt = String(s.atMs - 200);
-      s.state.drawn = String(Number(s.state.drawn) - 6);
+      s.state.drawn = String(Number(s.state.drawn) - 7);
+    } else if (i === 2) {
+      s.nativeDrawn += 3;
+      s.nativeJsMs += 3 * 4.5;
     }
   }));
   assert.deepEqual(r.issues, []);
   for (const p of r.places) {
     assert.equal(p.movingTrayMinimum2sFps, 30);
+    assert.equal(p.movingTrayMs, 4.5);
     assert.equal(p.worstAddedTrayMs, 0.5);
   }
 });
@@ -192,12 +232,11 @@ test("rounding for display cannot qualify a slow interval, short run or excessiv
   const r = measureSoak(fixture((s, phase, i) => {
     if (s.state.place !== "lab") return;
     if (phase === "active" && (i === 0 || i === 5 || i === 30)) {
-      s.state.drawnAt = String(s.atMs - (i === 30 ? 0.02 : 0.01));
+      s.nativeDrawnAt -= i === 30 ? 0.002 : 0.001;
     }
     if (phase === "tray") {
-      s.jsMs.mean = 3;
-      s.state.drawn = String(Math.floor(s.atMs * 0.04));
-      if (i === 1) s.state.drawnAt = String(s.atMs - 0.1);
+      if (i === 1) s.nativeJsMs += 0.001;
+      if (i === 2) s.nativeJsMs -= 0.001;
     }
   }));
   const issues = r.issues.join("\n");
@@ -211,10 +250,10 @@ test("rounding for display cannot qualify a slow interval, short run or excessiv
   assert.ok(lab.worstAddedTrayMs > 0.5);
 });
 
-test("exactly 30 fps and +0.5 ms still qualify with decimal host and canvas timestamps", () => {
+test("exactly 30 fps and +0.5 ms still qualify with fractional cumulative clocks", () => {
   const r = measureSoak(fixture((s, phase) => {
-    s.state.drawnAt = (s.atMs - 0.99).toFixed(2);
-    s.jsMs.mean = phase === "tray" ? 1.29 : 1.04;
+    s.nativeDrawnAt -= 0.99;
+    callbacks(s, phase === "tray" ? 1.29 : 1.04);
   }));
   assert.deepEqual(r.issues, []);
   for (const p of r.places) {
@@ -226,11 +265,11 @@ test("exactly 30 fps and +0.5 ms still qualify with decimal host and canvas time
 test("a cool start, JS overrun, brief slowdown and smaller world cannot vanish into overall means", () => {
   const r = measureSoak(fixture((s, phase, i) => {
     if (s.state.place !== "restaurant") return;
-    if (phase === "tray") s.jsMs.mean = 2.26;
+    if (phase === "tray") callbacks(s, 2.26);
     if (phase !== "active") return;
     if (!i) s.thermalState = 0;
     if (i === 420) s.state.world = "320x240";
-    if (i > 450) s.state.drawn = String(Number(s.state.drawn) - 30);
+    if (i === 451) s.nativeDrawn -= 30;
   }));
   const issues = r.issues.join("\n");
   assert.match(issues, /restaurant: hot start unproven/);
@@ -247,6 +286,97 @@ test("a missing log tail, driver timeout or stale frame counter cannot produce a
   assert.throws(() => measureSoak(fixture((s, phase) => {
     if (phase === "active") s.state.drawnAt = "1000";
   })), /stale frame counter/);
+});
+
+test("hardware phases require current, numeric, strictly advancing native counters", () => {
+  // The report clock rounds to the nearest ms. The presentation clock does not.
+  assert.deepEqual(measureSoak(fixture((s) => { s.nativeDrawnAt += 0.5; })).issues, []);
+  for (const [key, value] of [
+    // A positive counter reset between phases would otherwise look like a fresh origin.
+    ["nativeDrawn", 1], ["nativeJsMs", 1],
+    ["nativeDrawn", undefined], ["nativeDrawn", 12.5], ["nativeDrawn", "75000"],
+    ["nativeDrawnAt", undefined], ["nativeDrawnAt", "12345"], ["nativeDrawnAt", 0],
+    ["nativeJsMs", undefined], ["nativeJsMs", "150000"], ["nativeJsMs", -1],
+  ] as const) {
+    assert.throws(() => measureSoak(fixture((s, phase, i) => {
+      if (phase === "hidden" && !i) Object.assign(s, { [key]: value });
+    }, { cafeSamples: 31 })), new RegExp(`hidden lab: .*${key}`));
+  }
+  for (const offset of [-1000, 1]) {
+    assert.throws(() => measureSoak(fixture((s, phase, i) => {
+      if (phase === "tray" && i === 4) s.nativeDrawnAt += offset;
+    }, { cafeSamples: 31 })), /tray lab: .*nativeDrawnAt/);
+  }
+  for (const key of ["nativeDrawn", "nativeDrawnAt", "nativeJsMs"] as const) {
+    assert.throws(() => measureSoak(fixture((s, phase, i) => {
+      if (phase !== "idle" || i !== 11) return;
+      if (key === "nativeDrawnAt") {
+        s.atMs -= 1500;
+        s.state.drawnAt = String(s.atMs);
+      }
+      s[key] -= key === "nativeDrawn" ? 60 : key === "nativeDrawnAt" ? 2000 : 240;
+    }, { cafeSamples: 31 })), new RegExp(`idle lab: .*${key}`));
+  }
+});
+
+test("the actual GL framebuffer must be correct at each phase start and throughout each phase", () => {
+  const good = fixture();
+  assert.deepEqual(measureSoak(good.replace(" 4x MSAA", "")).issues, []);
+  assert.throws(() => measureSoak(good.replace(startup, "").replace(framebuffer, "")), /active lab: missing .*framebuffer/);
+  // Tied timestamps still have an exact log order. Restoring the size immediately
+  // after the start or just before the end cannot erase the wrong size.
+  const wrong = good
+    .replace(/(\[js \d+\] )drive: hidden lab/, `$1${startup}\n$1drive: hidden lab\n$1${framebuffer}`)
+    .replace(/(\[js \d+\] )drive: tray end picnic/, `$1${framebuffer.replace("1280x720", "640x480")}\n$1${framebuffer}\n$1drive: tray end picnic`)
+    .replace(/(\[js \d+\] )drive: idle end windowsill/, `$1${framebuffer.replace("640x480", "320x240")}\n$1${framebuffer}\n$1drive: idle end windowsill`);
+  const { issues } = measureSoak(wrong);
+  assert.equal(issues.length, 3);
+  assert.match(issues[0], /hidden lab: .*framebuffer 300x150/);
+  assert.match(issues[1], /tray picnic: .*drawable 640x480/);
+  assert.match(issues[2], /idle windowsill: .*framebuffer 320x240/);
+});
+
+test("a brief scene interruption invalidates the drive even between healthy stats", () => {
+  const good = fixture();
+  const interruption = "soak interrupted: scene resigned active";
+  const interrupted = good.replace(/(drive: active restaurant\r\n\[js (\d+)\] stats .+)/,
+    (_, first, at) => `${first}\n[js ${Number(at) + 5}] ${interruption}`);
+  assert.throws(() => measureSoak(interrupted), /soak interrupted: scene resigned active/);
+  assert.deepEqual(measureSoak(`${good}\n[js 9999999] ${interruption}`).issues, []);
+});
+
+test("the native brain and eyes must advance in every rolling minute, even across exercise laps", () => {
+  const r = measureSoak(fixture((s, phase, i) => {
+    if (phase !== "active") return;
+    if (s.state.place === "lab") s.state.brainAt = "123.25";
+    if (s.state.place === "picnic") s.state.eyesUpdates = "42";
+    if (s.state.place === "restaurant") {
+      // Neither stall covers one of the fixed exercise blocks. Both recover before the last sample.
+      s.state.brainAt = String(i >= 17 && i <= 47 ? 17 : i);
+      s.state.eyesUpdates = String(i >= 850 && i <= 880 ? 850 : i);
+    }
+  }));
+  assert.equal(r.issues.length, 4);
+  for (const failure of ["lab: brain", "picnic: eyes", "restaurant: brain", "restaurant: eyes"]) {
+    assert.match(r.issues.join("\n"), new RegExp(`${failure} stopped updating`));
+  }
+});
+
+test("brief pauses are fine, but missing or regressing sensor counters cannot prove liveness", () => {
+  const sleepy = fixture((s, phase, i) => {
+    if (phase !== "active") return;
+    const at = s.atMs - (i % 4) * STATS_SECONDS * 1000;
+    s.state.brainAt = String(at - 25.5);
+    s.state.eyesUpdates = String(Math.floor(at / 200));
+  });
+  assert.deepEqual(measureSoak(sleepy).issues, []);
+  for (const key of ["brainAt", "eyesUpdates"]) {
+    for (const bad of ["", "NaN", "1"]) {
+      assert.throws(() => measureSoak(fixture((s, phase, i) => {
+        if (phase === "active" && i === 9) s.state[key] = bad;
+      }, { cafeSamples: 31 })), new RegExp(`lab: .*${key}`));
+    }
+  }
 });
 
 test("Café must start hot and stay under load for the entire half hour", () => {
@@ -354,7 +484,8 @@ test("the offline CLI emits the report even when a short run fails qualification
 
 test("only a hardware run can qualify and must meet the original fade deadline", () => {
   const slow = (text: string) => text.replace("[js 9250] drive: fade end", "[js 11500] drive: fade end");
-  assert.equal(checkSimulatorInstrument(slow(simulator())).fadeMs, 10500);
+  const legacy = '[js 900] stats {"atMs":900,"frames":0,"thermalState":0,"state":{}}\n';
+  assert.equal(checkSimulatorInstrument(legacy + slow(simulator())).fadeMs, 10500);
   assert.throws(() => measureSoak(slow(fixture())), /controls faded/);
   assert.throws(() => measureSoak(simulator()), /no stats/);
   assert.throws(() => checkSimulatorInstrument(fixture()), /no fresh frames/);

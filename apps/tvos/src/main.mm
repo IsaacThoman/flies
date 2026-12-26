@@ -26,6 +26,7 @@ static NSDictionary *LaunchConfig() {
 @property(nonatomic, strong) JSHost *host;
 @property(nonatomic, strong) Remote *remote;
 @property(nonatomic, strong) DisplayTarget *display;
+@property(nonatomic) BOOL instrumentSoak;
 - (void)tellUiPreferences;
 @end
 
@@ -44,6 +45,14 @@ static NSDictionary *LaunchConfig() {
     NSString *dir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
     NSString *file = [dir stringByAppendingPathComponent:@"performance.log"];
     if (freopen(file.fileSystemRepresentation, "w", stderr)) setvbuf(stderr, nullptr, _IOLBF, 0);
+  }
+  self.instrumentSoak = [config[@"instrumentSoak"] boolValue];
+  if (self.instrumentSoak && UIAccessibilityIsVoiceOverRunning()) {
+    // VoiceOver owns the remote. Leave navigation with the user.
+    HostLog(2, @"The automated soak cannot drive the remote while VoiceOver is active.");
+    [config removeObjectForKey:@"drive"];
+    [config removeObjectForKey:@"stats"];
+    self.instrumentSoak = NO;
   }
   CAEAGLLayer *layer = [CAEAGLLayer layer];
   layer.opaque = YES;
@@ -167,7 +176,9 @@ static NSDictionary *LaunchConfig() {
   [self.window makeKeyAndVisible];
 }
 - (void)sceneWillResignActive:(UIScene *)scene {
-  [((GameViewController *)self.window.rootViewController).host setActive:NO];
+  GameViewController *game = (GameViewController *)self.window.rootViewController;
+  if (game.instrumentSoak) HostLog(0, @"soak interrupted: scene resigned active");
+  [game.host setActive:NO];
 }
 - (void)sceneDidBecomeActive:(UIScene *)scene {
   GameViewController *game = (GameViewController *)self.window.rootViewController;

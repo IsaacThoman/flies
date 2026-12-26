@@ -1,5 +1,5 @@
-// The host logs a stats window even when the game held back half the display callbacks.
-// Count rendered game frames and use their own timestamps for both FPS and cost per frame.
+// A callback can skip drawing, and the canvas can trail the last presentation.
+// Measure time, draws and JS at the same successful native presentation.
 import assert from "node:assert/strict";
 import { REGIONS } from "@fly/brain";
 import { availablePlaces } from "../apps/web/src/instrument.ts";
@@ -10,23 +10,27 @@ export const STATS_SECONDS = 2;
 
 export type Sample = {
   atMs: number; frames: number; fps: number; thermalState: number; memMB: number; drawsPerFrame: number;
+  nativeDrawn?: number; nativeDrawnAt?: number; nativeJsMs?: number;
   jsMs: { mean: number; p95: number; max: number }; execMs: { mean: number };
   completedIntervalMs: { p95: number }; state: Record<string, string>;
 };
 
+type NativeSample = Required<Sample>;
 export type SimulatorFrame = Pick<Sample, "state" | "drawsPerFrame" | "memMB"> & { cues: [string, number][] };
 
 function readRun(text: string) {
-  const marks = new Map<string, { at: number; stats: number; frames: number }>();
+  const marks = new Map<string, { at: number; stats: number; frames: number; buffers: number }>();
   const starts = new Map<string, number>();
   const stats: Sample[] = [];
   const frames: SimulatorFrame[] = [];
+  const buffers: { at: string; message: string }[] = [];
   let rootBacks = 0, heat = -1, heatAt = -Infinity;
   for (const line of text.split(/\r?\n/)) {
     const host = /\[js (\d+)\] (.*)/.exec(line);
     if (!host) continue;
     const [, at, message] = host;
-    if (/^error:|drive: timed out/.test(message)) throw Error(line);
+    if (/^error:|drive: timed out|^soak interrupted:/.test(message)) throw Error(line);
+    if (message.startsWith("default framebuffer ")) buffers.push({ at, message });
     if (message.startsWith("frame {")) frames.push(JSON.parse(message.slice(6)) as SimulatorFrame);
     if (message.startsWith("stats ")) {
       const sample = JSON.parse(message.slice(6)) as Sample;
@@ -42,7 +46,7 @@ function readRun(text: string) {
     if (message.startsWith("input: Back at the root goes to tvOS")) rootBacks++;
     if (message.startsWith("drive: ") && !message.startsWith("drive: {")) {
       const mark = message.slice(7);
-      marks.set(mark, { at: Number(at), stats: stats.length, frames: frames.length });
+      marks.set(mark, { at: Number(at), stats: stats.length, frames: frames.length, buffers: buffers.length });
       if (Number(at) - heatAt < STATS_SECONDS * 1500) starts.set(mark, heat);
     }
     if (message === "drive: done") break; // The app carries on while the log is copied.
@@ -65,7 +69,14 @@ function readRun(text: string) {
     assert.ok(span.length, `no fresh frames for ${start}`);
     return span;
   };
-  return { time, between, observed, rootBacks, starts, frames };
+  // Include the size in force at the start and any transient change between reports.
+  const wrongFramebuffer = (start: string, end: string) => {
+    const first = mark(start).buffers - 1;
+    assert.ok(first >= 0, `${start}: missing default framebuffer size at phase start`);
+    return buffers.slice(first, mark(end).buffers).find(({ message }) =>
+      !/^default framebuffer 640x480(?: 4x MSAA)?, drawable 1280x720$/.test(message));
+  };
+  return { time, between, observed, wrongFramebuffer, rootBacks, starts, frames };
 }
 
 type Run = ReturnType<typeof readRun>;
@@ -159,36 +170,56 @@ const rounded = (n: number, limit?: number) => {
   return value === limit ? n : value;
 };
 const mean = (rows: Sample[], value: (s: Sample) => number) => rows.reduce((total, s) => total + value(s), 0) / rows.length;
-// Game publishes drawnAt to hundredths of a millisecond. Subtract in those
-// units so an exact two seconds stays exact late in a long run.
-const drawnAt = (s: Sample) => Math.round(Number(s.state.drawnAt) * 100);
-const spanMs = (a: Sample, b: Sample) => (drawnAt(b) - drawnAt(a)) / 100;
-const fps = (a: Sample, b: Sample) => 1000 * (Number(b.state.drawn) - Number(a.state.drawn)) / spanMs(a, b);
-// Host.mm counts all callbacks in the last two seconds, including skipped draws.
-// The sampled canvas timestamps can span a shorter or longer interval.
-const hostJsMs = (s: Sample) => s.jsMs.mean * s.frames;
 
-function measure(rows: Sample[], label: string) {
+// Simulator observations and startup reports need no presentation timings.
+// Once measurement starts the three cumulative counters also survive phase changes.
+function checkCounters(rows: Sample[], label: string, previous?: Sample): asserts rows is NativeSample[] {
+  for (const s of rows) {
+    const { nativeDrawn, nativeDrawnAt, nativeJsMs, atMs } = s;
+    assert.ok(nativeDrawn !== undefined && Number.isSafeInteger(nativeDrawn) && nativeDrawn > (previous?.nativeDrawn ?? 0),
+      `${label}: missing, invalid or stalled nativeDrawn at ${atMs} ms`);
+    // atMs rounds the time of the query to the nearest millisecond.
+    assert.ok(nativeDrawnAt !== undefined && Number.isFinite(nativeDrawnAt) && nativeDrawnAt > (previous?.nativeDrawnAt ?? 0) &&
+      Number.isFinite(atMs) && nativeDrawnAt <= atMs + 0.5 && atMs - nativeDrawnAt < 1000,
+      `${label}: missing, stale or stalled nativeDrawnAt at ${atMs} ms`);
+    assert.ok(nativeJsMs !== undefined && Number.isFinite(nativeJsMs) && nativeJsMs > (previous?.nativeJsMs ?? 0),
+      `${label}: missing, invalid or stalled nativeJsMs at ${atMs} ms`);
+    previous = s;
+  }
+}
+
+const spanMs = (a: NativeSample, b: NativeSample) => b.nativeDrawnAt - a.nativeDrawnAt;
+// Subtracting two fractional timestamps can move an exact boundary by a floating-point step.
+const atTimeLimit = (a: NativeSample, b: NativeSample, ms: number) =>
+  Math.abs(spanMs(a, b) - ms) <= Number.EPSILON * b.nativeDrawnAt;
+function fps(a: NativeSample, b: NativeSample) {
+  const draws = b.nativeDrawn - a.nativeDrawn;
+  return atTimeLimit(a, b, 1000 * draws / 30) ? 30 : 1000 * draws / spanMs(a, b);
+}
+const jsPerDraw = (a: NativeSample, b: NativeSample) => (b.nativeJsMs - a.nativeJsMs) / (b.nativeDrawn - a.nativeDrawn);
+
+function measure(rows: NativeSample[], label: string) {
   // The first stats line straddles the phase boundary. Keep its frame counter as the origin only.
   assert.ok(rows.length >= 6, `${label}: too few complete windows`);
   const start = rows[0], last = rows.at(-1)!;
   const complete = rows.slice(1);
   let minimum2sFps = Infinity, worstJsMs = 0;
   for (const [i, s] of rows.entries()) {
-    assert.ok(Number(s.state.drawn) > 0 && Number(s.state.drawnAt) > 0 && Math.abs(s.atMs - Number(s.state.drawnAt)) < 1000, `${label}: stale frame counter at ${s.atMs}`);
+    const drawn = Number(s.state.drawn), drawnAt = Number(s.state.drawnAt);
+    assert.ok(Number.isSafeInteger(drawn) && drawn > 0 && drawnAt > 0 && Math.abs(s.atMs - drawnAt) < 1000, `${label}: stale frame counter at ${s.atMs}`);
     assert.ok(s.frames > 0 && s.memMB > 0 && s.jsMs.mean > 0 && s.jsMs.p95 > 0 && s.completedIntervalMs.p95 > 0, `${label}: missing host measurement at ${s.atMs}`);
     assert.ok(s.state.brain === "running" && s.state.brainEngine === "native" && s.state.flies === "1" && s.state.gl === "ok", `${label}: game stopped at ${s.atMs}`);
     assert.ok(Number.isInteger(s.thermalState) && s.thermalState >= 0 && s.thermalState <= 3, `${label}: missing host thermal state`);
     if (i) {
       const previous = rows[i - 1], gap = s.atMs - previous.atMs;
-      const rate = fps(previous, s);
-      assert.ok(gap > 0 && gap < STATS_SECONDS * 1500 && spanMs(previous, s) > 0 && rate > 0, `${label}: missing or stalled sample at ${s.atMs}`);
-      minimum2sFps = Math.min(minimum2sFps, rate);
-      worstJsMs = Math.max(worstJsMs, hostJsMs(s) / (rate * STATS_SECONDS));
+      assert.ok(gap > 0 && gap < STATS_SECONDS * 1500 && drawn > Number(previous.state.drawn) && drawnAt > Number(previous.state.drawnAt),
+        `${label}: missing or stalled sample at ${s.atMs}`);
+      minimum2sFps = Math.min(minimum2sFps, fps(previous, s));
+      worstJsMs = Math.max(worstJsMs, jsPerDraw(previous, s));
     }
   }
   const rate = fps(start, last);
-  const jsMs = mean(complete, hostJsMs) / (rate * STATS_SECONDS);
+  const jsMs = jsPerDraw(start, last);
   const width = 10 / STATS_SECONDS;
   const windows = rows.slice(width).map((end, i) => fps(rows[i], end));
   const quarter = Math.max(2, Math.floor(rows.length / 4));
@@ -229,6 +260,31 @@ function checkExercise(active: Sample[], place: string) {
   }
 }
 
+// A stalled bridge can still say "running". Track the last change of each
+// counter separately so a quiet minute cannot straddle two exercise blocks.
+function checkLiveness(active: Sample[], place: string, issues: string[]) {
+  const end = active.at(-1)!;
+  for (const [key, name] of [["brainAt", "brain"], ["eyesUpdates", "eyes"]]) {
+    let previous = -1, since = active[0];
+    for (const s of active) {
+      const text = s.state[key], value = Number(text);
+      assert.ok(typeof text === "string" && text.trim() && Number.isFinite(value) && value >= 0 && value >= previous &&
+        (key !== "eyesUpdates" || Number.isSafeInteger(value)), `${place}: missing, invalid or decreasing ${key} at ${s.atMs} ms`);
+      // An update on the deadline counts. A later recovery cannot prove the past minute.
+      if (value > previous && s.atMs - since.atMs <= 60_000) since = s;
+      if (s.atMs - since.atMs >= 60_000 || (s === end && since === active[0])) {
+        issues.push(`${place}: ${name} stopped updating for ${s.atMs - since.atMs} ms after ${since.atMs} ms`);
+        break;
+      }
+      previous = value;
+    }
+  }
+}
+
+// One unit of precision in the cumulative JS clock, expressed per drawn frame.
+const jsResolution = (rows: NativeSample[]) => Math.max(...rows.slice(1).map((s, i) =>
+  Number.EPSILON * s.nativeJsMs / (s.nativeDrawn - rows[i].nativeDrawn)));
+
 /** An incomplete run cannot qualify. Return all measured failures together, including a cool start. */
 export function measureSoak(text: string) {
   const run = readRun(text);
@@ -236,11 +292,16 @@ export function measureSoak(text: string) {
   run.time("soak complete");
   const issues: string[] = [];
   const glow = new Set<string>();
+  let lastMeasured: Sample | undefined;
   const places = PLACES.map((place) => {
     const phase = (name: string) => {
       const start = `${name} ${place}`, end = `${name} end ${place}`;
       const rows = run.between(start, end);
       assert.ok(rows[0].atMs - run.time(start) < STATS_SECONDS * 1500 && run.time(end) - rows.at(-1)!.atMs < STATS_SECONDS * 1500, `${start}: missing stats at phase boundary`);
+      checkCounters(rows, start, lastMeasured);
+      lastMeasured = rows.at(-1);
+      const wrong = run.wrongFramebuffer(start, end);
+      if (wrong) issues.push(`${start}: ${wrong.message} at ${wrong.at} ms (need 640x480, drawable 1280x720)`);
       for (const { state: s } of rows) {
         assert.ok(s.screen === "play" && s.atRoot === "false" && s.place === place && s.moving === "" && s.wallpaper === "false", `${start}: wrong place, root or idle camera`);
         if (name !== "active") assert.ok(s.view === "follow" && s.depth === "2.00" && s.rewind === "false", `${name} ${place}: comparison camera moved`);
@@ -259,15 +320,14 @@ export function measureSoak(text: string) {
     const before = measure(hidden, `hidden ${place}`), after = measure(idle, `idle ${place}`);
     const moving = measure(tray, `tray ${place}`);
     const baseline = (before.jsMs + after.jsMs) / 2;
-    // Summing the host's decimal readings can put an exact half millisecond
-    // a few floating-point steps over the limit. Allow only that arithmetic error.
-    const error = Number.EPSILON * (baseline + 0.5) * (hidden.length + idle.length + tray.length);
+    const error = jsResolution(tray) + (jsResolution(hidden) + jsResolution(idle)) / 2;
     const extra = (cost: number) => Math.abs(cost - baseline - 0.5) <= error ? 0.5 : cost - baseline;
     const added = extra(moving.jsMs), worstAdded = extra(moving.worstJsMs);
     const requiredSeconds = place === "restaurant" ? 1800 : 60;
+    const seconds = atTimeLimit(active[0], active.at(-1)!, requiredSeconds * 1000) ? requiredSeconds : load.seconds;
     const thermalStart = run.starts.get(`active ${place}`) ?? null;
     if (thermalStart === null || thermalStart < 2 || load.firstSampleThermal < 2) issues.push(`${place}: hot start unproven (at start ${thermalStart}, first sample ${load.firstSampleThermal}, need serious or critical)`);
-    if (load.seconds < requiredSeconds) issues.push(`${place}: short run (${rounded(load.seconds, requiredSeconds)} s)`);
+    if (seconds < requiredSeconds) issues.push(`${place}: short run (${rounded(seconds, requiredSeconds)} s)`);
     for (const [phase, result] of Object.entries({ active: load, hidden: before, tray: moving, idle: after })) {
       if (result.minimum2sFps < 30) issues.push(`${place}: ${rounded(result.minimum2sFps, 30)} fps in the slowest 2 s of ${phase}`);
     }
@@ -277,9 +337,9 @@ export function measureSoak(text: string) {
     }
     const all = [...active, ...hidden, ...tray, ...idle];
     if (all.some(({ state: s }) => s.pixels !== "classic" || s.world !== "640x480" || s.ui !== "1280x720")) issues.push(`${place}: picture reduced or dimensions missing`);
-    if (!(Number(active.at(-1)!.state.eyesUpdates) > Number(active[0].state.eyesUpdates))) issues.push(`${place}: eyes stopped updating`);
+    checkLiveness(active, place, issues);
     return {
-      place, thermalStart, ...load, seconds: rounded(load.seconds, requiredSeconds),
+      place, thermalStart, ...load, seconds: rounded(seconds, requiredSeconds),
       minimum2sFps: rounded(load.minimum2sFps, 30), minimum10sFps: rounded(load.minimum10sFps, 30),
       hiddenBeforeMinimum2sFps: rounded(before.minimum2sFps, 30), movingTrayMinimum2sFps: rounded(moving.minimum2sFps, 30),
       hiddenAfterMinimum2sFps: rounded(after.minimum2sFps, 30),

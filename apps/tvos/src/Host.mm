@@ -70,6 +70,7 @@ std::shared_ptr<DecodedImage> Payloads::image(int h) {
 void Payloads::releaseImage(int h) { std::lock_guard<std::mutex> g(lock_); images_.erase(h); }
 
 static constexpr size_t kFrameRing = 4096;
+void FrameStats::trackDraws() { jsThroughFrame_.resize(kFrameRing); }
 void FrameStats::beginFrame(double start) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty()) records_.resize(kFrameRing);
@@ -77,9 +78,17 @@ void FrameStats::beginFrame(double start) {
   records_[frame_ % kFrameRing] = FrameRecord();
   records_[frame_ % kFrameRing].start = start;
 }
-void FrameStats::js(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].jsMs = ms; }
+void FrameStats::js(double ms) {
+  std::lock_guard<std::mutex> g(lock_);
+  if (records_.empty()) return;
+  records_[frame_ % kFrameRing].jsMs = ms;
+  if (trackingDraws()) {
+    totalJsMs_ += ms;
+    jsThroughFrame_[frame_ % kFrameRing] = totalJsMs_;
+  }
+}
 void FrameStats::submitted(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].submitMs = ms; }
-void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes) {
+void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes, double presentedAt) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty() || frame + kFrameRing <= frame_) return;
   FrameRecord &r = records_[frame % kFrameRing];
@@ -88,6 +97,12 @@ void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, do
   r.bitmapUploadBytes += bitmapUploadBytes;
   r.completedAt = NowMs();
   if (gpuMs >= 0) r.gpuMs = gpuMs;
+  // JavaScript may already be ahead. Publish the cost only through the frame that made it to GL.
+  if (presentedAt > 0 && frame && trackingDraws()) {
+    drawn_++;
+    drawnAt_ = presentedAt;
+    drawnJsMs_ = jsThroughFrame_[frame % kFrameRing];
+  }
 }
 /** The process's memory as jetsam counts it (phys_footprint), in MB. */
 static double PhysFootprintMB() {
@@ -175,6 +190,7 @@ NSString *FrameStats::summary(double fromMs, double toMs) {
   NSDictionary *d = @{ @"memMB": @(std::round(PhysFootprintMB() * 10) / 10), @"frames": @(js.size()), @"jsMs": Stat(js), @"submitMs": Stat(submit), @"execMs": Stat(exec),
                        @"gpuFinishMs": gpu.empty() ? [NSNull null] : Stat(gpu), @"copyMs": Stat(copy), @"presentMs": Stat(present), @"wordsPerFrame": Stat(words), @"intervalMs": Stat(interval),
                        @"completedIntervalMs": Stat(completedInterval), @"bitmapUploadBytes": @(bitmapUploadBytes),
+                       @"nativeDrawn": @(drawn_), @"nativeDrawnAt": @(drawnAt_), @"nativeJsMs": @(drawnJsMs_),
                        @"thermalState": @(NSProcessInfo.processInfo.thermalState), @"cpu": ThreadCpu() };
   NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
@@ -663,6 +679,7 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   self.runLoop = CFRunLoopGetCurrent();
   NSDictionary *c = self.config;
   int mode = c[@"mode"] ? [c[@"mode"] intValue] : 2;
+  if ([c[@"stats"] doubleValue] > 0) gFrameStats.trackDraws();
   // The simulator renders in software, with no GPU for a read to wait for: it reads at once, as a device did before.
   bool deferReads = c[@"deferReads"] ? [c[@"deferReads"] boolValue] : !TARGET_OS_SIMULATOR;
   _renderer = std::make_unique<Renderer>(mode, self.display, [c[@"gpuTiming"] boolValue], [c[@"glDebug"] boolValue], deferReads);
@@ -704,8 +721,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
     [self callHost:"frame" args:&ts count:1];
   }
   double t1 = NowMs();
+  // Even the threaded renderer can finish the presentation before endFrame returns.
+  if (frame) gFrameStats.js(t1 - t0);
   [self callHost:"endFrame" args:nullptr count:0];
-  if (frame) { gFrameStats.js(t1 - t0); gFrameStats.submitted(NowMs() - t1); }
+  if (frame) gFrameStats.submitted(NowMs() - t1);
 }
 
 - (void)wakeAfter:(double)ms {
