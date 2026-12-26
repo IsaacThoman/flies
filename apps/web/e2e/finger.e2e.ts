@@ -114,6 +114,8 @@ async function exercise(page: Page) {
     const tapped = await dropFood(page, () => fingers.tap(left));
     const point = await aim(left, false);
     assert.ok(Math.hypot(tapped.x - point.x, tapped.z - point.z) < 0.05);
+    // The last frame of falling Sugar can still be pending in the recorder when the drop lands.
+    await page.waitForFunction((g) => g.recorder.pendingTool === 0, game);
 
     step("system cancellation, release over a key and a second finger all abandon an aim");
     const before = await offerings(page), start = await mark();
