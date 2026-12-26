@@ -83,13 +83,13 @@ eight take-off headings. At least one launch must rise more than 2 mm unless
 the clearance above the body is less than that. At least one walking heading
 must travel more than 3 mm unless an independent geometry check finds a pocket.
 
-The pocket check samples 16 straight headings. Every 0.05 mm along the 3 mm
+The pocket check samples straight headings half a degree apart. Every 0.05 mm along the 3 mm
 walk it finds the highest surface no more than one step above the previous
 foot height. It checks the standing fly's reach in that heading, including
 feet which a wall could push off a ledge, and room over any step at its
 head. Three parallel rays check clearance out to the head's reach, one
 along the centre and one on each side of the thorax.
-All 16 headings must be blocked to waive the walk.
+All 720 headings must be blocked to waive the walk.
 On the Windowsill, for example, a level ray from the start can pass above
 a leaf that stands too high to step onto after the stem slopes down.
 These samples cannot prove recovery at every point in the world.

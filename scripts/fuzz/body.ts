@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mulberry32 } from "@fly/brain";
 import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, FlyBody, MAX_SLOPE_COS, STEP_UP, clearStance, createIntent, standingHeight } from "@fly/body";
 import type { Forces, Intent } from "@fly/body";
-import { CAFE, GREENHOUSE, KITCHEN, LAB, PICNIC, RESTAURANT, WINDOWSILL, World, createSurface, topHeight } from "@fly/world";
+import { CAFE, GREENHOUSE, KITCHEN, LAB, PICNIC, RESTAURANT, TOUCH, WINDOWSILL, World, createSurface, topHeight } from "@fly/world";
 import type { Place, Vec3 } from "@fly/world";
 
 // The full edition and the private rooms use different geometry under
@@ -241,8 +241,10 @@ const HALF_WIDTH = BODY_REACH[5] * FLY_LENGTH;
 
 /** Whether every sampled way out of a pocket is blocked within the 3 mm walk and its head's reach beyond. */
 export function boxedIn(world: World, p: Vec3) {
-  for (let k = 0; k < 16; k++) {
-    if (wayOut(world, p, (k * Math.PI) / 8)) return false;
+  // Half-degree headings keep neighbouring paths within one 0.05 mm
+  // sample even at the reach of the front feet beyond the 3 mm walk.
+  for (let k = 0; k < 720; k++) {
+    if (wayOut(world, p, (k * Math.PI) / 360)) return false;
   }
   return true;
 }
@@ -263,7 +265,7 @@ function wayOut(world: World, p: Vec3, yaw: number) {
     // A step can reach the head before the last sample of the centre.
     const hx = x + dx * head, hz = z + dz * head;
     const step = world.heightAt(hx, hz, y + STEP_UP);
-    if (step > y && world.underside(hx, hz, step) < step + FLY_HEIGHT) return false;
+    if (step > y && world.underside(hx, hz, step) < step + FLY_HEIGHT - TOUCH) return false;
     for (const side of [-1, 0, 1]) {
       const from = { x: x + dz * side * HALF_WIDTH, y, z: z - dx * side * HALF_WIDTH };
       // A ray misses a solid it already starts inside, e.g. after climbing under a shelf.

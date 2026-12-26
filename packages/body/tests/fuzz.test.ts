@@ -127,6 +127,21 @@ test("walking escape: a step just beyond the walk must leave enough room for the
   const clear = under(FLY_HEIGHT);
   assert.ok(!boxedIn(clear, start));
   assert.ok(walkCorridor(clear, 0).x > 3);
+
+  // The very same gap measured from 0.4 to 1.7 must survive decimal rounding.
+  const exact = corridor(block("step", 5.35, 0, 2, 3, 0.4), block("shelf", 2, 0, 8, 3, 8, 1.7));
+  assert.ok(!boxedIn(exact, start));
+});
+
+test("walking escape: a middle foot can miss a lip a few degrees off the centreline", () => {
+  const world = corridor(block("shelf", 2, 0, 8, 3, 1.5, 1.4), block("lip", 5.85, -1.79, 4, 0.5, 8));
+  const yaw = (88 * Math.PI) / 180;
+  for (let i = 0; i <= 320; i++) {
+    const body = new FlyBody(world, { x: (i / 100) * Math.sin(yaw), y: 0, z: (i / 100) * Math.cos(yaw), yaw });
+    checkBody(body, world);
+    checkReach(body, world);
+  }
+  assert.ok(!boxedIn(world, { x: 0, y: 0, z: 0 }));
 });
 
 test("the walking sweep catches a fictitious crossing under a cherry even with clear endpoints", () => {
