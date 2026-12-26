@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mulberry32 } from "@fly/brain";
 import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, FlyBody, MAX_SLOPE_COS, STEP_UP, createIntent } from "@fly/body";
-import type { Forces } from "@fly/body";
+import type { Forces, Intent } from "@fly/body";
 import { CAFE, GREENHOUSE, KITCHEN, LAB, PICNIC, RESTAURANT, WINDOWSILL, World, createSurface, topHeight } from "@fly/world";
 import type { Place, Vec3 } from "@fly/world";
 
@@ -148,15 +148,37 @@ function wallAlong(world: World, p: Vec3, dx: number, dz: number, length: number
   return from;
 }
 
-export function checkWalkSweep(before: Vec3, body: FlyBody, world: World, wasOnFeet: boolean) {
-  if (!wasOnFeet || !body.onFeet) return;
-  const dx = body.position.x - before.x;
-  const dz = body.position.z - before.z;
+function walkBarrier(a: Vec3, b: Vec3, world: World) {
+  const dx = b.x - a.x, dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
+  if (length < 1e-6) return null;
+  const start = { x: a.x, y: Math.max(a.y, b.y) + STEP_UP + 0.001, z: a.z };
+  const ray = world.raycast(start, { x: dx / length, y: 0, z: dz / length }, hit, length);
+  return ray && ray.normal.y <= 1e-6 && ray.t < length - 1e-6 ? world.solids[ray.solid] : null;
+}
+
+export function checkWalkSweep(before: ReturnType<typeof snapshot>, body: FlyBody, world: World, intent: Intent, forces: Forces, dt: number) {
+  if (before.mode === "airborne" || !body.onFeet || before.yaw !== body.yaw) return;
+  const a = before.position, b = body.position;
   // Sliding around a corner makes a bent path: its chord is not a sweep.
-  if (length < 1e-6 || Math.abs(dx * Math.cos(body.yaw) - dz * Math.sin(body.yaw)) > 1e-6) return;
-  const ray = world.raycast({ x: before.x, y: Math.max(before.y, body.position.y) + 0.901, z: before.z }, { x: dx / length, y: 0, z: dz / length }, hit);
-  assert.ok(!ray || ray.normal.y > 1e-6 || ray.t >= length - 1e-6, `walk tunneled through ${world.solids[hit.solid]?.name}`);
+  if (Math.abs((b.x - a.x) * Math.cos(body.yaw) - (b.z - a.z) * Math.sin(body.yaw)) > 1e-6) return;
+  const wall = walkBarrier(a, b, world);
+  if (!wall) return;
+  // A level ray from the rim of a plate can hit fruit the fly walked
+  // under after descending. Only accept this if the same walk replays
+  // to the same spot and every individual step clears the way.
+  const reason = `walk tunneled through ${wall.name}`;
+  const steps = Math.ceil(dt / (1 / 60));
+  assert.ok(steps > 1 && intent.takeOff === null && wall.bottom !== undefined && a.y !== b.y, reason);
+  const replay = new FlyBody(world, { ...a, yaw: before.yaw });
+  Object.assign(replay.velocity, before.velocity);
+  replay.mode = before.mode;
+  for (let i = 0; i < steps; i++) {
+    const p = { ...replay.position };
+    replay.step(intent, forces, dt / steps);
+    assert.ok(replay.onFeet && !walkBarrier(p, replay.position, world), reason);
+  }
+  assert.deepEqual(replay.position, b, reason);
 }
 
 export function snapshot(body: FlyBody) {
@@ -281,7 +303,7 @@ export function fuzzBody(id: string, seed: number, duration: number, highStarts 
       body.step(intent, forces, dt);
       checkBody(body, world);
       checkReach(body, world);
-      if (body.yaw === before.yaw) checkWalkSweep(before.position, body, world, before.mode !== "airborne");
+      checkWalkSweep(before, body, world, intent, forces, dt);
       if (time >= nextProbe) {
         checkRecovery(body, world);
         nextProbe = time + 30;
