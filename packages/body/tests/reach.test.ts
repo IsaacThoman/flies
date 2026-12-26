@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KITCHEN, RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
+import { GREENHOUSE, KITCHEN, RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
 import type { Place, Solid } from "@fly/world";
 import { DINER } from "../../world/tests/diner.ts";
 import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
@@ -168,6 +168,31 @@ test("with wings stopped it settles between the leaves or slides off a steep tip
     run(body, world, intent(), 0.5);
     assert.ok(body.onFeet, `still in the air from (${x}, ${z})`);
   }
+});
+
+test("falling beside a box-shaped dome or either slope of a tray, its abdomen slides clear", () => {
+  const dome = { kind: "dome", base: 0, height: 10, power: 1 } as const;
+  const dish = { kind: "dish", well: 1, rim: 6, inner: 0.5, lip: 0.8 } as const;
+  for (const [top, y, z, yaw] of [[dome, 9.25, 6, 0], [dish, 5.5, 9.7, 0], [dish, 4, 5, Math.PI]] as const) {
+    const world = new World(room([{ name: top.kind, footprint: box(0, 0, 10, 10), top }]));
+    const body = airborne(world, 0, y, z, yaw);
+    checkBody(body, world);
+    checkReach(body, world);
+    run(body, world, intent(), DT);
+    assert.ok(body.position.y < y);
+    run(body, world, intent(), 0.25);
+    assert.ok(body.onFeet);
+  }
+});
+
+test("between seedling crowns it can slip down beside a failed landing at the same tray height", () => {
+  const world = new World(GREENHOUSE);
+  const body = airborne(world, 129.63, 40, -102.12, 0.87);
+  checkBody(body, world);
+  checkReach(body, world);
+  run(body, world, intent(), 0.5);
+  assert.ok(body.onFeet);
+  assert.equal(world.solids[body.surface.solid].name, "seed tray");
 });
 
 test("walking through a gap between leaves, it can progress even with its legs braced against both sides", () => {

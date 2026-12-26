@@ -355,9 +355,9 @@ export class FlyBody {
       p.z = z;
       if (!this.#slide(dx, dz)) continue;
       this.yaw = yaw;
-      if (edge.y < oy - TOUCH || edge.normal.y < MAX_SLOPE_COS) {
-        // The full drop was blocked. Halve it, at most a step down, and
-        // accept the slide only if its whole body can make progress down.
+      if (edge.y <= oy + TOUCH || edge.normal.y < MAX_SLOPE_COS) {
+        // Repeating the blocked drop onto the same floor can leave it hovering.
+        // Slip partway down instead, only where the whole body fits.
         p.y = Math.max(edge.y, (y + oy) / 2, y - STEP_DOWN);
         if (p.y >= y - TOUCH) continue;
         this.mode = "airborne";
