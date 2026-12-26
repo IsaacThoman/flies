@@ -89,22 +89,32 @@ type Built = BrainFile & { dir: string };
  * Or, for a file a host should serve as what it is, not gzipped and named
  * with its own extension.
  */
-export function dataFile(name: string, key: string, make: () => Uint8Array, { gzip = true, extension = "bin" } = {}): Built {
-  const dir = path.join(CACHE, `${name}-${sha256(key + PART_BYTES + gzip + extension)}`);
+export function dataFile(name: string, key: string, make: () => Uint8Array, { gzip = true, extension = "bin", cache = CACHE } = {}): Built {
+  // Different zlib versions can produce different part hashes for the same input.
+  const zlib = gzip ? `:${process.versions.zlib}` : "";
+  // Older builds could leave a nonempty directory without parts.json, blocking a rename.
+  const dir = path.join(cache, `v2-${name}-${sha256(key + PART_BYTES + gzip + extension + zlib)}`);
   const meta = path.join(dir, "parts.json");
   if (!fs.existsSync(meta)) {
     const zipped = gzip ? gzipSync(make(), { level: 9 }) : make();
     const parts: BrainFile["parts"] = [];
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.mkdirSync(dir, { recursive: true });
-    for (let at = 0, i = 0; at < zipped.length; at += PART_BYTES, i++) {
-      const bytes = zipped.subarray(at, at + PART_BYTES);
-      const digest = sha256(bytes);
-      const url = `brain/${name}.${i}.${digest.slice(0, 16)}.${extension}`;
-      fs.writeFileSync(path.join(dir, path.basename(url)), bytes);
-      parts.push({ url, bytes: bytes.length, sha256: digest });
+    fs.mkdirSync(cache, { recursive: true });
+    const temp = fs.mkdtempSync(`${dir}-`);
+    try {
+      for (let at = 0, i = 0; at < zipped.length; at += PART_BYTES, i++) {
+        const bytes = zipped.subarray(at, at + PART_BYTES);
+        const digest = sha256(bytes);
+        const url = `brain/${name}.${i}.${digest.slice(0, 16)}.${extension}`;
+        fs.writeFileSync(path.join(temp, path.basename(url)), bytes);
+        parts.push({ url, bytes: bytes.length, sha256: digest });
+      }
+      fs.writeFileSync(path.join(temp, "parts.json"), JSON.stringify({ bytes: zipped.length, parts } satisfies BrainFile));
+      fs.renameSync(temp, dir);
+    } catch (error) {
+      fs.rmSync(temp, { recursive: true, force: true });
+      // A concurrent build may have published a complete directory first.
+      if ((error as NodeJS.ErrnoException).syscall !== "rename" || !fs.existsSync(meta)) throw error;
     }
-    fs.writeFileSync(meta, JSON.stringify({ bytes: zipped.length, parts } satisfies BrainFile));
   }
   return { ...(JSON.parse(fs.readFileSync(meta, "utf8")) as BrainFile), dir };
 }

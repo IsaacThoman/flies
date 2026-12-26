@@ -40,8 +40,8 @@ previews need; without it the picture is relative and `og:url` is omitted.
 Upload `dist/` to the site's base path. For legacy table links, also place
 the association file at the host root. Regular builds ignore room invites.
 
-Measured on 26 December 2026 with `npm run build`, Node 24.24.0 on an
-Apple M5 Pro running macOS 27.0.1. The standalone build totals 17.19 MB
+Measured on 26 December 2026 with `npm run build`, Node 24.24.0 and zlib
+1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The standalone build totals 16.98 MB
 across 22 files, before the optional policy and association. Sizes use
 decimal units, rounded per row. Gzip figures use Node's default `gzipSync`.
 Actual transfer depends on server compression and what the browser caches.
@@ -56,7 +56,7 @@ Actual transfer depends on server compression and what the browser caches.
 | `assets/*-<hash>.woff2` | IBM Plex Sans and Mono, 63 KB | the same | `font/woff2` |
 | `assets/*-<hash>.png` | icons and link preview, 575 KB | the same | `image/png` |
 | `assets/*-<hash>.jpg` | opening picture and Lab postcard, 66 KB | the same | `image/jpeg` |
-| `brain/connectome.<n>.<hash>.bin` | four parts of at most 4 MiB, 14.2 MB total | the same | `application/octet-stream` |
+| `brain/connectome.<n>.<hash>.bin` | four parts of at most 4 MiB, 13,994,485 bytes total | the same | `application/octet-stream` |
 | `brain/fly-brain.0.<hash>.wasm` | 474 KB, 173 KB gzipped | the same | `application/wasm` |
 | `THIRD_PARTY_NOTICES` | 174 KB, 23 KB gzipped | `no-cache` | `text/plain` |
 | `privacy/index.html` | static policy when owner variables are complete, at `privacy/` under the deployment base | `no-cache` | `text/html` |
