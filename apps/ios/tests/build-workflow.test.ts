@@ -3,9 +3,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { Script } from "node:vm";
-import { PerspectiveCamera } from "three";
+import { PerspectiveCamera, Scene } from "three";
+import { Pantry, World } from "@fly/world";
+import { Hands, selectTrayTool } from "../../web/src/tools/hands.ts";
+import { HandsView } from "../../web/src/tools/view.ts";
 import { cardLayout, contains } from "../../web/src/why/layout.ts";
 import { TOOL } from "../../web/src/why/signals.ts";
+import { blankCanvas } from "../../web/tests/canvas.ts";
 import { fly, run } from "../../web/tests/recording.ts";
 import { frames } from "../../web/tests/shapes.ts";
 import { playRig, screenRig } from "../../web/tests/shell-rig.ts";
@@ -215,6 +219,115 @@ test("the launch summary distinguishes a fallback, preserves first observations 
     reason: "splash timeout", revealMs: 30001, removedMs: 30404, controlsMs: 31420,
     runningMs: 31530, replyMs: 42100, trayMs: undefined,
   });
+  log.push("page: first Sugar landing in 17 ms", "page: first Bitter landing in 171 ms, drop shadow in 20 ms");
+  assert.deepEqual(startup(log.join("\n")).placement, { tool: "Sugar", landingMs: 17, shadowMs: undefined });
+});
+
+test("the first food placement needs a new rendered drop and a matching landing, independently of Tray selection", (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.assign(globalThis, { document: { createElement: () => ({ getContext: blankCanvas }) } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "document", original);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+  const [, shape] = frames().find(([, shape]) => shape.coarse)!;
+  const { panel, tray, fader } = playRig(shape);
+  const world = new World({ floor: { kind: "circle", r: 200 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 300 });
+  const hands = new Hands(world), pantry = new Pantry(world);
+  const handsView = new HandsView(new Scene(), world);
+  t.after(() => handsView.dispose());
+  const camera = new PerspectiveCamera();
+  const body = { position: { x: 0, y: 0, z: 0 }, yaw: 0, onFeet: true };
+  hands.movePointer(body.position, { x: 0, y: 1, z: 0 });
+  const render = { frame: 0 };
+  const game = {
+    panel, tray, fader, hands, handsView, shape, life: { pantry }, stage: { renderer: { info: { render } } },
+    canvas: { dataset: {} }, screen: "play", controlsVisible: true, time: 0,
+  };
+  let now = 0;
+  const log: string[] = [];
+  const postMessage = ({ console }: { console: string }) => log.push(`page: ${console}`);
+  const listeners = new Set<(event: object) => void>();
+  const framesDue: (() => void)[] = [];
+  pageScript("counters").runInNewContext({
+    __fly: game, webkit: { messageHandlers: { host: { postMessage } } },
+    performance: { now: () => now }, innerWidth: shape.design.width, innerHeight: shape.design.height,
+    addEventListener: (name: string, fn: (event: object) => void) => { if (name === "pointerup") listeners.add(fn); },
+    removeEventListener: (name: string, fn: (event: object) => void) => { if (name === "pointerup") listeners.delete(fn); },
+    requestAnimationFrame: (fn: () => void) => framesDue.push(fn),
+    setInterval() {}, console: { warn() {}, error() {} },
+  });
+  const release = (extra: object = {}) => {
+    const touch = { pointerType: "touch", isPrimary: true, target: game.canvas, clientX: 180, clientY: 300, ...extra };
+    for (const fn of listeners) fn(touch);
+  };
+  const refresh = (ms: number, action: "draw" | "use" | "skip" = "draw") => {
+    now += ms;
+    if (action !== "skip") {
+      const dt = ms / 1000;
+      hands.update(dt, { use: action === "use", holding: false, eye: camera.position }, body, pantry);
+      handsView.update(hands, pantry, camera, game.time += dt, dt, () => 0);
+      hands.clearEvents();
+      render.frame++;
+    }
+    for (const next of framesDue.splice(0)) next();
+  };
+  const key = tray.keyRect(1);
+  release({ clientX: key.x + key.w / 2, clientY: key.y + key.h / 2 });
+  selectTrayTool(hands, 1);
+  refresh(16);
+  release();
+  refresh(16); // The touch missed. A later drop belongs to another input.
+  release({ pointerType: "mouse" });
+  refresh(20, "use");
+  release(); // Already in flight.
+  refresh(100);
+  refresh(50);
+  assert.deepEqual(log, ["page: first Tray change in 16 ms"]);
+  release();
+  refresh(80, "skip");
+  release(); // Two releases in a single rendered frame. Neither timing is reliable.
+  refresh(20, "use");
+  refresh(160);
+  assert.equal(log.length, 1, "a missed tap cannot claim the next tap's landing");
+  release({ pointerType: "mouse" });
+  release();
+  refresh(20, "use");
+  refresh(160);
+  assert.equal(log.length, 1, "a missed tap cannot claim a mouse release queued in the same frame");
+  release({ pointerType: "mouse" });
+  refresh(20, "use");
+  release();
+  refresh(160); // A miss in the frame when the mouse drop lands.
+  assert.equal(log.length, 1, "do not credit an earlier landing on the first observed frame");
+  release();
+  refresh(20, "use");
+  hands.clear();
+  refresh(20);
+  assert.equal(log.length, 1, "an old landing at the same spot cannot confirm a cancelled drop");
+
+  // A touch can place food with the controls faded and a mouse drop still falling.
+  release({ pointerType: "mouse" });
+  refresh(20, "use");
+  game.controlsVisible = panel.root.visible = false;
+  release();
+  game.controlsVisible = panel.root.visible = true;
+  refresh(9, "skip");
+  handsView.opacity = 0;
+  refresh(10, "use");
+  handsView.opacity = 1;
+  refresh(12);
+  selectTrayTool(hands, 0);
+  refresh(90);
+  assert.equal(log.length, 1, "wait for the landing before reporting the shadow");
+  refresh(46);
+  assert.equal(listeners.size, 0);
+  assert.equal(log[1], "page: first Bitter landing in 167 ms, drop shadow in 31 ms");
+  const summary = startup([
+    "host: first screen at 1 ms", "host: splash removed at 2 ms", "host: Play controls at 3 ms",
+    "host: brain running at 4 ms", "host: first brain state at 5 ms", ...log,
+  ].join("\n"));
+  assert.deepEqual(summary.placement, { tool: "Bitter", landingMs: 167, shadowMs: 31 });
 });
 
 test("the bundled report targets the drawn Tray, Fader, Rewind and Shelf on phones and tablets", () => {

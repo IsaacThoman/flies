@@ -224,8 +224,11 @@ With a positive `-FlyReport <seconds>` interval, the app writes samples
 to the console and `Library/Caches/report.log` and sets the accessibility
 value of `fly-report` to the same JSON. The log starts over on each launch.
 The app forwards page warnings and errors as they happen. Reports are
-off in an ordinary launch. With reporting enabled, `-FlySettings <json>`
-can apply settings at startup for diagnostics.
+off in an ordinary launch. Only one sample can be outstanding. The timer
+skips ticks while WebKit is busy, including during shader compilation.
+Splash, controls and brain milestones are reported independently of these
+samples. With reporting enabled, `-FlySettings <json>` can apply settings at
+startup for diagnostics.
 
 - `host` includes elapsed time, app footprint, thermal and power state,
   idle timer and safe area. The app footprint excludes WebKit's processes.
@@ -291,6 +294,12 @@ XCTest results and both launches' reports outside the repository.
 `report-first.log` and `report-relaunch.log` distinguish the first frame
 with controls, the running brain and its first state. The Tray diagnostic
 times the first touch release through the frame that changes the selection.
+Separately, the page times the first successful Sugar or Bitter placement
+from touch release. It records the first rendered frame with the falling
+drop's shadow, when present, and the frame in which the same food reaches
+the pantry. A drop can land in its first frame. If two releases precede
+one draw, the probe skips that ambiguous sample. These are page observations
+after rendering, without measuring display scanout or a response from the fly.
 The XCTest wait also includes app launch and polling.
 
 ### Historical measurements

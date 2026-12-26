@@ -11,6 +11,7 @@ final class Report {
   private weak var webView: WKWebView?
   private let started = Date()
   private var timer: Timer?
+  private var sampling = false
   private let element = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
 
   static func fromLaunchArguments(webView: WKWebView, configuration: WKWebViewConfiguration) -> Report? {
@@ -68,10 +69,14 @@ final class Report {
   }()
 
   private func sample() {
-    guard let webView else { return }
+    // WebKit can spend many timer ticks compiling the first frame. Skip those ticks
+    // instead of queuing reads that would all report the same page.
+    guard !sampling, let webView else { return }
+    sampling = true
     webView.evaluateJavaScript(Self.read) { [weak self] result, error in
       MainActor.assumeIsolated {
         guard let self else { return }
+        defer { self.sampling = false }
         // Nothing yet while the page is still loading.
         guard let page = result as? String else {
           if let error { self.log("report failed: \(error)") }
@@ -142,6 +147,57 @@ final class Report {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  // A tap may miss the world. Only follow a new drop from the frame that
+  // handles the release, and confirm it in the pantry before reporting it.
+  let lastRelease, watching = false;
+  const dropRelease = (event) => {
+    const fly = globalThis.__fly;
+    if (!fly) return;
+    // Keep all releases, even mouse clicks. If two share a frame we can't
+    // tell which (if either) placed the food.
+    const previous = lastRelease;
+    const release = lastRelease = { frame: fly.stage.renderer.info.render.frame };
+    if (watching || previous?.frame === release.frame || event.pointerType !== "touch" || !event.isPrimary ||
+        event.target !== fly.canvas || fly.screen !== "play" || fly.replaying || fly.wallpaper) return;
+    const { hands, life: { pantry }, stage } = fly;
+    const kind = hands.variant.id;
+    if (kind !== "sugar" && kind !== "laced") return;
+    const { width, height } = fly.shape.design;
+    const x = event.clientX * width / innerWidth, y = event.clientY * height / innerHeight;
+    const box = fly.tray.bounds;
+    if (fly.fader.hit(x, y) || (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)) return;
+    const at = performance.now(), last = pantry.foods.at(-1)?.id ?? 0;
+    const marks = fly.handsView.group.getObjectByName("contact-marks");
+    let drawn = release.frame, drop, shadowMs;
+    const prior = hands.falling.filter(f => f.kind === kind);
+    watching = true;
+    // Queue behind the game's own animation callback. A display refresh
+    // without a render doesn't consume the tap or count as feedback.
+    const observe = () => {
+      if (fly.glLost || stage.veil >= 1 || fly.screen !== "play" || fly.replaying ||
+          fly.life.pantry !== pantry || (!drop && lastRelease !== release)) {
+        watching = false;
+        return;
+      }
+      if (stage.renderer.info.render.frame === drawn) return requestAnimationFrame(observe);
+      drawn = stage.renderer.info.render.frame;
+      drop ??= hands.falling.find(f => f.kind === kind && !prior.includes(f));
+      const ms = Math.round(performance.now() - at);
+      if (drop && hands.falling.includes(drop)) {
+        if (marks?.visible && marks.geometry.drawRange.count > 0) shadowMs ??= ms;
+        return requestAnimationFrame(observe);
+      }
+      watching = false;
+      const landed = pantry.foods.filter(f => f.id > last && f.kind === kind);
+      if (landed.length <= prior.filter(f => !hands.falling.includes(f)).length) return;
+      if (drop && !landed.some(f => f.x === drop.x && f.z === drop.z)) return;
+      removeEventListener("pointerup", dropRelease, true);
+      const tool = kind === "laced" ? "Bitter" : "Sugar";
+      tell(`first ${tool} landing in ${ms} ms` + (shadowMs === undefined ? "" : `, drop shadow in ${shadowMs} ms`));
+    };
+    requestAnimationFrame(observe);
+  };
+  addEventListener("pointerup", dropRelease, true);
   // The Tray selects on lift. Only credit a change in the frame that handles the tap.
   const trayRelease = (event) => {
     const fly = globalThis.__fly;

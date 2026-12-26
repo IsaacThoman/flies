@@ -107,6 +107,7 @@ try {
   };
   const [first, relaunch] = logs.map((name) => startup(readFileSync(path.join(evidence, name), 'utf8')));
   assert.ok(first.trayMs !== undefined, 'the first Tray tap changed the selection');
+  assert.ok(first.placement, 'the first successful Sugar or Bitter drop was timed');
 
   console.log(`\nAll ${passed} tests passed in ${Math.round((Date.now() - started) / 1000)} s.`);
   console.log('App timings start when reporting begins, before page load. XCTest times include launch and polling for Play with the brain running.');
@@ -114,6 +115,9 @@ try {
     console.log(`${name} began revealing the page at ${timing.revealMs} ms (${timing.reason}) and removed the splash at ${timing.removedMs} ms. Play controls were observed at ${timing.controlsMs} ms, the running brain at ${timing.runningMs} ms and its first reply at ${timing.replyMs} ms. XCTest waited ${wait.toFixed(1)} s.`);
   }
   console.log(`The page observed the first Tray selection change ${first.trayMs} ms after touch release.`);
+  const { tool, shadowMs, landingMs } = first.placement;
+  const shadow = shadowMs === undefined ? '' : `the drop shadow at ${shadowMs} ms and `;
+  console.log(`For the first ${tool} placement the page observed ${shadow}the landing at ${landingMs} ms after touch release.`);
   console.log(`In Play the game drew ${m.fps.toFixed(0)} fps at quality ${m.quality}, taking ${m.frameMs} ms of JavaScript per frame. The ${m.engine} brain ran at ${m.speed.toFixed(2)}x real time with ${m.spikesPerSecond} spikes per second. Its steps took ${(m.brainLoad * 100).toFixed(0)}% of the time simulated.`);
   console.log(`The game paused for ${(m.hiddenMs / 1000).toFixed(1)} s while hidden. Hardware keyboard input ${m.keyboard ? 'reached the page' : 'was not detected'}.`);
   console.log(`Peak memory was ${[...peaks].map(([name, mb]) => `${name.replace('com.apple.WebKit.', 'WebKit ')} ${mb.toFixed(0)} MB`).join(', ') || 'not sampled'}.`);
