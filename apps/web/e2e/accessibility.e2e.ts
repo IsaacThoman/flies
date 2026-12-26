@@ -263,7 +263,7 @@ async function depth(page: Page) {
   await heading("Shelf");
 }
 
-async function shelf(page: Page) {
+async function shelf(page: Page, hasPolicy: boolean) {
   const { button, heading, focused, tab, activate, audit } = controls(page);
   const state = await waitWithin(page, "screen=shelf,atRoot=true", 8);
   assert.ok(await focused(button("Lab bench")));
@@ -311,7 +311,10 @@ async function shelf(page: Page) {
   await heading("About the fly");
   await page.getByText(/One fly, 166,700 neurons/).waitFor();
   await audit("about");
-  await activate("Acknowledgements");
+  // Published builds share the footer between Notices and Privacy.
+  const notices = hasPolicy ? "Notices" : "Acknowledgements";
+  assert.equal(await button("Privacy").count(), hasPolicy ? 1 : 0);
+  await activate(notices);
   await heading("Acknowledgements");
   await activate("Next acknowledgement");
   await waitWithin(page, "acknowledgement=1", 8);
@@ -320,7 +323,17 @@ async function shelf(page: Page) {
   await audit("acknowledgements");
   await page.keyboard.press("Escape");
   await heading("About the fly");
-  assert.ok(await focused(button("Acknowledgements")));
+  assert.ok(await focused(button(notices)));
+  if (hasPolicy) {
+    await activate("Privacy");
+    await heading("Privacy policy");
+    await page.getByText(/operates Flies/).waitFor();
+    assert.ok(await focused(button("Back")));
+    await audit("privacy");
+    await page.keyboard.press("Escape");
+    await heading("About the fly");
+    assert.ok(await focused(button("Privacy")));
+  }
   await activate("Back");
   await heading("Shelf");
   assert.ok(await focused(button("About")));
@@ -382,7 +395,7 @@ async function quietPage(page: Page) {
   transcript.push("The paused page had identical pixels with and without the semantic tree.");
 }
 
-async function publicGame(page: Page, url: string) {
+async function publicGame(page: Page, url: string, hasPolicy: boolean) {
   const { button, heading, activate, audit } = controls(page);
   await page.goto(`${url}?accessibility=0`);
   await waitFor(page, "screen=play,edition=web", 120_000);
@@ -406,7 +419,7 @@ async function publicGame(page: Page, url: string) {
   await resizePlay(page);
   await rewind(page);
   await depth(page);
-  await shelf(page);
+  await shelf(page, hasPolicy);
   await activate("Shelf");
   await activate("About");
   await heading("About the fly");
@@ -567,7 +580,7 @@ async function check(browser: Browser, mode: "production" | "instrument-test", .
       page.on("pageerror", (error) => errors.push(error.message));
       try {
         await holdSteady(page.context());
-        await run(page, served.url);
+        await run(page, served.url, fs.existsSync(path.join(dir, "privacy/index.html")));
         assert.deepEqual(errors, []);
       } catch (error) {
         console.error(await page.locator("body").ariaSnapshot(), errors);
