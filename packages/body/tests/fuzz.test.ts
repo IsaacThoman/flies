@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mulberry32 } from "@fly/brain";
-import { GREENHOUSE, PICNIC, ROSETTE, WINDOWSILL, World } from "@fly/world";
+import { GREENHOUSE, PICNIC, ROSETTE, WINDOWSILL, World, type Solid } from "@fly/world";
 import { FLY_HEIGHT, STEP_UP, FlyBody, createIntent } from "../src/index.ts";
 import { DINER } from "../../world/tests/diner.ts";
 import { boxedIn, checkBody, checkReach, checkWalkSweep, fuzzBody, places, randomStart, snapshot, still } from "../../../scripts/fuzz/body.ts";
@@ -74,6 +74,59 @@ test("walking escape: at the foot of a ramp the fly can step up or pass under a 
     body.step({ ...createIntent(), live: true, speed: 16, walking: true }, still, 0.3);
     assert.ok(body.onFeet && body.position.x > 3.5);
   }
+});
+
+function block(name: string, x: number, z: number, hx: number, hz: number, y: number, bottom = 0): Solid {
+  return { name, footprint: { kind: "box", x, z, hx, hz, angle: 0 }, top: { kind: "flat", y }, bottom };
+}
+
+function corridor(...solids: Solid[]) {
+  return new World({ ...WINDOWSILL, solids: [
+    block("back", -2.5, 0, 0.5, 3, 8),
+    ...[-2, 2].map(z => block("side", 0, z, 10, 0.5, 8)),
+    ...solids,
+  ] });
+}
+
+function walkCorridor(world: World, y: number) {
+  const body = new FlyBody(world, { x: 0, y, z: 0, yaw: Math.PI / 2 });
+  const intent = { ...createIntent(), live: true, speed: 16, walking: true };
+  for (let i = 0; i < 180 && body.position.x <= 3; i++) {
+    body.step(intent, still, 1 / 60);
+    checkBody(body, world);
+    checkReach(body, world);
+  }
+  return body.position;
+}
+
+test("walking escape: a lip can catch a middle foot and push the fly off a ledge", () => {
+  const ledge = block("ledge", 0, -0.99, 10, 1, 2);
+  const lip = (gap: number) => block("lip", 5.85, -gap - 0.5, 4, 0.5, 8);
+  const stop = block("stop", 4.4, 1, 2, 1, 1.05);
+  const start = { x: 0, y: 2, z: 0 };
+  const narrow = corridor(ledge, lip(1.29), stop);
+  assert.ok(boxedIn(narrow, start));
+  const fallen = walkCorridor(narrow, start.y);
+  assert.ok(fallen.y === 0 && fallen.x < 3);
+  // At 1.32 mm the foot just touches and the fly stays on top.
+  const clear = corridor(ledge, lip(1.32), stop);
+  assert.ok(!boxedIn(clear, start));
+  const across = walkCorridor(clear, start.y);
+  assert.ok(across.y === start.y && across.x > 3);
+  // A fall itself needn't trap the fly.
+  assert.ok(walkCorridor(corridor(ledge, lip(0.8)), start.y).x > 3);
+});
+
+test("walking escape: a step just beyond the walk must leave enough room for the head", () => {
+  const step = block("step", 5.35, 0, 2, 3, 0.7);
+  const under = (gap: number) => corridor(step, block("shelf", 2, 0, 8, 3, 8, 0.7 + gap));
+  const start = { x: 0, y: 0, z: 0 };
+  const low = under(FLY_HEIGHT - 0.01);
+  assert.ok(boxedIn(low, start));
+  assert.ok(walkCorridor(low, 0).x < 3);
+  const clear = under(FLY_HEIGHT);
+  assert.ok(!boxedIn(clear, start));
+  assert.ok(walkCorridor(clear, 0).x > 3);
 });
 
 test("the walking sweep catches a fictitious crossing under a cherry even with clear endpoints", () => {

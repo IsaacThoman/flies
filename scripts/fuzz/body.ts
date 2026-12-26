@@ -242,14 +242,14 @@ const HALF_WIDTH = BODY_REACH[5] * FLY_LENGTH;
 /** Whether every sampled way out of a pocket is blocked within the 3 mm walk and its head's reach beyond. */
 export function boxedIn(world: World, p: Vec3) {
   for (let k = 0; k < 16; k++) {
-    const dx = Math.sin((k * Math.PI) / 8);
-    const dz = Math.cos((k * Math.PI) / 8);
-    if (wayOut(world, p, dx, dz)) return false;
+    if (wayOut(world, p, (k * Math.PI) / 8)) return false;
   }
   return true;
 }
 
-function wayOut(world: World, p: Vec3, dx: number, dz: number) {
+function wayOut(world: World, p: Vec3, yaw: number) {
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const head = BODY_REACH[0] * FLY_LENGTH;
   // A ray at the start's height can pass over a wall downhill or hit a shelf the fly fits under.
   // Both sides and the head share the height of the ground under the centre.
   const steps = 60;
@@ -258,11 +258,17 @@ function wayOut(world: World, p: Vec3, dx: number, dz: number) {
     const distance = (3 * i) / steps;
     const x = p.x + dx * distance, z = p.z + dz * distance;
     if (i > 0) y = world.heightAt(x, z, y + STEP_UP);
+    // A path wide enough for the thorax can still push a foot off a ledge.
+    if (!clearStance(world, { x, y, z, yaw })) return false;
+    // A step can reach the head before the last sample of the centre.
+    const hx = x + dx * head, hz = z + dz * head;
+    const step = world.heightAt(hx, hz, y + STEP_UP);
+    if (step > y && world.underside(hx, hz, step) < step + FLY_HEIGHT) return false;
     for (const side of [-1, 0, 1]) {
       const from = { x: x + dz * side * HALF_WIDTH, y, z: z - dx * side * HALF_WIDTH };
       // A ray misses a solid it already starts inside, e.g. after climbing under a shelf.
       if (world.underside(from.x, from.z, y + STEP_UP + 1e-6) < y + FLY_HEIGHT - 1e-4) return false;
-      if (wallAlong(world, from, dx, dz, BODY_REACH[0] * FLY_LENGTH, true) >= 0) return false;
+      if (wallAlong(world, from, dx, dz, head, true) >= 0) return false;
     }
   }
   return true;
