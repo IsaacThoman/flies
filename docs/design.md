@@ -73,7 +73,9 @@ camera and change the label only at a step. Hide it on Shelf and Eyes.
 
 On the way to Eyes, line the camera up behind the head and stop it before
 the facets spread into maps. Each point carries the real facet brightness.
-Keep left and right stable even as the fly turns. Reverse the move on exit.
+Keep left and right stable even as the fly turns. Hold the view through
+a take-off and cut to a distant landing as the feet touch down. Reverse
+the unfold on exit.
 Use a stationary 0.2 second fade for Reduce Motion, in flight or when the
 device can't sustain the move. Mark a view the brain isn't using as
 *Picture only*.

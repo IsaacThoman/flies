@@ -335,12 +335,19 @@ export class OrbitRig {
       // While the facets travel neither the camera nor its focus moves.
       // Once open, carry a walk along at the same fixed heading. Leave a
       // take-off alone instead of following it with a macro lens.
-      if (body.mode !== "airborne") {
-        if (turn > this.#eyes) this.#eyesFocus.copy(t);
-        else if (turn === 1 && this.#depth === 4) {
-          const decay = Math.exp(-dt / FOLLOW_EASE);
-          this.#eyesFocus.lerp(t, 1 - decay).addScaledVector(v, dt * decay);
-        }
+      const grounded = body.mode !== "airborne";
+      const open = turn === 1 && this.#depth === 4;
+      const leaving = turn < this.#eyes;
+      // A long flight can cross the whole table. On landing or folding
+      // the maps away, cut that gap before the macro lens starts moving.
+      if (grounded && (open || leaving) && this.#eyesFocus.distanceToSquared(t) > 4 * this.#distance * this.#distance) {
+        t.set(p.x, p.y + MIDDLE, p.z);
+        this.#eyesFocus.copy(t);
+      } else if ((grounded && turn > this.#eyes) || (!grounded && leaving)) {
+        this.#eyesFocus.copy(t);
+      } else if (grounded && open) {
+        const decay = Math.exp(-dt / FOLLOW_EASE);
+        this.#eyesFocus.lerp(t, 1 - decay).addScaledVector(v, dt * decay);
       }
       this.#eyes = turn;
     } else if (uiPreferences.reduceMotion && this.#turnEase === VIEW_EASE) {

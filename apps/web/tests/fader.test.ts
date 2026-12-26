@@ -368,6 +368,55 @@ test("Eyes holds still during the unfold, carries a walk at one heading, and let
   assert.ok(cam.matrixWorld.equals(before));
 });
 
+test("Eyes returns to a distant landing without racing over the ground at macro scale", () => {
+  for (const frame of [TV_FRAME, frames[3]]) {
+    const { director, body, draw, world } = rig(frame);
+    const cam = director.camera;
+    draw(4);
+    const still = cam.matrixWorld.clone();
+    const middle = project(cam, middleOf(body));
+    body.mode = "airborne";
+    body.velocity.x = 180;
+    for (let i = 1; i <= 60; i++) {
+      body.position.x += 3;
+      body.position.y = 40 * Math.sin(Math.PI * i / 60);
+      draw(4);
+      assert.ok(cam.matrixWorld.equals(still));
+    }
+    body.mode = "standing";
+    body.velocity.x = 0;
+    body.position.y = world.heightAt(body.position.x, body.position.z);
+    for (let i = 0; i < 30; i++) {
+      draw(4);
+      const landed = project(cam, middleOf(body));
+      assert.ok(landed.z < 1 && landed.z > -1);
+      assert.ok(Math.abs(landed.x - middle.x) < 0.01 && Math.abs(landed.y - middle.y) < 0.01,
+        `landing frame ${i}: ${landed.toArray()} vs ${middle.toArray()}`);
+    }
+  }
+});
+
+test("a flight leaving Eyes stays still through the fold and rejoins the fly as the lens turns back", () => {
+  const { director, body, draw } = rig();
+  const cam = director.camera;
+  draw(4);
+  const still = cam.matrixWorld.clone();
+  body.mode = "airborne";
+  body.velocity.x = 240;
+  body.position.y = 40;
+  for (let i = 0; i < 60; i++) {
+    body.position.x += 4;
+    draw(4 - 0.65 * i / 60);
+    assert.ok(cam.matrixWorld.equals(still));
+  }
+  for (let i = 1; i <= 16; i++) {
+    body.position.x += 4;
+    draw(3.35 - 0.35 * i / 16);
+    const at = project(cam, middleOf(body));
+    assert.ok(Math.abs(at.x) < 0.01, `off axis on return frame ${i}: ${at.x}`);
+  }
+});
+
 test("glass follows the lens in both directions without a second ease, gated only by pixel size", () => {
   const xray = new Xray();
   for (const [distance, amount] of [[11.1, 0], [8.5, 0], [7, 0.5], [5.5, 1], [5, 1], [7, 0.5], [9, 0]]) {
