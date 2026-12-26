@@ -1047,7 +1047,9 @@ On the main thread, `src/VoiceOverBridge.mm` reuses
 `UIAccessibilityElement` objects by id. They also act as tvOS focus
 items. Their bounds follow the displayed canvas, including letterboxing.
 Focus, activation, adjustment and Escape return to the JavaScript
-thread. The host avoids announcing over a system sheet or keyboard.
+thread. When a control reports a focus change, its reply updates the
+snapshot without taking focus back from a later remote gesture. The
+host avoids announcing over a system sheet or keyboard.
 Turning VoiceOver off removes the elements and releases a held tool.
 The host also forwards Reduce Motion and the preferred text size.
 

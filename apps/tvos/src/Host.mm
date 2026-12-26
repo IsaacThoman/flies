@@ -449,9 +449,10 @@ NATIVE(N_publishVoiceOver) {
   if (![screen isKindOfClass:NSDictionary.class]) return JSValueMakeUndefined(ctx);
   NSString *announcement = argc > 1 && JSValueIsString(ctx, argv[1]) ? ToNS(ctx, argv[1]) : nil;
   NSString *adjustedId = argc > 2 && JSValueIsString(ctx, argv[2]) ? ToNS(ctx, argv[2]) : nil;
+  BOOL focusEcho = argc > 3 && JSValueToBoolean(ctx, argv[3]);
   JSHost *host = gHost;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [host.voiceOver publish:screen announcement:announcement adjustedId:adjustedId];
+    [host.voiceOver publish:screen announcement:announcement adjustedId:adjustedId focusEcho:focusEcho];
   });
   return JSValueMakeUndefined(ctx);
 }

@@ -149,7 +149,7 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
   }
 }
 
-- (void)publish:(NSDictionary *)screen announcement:(NSString *)announcement adjustedId:(NSString *)adjustedId {
+- (void)publish:(NSDictionary *)screen announcement:(NSString *)announcement adjustedId:(NSString *)adjustedId focusEcho:(BOOL)focusEcho {
   if (!_running || [screen[@"session"] unsignedIntegerValue] != _session) return;
   NSUInteger surface = [screen[@"surface"] unsignedIntegerValue];
   CGFloat width = [screen[@"width"] doubleValue], height = [screen[@"height"] doubleValue];
@@ -196,7 +196,8 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
   if (!preferred || (preferred.accessibilityTraits & UIAccessibilityTraitNotEnabled)) preferred = first ?: order.firstObject;
   BOOL lost = _focused && (controls[_focused.accessibilityIdentifier] != _focused ||
                            (wasEnabled && !_focused.canBecomeFocused));
-  BOOL moved = preferred != _preferred && preferred != _focused;
+  // A reply to an earlier focus move can arrive after the reader has moved on.
+  BOOL moved = !focusEcho && preferred != _preferred && preferred != _focused;
   BOOL reordered = ![_view.accessibilityElements isEqualToArray:order];
   _surface = surface;
   _controls = controls;

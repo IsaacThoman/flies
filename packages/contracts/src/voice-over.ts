@@ -34,6 +34,7 @@ export interface NativeVoiceOverBridge {
   onSession?: (session: number) => void;
   onCommand?: (surface: number, id: string, action: VoiceOverAction) => void;
   /** A VoiceOverScreen as JSON. Announcements are one-shot results. Only the
-   * snapshot answering an adjustment carries its control ID. */
-  publish(screen: string, announcement?: string, adjustedId?: string): void;
+   * snapshot answering an adjustment carries its control ID. A focus echo
+   * confirms a move the reader already made and must not pull it back. */
+  publish(screen: string, announcement?: string, adjustedId?: string, focusEcho?: boolean): void;
 }

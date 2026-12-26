@@ -100,6 +100,7 @@ export function connectTvOSAccessibility(game: Game,
     let result: number | undefined;
     let pending = false;
     let adjustment: string | undefined;
+    let readerFocus: string | undefined;
     const sync = () => {
       pending = false;
       if (game.accessibilityChanged !== changed) return;
@@ -125,10 +126,12 @@ export function connectTvOSAccessibility(game: Game,
       // A playback snapshot may already be on its way to UIKit when it sends
       // an adjustment. Identify the reply here, and consume even a no-op.
       const adjustedId = replaced ? undefined : adjustment;
+      const focusEcho = !replaced && readerFocus === screen.focus;
       adjustment = undefined;
+      readerFocus = undefined;
       if (json === previous && !announce) return;
       previous = json;
-      bridge.publish(json, announce, adjustedId);
+      bridge.publish(json, announce, adjustedId, focusEcho);
     };
     const changed = () => {
       if (!pending) { pending = true; queueMicrotask(sync); }
@@ -144,8 +147,12 @@ export function connectTvOSAccessibility(game: Game,
       }
       const item = screen.items.find((item) => item.id === id);
       if (!item || item.disabled) return;
-      if (action === "focus") model.send({ id, action });
-      else if (action === "activate") {
+      if (action === "focus") {
+        model.send({ id, action });
+        // Reading a meter can leave the preceding key selected. Only remember
+        // a move the kit actually made, even if both arrive before sync.
+        if (screen.focus !== id && owner?.semanticFocusId === id) readerFocus = id;
+      } else if (action === "activate") {
         if (item.kind === "text" || item.kind === "meter") return;
         if ((item.kind === "slider" || item.kind === "choice") && !hasCentrePress(owner, id)) return;
         model.send({ id, action });

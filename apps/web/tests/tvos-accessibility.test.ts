@@ -24,6 +24,7 @@ import { ReplayView } from "../src/why/replay.ts";
 import { TOOL } from "../src/why/signals.ts";
 import { blankCanvas } from "./canvas.ts";
 import { fly, run } from "./recording.ts";
+import { screenRig } from "./shell-rig.ts";
 
 function rig() {
   const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
@@ -31,9 +32,11 @@ function rig() {
   const screens: VoiceOverScreen[] = [];
   const announcements: string[] = [];
   const adjustments: (string | undefined)[] = [];
+  const focusEchoes: boolean[] = [];
   const bridge: NativeVoiceOverBridge = {
     session: 0,
-    publish(json, announcement, adjustedId) {
+    publish(json, announcement, adjustedId, focusEcho = false) {
+      focusEchoes.push(focusEcho);
       adjustments.push(adjustedId);
       screens.push(JSON.parse(json));
       if (announcement) announcements.push(announcement);
@@ -58,7 +61,7 @@ function rig() {
   };
   const current = () => screens.at(-1)!;
   const send = (id: string, action: VoiceOverAction, surface = current().surface) => bridge.onCommand!(surface, id, action);
-  return { about, game, surface, screens, announcements, adjustments, bridge, connect, session, send, current, backs: () => backs };
+  return { about, game, surface, screens, announcements, adjustments, focusEchoes, bridge, connect, session, send, current, backs: () => backs };
 }
 
 test("tvOS leaves the projection dormant until enabled and drops queued work on disable", async (t) => {
@@ -99,14 +102,15 @@ function playRig() {
   const depth = new Depth();
   const tray = new Tray(panel);
   tray.layout(TV_FRAME, false);
-  new Fader(panel).layout(TV_FRAME, tray.bounds.y, false);
+  const fader = new Fader(panel);
+  fader.layout(TV_FRAME, tray.bounds.y, false);
   const trace = new Trace(panel);
   trace.layout(tray.traceRect);
   const recorder = new Recorder();
   trace.sync(recorder, false);
   const sent: string[] = [];
   Object.assign(r.game, {
-    screen: "play", here: "picnic", panel, hands, depth, tray, trace, xray: { amount: 0 }, eyesView: {},
+    screen: "play", here: "picnic", panel, hands, depth, fader, tray, trace, xray: { amount: 0 }, eyesView: {},
     chooseTool(index: number) { Object.assign(r.game, { accessTarget: null }); selectTrayTool(hands, index); },
     setDepth(value: number) { depth.set(value, false, false, false); },
     useAccessible(target: string) {
@@ -150,11 +154,13 @@ test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases 
   assert.equal(item("trace")?.value, trace.summary);
   r.send("fader", "increment");
   r.send("fader", "increment");
+  r.send("tool:feather", "focus");
   r.send("tool:feather", "activate");
   await Promise.resolve();
   assert.equal(depth.value, 2);
   assert.equal(item("fader")?.value, "Eyes");
   assert.equal(item("tool:feather")?.selected, true);
+  assert.equal(r.focusEchoes.at(-1), false);
   for (const id of ["face", "back-stroke", "shelf"]) {
     const box = item(id)!.bounds;
     assert.ok(box.x + box.w <= tray.bounds.x);
@@ -163,6 +169,7 @@ test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases 
   await Promise.resolve();
   const stopStroke = r.current().focus;
   assert.equal(item(stopStroke)?.name, "Stop stroking");
+  assert.equal(r.focusEchoes.at(-1), false);
   assert.equal(item("face"), undefined);
   r.send("tool:air", "activate");
   await Promise.resolve();
@@ -251,6 +258,41 @@ test("tvOS mirrors the kit's order, focus, labels, state and transformed design 
   assert.equal(r.surface.showingFocus, true);
 });
 
+test("a delayed Light focus reply leaves the reader on Hunger, even when the moves share a snapshot", async () => {
+  for (const together of [false, true]) {
+    const r = rig();
+    const shelf = screenRig(TV_FRAME, { here: "lab" }).shelf("tv");
+    r.game.screens.shelf = shelf;
+    Object.assign(r.game, { screen: "shelf" });
+    r.connect();
+    r.send("light", "focus");
+    if (!together) await Promise.resolve();
+    r.send("hunger", "focus");
+    await Promise.resolve();
+    assert.equal(shelf.surface.showingFocus, false);
+    assert.equal(r.current().focus, "light");
+    assert.deepEqual(r.focusEchoes, together ? [false, true] : [false, true, false]);
+  }
+});
+
+test("a superseded focus reply cannot silence a later game move to the same control", async () => {
+  const r = rig();
+  const first = new Button(r.surface, "first", { label: "First" });
+  const next = new Button(r.surface, "next", { label: "Next" });
+  r.surface.focusOn(first);
+  r.surface.showFocus(true);
+  r.connect();
+  r.send("next", "focus");
+  r.surface.focusOn(first);
+  await Promise.resolve();
+  assert.equal(r.screens.length, 1);
+  r.surface.focusOn(next);
+  r.game.menuChanged();
+  await Promise.resolve();
+  assert.equal(r.current().focus, "next");
+  assert.deepEqual(r.focusEchoes, [false, false]);
+});
+
 test("tvOS separates focus, activation and escape and rejects stale or disabled controls", async () => {
   const r = rig();
   let clicks = 0;
@@ -279,9 +321,12 @@ test("tvOS separates focus, activation and escape and rejects stale or disabled 
   const old = r.current().surface;
   r.about.surface = new Surface(r.surface.kit, "about");
   new Button(r.about.surface, "use", { label: "Use" }).onActivate = () => { clicks++; };
+  r.about.surface.focusOn("use");
   r.send("use", "activate", old);
   await Promise.resolve();
   assert.notEqual(r.current().surface, old);
+  assert.equal(r.current().focus, "use");
+  assert.equal(r.focusEchoes.at(-1), false);
   r.send("use", "activate", old);
   assert.equal(clicks, 1);
   r.send("use", "activate");
