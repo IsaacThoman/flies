@@ -170,6 +170,17 @@ try {
     assert.equal(await page.evaluate(async () => !!(await caches.match("/preview/support/index.html"))), false, "help isn't precached");
     await support("/preview/support", help);
     assert.equal(page.url(), origin + "/preview/support/");
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    const wholeWord = await page.locator("h1").evaluate(title => {
+      const word = document.createRange();
+      word.selectNodeContents(title);
+      word.setStart(title.firstChild!, "Flies ".length);
+      return word.getClientRects().length === 1 && document.documentElement.scrollWidth <= innerWidth;
+    });
+    assert.ok(wholeWord, "the Trace leaves room for the full word support at twice the text size");
+    await page.setViewportSize(viewport);
     await support("/preview/support/index.html", help);
     await support("/preview/support/missing");
     rmSync(helpFile);

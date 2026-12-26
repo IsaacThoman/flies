@@ -143,8 +143,9 @@ function publicPage(title: string, content: string): string {
   :root{color-scheme:light dark;${colours(false)}}
   @media(prefers-color-scheme:dark){:root{${colours(true)}}}
   body{margin:0 auto;padding:clamp(1.5rem,6vw,4rem) 6%;max-width:38rem;background:var(--paper);color:var(--ink);font:1.125rem/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-wrap:anywhere}
-  header{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+  header{container-type:inline-size;display:flex;align-items:center;justify-content:space-between;gap:1rem}
   svg{width:clamp(3rem,16vw,6rem);flex:none}
+  @container (width < 16rem){svg{display:none}}
   h1,h2,h3,strong{font-weight:600}
   h1{margin:0;line-height:1.2;font-size:clamp(1.75rem,6vw,2.5rem);letter-spacing:-.035em}
   h2,h3{margin:1.5rem 0 0;line-height:1.3;font-size:1.25rem}
