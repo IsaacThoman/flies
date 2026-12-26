@@ -27,15 +27,15 @@ The game has no sound, by design.
 
 ## How it fits together
 
-The fly's book keeps a roster of one to four flies on hosts that support
+Settings → Screensaver → Flies keeps a roster of one to four flies on hosts that support
 multiple brains (three on an Apple TV, as measured there). Each has its own brain, body and senses, sharing a pantry.
-The player can follow any of them. That fly is shown in the eye picture,
-nervous-system display and stats, and its journal records the player's photos. `Company` keeps the companions;
+The user can follow any of them (by tapping a companion dot in the top-left badge, or holding Up). That fly is shown in the eye picture,
+nervous-system display and stats. `Company` keeps the companions;
 `OtherFlies` draws them alongside remote flies. A companion whose brain fails
 is retried after delays of 5 and 30 game seconds, then removed if it still fails,
-until the player tries to add it again (`apps/web/src/company.ts`). Each fly is the
-same fly from launch to launch: a record on the device keeps who it is and its
-body's state, and the body lives out the time away by its own sums
+until the user tries to add it again (`apps/web/src/company.ts`). Each fly is the
+same fly from launch to launch: a record on the device keeps its identity, its
+body's state and its saved mushroom-body memory, and the body lives out the time away by its own sums
 (`apps/web/src/fly-record.ts`, [From launch to launch](simulation.md#from-launch-to-launch)).
 
 Each life step ([Life](../apps/web/src/life.ts)) works out what each body feels: taste, touch,

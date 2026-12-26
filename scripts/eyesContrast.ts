@@ -21,8 +21,9 @@ import { parseArgs } from "node:util";
 import type * as Three from "three";
 import type { Game } from "../apps/web/src/game.ts";
 import { pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
-import { KIT_COLOURS } from "../apps/web/src/scene/kit.ts";
 import { openGame, readState, startServer, stopServer, waitFor, waitForGameTime } from "./play.ts";
+
+const TEST_COLOURS = { blue: "#438fe5", yellow: "#ffbd25", red: "#cc3c2c" } as const;
 
 const { values } = parseArgs({ options: { url: { type: "string", default: "" } } });
 type Shape = "finger" | "dish" | "tile" | "ball";
@@ -32,7 +33,7 @@ const THINGS: [string, string, Shape, number][] = [
   ["skin", "#cb9b89", "finger", 0.55],
   ["skin", "#cb9b89", "finger", 1],
   ["near black", "#202020", "finger", 0.55],
-  ...Object.entries(KIT_COLOURS).flatMap(([name, colour]) => [[`kit ${name}`, colour, "dish", 0.5], [`kit ${name}`, colour, "tile", 0.5]] as [string, string, Shape, number][]),
+  ...Object.entries(TEST_COLOURS).flatMap(([name, colour]) => [[`target ${name}`, colour, "dish", 0.5], [`target ${name}`, colour, "tile", 0.5]] as [string, string, Shape, number][]),
   ...["#b0183a", "#e0284a", "#4a2060", "#2c4a3a"].map((colour) => ["ball stripe", colour, "ball", 0.5] as [string, string, Shape, number]),
 ];
 type Hooked = { __fly: Game; __three: typeof Three; __spot: { x: number; z: number; yaw: number }; __thing: Three.Mesh | null };

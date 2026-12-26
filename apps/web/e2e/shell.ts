@@ -9,33 +9,20 @@ import { FRAMINGS, SLOTS } from "../src/ui/shell/slots.ts";
 import type { SlotId } from "../src/ui/shell/slots.ts";
 
 type Tap = (point: Pt) => Promise<void>;
-const homeOrder: readonly HomeTileId[] = ["fly", "notebook", "album", "places", "lessons", "visit", "watch", "settings"];
+const homeOrder: readonly HomeTileId[] = ["places", "visit", "watch", "settings"];
 
 export async function focusHome(page: Page, id: HomeTileId | "play") {
   const wait = (spec: string) => waitWithin(page, `screen=home,${spec}`, 8);
   let { focus } = await wait("ring=true");
   const wanted = homeOrder.indexOf(id as HomeTileId);
-  for (let step = 0; step < homeOrder.length && focus !== id; step++) {
+  for (let step = 0; step < homeOrder.length + 2 && focus !== id; step++) {
     const from = homeOrder.indexOf(focus as HomeTileId);
     const key = id === "play" ? "ArrowDown" : from < 0 ? "ArrowUp"
-      : from < 4 && wanted >= 4 ? "ArrowDown" : from >= 4 && wanted < 4 ? "ArrowUp"
-        : from < wanted ? "ArrowRight" : "ArrowLeft";
+      : from < wanted ? "ArrowRight" : "ArrowLeft";
     await page.keyboard.press(key);
     ({ focus } = await wait(`focus~^(?!${focus}$).+`));
   }
   if (focus !== id) throw new Error(`Home focus is ${focus}, expected ${id}`);
-}
-
-export async function seedHomeSightings(page: Page) {
-  await waitFor(page, "notebookToday~.+", 8_000);
-  await page.evaluate(() => {
-    const { notebook } = (globalThis as unknown as { __fly: Game }).__fly;
-    // Use a destination and two tools, regardless of the day's natural selection.
-    notebook.unlock("kitchen");
-    const old = notebook.state;
-    if (!old.today) throw new Error("No daily sightings to set up the Home tour");
-    notebook.apply({ ...old, today: { ...old.today, entries: ["spot:kitchen", "feather:face", "meal:honey"] } });
-  });
 }
 
 export async function focusRingSlot(page: Page, slot: SlotId) {
@@ -50,13 +37,6 @@ export async function focusRingSlot(page: Page, slot: SlotId) {
     await page.keyboard.press(dir === 1 ? "ArrowRight" : "ArrowLeft");
     await waitWithin(page, `ringOpen=true,focus=${SLOTS[i].id}`, 8);
   }
-}
-
-export async function revealFlyBookFocus(page: Page) {
-  const showing = () => (globalThis as unknown as { __fly: Game }).__fly.flyBook?.accessSurface?.showingFocus;
-  if (await page.evaluate(showing)) return;
-  await page.keyboard.press("ArrowRight");
-  await (await page.waitForFunction(showing, undefined, { timeout: 8_000 })).dispose();
 }
 
 export async function waitForCameraFocus(page: Page, kind: CameraKind) {
@@ -108,27 +88,15 @@ export async function pickKind(page: Page, kind: string) {
   return waitFor(page, `variant=${kind}`);
 }
 
-/** Camera opens its viewfinder on first use. Its remaining kinds are in Play. */
-export async function pickCameraKind(page: Page, kind: "eyes" | "inside" | "why") {
-  let state = await pickSlot(page, "camera");
-  if (state.screen === "photo") {
-    await page.keyboard.press("Escape");
-    state = await waitFor(page, "screen=play");
+export async function pickCameraKind(page: Page, kind: "above" | "eyes" | "inside" | "why") {
+  await pickSlot(page, "camera");
+  const state = await readState(page);
+  const kinds = state.kinds.split(" ");
+  if (!kinds.includes(state.variant)) {
+    await page.keyboard.press("ArrowRight");
+    await waitFor(page, `variant=${kinds[1]}`);
   }
-  const lenses = ["eyes", "inside", "why"];
-  let from = lenses.indexOf(state.view);
-  const to = lenses.indexOf(kind);
-  if (from < 0) {
-    from = kind === "why" ? 2 : 0;
-    await page.keyboard.press(from === 2 ? "ArrowLeft" : "ArrowRight");
-    await waitFor(page, `view=${lenses[from]}`);
-  }
-  while (from !== to) {
-    const dir = from < to ? 1 : -1;
-    await page.keyboard.press(dir > 0 ? "ArrowRight" : "ArrowLeft");
-    from += dir;
-    await waitFor(page, `view=${lenses[from]}`);
-  }
+  await pickKind(page, kind);
 }
 
 export async function pickWeather(page: Page, wanted: string) {
@@ -152,17 +120,12 @@ export async function tapSlot(page: Page, slot: SlotId, tap: Tap) {
   return waitFor(page, `slot=${slot},ringOpen=false`);
 }
 
-/** Steps to the next kind in hand. An unlock can add a kind while it does: the kind aimed at is found again by name, where it is now. */
+/** Steps to the next kind in hand. */
 export async function tapNextKind(page: Page, tap: Tap, dir: -1 | 1 = 1) {
   const state = await readState(page);
   const kinds = state.kinds.split(" ");
   const wanted = kinds[(kinds.indexOf(state.variant) + dir + kinds.length) % kinds.length];
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const now = (await readState(page)).kinds.split(" ");
-    await tap(await targetOf(page, "kit:in-hand", now.indexOf(wanted)));
-    const after = await waitFor(page, `variant~^(?!${state.variant}$)`).catch(() => readState(page));
-    if (after.variant === wanted) return after;
-  }
+  await tap(await targetOf(page, "kit:in-hand", kinds.indexOf(wanted)));
   return waitFor(page, `variant=${wanted}`);
 }
 

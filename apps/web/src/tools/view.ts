@@ -6,9 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BALL_RADIUS, FOODS, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
 import type { Food, FoodKind, Pantry, ScentDropKind, World } from "@fly/world";
-import type { BuildClearance } from "../scene/build-clearance.ts";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
-import type { PhotoOcclusion } from "../journal/framing.ts";
 import { FEATHER_BRUSH } from "./hands.ts";
 import type { Hands } from "./hands.ts";
 
@@ -27,7 +25,6 @@ const PUFFS = 24;
 const PRESS_IN = 0.22;
 const HOLD_IN = 0.1;
 const RIPPLE_SECONDS = 0.8;
-const crystalRanges = new WeakMap<THREE.BufferGeometry, { bounds: THREE.Box3; first: number; end: number }[]>();
 
 function ringTexture() {
   const { canvas, g } = canvas2d(128, 128);
@@ -137,9 +134,7 @@ function sharedTextures() {
 function sugarCrystals(r: number, soaked: boolean) {
   const rnd = random(53);
   const parts: THREE.BufferGeometry[] = [];
-  const ranges = [];
   const count = 20;
-  let first = 0;
   for (let i = 0; i < count; i++) {
     const a = i * 2.399963;
     const size = r * rnd.range(0.09, 0.22);
@@ -154,13 +149,8 @@ function sugarCrystals(r: number, soaked: boolean) {
       const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f7eddb";
       return new THREE.Color(colour).multiplyScalar(shade * (0.82 + Math.max(0, n.y) * 0.18));
     }));
-    crystal.computeBoundingBox();
-    const end = first + crystal.attributes.position.count;
-    ranges.push({ bounds: crystal.boundingBox!, first, end });
-    first = end;
   }
   const geometry = mergeGeometries(parts)!;
-  crystalRanges.set(geometry, ranges);
   for (const part of parts) part.dispose();
   return geometry;
 }
@@ -244,7 +234,7 @@ export class HandsView {
     return [this.#ball, this.#ballShadow, this.#feather, ...this.#foods.values()];
   }
 
-  constructor(parent: THREE.Object3D, world?: World, clearance?: BuildClearance) {
+  constructor(parent: THREE.Object3D, world?: World) {
     this.#world = world;
     parent.add(this.group);
     const shared = sharedTextures();
@@ -258,9 +248,6 @@ export class HandsView {
     const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, envMapIntensity: 0.7 });
     const crystals = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, envMapIntensity: 0.28 });
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
-    clearance?.apply(glossy);
-    clearance?.apply(crystals);
-    clearance?.apply(clear);
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.
       const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;
@@ -318,46 +305,6 @@ export class HandsView {
     this.group.removeFromParent();
   }
 
-  /** Sugar is outside the world's collision meshes. Test the actual crystals
-   * so a low photo angle can see through the gaps between grains. */
-  photoOcclusion(): PhotoOcclusion {
-    const sugar = [this.#foods.get("sugar")!, this.#foods.get("laced")!];
-    for (const mesh of sugar) mesh.geometry.computeBoundingBox();
-    const ray = new THREE.Ray();
-    const instance = new THREE.Matrix4();
-    const hit = new THREE.Vector3();
-    const end = new THREE.Vector3();
-    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    return (eye, direction, distance) => {
-      for (const mesh of sugar) {
-        const geometry = mesh.geometry;
-        const position = geometry.attributes.position;
-        for (let i = 0; i < mesh.count; i++) {
-          mesh.getMatrixAt(i, instance);
-          instance.invert();
-          ray.set(eye, direction).applyMatrix4(instance);
-          if (!ray.intersectsBox(geometry.boundingBox!)) continue;
-          const reach = end.copy(direction).multiplyScalar(distance).add(eye).applyMatrix4(instance).distanceToSquared(ray.origin);
-          for (const crystal of crystalRanges.get(geometry)!) {
-            if (!ray.intersectsBox(crystal.bounds)) continue;
-            for (let j = crystal.first; j < crystal.end; j += 3) {
-              a.fromBufferAttribute(position, j);
-              b.fromBufferAttribute(position, j + 1);
-              c.fromBufferAttribute(position, j + 2);
-              if (ray.intersectTriangle(a, b, c, true, hit) && hit.distanceToSquared(ray.origin) < reach) return true;
-            }
-          }
-        }
-      }
-      return false;
-    };
-  }
-
-  /** For this frame only, the pointer and the tool over it aren't drawn (a photo is being taken of it); the next update shows them again. */
-  hidePointer() {
-    this.#ring.visible = this.#ripple.visible = false;
-  }
-
   /** Colours the pointer's ring and its ripple: another player's hand at a table shows in their colour. */
   tint(colour: THREE.ColorRepresentation) {
     (this.#ring.material as THREE.MeshBasicMaterial).color.set(colour);
@@ -401,7 +348,7 @@ export class HandsView {
     // in and it springs back, holding one keeps it in a little, and a refusal shakes it.
     const ev = hands.events;
     const holding = hands.stroking || hands.blowing;
-    if (ev.dropped !== null || ev.swooped || ev.built || (holding && !this.#held)) this.#pressAge = 0;
+    if (ev.dropped !== null || ev.swooped || (holding && !this.#held)) this.#pressAge = 0;
     if (ev.blocked) this.#shakeAge = 0;
     this.#held = holding;
     this.#pressAge += dt;
@@ -411,8 +358,7 @@ export class HandsView {
       this.#n.set(hands.normal.x, hands.normal.y, hands.normal.z);
       ring.quaternion.setFromUnitVectors(UP, this.#n);
       // Sized to look the same however far the camera is.
-      const building = hands.current.id === "build";
-      const distance = camera.position.distanceTo(this.#p.set(p.x, p.y, p.z)) * (building ? 0.07 : 0.13);
+      const distance = camera.position.distanceTo(this.#p.set(p.x, p.y, p.z)) * 0.13;
       const press = this.#pressAge < 1 ? Math.exp(-this.#pressAge * 7) * Math.cos(this.#pressAge * 24) * PRESS_IN : 0;
       const size = distance * (1 + Math.sin(time * 4) * 0.06) * (1 - press - this.#hold);
       ring.scale.set(size, 1, size);

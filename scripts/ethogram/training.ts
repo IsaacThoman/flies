@@ -13,25 +13,46 @@
 // with the brain's learning on and off: the difference is what learning did.
 
 import { FLY_LENGTH, FLY_RGB, HEAD_AHEAD, HEAD_UP, Rhythm } from '@fly/body';
-import { World, inside, pieceSolid, topHeight, withPieces } from '@fly/world';
-import type { Piece, Place, Solid } from '@fly/world';
+import { World, inside, topHeight } from '@fly/world';
+import type { Place, Solid } from '@fly/world';
 import { Life } from '../../apps/web/src/life.ts';
-import { KIT_COLOURS } from '../../apps/web/src/scene/kit.ts';
 import { loom } from '../../packages/brain/src/stimuli.ts';
 import { InProcessBrain } from '../fuzz/brain.ts';
+
+const ARENA_COLOURS = { blue: '#438fe5', yellow: '#ffbd25', red: '#cc3c2c' } as const;
 
 const DT = 0.01;
 /** A colour as the fly's eyes take it in (packages/body's FLY_RGB): unshaded, so a colour's own brightness to it. */
 export const flyLight = (hex: string) => [1, 3, 5].reduce((sum, at, k) => sum + (parseInt(hex.slice(at, at + 2), 16) / 255) * FLY_RGB[k], 0);
 export type Coloured = 'dish-blue' | 'dish-yellow' | 'tile-blue' | 'tile-yellow' | 'tile-red';
+export type Piece = { kind: Coloured; x: number; z: number; turns: number; y: number };
 /** The coloured pieces, as bright as each is to the fly. */
 export const PIECE_LIGHT: Readonly<Record<Coloured, number>> = {
-  'dish-blue': flyLight(KIT_COLOURS.blue),
-  'dish-yellow': flyLight(KIT_COLOURS.yellow),
-  'tile-blue': flyLight(KIT_COLOURS.blue),
-  'tile-yellow': flyLight(KIT_COLOURS.yellow),
-  'tile-red': flyLight(KIT_COLOURS.red),
+  'dish-blue': flyLight(ARENA_COLOURS.blue),
+  'dish-yellow': flyLight(ARENA_COLOURS.yellow),
+  'tile-blue': flyLight(ARENA_COLOURS.blue),
+  'tile-yellow': flyLight(ARENA_COLOURS.yellow),
+  'tile-red': flyLight(ARENA_COLOURS.red),
 };
+
+function pieceSolid(piece: Piece): Solid {
+  if (piece.kind.startsWith('dish-')) {
+    return {
+      name: piece.kind,
+      footprint: { kind: 'circle', x: piece.x, z: piece.z, r: 11 },
+      top: { kind: 'dish', well: piece.y + 0.45, rim: piece.y + 1.6, inner: 0.6, lip: 0.78 },
+    };
+  }
+  return {
+    name: piece.kind,
+    footprint: { kind: 'box', x: piece.x, z: piece.z, hx: 7, hz: 7, angle: (piece.turns * Math.PI) / 4 },
+    top: { kind: 'flat', y: piece.y + 0.5 },
+  };
+}
+
+function withPieces(place: Place, pieces: readonly Piece[]): Place {
+  return { ...place, solids: [...place.solids, ...pieces.map(pieceSolid)] };
+}
 export const isColoured = (kind: string): kind is Coloured => Object.hasOwn(PIECE_LIGHT, kind);
 /** Around the pieces: a wooden floor, the drop past its edge, the sky. */
 export const SCENE = { floor: flyLight('#8c7359'), below: flyLight('#4d453d'), sky: flyLight('#bfd9ff') } as const;

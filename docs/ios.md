@@ -23,7 +23,7 @@ stops it on background transitions or critical heat, decides when the screen may
 nothing of the game. Normal host policy follows the canvas state; optional reports also inspect
 the game's internals and can apply settings.
 
-Fly book → Companions keeps one to four,
+Settings → Screensaver → Flies keeps one to four,
 kept between launches. Each has its own body, senses, eyes and brain worker;
 the camera and readouts follow the one the player chooses. Workers load the brain's files from the bundle
 one after another (`InTurn`, `apps/web/src/brain/create.ts`). The previously reported
@@ -104,8 +104,8 @@ Decided by a spike in the iPhone 18 Pro simulator (iOS 27.0, on an M5 Pro), Nove
   [Tables with others](#tables-with-others).
 - **Accessibility settings.** UIKit tells the page when VoiceOver is running and when Reduce
   Motion or Dynamic Type changes. While VoiceOver is on, WebKit exposes a hidden semantic mirror of
-  the canvas. It includes the current screen and controls, the fly's badge and tool ring, notebook
-  sightings and rewards, postcard requirements, and camera framing. Buttons use the corresponding
+  the canvas. It includes the current screen and controls, the fly's badge and tool ring,
+  places, and camera framing. Buttons use the corresponding
   game actions, and room fields use WebKit text entry. The game caps text growth at 120% to fit
   the canvas layout. Direct VoiceOver interaction on iPhone and iPad still needs verification.
 - **What it reads**: `data-ready` (the world is drawn, at first under black, from which the launch fades up: the launch image
@@ -522,11 +522,11 @@ use local saves. Both Apple targets use the shipping App ID
 3. Use development builds on an iPhone, iPad and Apple TV with one test Apple
    Account. Select **Use iCloud** inside Flies. Confirm launch from older
    saves, a live handoff with the first screen showing where the fly went,
-   handoff after loss of connectivity, progress merge, and a JPEG round trip.
+   and handoff after loss of connectivity.
    Test sign-out and a different account before enabling distribution.
 4. In **CloudKit Console → CloudKit Database → iCloud.com.isaacthoman.flies →
    Development**, verify the record types exercised by the signed builds
-   (`Roster`, `Fly`, `Notebook`, `Build`, `AlbumEntry`, and `AlbumAsset`).
+   (`Roster` and `Fly`).
    Choose **Deploy Schema Changes** to promote them to
    Production. TestFlight uses Production. Use separate test data for the
    distribution check because KVS is shared by identifier.
@@ -538,9 +538,8 @@ use local saves. Both Apple targets use the shipping App ID
 
 App Review can use the same Apple Account on both devices and choose **Use
 iCloud**. To check handoff, open the same fly on the second device, then
-choose **Bring it back** on the first. Take a photo in Photo mode and
-open the fly's Journal on the other device. **Play locally** returns to
-device-only saves. Web transfer codes omit album pictures and room data.
+choose **Bring it back** on the first. **Play locally** returns to
+device-only saves. Web transfer codes carry the fly record and omit room data.
 
 ## What isn't verified
 

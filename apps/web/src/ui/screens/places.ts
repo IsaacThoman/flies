@@ -1,12 +1,9 @@
-import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, RADIUS, Scrim, Sparkle, Surface, Target, TYPE, Widget, lines, measure, paragraph, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
+import { Button, Grid, Group, IconBubble, KIT_HIT, MOTION, Panel, RADIUS, Scrim, Surface, Target, TYPE, Widget, slideIn, slideOut, uiPreferences, write } from "@fly/ui";
 import type { Card, HitMap, Kit, KitPoint } from "@fly/ui";
 import type { RemoteButton } from "@fly/contracts";
 import type { Frame } from "../../display.ts";
-import type { Notebook } from "../../notebook/notebook.ts";
 import type { PlaceId } from "../../places/catalog.ts";
-import { drawSealCount, sealDescription, sealIcon, sealMoments, sealMomentIcon, waxSeal } from "../seals.ts";
 import { STRINGS } from "../strings.ts";
-import { momentLabel } from "./notebook-model.ts";
 import { POSTCARD_ORDER, placeCards, placesLayout } from "./places-model.ts";
 import type { PlaceCardState } from "./places-model.ts";
 import type { Point, Screen, ScreenId } from "./types.ts";
@@ -17,7 +14,6 @@ const HEADER = 53;
 const PREVIEW_SHADE = 0.37;
 
 function postcardDetails(state: PlaceCardState) {
-  if (state.seal) return sealDescription(state.seal);
   return [state.home ? WORDS.home : "", state.here ? WORDS.here : ""].filter(Boolean).join(". ");
 }
 
@@ -29,12 +25,10 @@ interface PlacesHost {
   readonly shape: Frame;
   readonly here: PlaceId;
   readonly settings: { place: PlaceId };
-  readonly notebook: Notebook;
   readonly glyphs: unknown;
   readonly placesAvailable: boolean;
   travelTo(place: PlaceId): void;
   makeHome(place: PlaceId): void;
-  takePlaceReveal(place: PlaceId): boolean;
   back(): void;
 }
 
@@ -79,73 +73,13 @@ function artwork(g: CanvasRenderingContext2D, w: number, h: number, state: Place
   write(g, state.name, 10, h - caption / 2, { size: w < 180 ? TYPE.min : TYPE.label, width: w - 20 });
 }
 
-function envelope(g: CanvasRenderingContext2D, w: number, h: number, state: PlaceCardState, preview: boolean) {
-  const seal = state.seal!;
-  const label = seal.moment ? momentLabel(seal.moment) : "";
-  const compact = !preview && (h < 114 || measure(g, label, TYPE.min) > w - 12);
-  paper(g, w, h, "#eff8f8", "#deedef");
-  const fold = h * (preview ? 0.38 : compact ? 0.53 : 0.46);
-  g.save();
-  g.beginPath();
-  g.roundRect(1, 1, w - 2, h - 2, 10);
-  g.clip();
-  g.strokeStyle = "#bbd2d8";
-  g.beginPath();
-  g.moveTo(0, h);
-  g.lineTo(w * 0.37, fold - 1);
-  g.moveTo(w, h);
-  g.lineTo(w * 0.63, fold - 1);
-  g.stroke();
-  g.beginPath();
-  g.moveTo(0, 6);
-  g.lineTo(w * 0.45, fold);
-  g.quadraticCurveTo(w * 0.5, fold + 7, w * 0.55, fold);
-  g.lineTo(w, 6);
-  g.closePath();
-  const gloss = g.createLinearGradient(0, 0, 0, fold);
-  gloss.addColorStop(0, "#fbfefe");
-  gloss.addColorStop(1, "#deedf0");
-  g.fillStyle = gloss;
-  g.fill();
-  g.stroke();
-  g.restore();
-  const cx = w / 2;
-  const d = preview ? Math.min(68, h * 0.29) : Math.min(36, h * 0.30);
-  const nameSize = preview && h >= 165 ? TYPE.emphasis : TYPE.min;
-  const stamp = w - measure(g, state.name, nameSize) >= 52;
-  if (stamp) sealIcon(g, `place-${state.id}`, w - 17, 17, 22);
-  write(g, state.name, cx, preview ? Math.max(16, h * 0.14) : 15,
-    { size: nameSize, align: "center", width: w - (stamp ? 48 : 10) });
-  waxSeal(g, sealMomentIcon(seal), cx, fold, d, state.colour);
-  if (preview) {
-    const words = STRINGS.seals;
-    const textY = Math.max(fold + d / 2 + 16, h * 0.64);
-    // Both moments where they fit in two lines; else the one to set up, as on the small card.
-    const both = `${words.opensWhen}: ${sealMoments(seal)}`;
-    const opens = lines(g, both, w - 24, TYPE.label, 2).join(" ") === both ? both : `${words.opensWhen}: ${label}`;
-    const titleH = seal.moment ? paragraph(g, opens, cx, textY, w - 24,
-      { size: TYPE.label, align: "center", lines: 2 }) : 0;
-    write(g, seal.moment ? words.orAtCount(seal.count, seal.have) : words.atCount(seal.count, seal.have),
-      cx, textY + titleH / 2 + 20, { size: TYPE.min, align: "center", width: w - 18, ink: "soft" });
-  } else {
-    if (!compact && label) write(g, label, cx, h - 35,
-      { size: TYPE.min, align: "center", width: w - 12 });
-    drawSealCount(g, seal, cx, h - 15);
-  }
-}
-
 class Postcard extends Widget {
   readonly #picture: Card;
   readonly #window: Group;
-  readonly #underlay: Group;
   readonly #badge: Card;
   readonly #badgeIcon;
   readonly #scenery;
   readonly #target: Target;
-  #sparkle?: Sparkle;
-  #pocket?: Card;
-  #openEnvelope?: Card;
-  #revealing = 0;
   readonly #preview: boolean;
   #state: PlaceCardState;
   image?: HTMLImageElement;
@@ -156,11 +90,7 @@ class Postcard extends Widget {
     this.#preview = !focusable;
     this.#window = this.layer.add(new Group(), this.root);
     this.#window.clipChildren = true;
-    this.#underlay = this.layer.add(new Group(), this.#window);
-    this.#picture = this.card("print", 1, 1, (g, w, h) => {
-      if (this.#state.seal) envelope(g, w, h, this.#state, this.#preview);
-      else artwork(g, w, h, this.#state, this.image);
-    }, this.#window);
+    this.#picture = this.card("print", 1, 1, (g, w, h) => artwork(g, w, h, this.#state, this.image), this.#window);
     this.#badge = this.card("badge", 66, 25, (g, w, h) => {
       paper(g, w, h, "#fffffb", "#eef9fb");
       write(g, this.#state.home ? WORDS.home : WORDS.here, 23, h / 2, { size: TYPE.min, width: w - 25 });
@@ -179,69 +109,18 @@ class Postcard extends Widget {
       this.#picture.invalidate();
       this.#scenery.image = this.kit.icon(`place-${state.id}`);
     }
-    const previous = this.#state.seal;
-    if (state.seal?.have !== previous?.have || state.seal?.count !== previous?.count ||
-        state.seal?.moment !== previous?.moment) this.#picture.invalidate();
     if (state.home !== this.#state.home) {
       this.#badge.invalidate();
       this.#badgeIcon.image = this.kit.icon(state.home ? "place-house" : `place-${state.id}`);
     }
     this.#state = state;
     this.image = image;
-    this.#scenery.visible = !state.seal && !image;
-    this.#badge.visible = this.#badgeIcon.visible = (state.home || state.here) && !state.seal;
+    this.#scenery.visible = !image;
+    this.#badge.visible = this.#badgeIcon.visible = state.home || state.here;
   }
 
   protected override describeContents() {
     return { name: this.#state.name, description: postcardDetails(this.#state) };
-  }
-
-  reveal() {
-    this.#revealing = MOTION.rise * 2;
-    const w = this.root.w;
-    const h = this.root.h * 0.57;
-    this.#openEnvelope = this.card("open-envelope", w, this.root.h, (g, w, h) => {
-      paper(g, w, h, "#dbecef", "#f0f8fa");
-      g.fillStyle = "#f4fafb";
-      g.strokeStyle = "#bdd2d7";
-      g.beginPath();
-      g.moveTo(1, h * 0.47);
-      g.lineTo(w / 2, 4);
-      g.lineTo(w - 1, h * 0.47);
-      g.closePath();
-      g.fill();
-      g.stroke();
-    }, this.#underlay);
-    this.#openEnvelope.hittable = false;
-    this.#pocket = this.card("pocket", w, h, (g, w, h) => {
-      paper(g, w, h, "#f9fcfc", "#e0eef2");
-      g.strokeStyle = "#b8d0d6";
-      g.beginPath();
-      g.moveTo(7, h - 5);
-      g.lineTo(w / 2, h * 0.32);
-      g.lineTo(w - 7, h - 5);
-      g.stroke();
-    }, this.#window);
-    this.#pocket.hittable = false;
-    this.#pocket.place(0, this.root.h - h, w, h);
-    slideIn(this.#picture, 0, h);
-    this.#sparkle ??= new Sparkle(this.kit, this.root, 6);
-    this.#sparkle.burst(w / 2, this.root.h / 2, Math.min(42, this.root.h / 4));
-  }
-
-  override update(dt: number) {
-    if (this.#revealing <= 0) return;
-    const was = this.#revealing;
-    this.#revealing -= dt;
-    if (was > MOTION.rise * 1.5 && this.#revealing <= MOTION.rise * 1.5 && this.#pocket) {
-      slideOut(this.#pocket, 0, this.#pocket.h * 0.65);
-      if (this.#openEnvelope) slideOut(this.#openEnvelope, 0, this.#pocket.h * 0.65);
-    }
-    if (this.#revealing > 0) return;
-    if (this.#pocket) this.layer.remove(this.#pocket);
-    if (this.#openEnvelope) this.layer.remove(this.#openEnvelope);
-    this.#pocket = this.#openEnvelope = undefined;
-    this.#sparkle?.clear();
   }
 
   protected layout(w: number, h: number) {
@@ -285,14 +164,11 @@ export class PlacesScreen implements Screen {
   #layout: ReturnType<typeof placesLayout>;
   #grid: Grid | null = null;
   #selected = -1;
-  #revision = -1;
-  #notebook: Notebook | null = null;
   #home: PlaceId | null = null;
   #here: PlaceId | null = null;
   #canTravel = false;
   #closing = false;
   #disposed = false;
-  #locked = "";
 
   get pane() { return this.#sheet; }
 
@@ -301,7 +177,7 @@ export class PlacesScreen implements Screen {
     this.#loadImage = loadImage;
     this.#frame = host.shape;
     this.#layout = placesLayout(host.shape);
-    this.#cards = placeCards(host.notebook.state, host.settings.place, host.here);
+    this.#cards = placeCards(host.settings.place, host.here);
     this.surface = new Surface(kit, this.id);
     this.surface.root.visible = false;
     this.#scrim = kit.layer.add(new Scrim(0.035, 0.12, 0.20, 0.26), this.surface.content);
@@ -390,7 +266,6 @@ export class PlacesScreen implements Screen {
           return card;
         },
       }, this.#sheet);
-      this.#grid.onPage = () => this.#revealPage();
       const index = POSTCARD_ORDER.findIndex(({ id }) => saved === `places:${id}`);
       if (index >= 0) this.#grid.focusIndex(index);
     }
@@ -407,7 +282,6 @@ export class PlacesScreen implements Screen {
     this.#goHome.place(w - 114, 1, 108, 36);
     this.#grid.place(0, HEADER, w, Math.max(1, h - HEADER));
     if (this.#selected >= 0 || this.#closing) this.#layoutDetail();
-    this.#revealPage();
   }
 
   #layoutDetail() {
@@ -434,8 +308,8 @@ export class PlacesScreen implements Screen {
     this.#closing = false;
     this.#preview.root.visible = true;
     this.#large.setState(card, this.#images.get(card.id) ?? undefined);
-    this.#travel.root.visible = this.#canTravel && !card.seal && !card.here;
-    this.#makeHome.root.visible = this.#canTravel && !card.seal && !card.home;
+    this.#travel.root.visible = this.#canTravel && !card.here;
+    this.#makeHome.root.visible = this.#canTravel && !card.home;
     this.#layoutDetail();
     const cell = this.#grid!.cells[index].root;
     const x = cell.wx + (cell.wa * cell.w + cell.wc * cell.h) / 2;
@@ -503,7 +377,6 @@ export class PlacesScreen implements Screen {
     if (this.#closing && this.#detail.motion().opacity.settled) {
       this.#preview.root.visible = false;
       this.#closing = false;
-      this.#revealPage();
     }
     return false;
   }
@@ -515,45 +388,27 @@ export class PlacesScreen implements Screen {
     data.placesPage = String(this.#grid?.page ?? 0);
     data.placesFocus = surface.focus.current?.id ?? "";
     data.placesDetail = this.#cards[this.#selected]?.id ?? "";
-    data.placesLocked = this.#locked;
   }
 
   #refresh() {
-    const { notebook, settings, here, placesAvailable } = this.#host;
-    if (this.#notebook === notebook && this.#revision === notebook.revision && this.#home === settings.place && this.#here === here && this.#canTravel === placesAvailable) return;
-    this.#notebook = notebook;
-    this.#revision = notebook.revision;
+    const { settings, here, placesAvailable } = this.#host;
+    if (this.#home === settings.place && this.#here === here && this.#canTravel === placesAvailable) return;
     this.#home = settings.place;
     this.#here = here;
     this.#canTravel = placesAvailable;
     this.#goHome.root.visible = placesAvailable && here !== settings.place;
-    this.#cards = placeCards(notebook.state, settings.place, here);
-    this.#locked = this.#cards.flatMap(({ id, seal }) => seal ? [`${id}:${seal.count}`] : []).join(",");
+    this.#cards = placeCards(settings.place, here);
     this.#cards.forEach((state, i) => {
-      if (!state.seal) this.#load(state.id);
+      this.#load(state.id);
       (this.#grid?.cells[i] as Postcard | undefined)?.setState(state, this.#images.get(state.id) ?? undefined);
     });
     if (this.#selected >= 0) {
       const state = this.#cards[this.#selected];
       this.#large.setState(state, this.#images.get(state.id) ?? undefined);
-      this.#travel.root.visible = placesAvailable && !state.seal && !state.here;
-      this.#makeHome.root.visible = placesAvailable && !state.seal && !state.home;
+      this.#travel.root.visible = placesAvailable && !state.here;
+      this.#makeHome.root.visible = placesAvailable && !state.home;
       this.#layoutDetail();
       if (!this.#preview.focus.current?.focusable) this.#preview.focusOn(this.#close);
-    }
-    this.#revealPage();
-  }
-
-  #revealPage() {
-    const grid = this.#grid;
-    if (!grid || !this.surface.root.visible || this.#preview.root.visible) return;
-    const first = grid.page * grid.perPage;
-    for (let i = first; i < Math.min(first + grid.perPage, this.#cards.length); i++) {
-      const state = this.#cards[i];
-      const card = grid.cells[i] as Postcard;
-      if (card.root.w > 0 && !state.seal && this.#images.get(state.id) && this.#host.takePlaceReveal(state.id)) {
-        card.reveal();
-      }
     }
   }
 
@@ -567,7 +422,6 @@ export class PlacesScreen implements Screen {
       const state = this.#cards[index];
       (this.#grid?.cells[index] as Postcard | undefined)?.setState(state, image);
       if (index === this.#selected) this.#large.setState(state, image);
-      this.#revealPage();
     }, () => this.#images.delete(id));
   }
 }

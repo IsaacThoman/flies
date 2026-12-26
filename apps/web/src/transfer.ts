@@ -1,14 +1,12 @@
 import { fromBase64, toBase64 } from "./base64.ts";
 import { FLY_LIMIT, FLY_VERSION, parseFly } from "./fly-record.ts";
-import type { NotebookDocument } from "./notebook/notebook.ts";
-import { readNotebook } from "./notebook/notebook.ts";
 
 const PREFIX = "flies1.";
 const DATA_LIMIT = 256 * 1024;
 export const TRANSFER_CODE_LIMIT = PREFIX.length + 12 + Math.ceil((DATA_LIMIT + 1024) / 3) * 4;
 const encoder = () => new TextEncoder();
 
-export type Transfer = { fly: Record<string, unknown>; notebook: NotebookDocument };
+export type Transfer = { fly: Record<string, unknown> };
 
 function checksum(bytes: Uint8Array) {
   let crc = -1;
@@ -45,13 +43,11 @@ async function transform(bytes: Uint8Array, stream: CompressionStream | Decompre
 
 function validate(value: unknown): Transfer {
   if (!value || typeof value !== "object") throw Error("Invalid transfer");
-  const { fly, notebook } = value as Transfer;
-  if (fly?.v !== FLY_VERSION || !parseFly(fly, Date.now()) || encoder().encode(JSON.stringify(fly)).length > FLY_LIMIT || notebook?.v !== 1) {
+  const { fly } = value as Transfer;
+  if (fly?.v !== FLY_VERSION || !parseFly(fly, Date.now()) || encoder().encode(JSON.stringify(fly)).length > FLY_LIMIT) {
     throw Error("Unsupported save");
   }
-  const checked = readNotebook(notebook);
-  if (!checked) throw Error("Unsupported notebook");
-  return { fly, notebook: checked };
+  return { fly };
 }
 
 export async function encodeTransfer(transfer: Transfer) {

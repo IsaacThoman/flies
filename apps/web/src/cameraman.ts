@@ -127,7 +127,7 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export class Cameraman {
   style: WallpaperStyle = "follow";
-  /** At the launch and the title (the fly's book, the notebook), which have their own shot. */
+  /** At the launch and the home screen, which have their own shot. */
   title = false;
   /** The launch's own shots: the whole place (the first launch's opening), then the fly, near. */
   launch: "wide" | "near" | null = null;

@@ -32,7 +32,7 @@ function pageSoakConfig(minutes: number, query: string) {
   return { script: "game.js", url: `http://fly.local/${query}`, logFile: true, stats: 5, drive };
 }
 
-const HOME_TILES = { fly: [0, 0], places: [3, 0], watch: [2, 1], settings: [3, 1] } as const;
+const HOME_TILES = { places: [0, 0], visit: [1, 0], watch: [2, 0], settings: [3, 0] } as const;
 type SoakTile = keyof typeof HOME_TILES;
 
 const SKY = TOOLS.find((tool) => tool.id === "sky")!;
@@ -43,14 +43,15 @@ function remoteDrive() {
   const press = (key: string, times = 1) => { for (let i = 0; i < times; i++) drive.push(["press", key]); };
   const phase = (name: string, ms: number) => { drive.push(["log", name], ["sleep", ms]); };
 
-  // Home remembers the last tile and Settings reopens on its chosen tab.
-  let tile: SoakTile = "fly";
+  // Home starts on Places when opened from Play; Settings reopens on its chosen tab.
+  let tile: SoakTile = "places";
   let tab: "screensaver" | "display" = "screensaver";
   const home = () => {
     press("Escape");
     wait({ screen: "home" });
-    // At the grid's vertical edge the arrow can reveal focus without moving it.
-    press(HOME_TILES[tile][1] === 0 ? "ArrowUp" : "ArrowDown");
+    tile = "places";
+    // At the row's top edge the arrow reveals focus without moving it.
+    press("ArrowUp");
     wait({ screen: "home", focus: tile });
   };
   const homeTile = (target: SoakTile) => {
@@ -105,7 +106,9 @@ function remoteDrive() {
   };
   const ballFromFood = () => {
     openRing("food");
-    pointRing("ArrowDown", "ball");
+    pointRing("ArrowLeft", "sky");
+    pointRing("ArrowLeft", "camera");
+    pointRing("ArrowLeft", "ball");
     takeSlot("ball", "swoop");
   };
   const feed = (name: string) => {
@@ -144,9 +147,8 @@ export function soakConfig(minutes = 30, flies?: number) {
   throws();
 
   openRing("ball");
-  pointRing("ArrowLeft", "camera");
-  pointRing("ArrowUp", "build");
-  pointRing("ArrowUp", "sky");
+  pointRing("ArrowRight", "camera");
+  pointRing("ArrowRight", "sky");
   takeSlot("sky", "sky");
   // A wrapping dial needs a known starting kind. A completed soak leaves it on the clock.
   wait({ variant: "clock" });
@@ -163,19 +165,15 @@ export function soakConfig(minutes = 30, flies?: number) {
   chooseLight("noon");
   phase("daylight transition", 10000);
   openRing("sky");
-  pointRing("ArrowDown", "build");
-  pointRing("ArrowDown", "camera");
-  pointRing("ArrowRight", "ball");
+  pointRing("ArrowLeft", "camera");
+  pointRing("ArrowLeft", "ball");
   takeSlot("ball", "swoop");
   throws();
 
   openRing("ball");
-  pointRing("ArrowLeft", "camera");
+  pointRing("ArrowRight", "camera");
   takeSlot("camera", "view");
-  wait({ screen: "photo" });
-  press("Escape");
-  wait({ screen: "play" });
-  press("ArrowRight");
+  press("ArrowRight", 2);
   wait({ view: "eyes" });
   const focusEyes = () => {
     d.openSettings("display");
@@ -199,8 +197,7 @@ export function soakConfig(minutes = 30, flies?: number) {
   wait({ view: "follow" });
 
   openRing("camera");
-  pointRing("ArrowUp", "build");
-  pointRing("ArrowUp", "sky");
+  pointRing("ArrowRight", "sky");
   takeSlot("sky", "sky");
   d.openSettings("screensaver");
   press("ArrowDown", 3);

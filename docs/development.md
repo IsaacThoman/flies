@@ -83,15 +83,10 @@ from a lost graphics context (`apps/web/src/page.ts`); `docs/web.md` has the
 rest. On the Apple TV it is `globalThis.__native.brain`
 (`apps/web/src/brain/native-driver.ts`), which reuses its buffers and decoded state during steady-state ticks;
 initialization and error handling can allocate.
-The settings, the saved framing, light and weather, what the hints have taught and what has been built in each place are in
+The settings, the saved framing, light and weather, and what the hints have taught are in
 `localStorage` (`apps/web/src/settings.ts`), and so is each fly's record
 (`apps/web/src/fly-record.ts`, [From launch to launch](simulation.md#from-launch-to-launch));
 from a save made by another build, or a broken one, only what this build can use is kept.
-The followed fly's journal is in IndexedDB, or `localStorage` where there is none, under
-its record's id (`apps/web/src/journal/store.ts`), never in the record itself; the canvas
-says what it holds (`data-journal`, each entry's first, or `photo`, with `+` for a picture),
-whether a picture is being taken (`data-photos`), and how many frames have been
-copied for one (`data-photos-shots`): the only frames the journal draws anything in.
 
 <!-- docs-check: base apps/web/src -->
 

@@ -272,7 +272,7 @@ try {
   // the bottom sets off clockwise, Right carries on clockwise, Left goes back.
   await press("ArrowUp");
   await waitFor(page, "focus=camera");
-  for (const [key, focus] of [["ArrowRight", "build"], ["ArrowRight", "sky"], ["ArrowLeft", "build"], ["ArrowRight", "sky"], ["ArrowRight", "food"]] as const) {
+  for (const [key, focus] of [["ArrowRight", "sky"], ["ArrowLeft", "camera"], ["ArrowRight", "sky"], ["ArrowRight", "food"]] as const) {
     await press(key);
     await waitFor(page, `ringOpen=true,focus=${focus}`);
   }
@@ -455,7 +455,7 @@ try {
   const again = await waitFor(page, "screen=play");
   assert.deepEqual([again.tool, again.variant, again.view, again.time, again.weather], ["feed", "sugar", "wide", "noon", "clear"]);
   const learned = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.learned") ?? "{}") as Record<string, true | number>);
-  assert.deepEqual(learned, { arrival: true, name: true, ring: true }, "the Ring, opened more than once, isn't taught again");
+  assert.deepEqual(learned, { ring: true }, "the Ring, opened more than once, isn't taught again");
 
   step("three flies on the roster live, see and meet each other, survive a reload, then return to one");
   await chooseFlies(page, 3);

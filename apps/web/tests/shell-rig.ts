@@ -1,7 +1,5 @@
-import { Notebook } from "../src/notebook/notebook.ts";
 import type { Shell } from "../src/ui/screens/types.ts";
 import { HomeScreen } from "../src/ui/shell/home.ts";
-import { SoonScreen } from "../src/ui/shell/soon.ts";
 import { Kit, UiLayer } from "@fly/ui";
 import type { KitPoint } from "@fly/ui";
 import { TV_FRAME } from "../src/display.ts";
@@ -30,18 +28,11 @@ export function kitRig(frame: Frame = TV_FRAME, canvas = blankCanvas) {
   return { kit, layer, step, tap };
 }
 
-
-export function homeRig(shell: Shell, kit: Kit, homeJournal: ConstructorParameters<typeof HomeScreen>[0]["homeJournal"] = null, fill?: (notebook: Notebook) => void) {
-  const notebook = new Notebook(null, "home-test");
-  fill?.(notebook);
+export function homeRig(shell: Shell, kit: Kit) {
   const host = {
     ...shell,
     here: "picnic" as const,
-    notebook,
-    notebookAlbum: "home-test",
-    homeJournal,
-    homeBadge: { name: "Pip", activity: "walking" as const, colour: "#43a8be", needs: [], companions: [] },
-    trySighting() {},
+    homeBadge: { activity: "walking" as const, colour: "#43a8be", needs: [], companions: [] },
   };
-  return new HomeScreen(host, kit, new SoonScreen(shell, kit), null, async () => { throw Error("No postcards in this test"); });
+  return new HomeScreen(host, kit);
 }

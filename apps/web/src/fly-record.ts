@@ -360,7 +360,7 @@ export class Remembered {
    * when last asked; and asks it again, saving once more when it answers. Its
    * brain answers a moment later, off this thread, so what is saved now is at
    * most one save behind (KEEP_EVERY). Resolves, once its brain has answered,
-   * with the reading of what it answered (a lesson's before and after), even
+   * with the reading of what it answered, even
    * if a newer save has the record by then; or the last reading, if it had
    * nothing to answer with.
    */

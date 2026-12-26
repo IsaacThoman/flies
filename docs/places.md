@@ -1,12 +1,9 @@
 # Places
 
-Open Home → Places to see the postcards. A locked envelope shows how many
-Notebook sightings it takes to open (the kitchen opens sooner, once the fly
-has eaten jam). Arriving, the place is shown whole for a moment before the
-camera eases in to the fly, and its postcard comes first. Select an unlocked postcard to preview
-the destination. Travel takes the fly there and returns to Play. Make home
-sets the fly's home for future launches. To return there from another place,
-select Go home.
+Open Home → Places to see all six postcards—every place is available from
+the first launch. Select a postcard to preview the destination. Travel takes
+the fly there and returns to Play. Make home sets the fly's home for future
+launches. To return there from another place, select Go home.
 
 Settings → Screensaver → Places tour → Each in turn moves the fly on after
 20 minutes of screensaver time, and waking it returns the fly to its solo

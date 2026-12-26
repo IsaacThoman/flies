@@ -2,252 +2,74 @@
 
 [Documentation index](../README.md#documentation).
 
-Flies opens from black onto the fly in its home place, and eases into Play
-about a second later. There is no loading screen: in a browser, while the
-brain downloads and wakes, the world and the fly are on screen and a small
-pill at the bottom measures the download (a moving bead while the brain is
-built, which can't be measured). The fly waits, doing nothing of its own,
-until its brain runs; the tools work meanwhile. If the brain can't wake, a
-panel says why with **Try again**. Take the fly to other places in solo play
-or join a shared room. After 20 minutes or more away, a small welcome-back
-card tells what the away sums know when you enter Play: the time away, the
-hours it slept by its clock, a need that is now notable, the next envelope
-in reach and the day's three. The corner pictures step back while it shows.
-It appears once for that absence and slides away by itself. For the rest of
-that visit, the first time the fly walks onto each kind of piece you built,
-a small print says so ("On your ramp"); it adds nothing to the notebook.
-
-## Arrival
-
-The first launch (`apps/web/src/arrival.ts`): from black, the picnic table
-at the hour it is, then the camera moves down from the whole place to the
-fly. A card rises with the fly's portrait and a suggested name: Select (or
-a tap on the check) keeps it; the pencil, or a tap on the name, types
-another (the Apple TV's keyboard, a browser's keys, a phone's keyboard).
-Back keeps the name shown. Named before the brain is awake (in a browser on
-a slow connection), the world waits, calm, with the download pill; any press
-goes into Play to look round. Once the brain runs, Play begins and the name
-lands on the badge with a little burst of sparkle. A moment later the Ring
-opens by itself on sugar, beside the fly and clear of it (below it on a tall
-screen), with the button that takes it shown over the sugar (the remote's
-clickpad lit, Enter, A, a tap, or a mouse's button lit). That one press drops
-the sugar at the fly's mouth, and the camera eases round to its side. Closing
-the Ring is fine: the hand holds sugar, and its button shows at the hand
-until the fly has food, and again if ten seconds pass without a meal. Taking
-something else from it is the player going their own way, and the arrival
-ends there.
-
-Whenever its brain makes it eat, its first notebook entry is that meal,
-shown before any other sighting since the launch, once the fly has been
-eating for a moment. Then the way Home is shown once: the Home button glows
-for a pointer, or a small card at the top pairs Back's button with Home's
-icon. The next time Home opens, the Notebook's tile glows once. The corner
-pictures stay away during the arrival and come back six seconds after; other
-prints, the Ring's own button and the picture of what's held beside the hand
-wait 15 seconds.
-
-A fly that is more than a day old, or has eaten in the notebook, has
-arrived: existing players never see this. A fly met before names were
-asked, still with the name it was given, is offered the name card once, a
-moment into Play.
-
-Later firsts are taught as they come, with the same glyph bubble where the
-action is, until it has been done, and never with **Hints** off in Settings:
-the first piece built (at its ghost), the first picture (at the fly), the
-first companion followed (at its dot, for a pointer), and coming back from
-the first screensaver.
+Flies opens from black onto the fly in its home place, and eases directly
+into Play about a second later. There is no loading screen: in a browser,
+while the brain downloads and wakes, the world and the fly are on screen and
+a small pill at the bottom measures the download (a moving bead while the
+brain is built, which can't be measured). The fly waits, doing nothing of
+its own, until its brain runs; the tools work meanwhile. If the brain can't
+wake, a panel says why with **Try again**. Take the fly to any of the six
+places in solo play or join a shared room.
 
 ## Home
 
 In Play, press Back (Escape on the keyboard, B on a pad) or tap the Home
-button at the top right while pointing. Home shows eight tiles over the
-world. The fly keeps living behind them.
+button at the top right while pointing. Home shows four tiles over the
+world, plus a Play button. The fly keeps living behind them.
 
 | Tile | Opens |
 | --- | --- |
-| Your fly | [Fly book](#your-flies) |
-| Notebook | [Notebook](#notebook) |
-| Album | [Album](#album) |
 | Places | [Postcards, travel and choosing a home](places.md) |
-| Lessons | [Lessons](#lessons) |
-| Visit | [Online](online.md#playing) where supported, or Coming soon |
+| Visit | [Online](online.md#playing) where supported |
 | Watch | The [screensaver](#screensaver-and-displays), at once |
 | Settings | [Settings](#settings) |
 
 Use the arrows and Select, or tap a tile. A tile opening a screen grows
 into it over about 0.45 seconds. Back goes up one level. At Home, Back
 returns to Play in the browser and on iPhone and iPad. On Apple TV, Back
-from Home leaves the app. Play/Pause (Space or Tab on a keyboard, Y or Start on a pad) returns to
-Play from any of these screens. Input wakes Watch into Play.
+from Home leaves the app. Play/Pause (Space or Tab on a keyboard, Y or Start
+on a pad) returns to Play from any of these screens. Input wakes Watch into
+Play.
 
-## Your flies
+## Multiple flies
 
-Choose **Your fly** on Home or tap the followed fly's badge in Play to open
-its book for its portrait, name and profile. Tap a companion's dot in the
-badge to follow that fly.
-**Needs** shows hunger, thirst, crop fullness and sleep pressure from its
-body, along with how long it has been awake or asleep. **Today** counts what
-it has done since midnight. **Memories** shows wiring changes for smells
-that reached its antennae. A line joins smells whose readings share wiring.
-
-In **Companions**, add, name, follow or let a fly rest. Up to four flies live
-here together, or three on Apple TV. Each keeps its own record, even while
-resting off the table. The camera, pointer, eyes, nervous system, stats and
-journal follow the fly you choose. All living flies see and meet each other,
-share a pantry and feel the world and the tools where they are. At an online
-table the room seats as many as it has room for.
-
-## Lessons
-
-**Lessons** on Home lists the five smells the scent drops give off (banana,
-ripe fruit, vinegar, fly food and soda), each with its memory reading as the
-fly book shows it (sugar-linked and fright-linked wiring), a check if the fly
-has met it, and two lessons: **sweet** pairs the smell with sugar,
-**fright** with the ball. They need the scent drops, which the notebook
-unlocks when the fly first arrives at the kitchen, or at 8 sightings (not
-counting the quiet ones every fly gives by itself); until then the screen
-shows that moment and the count. A
-lesson needs the brain awake, and the fly at its own place rather than at a
-table with others.
-
-A lesson runs in Play. The game sets the smell's scent drop beside the fly,
-puts sugar or the ball in your hand, and marks the spot just ahead of its
-mouth with a ring of dashes that follows it: drop the sugar there, or swoop
-the ball at it. With the lesson’s tool in hand, the remote’s clickpad
-centre acts at the mark. The camera keeps the fly and mark together and
-makes room for the ball as it gets close. Should the fly walk off, the
-drop is set down by it again.
-A strip at the top shows the smell, plus the sugar or the ball, and the
-lesson's progress. The smell's bubble lights while the smell is at the
-antennae, and the bar under it is the Kenyon cells' eligibility in the
-brain's learning rule ([Learning](../packages/brain/README.md#learning)):
-full while they fire with the smell at the antennae, draining over about 2
-seconds after. The brain reports all the Kenyon cells' rate, not one smell's,
-so they count as the lesson's smell's only while it is there. The sugar's or
-ball's bubble lights while the sugar is tasted or the ball swoops, and glows
-with the teaching dopamine neurons' rate. A pairing is those neurons firing
-within that window: PAM (the cells sugar teaches through) for 5 seconds in
-all, or PPL1 (the loom-responsive ones) answering 5 swoops. Each pairing pops
-and sparkles. A lesson ends at that, after 75 seconds, or with Back (or the
-close button when pointing). Nothing in it decides what the fly learns; the
-brain's rule does that, lesson or not. New sightings wait for it to end.
-
-Beside the fly (over it, on a phone held upright), a brain lens shows its
-mushroom bodies from above. They glow with its Kenyon cells' firing, on a
-log scale from 0.01 to 1 Hz since one smell fires a hundred times as many as
-another, and the PAM and PPL1 dopamine neurons glow at their true cell
-bodies with their own rates. The lens labels the three rates Smell, Reward
-and Fright. Press Down or tap Brain lens to see the cell names.
-These are display-only readouts of the brain. Under sugar, PAM fires from a
-labelled stand-in, sugar's taste driving it as the wiring here doesn't
-([Learning](../packages/brain/README.md#learning), Reward and punishment);
-PPL1 answers the ball's loom through the wiring.
-
-When the lesson ends, its drop is taken away, and with a sweet lesson the
-sugar dropped during it: sugar left under the mouth while the smell's cells
-are still eligible would go on teaching, many times what the lesson did, so
-that one lesson would be the whole climb rather than a step of it. The lesson
-settles for 5 seconds before the game asks the brain for its
-memory: the smell's cells stay eligible for a few seconds, and a smell going
-away makes PPL1-γ1 fire for 2 to 5 seconds, which teaches as well. The lens
-fades as the result card rises. The card shows the measured progress and
-"Reading its wiring" while it waits, and can be put away once the reading
-arrives. It then shows
-the smell's reading before the lesson and after it, and under it any other
-smells whose readings moved too, which happens when smells share Kenyon
-cells. A change of less than a point in the taught reading is called a tiny
-change, with its size; none is called no change. **Again** repeats the
-lesson. The notebook's memory entry comes as it does from any saved change.
-
-These numbers say how much the smell's Kenyon cells' connections in those
-compartments have weakened; they don't say what the fly will do. What
-reaches behaviour from them is small (the README's Learning).
-
-### What a lesson does
-
-Measured on 30 November 2026 with `node scripts/lessons.ts --repeat 3`: the
-browser build with the brain as WebAssembly, a fresh fly for each smell and
-kind (hungry, at the picnic in the morning), each lesson three times on the
-same fly. A scripted player dropped sugar on the mark whenever the fly wasn't
-tasting any, or threw the ball while the smell's cells were eligible. Every
-lesson reached its goal, in 5 to 55 seconds.
-
-| Lesson | Round | Seconds | Sugar-linked | Fright-linked | Others that moved (sugar / fright) |
-| --- | ---: | ---: | --- | --- | --- |
-| Banana, sweet | 1 | 8 | 0% → 26.8% | 0% → 0.9% | vinegar 0%→11.9% / 0%→1.5%; fly food 0%→12.1% / 0%→0.4% |
-| Banana, sweet | 2 | 26 | 26.8% → 55.2% | 0.9% → 17.3% | ripe fruit 0%→3.0% / 0.3%→1.3%; vinegar 11.9%→29.7% / 1.5%→23.7%; fly food 12.1%→27.6% / 0.4%→6.8% |
-| Banana, sweet | 3 | 5 | 55.2% → 36.4% | 17.3% → 9.1% | ripe fruit 3.0%→0.4% / 1.3%→1.4%; vinegar 29.7%→20.8% / 23.7%→9.9%; fly food 27.6%→15.6% / 6.8%→3.1% |
-| Banana, fright | 1 | 20 | 0% → 0% | 0% → 37.4% | ripe fruit 0%→0% / 0%→7.8%; vinegar 0%→0% / 0%→47.0%; fly food 0%→0% / 0%→16.5% |
-| Banana, fright | 2 | 20 | 0% → 0% | 37.4% → 30.9% | ripe fruit 0%→0% / 7.8%→8.8%; vinegar 0%→0% / 47.0%→27.9%; fly food 0%→0% / 16.5%→12.8% |
-| Banana, fright | 3 | 24 | 0% → 0% | 30.9% → 38.8% | ripe fruit 0%→0% / 8.8%→9.7%; vinegar 0%→0% / 27.9%→41.4%; fly food 0%→0% / 12.8%→14.7% |
-| Ripe fruit, sweet | 1 | 5 | 0% → 77.5% | 0% → 0% | banana 0%→1.6% / 0%→0%; vinegar 0%→7.1% / 0%→0%; fly food 0%→3.8% / 0%→0% |
-| Ripe fruit, sweet | 2 | 5 | 77.5% → 60.0% | 0% → 0% | banana 1.6%→4.0% / 0%→0%; vinegar 7.1%→17.8% / 0%→0%; fly food 3.8%→6.6% / 0%→0% |
-| Ripe fruit, sweet | 3 | 5 | 60.0% → 65.6% | 0% → 4.5% | fly food 6.6%→8.9% / 0%→0.4% |
-| Ripe fruit, fright | 1 | 55 | 0% → 0% | 0% → 43.2% | banana 0%→0% / 0%→1.3%; vinegar 0%→0% / 0%→5.0%; soda 0%→0% / 0%→1.2%; fly food 0%→0% / 0%→5.6% |
-| Ripe fruit, fright | 2 | 19 | 0% → 0% | 43.2% → 47.2% | vinegar 0%→0% / 5.0%→3.5% |
-| Ripe fruit, fright | 3 | 18 | 0% → 0% | 47.2% → 45.8% | vinegar 0%→0% / 3.5%→2.0% |
-| Vinegar, sweet | 1 | 10 | 0% → 41.6% | 0% → 10.8% | ripe fruit 0%→0% / 0%→1.0%; banana 0%→8.8% / 0%→2.1%; fly food 0%→6.4% / 0%→1.1% |
-| Vinegar, sweet | 2 | 5 | 41.6% → 52.8% | 10.8% → 8.6% | ripe fruit 0%→4.0% / 1.0%→1.0%; banana 8.8%→10.3% / 2.1%→1.6%; fly food 6.4%→8.2% / 1.1%→0.9% |
-| Vinegar, sweet | 3 | 5 | 52.8% → 55.0% | 8.6% → 15.0% | ripe fruit 3.0%→5.3% / 1.0%→1.4%; banana 10.3%→10.9% / 1.6%→2.7%; fly food 8.2%→8.6% / 0.9%→1.5% |
-| Vinegar, fright | 1 | 29 | 0% → 0% | 0% → 29.4% | ripe fruit 0%→0% / 0%→2.0%; banana 0%→0% / 0%→5.1%; fly food 0%→0% / 0%→2.8% |
-| Vinegar, fright | 2 | 20 | 0% → 0% | 29.4% → 35.1% | ripe fruit 0%→0% / 2.0%→2.9%; banana 0%→0% / 5.1%→6.2%; fly food 0%→0% / 2.8%→3.3% |
-| Vinegar, fright | 3 | 33 | 0% → 0% | 35.1% → 33.3% | — |
-| Fly food, sweet | 1 | 21 | 0% → 32.6% | 0% → 9.1% | ripe fruit 0%→34.6% / 0%→4.5%; banana 0%→22.1% / 0%→5.0%; vinegar 0%→12.1% / 0%→6.8%; soda 0%→7.3% / 0%→2.2% |
-| Fly food, sweet | 2 | 8 | 32.6% → 17.4% | 9.1% → 23.6% | ripe fruit 34.6%→26.1% / 4.5%→10.4%; banana 22.1%→14.0% / 5.0%→21.4%; vinegar 12.1%→9.6% / 6.8%→28.2%; soda 7.3%→7.0% / 2.2%→9.9% |
-| Fly food, sweet | 3 | 5 | 17.4% → 45.7% | 23.6% → 17.1% | ripe fruit 26.1%→33.9% / 10.3%→8.6%; banana 14.0%→28.0% / 21.4%→11.4%; vinegar 9.6%→11.9% / 28.2%→6.6%; soda 7.0%→16.7% / 9.9%→7.2% |
-| Fly food, fright | 1 | 22 | 0% → 0% | 0% → 22.8% | ripe fruit 0%→0% / 0%→9.5%; banana 0%→0% / 0%→19.7%; vinegar 0%→0% / 0%→27.1%; soda 0%→0% / 0%→6.3% |
-| Fly food, fright | 2 | 16 | 0% → 0% | 22.8% → 33.5% | ripe fruit 0%→0% / 9.5%→18.0%; banana 0%→0% / 19.7%→27.1%; vinegar 0%→0% / 27.1%→40.0%; soda 0%→0% / 6.3%→8.2% |
-| Fly food, fright | 3 | 16 | 0% → 0% | 33.5% → 32.9% | ripe fruit 0%→0% / 18.0%→17.1%; banana 0%→0% / 27.1%→26.6%; vinegar 0%→0% / 40.0%→37.3%; soda 0%→0% / 8.2%→9.1% |
-| Soda, sweet | 1 | 8 | 0% → 41.5% | 0% → 2.0% | vinegar 0%→1.2% / 0%→0.6%; fly food 0%→5.1% / 0%→0.3% |
-| Soda, sweet | 2 | 11 | 41.5% → 29.4% | 2.0% → 14.0% | vinegar 1.2%→0% / 0.6%→0.3%; fly food 5.1%→3.7% / 0.3%→1.2% |
-| Soda, sweet | 3 | 5 | 29.4% → 29.1% | 14.0% → 13.7% | — |
-| Soda, fright | 1 | 19 | 0% → 0% | 0% → 22.2% | vinegar 0%→0% / 0%→1.8%; fly food 0%→0% / 0%→1.4% |
-| Soda, fright | 2 | 19 | 0% → 0% | 22.2% → 43.7% | vinegar 0%→0% / 1.8%→4.0%; fly food 0%→0% / 1.4%→2.7% |
-| Soda, fright | 3 | 21 | 0% → 0% | 43.7% → 39.1% | vinegar 0%→0% / 4.0%→1.8% |
-
-A lesson is a step. A fresh fly's first lesson moved the taught reading by 27
-to 42 points with sugar (ripe fruit's, whose few sugar-linked connections go
-quickly, by 78) and 22 to 43 with the ball. After three lessons the readings
-were at 29 to 66% for sugar and 33 to 46% for the ball. They don't climb
-steadily to the top: a lesson can take a reading back down (banana's
-sugar-linked reading from 55.2% to 36.4% in its third), because the smell's cells firing
-after the dopamine gives strength back, the rule's backward half, and the
-readings settle where the two halves balance. Smells that share Kenyon cells
-move together: a banana lesson moves vinegar's reading (vinegar's few cells
-are nearly all banana's too) and the fly food's, whose smell has all five
-odorants. A sweet lesson can also move the smell's fright-linked reading, by
-up to 11 points in a first lesson here, from the smell going away at its end.
+**Settings → Screensaver → Flies** chooses how many flies live on the
+device at once: up to four in a browser or on iOS, or up to three on Apple
+TV. Each fly has its own brain, body, senses and persisted record (including
+its physiological state and mushroom-body memory). All living flies see and
+meet each other, share a pantry and feel the world and tools where they are.
+Tap a companion's dot in the top-left badge (or hold Up) to switch which fly
+the camera, eyes inset, nervous-system display, stats and `Why?` follow. At
+an online table the room seats as many of your flies as it has room for.
 
 ## Play
 
-The fly's badge at the top left shows its enamel dot, what it is doing as an
-icon, and an icon for each need while it is notable (hungry, thirsty,
-sleepy). With companions, their dots sit beside it. Your hand is a glowing ring in the world. It waits in front of the
-fly's mouth and drifts back there after 15 seconds without moving. The
-In-hand carousel at the bottom shows what you hold and the neighbouring
-kinds. The Sky slot also shows a weather bubble. The Home button appears
-at the top right while pointing.
+The badge at the top left shows the followed fly's activity icon and an icon
+for each need while it is notable (hungry, thirsty, sleepy). With companions,
+their dots sit beside it. Your hand is a glowing ring in the world. It waits
+in front of the fly's mouth and drifts back there after 15 seconds without
+moving. The In-hand carousel at the bottom shows what you hold and the
+neighbouring kinds. The Sky slot also shows a weather bubble. The Home button
+appears at the top right while pointing.
 
 ### The Ring
 
-The Ring dims the world while the fly lives on. Its eight slots run
-clockwise from the top. Number keys **1–8** take these slots in order.
+The Ring dims the world while the fly lives on. Its seven slots run
+clockwise from the top. Number keys **1–7** take these slots in order.
 
 | Slot | Kinds | Use |
 | --- | --- | --- |
-| Food | Sugar, honey, water, raspberry, coffee, bitter sugar, jam, banana, scent drops, clear dropped | Drop food where the hand is. Clear dropped removes your offerings, including those still falling. |
+| Food | Sugar, honey, water, raspberry, coffee, bitter sugar, jam, banana, scent drops (banana, ripe fruit, vinegar, fly food, soda), clear dropped | Drop food or a scent drop where the hand is. Clear dropped removes your offerings, including those still falling. |
 | Feather | Feather | Rest it on the fly for a light touch. Hold to stroke it. |
 | Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
 | Breeze | Gentle, strong | Hold to blow toward the hand. |
 | Ball | Beach ball | Send it swooping at the spot. |
-| Camera | Photo mode, From above, Fly's eyes, Inside it, Why? | Take a picture or choose a way of looking. |
-| Build | | Arrange pieces and blueprints at home. |
+| Camera | Follow, From above, Fly's eyes, Inside it, Why? | Choose a camera angle or neural view. |
 | Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
 
-Each slot remembers its kind during play. Raspberry, jam, banana, scent
-drops and some building pieces appear once the [Notebook](#notebook)
-unlocks them. See [Food](world.md#food) for what the fly senses from each
-offering.
+Every food, scent drop, tool and view is available from the first launch.
+Each slot remembers its kind during play. See [Food](world.md#food) for what
+the fly senses from each offering.
 
 Open the Ring with Up or Play/Pause, or tap the centre of In hand. The
 arrows move between slots. A remote swipe or a push of the pad's left
@@ -263,6 +85,7 @@ without changing what's in hand.
 | Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. In Why?, switch between the summary and details. |
 | Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
 | Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. |
+| Hold Up | Hold D-pad Up | Hold ↑ | Switch to the next fly when multiple flies are active. |
 | Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide, Whole place and From above. |
 | Back | B | Escape | Open Home. |
 | | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
@@ -281,54 +104,22 @@ focus and Select activates it. After pointing, an arrow brings back the
 focus ring. Use a screen's Back control to go up a level.
 
 The hint beside In hand shows how to open the Ring and goes away after
-you open it once. Settings → Controls → Hints turns it off. A pad that can rumble
-(`apps/web/src/haptics.ts`) gives feedback for actions such as dropping food,
-throwing the ball and holding the feather. Android can vibrate for the same
-actions. The iPhone and iPad app plays its own haptics. Settings → Controls
-→ Rumble turns pad and Android feedback off. Rumble is off in Watch.
+you open it twice. Settings → Controls → Hints turns it off. A pad that can
+rumble (`apps/web/src/haptics.ts`) gives feedback for actions such as
+dropping food, throwing the ball and holding the feather. Android can vibrate
+for the same actions. The iPhone and iPad app plays its own haptics. Settings
+→ Controls → Rumble turns pad and Android feedback off. Rumble is off in
+Watch.
 
-### Build
+### Camera views
 
-Take Build from the Ring. The camera eases up over the work area, and
-Back returns to the earlier view. Use Left and Right to pick from the
-bottom palette. Pieces are grouped into dishes and tiles, nature, walls and
-ramps, and blueprints. The preview snaps to a grid. It turns red and shows a
-reason icon when the spot is blocked.
-
-On the remote, click to place a piece or pick one up. Up turns an eighth,
-Down toggles removal, and Play/Pause undoes. The pad uses A, B and Y for
-click, Back and undo, and the keyboard uses Enter, Escape and Space.
-
-With a pointer or a finger, drag out of the palette to place a piece or drag
-a built piece to move it. Use the curved arrow beside the preview to turn
-it. Drop a held piece on the bin to remove it. The two arrows beside the
-palette undo or redo an edit.
-
-A blueprint goes down as one arrangement. Home keeps up to 40 pieces
-between launches. Away from home, the Build slot offers to go home.
-The fly can stand on the pieces, see them, and walk into them. Food dropped
-into a dish lies in its well. [What you build](world.md#what-you-build)
-
-### Photo mode and views
-
-Take Camera from the Ring to enter Photo mode. Swipe or drag to frame a
-shot. Up and Down, the triggers, a pinch or the wheel zoom. The ring on the
-fly warms as it comes into frame, fills more of it, and faces the camera
-with a clear view. Press Select or tap the world to take the picture.
-
-The shutter flashes and the print lands in the viewfinder. It stays large
-for a few seconds with its stars and a short framing note. Focus or hover
-over it to keep it large. When the photo matches a notebook entry, its glyph
-appears beside the book button. Use Right to reach the book and print, or
-tap either. Pin the photo to make it the entry's picture, or open the print
-in the Album to choose from all the entries it shows.
-
-Back returns to the screen that opened Photo mode. In the Ring, focus Camera
-to see its views. Press Up to enter them, then use Left or Right and Select.
-Tap Camera to bring up the choices on touch. From above looks down on the
-fly. Fly's eyes opens a larger view beside the fly, or above it on narrow
-screens. Inside it shows the nervous system through the glass body.
-[Why?](#why) replays its last seconds.
+In the Ring, focus Camera to see its views (`From above`, `Fly's eyes`,
+`Inside it`, `Why?`). Press Up to enter them, then use Left or Right and
+Select; or take Camera directly and cycle kinds with Left and Right. Tap
+Camera to bring up the choices on touch. From above looks down on the fly.
+Fly's eyes opens a larger view beside the fly, or above it on narrow screens.
+Inside it shows the nervous system through the glass body. [Why?](#why)
+replays its last seconds.
 
 A launch starts with Food and sugar. The last framing is kept. A chosen
 time of day or weather is kept for six hours, then it returns to Now so
@@ -505,8 +296,7 @@ widens. Play eases from the current shot into your orbit.
 After a period without input in Play or Home, Watch takes over. Change the wait with Settings → Screensaver →
 Starts after. It defaults to two minutes, with choices from 15 seconds to
 five minutes and Never. Automatic Watch waits while the followed fly is
-eating, while a lesson is running, and for a few seconds after a reward print.
-Deliberate mouse movement wakes the screensaver.
+eating. Deliberate mouse movement wakes the screensaver.
 In solo play, the screensaver stays in the current place by default. With
 Settings → Screensaver → Places tour set to Each in turn, it carries the fly
 to the next place after 20 minutes watched in one. Waking the screensaver
@@ -528,7 +318,7 @@ Watch shows the living scene without input cues, and keeps the HUD and
 corner pictures hidden by default. To show a corner picture,
 choose Settings → Display → Fly's eyes, Nervous system, or Stats. Choose
 Screensaver to show one only in Watch, or Always to show it in both Play
-and Watch. Build and the full camera views keep the corners clear.
+and Watch. Full camera views keep the corners clear.
 
 On a new shot and at least once a minute, Watch fades any active corner
 pictures and brings them back in another corner. The movement reduces
@@ -564,107 +354,6 @@ MDN, DNp01, the flight motor neurons, DNg12, MN9, pIP10) in Hz: the senses besid
 screen, or split in two on a short one. It is drawn again only when a figure
 or a bar it shows changes, at most four times a second.
 
-## Notebook
-
-Choose **Notebook** on Home to open the book. It records the first time one
-of your flies does or encounters something, from taking a bite to landing
-on a high perch. Each entry records
-when it happened, which fly witnessed it and where. Each sighting comes from
-what actually happened in the fly's life or surroundings. A well-framed
-photo from the Album can become part of the entry. Browse chapters to find
-unseen, seen and photographed entries, and open a sighting to see its
-details or view its picture in the Album. A sighting has slots for seeing it,
-seeing it in another place or at night, and keeping a three-star photo.
-Meal entries require a sweet bite attributable to one fly. Shared tables
-with confirmed food receipts account for bites across the whole device.
-
-Sightings earn stamps and unlock foods, building pieces and places. Each
-unlock follows a sighting that leads to it (`UNLOCKS` in
-`apps/web/src/notebook/notebook.ts`): honey eaten opens jam, jam eaten opens
-the kitchen, arriving at the kitchen opens the scent drops and the lessons,
-the fly walking on a piece you built opens the next piece, and the fly
-walking on a place's landmark (the kitchen's peach, the sill's sea glass,
-the greenhouse's trowel, the lab's forceps) opens the next place. Each place
-also opens on something a player who only watches sees at home: the fly's
-first sleep opens the kitchen, a raindrop the windowsill, waking up the
-greenhouse, a gull's shadow the lab, a passing leaf the restaurant. Each
-also opens at a count of sightings, the slow way for everyone. There is one count everywhere: every sighting but the quiet ones.
-What every fly does by itself in its first minutes (steps, a pause,
-grooming, a takeoff, flight, a changed connection) is kept quietly: no
-print, and it counts towards nothing. Rare sightings count like the rest
-and are never needed. Each local day offers up to three
-unseen sightings suited to where and when you start watching, from
-different chapters. When all three are seen, the last one's print carries
-the three and the day's stamp is pressed onto it; Home's card then shows
-the stamp and tomorrow's three as silhouettes, which that day keeps. The
-Notebook's first page has the week's days over the stamps, each with its
-stamp when its three were seen, opening to a page of each week. Under
-Today's sightings, **Next** lists the next sealed things with the moment
-that opens each and the count (n/N); choose one to read both routes or
-Try the moment. Locked places and the Lessons tile show the same.
-
-A rare sighting's print is larger, framed in foil, and stays longer.
-
-A new sighting seen in Play shows as a print of its snapshot, coming out of
-the fly; a stamp it earned is pressed onto it; then it flies into the stack
-of new pages at the top corner. An unlock opens from its envelope and its
-food goes into your hand if you hold food and aren't in the middle of using
-it, or else is what the Food slot gives next (a piece is chosen the next
-time Build opens; a place or the lessons glow on Home). Rewards wait for Play with the
-fly in view and nothing over it, and a print more than about 20 seconds
-past its moment isn't played: it waits in the Notebook as new, counted on
-the stack, and Home's Notebook tile glows, until the Notebook is opened.
-
-## Album
-
-Open **Album** on Home or inside the Notebook. It shows the fly’s prints, newest first. Filter them with **All**,
-**Your photos** or **Firsts**. Use the arrows to find a print and Select to
-open it. The focused or hovered print's full title and date appear below
-the grid. An empty **Your photos** filter offers a shortcut to Photo mode.
-Left and Right browse the open prints. With a pointer or a finger,
-tap a print to open it and use the side arrows or swipe to browse. Swipe or
-use the wheel to turn the gallery pages.
-
-A print shows its date, place and fly. The stars on your photos reflect
-framing, size, the direction the fly was facing, visibility and steadiness.
-Open a linked notebook entry from the print. **Pin photo** lets you choose
-which sighting this print represents.
-
-Two kinds of picture are in it. The player's own, taken in Photo mode,
-and the fly's firsts, each kept once in its life and pictured as it happens:
-its first flight (a second of its wings beating in the air), its first meal of
-each food, its first groom (half a second of it), the first time it walks
-from one thing onto another, its first escape (its brain's escape command
-taking it off), its first sleep, and its first visit to each place. Each is
-read from what its life did (`apps/web/src/journal/moments.ts`, from the
-same counts and activity the day's tally keeps), never from a guess at how it
-felt. A first's picture is taken as the camera films it: the best-framed
-frame of the next two and a half seconds, scored as your own photos are (the
-fly's size, facing, not hidden, steady), or failing that the first frame
-within ten seconds that shows the fly well: in front of the camera, clear of
-the picture's edges, big enough to see, nothing fading over it. The frame
-must still show the activity or subject. A company sighting needs both flies
-visible and distinct. Arriving
-somewhere, the picture waits three
-seconds for the place to be seen. A first with no such frame in time is kept
-with its icon instead. In Build, a separate follow camera frames the fly
-while the builder's view stays in place. Pictures are read back
-asynchronously and made into JPEGs a millisecond at a time. Your hand's
-ring is left out of the frame, so it blinks out for that one frame.
-
-Other players at a shared table cannot see the Album. A browser or mobile
-album can keep up to 240 pictures, with player photos up to 960 pixels across.
-The Apple TV keeps up to 16 pictures within its storage budget, with player
-photos up to 448 pixels on the long side. The Album shows the count.
-When space runs out, loose player photos go first, then pictures of firsts.
-A first keeps its row even if its image goes. Attached photos have the
-highest retention priority. A picture opened big offers **Save** on
-download-capable hosts or **Share** as a postcard on touch devices that
-offer file sharing.
-**Remove** deletes a player photo and clears any notebook links to it after
-confirmation. Each album belongs to the followed fly
-([From launch to launch](simulation.md#from-launch-to-launch)).
-
 ## Settings
 
 Choose Settings on Home. Use Left and Right to change groups from the
@@ -674,15 +363,16 @@ pointer, tap a tab or row control. Drag or scroll to see more rows.
 
 | Group | Rows |
 | --- | --- |
-| Screensaver | Starts after, Camera, Places tour, Real weather, Activity |
+| Screensaver | Starts after, Camera, Places tour, Flies, Real weather, Activity |
 | Display | Fly's eyes, Nervous system, Stats, Stats content, Corner size, Corner opacity, X-ray, Pixels, Vision detail, Frame stats |
 | Controls | Hints, Rumble |
 | About | About Flies, iCloud and transfer |
 
-Real weather appears where the host supplies outside weather. Places tour
-appears when there is more than one place. About Flies
-opens the app's credits and acknowledgements. iCloud and transfer opens
-the sync and transfer controls where available.
+Flies appears on hosts that support multiple brains. Real weather appears
+where the host supplies outside weather. Places tour appears when there is
+more than one place. About Flies opens the app's credits and
+acknowledgements. iCloud and transfer opens the sync and transfer controls
+where available.
 
 <!-- docs-check: base apps/web/src -->
 

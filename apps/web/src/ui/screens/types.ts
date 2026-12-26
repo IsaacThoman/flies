@@ -16,8 +16,8 @@ import type { SmellMemoryReading } from "../../smell-memory.ts";
 
 /** The settings' groups. */
 export type SettingsPage = "screensaver" | "display" | "controls" | "about";
-/** Play, Home (the tiles over the world), what Home opens, and a placeholder for what doesn't exist yet. */
-export type ScreenId = "play" | "photo" | "home" | "settings" | "about" | "online" | "album" | "notebook" | "fly-book" | "places" | "lessons" | "lesson" | "sync" | "soon";
+/** Play, Home (the tiles over the world), and what Home opens. */
+export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "places" | "sync";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {
@@ -70,9 +70,6 @@ export interface Shell {
   readonly glyphs: GlyphSet | null;
   /** Opens a screen over the current one. */
   open(screen: ScreenId): void;
-  openFlyBook?(slot?: number): void;
-  /** Opens the album, the photos taken for the notebook. */
-  openAlbum?(photoId?: string): void;
   /** Back one screen (leaving the app at the root). */
   back(): void;
   /** Starts playing, or carries on. */
@@ -141,6 +138,3 @@ export interface Screen {
   /** A tap is lifting off the row of the item at `index`, now, during the browser's own event: a field there starts being typed into, so a phone's keyboard comes up (it comes only for a field focused during the tap itself). */
   typeNow?(index: number, id: string): void;
 }
-
-/** What the screens' own targets are, as recorded in the hit map. */
-export const SCREEN_HITS = { back: "back", panel: "panel" } as const;

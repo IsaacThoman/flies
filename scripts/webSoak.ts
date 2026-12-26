@@ -392,11 +392,13 @@ export async function run(args = process.argv.slice(2)) {
           await page.keyboard.press("Escape");
           await waitFor(page, "screen=home");
           const visits = await page.evaluate(() => globalThis.__fly.canPlayOnline);
-          await homeTile(page, "visit", visits ? "online" : "soon");
-          if (visits) await page.waitForFunction(() => globalThis.__fly.lobbyStatus === "open");
-          await sample(false, true);
-          await page.keyboard.press("Escape");
-          await waitFor(page, "screen=home");
+          if (visits) {
+            await homeTile(page, "visit", "online");
+            await page.waitForFunction(() => globalThis.__fly.lobbyStatus === "open");
+            await sample(false, true);
+            await page.keyboard.press("Escape");
+            await waitFor(page, "screen=home");
+          }
           await page.keyboard.press(" ");
           await waitFor(page, "screen=play");
           await page.keyboard.press("Escape");

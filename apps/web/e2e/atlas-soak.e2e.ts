@@ -20,19 +20,13 @@ import type { SlotId } from "../src/ui/shell/slots.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import type { Game } from "../src/game.ts";
 import { LEVELS } from "../src/quality.ts";
-import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
+import { focusHome, focusRingSlot, waitForCameraFocus } from "./shell.ts";
 import { atlasProfiles } from "./atlas-profiles.ts";
 
 type Profile = (typeof atlasProfiles)[number];
 
-const flyBookPages = ["profile", "needs", "today", "memories", "companions"];
 const settingsPages = ["screensaver", "display", "controls", "about"];
 const imageGrowthAllowance = 4;
-const rewardCards = new Set([
-  "notebook-reward:flap-open", "notebook-reward:flap-closed", "notebook-reward:envelope-back",
-  "notebook-reward:envelope-front", "notebook-reward:slip", "notebook-reward:paper",
-  "notebook-reward:postmark", "notebook-reward:news",
-]);
 
 const atlasState = (page: Page) => page.evaluate(async () => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
@@ -111,12 +105,12 @@ async function soak(page: Page, profile: Profile) {
     if (slot === "camera") {
       if (keys) {
         await press("ArrowUp");
-        await waitForCameraFocus(page, "photo");
+        await waitForCameraFocus(page, "above");
       } else await tap("slot-camera");
-      const photo = await targetOf(page, "kit:camera-photo");
+      const above = await targetOf(page, "kit:camera-above");
       await check("Ring / Camera kinds");
       if (keys) await press("Enter");
-      else await point(photo);
+      else await point(above);
     } else {
       await activate(`slot-${slot}`);
     }
@@ -128,47 +122,14 @@ async function soak(page: Page, profile: Profile) {
   let completed = 0;
   try {
     await waitFor(page, "screen=play,brain=running", 120_000);
-    await seedHomeSightings(page);
     for (let round = 1; round <= profile.rounds; round++) {
       if (keys) await press("Escape");
       else await tap("home");
       await wait("screen=home");
       await check("Home");
 
-      await openTile("fly", "screen=fly-book,flyBookPage=profile");
-      if (keys) await revealFlyBookFocus(page);
-      for (const tab of flyBookPages.slice(1)) {
-        if (keys) await press("ArrowRight");
-        else await tap(`fly-book-tab:${tab}`);
-        await wait(`flyBookPage=${tab}`);
-        await check(`Fly book / ${tab}`);
-      }
-      await back("fly-book-back", "screen=home");
-
-      await openTile("notebook", "screen=notebook,notebookChapter=today");
-      if (keys) {
-        await press("ArrowRight");
-        await wait("notebookFocus=book:chapters:meals");
-      }
-      await activate("book:chapters:meals");
-      await wait("notebookChapter=meals");
-      await check("Notebook / meals");
-      if (keys) {
-        await press("ArrowDown");
-        await wait("notebookFocus=book:entry:0");
-      }
-      await activate("book:entry:0");
-      await wait("notebookDetail~^meal:");
-      await check("Notebook entry");
-      await back("detail:close", "screen=notebook,notebookDetail=");
-      await back("notebook:back", "screen=home");
-
-      await openTile("album", "screen=album");
-      await back("album:back", "screen=home");
       await openTile("places", "screen=places");
       await back("places:back", "screen=home");
-      await openTile("lessons", "screen=lessons");
-      await back("back", "screen=home");
       await openTile("visit", "screen=online,onlineView=rooms,rooms~.+");
       await back("back", "screen=home");
 
@@ -211,19 +172,7 @@ async function soak(page: Page, profile: Profile) {
       await back("back", "screen=home");
 
       if (round === 1) {
-        // Home publishes as soon as the returning board starts to come back.
         await waitForGameTime(page, 0.6);
-        await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
-        await activate("today");
-        await wait(keys ? "screen=home,focus=try-0" : "screen=home");
-        await check("Home / Today's sightings");
-        await activate("try-0");
-        await wait("screen=places,placesDetail=kitchen");
-        await check("Try / kitchen postcard");
-        await back("places:close", "screen=places,placesDetail=");
-        // The postcard still consumes taps while it shrinks into the grid.
-        if (!keys) await waitForGameTime(page, 0.6);
-        await back("places:back", "screen=home");
         if (keys) await focusHome(page, "play");
         await activate("play");
         await wait("screen=play");
@@ -241,11 +190,7 @@ async function soak(page: Page, profile: Profile) {
 
       for (const { id } of SLOTS) {
         if (id === "camera") {
-          await selectSlot(id, "screen=photo,slot=camera");
-          await back("photo-back", "screen=play");
-        } else if (id === "build") {
-          await selectSlot(id, "screen=play,buildMode=on");
-          await back("exit", "screen=play,buildMode=off");
+          await selectSlot(id, "screen=play,slot=camera,view=above");
         } else await selectSlot(id, `screen=play,slot=${id}`);
       }
       const last = await check("Play after the tour");
@@ -261,9 +206,7 @@ async function soak(page: Page, profile: Profile) {
           remaining.set(name, count - 1);
           return false;
         });
-        // First sightings and unlocks can allocate the shared reward cards
-        // lazily. Allow one copy of each newly seen card or icon.
-        const newShared = new Set(added.filter((name) => !remaining.has(name) && (name.startsWith("icon:") || rewardCards.has(name))));
+        const newShared = new Set(added.filter((name) => !remaining.has(name) && name.startsWith("icon:")));
         const growth = names.length - first.length;
         assert.ok(growth <= newShared.size + imageGrowthAllowance,
           `atlasImages grew from ${first.length} to ${names.length} (added ${JSON.stringify(added)})`);
@@ -297,7 +240,7 @@ try {
       for (const profile of profiles) {
         console.log(`Atlas soak on ${profile.name}`);
         const began = performance.now();
-        const context = await browser.newContext(contextFor({ ...profile, url: url.href, arrival: false }));
+        const context = await browser.newContext(contextFor({ ...profile, url: url.href }));
         try {
           // Keep the atlas at the device's density while making the background cheap.
           await holdSteady(context, LEVELS.length - 1);

@@ -1,4 +1,4 @@
-// The Ring (docs/design.md, "The Ring"): eight glass bubbles round the hand,
+// The Ring (docs/design.md, "The Ring"): seven glass bubbles round the hand,
 // one for each slot, the world dimmed a little and the fly living on. A
 // swipe on the remote or a stick points at a slot as a compass would, the
 // arrows step round it, a click or a tap takes it. Each bubble shows the kind
@@ -22,7 +22,6 @@ const STAGGER = 0.025;
 
 const CAMERA_SLOT = SLOTS.findIndex((slot) => slot.id === "camera");
 const CAMERA_KINDS = [
-  { id: "photo", icon: "frame-close", label: STRINGS.photo.mode, short: "Photo" },
   { id: "above", icon: "frame-whole", label: "From above", short: "Above" },
   { id: "eyes", icon: "view-eyes", label: "Fly’s eyes", short: "Eyes" },
   { id: "inside", icon: "view-inside", label: "Inside it", short: "Inside" },
@@ -32,7 +31,7 @@ export type CameraKind = typeof CAMERA_KINDS[number]["id"];
 const CAMERA_BUBBLE = 36;
 const PHONE_BUBBLE = 42;
 const PHONE_PITCH = PHONE_BUBBLE + SPACE.sm;
-const CAMERA_SPOTS = [[-21, -20], [21, -20], [-42, 15], [0, 15], [42, 15]] as const;
+const CAMERA_SPOTS = [[-22, -20], [22, -20], [-22, 18], [22, 18]] as const;
 
 /** Phone camera views are named on their controls so a tap can commit immediately. */
 class CameraBubble extends IconBubble {
@@ -155,7 +154,7 @@ export class Ring {
   }
 
   /** Opens on the held slot. On a phone it opens where the player's thumb already is. */
-  open(x: number, y: number, current: number, away: boolean, focus: boolean) {
+  open(x: number, y: number, current: number, focus: boolean) {
     this.#anchorX = x;
     this.#anchorY = y;
     this.#placeSlots();
@@ -168,7 +167,7 @@ export class Ring {
     this.#scrim.motion().opacity.to(DIM.opacity * 0.45);
     for (let i = 0; i < this.bubbles.length; i++) {
       const b = this.bubbles[i];
-      b.icon = SLOTS[i].id === "build" && away ? "place-house" : SLOTS[i].icon;
+      b.icon = SLOTS[i].icon;
       b.glass.tint(...(i === current ? GLASS.chosen : GLASS.body));
       b.semantic!.selected = i === current;
       const { x, y, w } = b.root;

@@ -154,8 +154,8 @@ The single-player and table soak sequences in `scripts/tvosSoak.ts` drive the
 shell as a player would: the Ring for tools, Left and Right for kinds, Home's
 tiles for Settings, Places and Watch. The solo sequence exercises feeding, ball throws,
 Vision detail at Low and High (Settings → Display), and each place in every weather and light for five seconds. Before a solo
-soak, make Picnic table home and unlock every postcard in Places. The drive
-travels via those postcards and keeps Picnic table as home. It expects the
+soak, make Picnic table home in Places. The drive
+travels via the six postcards and keeps Picnic table as home. It expects the
 Sky's time of day to start on Now and leaves it there. It splits
 `--minutes` between midday and night screensavers and restores Low vision
 detail. A historical 30-minute
@@ -247,13 +247,7 @@ desktop browser; capture date, workload and comparison machine are unknown.
   `XMLHttpRequest`, `WebSocket`, `EventSource`.
 - **Storage**: `localStorage`, kept in `NSUserDefaults`, which tvOS limits to 500 KB in all (keep it
   small: settings, and each fly's record of at most 96 KB, [From launch to launch](simulation.md#from-launch-to-launch)).
-  The fly's journal is the one exception, held to about 120,000 characters of small JPEGs
-  (`apps/web/src/journal/store.ts`), since the TV has nowhere else to keep them. Every write to
-  `localStorage` here copies the whole store into `NSUserDefaults`, the journal's pictures with it.
-  Measured on peev (tvOS 27.2.1, 2026-11-17, a probe writing a settings-sized value every 20
-  frames, 30 times): 1.5 ms a write with nothing else kept, 2.3 ms with a full journal (122,000
-  characters), 5.6 ms with a full journal and three flies' records at their 96 KB limit
-  (417,000), all on the JavaScript thread; no frame around a write was longer than 16.8 ms.
+  Every write to `localStorage` here copies the whole store into `NSUserDefaults`.
   `sessionStorage` lasts as long as the app runs. No IndexedDB, cookie jar or Cache API (`document.cookie` is only a string property).
 - **Timers and frames**: `setTimeout`, `setInterval`, `requestAnimationFrame` (the display
   link, 60 Hz; a frame isn't started while two are still on their way to the screen),
@@ -291,10 +285,9 @@ a touch moved). Whether a finger is down comes from UIKit's touches; the dpad re
 app reads no buttons from GameController, so no press is reported twice. A click is a finger on
 the surface too, so `remotetouch` events come with it.
 
-Back from Play opens Home. Choose Your fly for its book, Notebook for
-sightings, or Album for pictures. When pointing in Play, tapping the followed
-fly's badge also opens its book and tapping a companion's dot follows that
-fly. Back on Home leaves the app, as tvOS requires. The game sets
+Back from Play opens Home (Places, Visit, Watch, Settings). Hold Up in Play to
+switch to the next fly when multiple flies are active (Settings → Screensaver →
+Flies). Back on Home leaves the app, as tvOS requires. The game sets
 `window.__flyAtRoot` (`AT_ROOT_PROPERTY`) to say whether it is at its root; the runtime forwards changes in its boolean value to native code, and the main thread
 reads it the moment a Back press begins.
 When it is true the game never sees that press: tvOS takes it and goes to the home screen.
@@ -1047,8 +1040,7 @@ bounds through the display's stretch or letterbox transform, and expose the acti
 from the game view. Preserve element identity as values change. Send activation, increment,
 decrement, and accessibility focus back to the JavaScript thread through the projection's
 commands. For scene text entry, activation should request the system keyboard. Post a screen or
-layout notification when the active surface changes, and pace announcements to notebook reward
-events. The native focus path needs a Siri Remote test with VoiceOver, including Back at the
+layout notification when the active surface changes. The native focus path needs a Siri Remote test with VoiceOver, including Back at the
 root, focus returning from system sheets, and avoiding duplicate activation by the remote
 handlers.
 

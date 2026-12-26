@@ -95,6 +95,7 @@ export class SettingsScreen extends KitScreen {
         ...(PLACES.length > 1 ? [this.#choice("wallpaperPlaces", [
           { value: "home", label: values.home }, { value: "turns", label: values.turns },
         ])] : []),
+        ...(shell.maxFlies > 1 ? [this.#choice("flies", Array.from({ length: shell.maxFlies }, (_, i) => ({ value: i + 1, label: String(i + 1) })))] : []),
         ...(shell.weatherOutside ? [this.#toggle("realWeather")] : []),
         this.#choice("pace", [
           { value: "lively", label: values.lively }, { value: "natural", label: values.natural },
