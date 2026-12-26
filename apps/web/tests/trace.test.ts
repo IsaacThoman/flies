@@ -103,11 +103,11 @@ test("a slow download shares the Trace with the byte line until real readings ta
   }
 });
 
-test("a faded Trace follows the recording across a wrap and a change of fly without waking the artwork", () => {
+test("a faded Trace follows the recorder across a wrap and a reset without drawing", () => {
   const { panel, tray, trace, fader, layer, recorder, draw } = playRig();
   const game = {
     screen: "play", here: "lab", hands: new Hands(createLab()), depth: new Depth(),
-    panel, tray, trace, fader, recorder, traceDownload: null, xray: { amount: 0 }, eyesView: {},
+    panel, tray, trace, fader, recorder, traceDownload: null as Game["traceDownload"], xray: { amount: 0 }, eyesView: {},
   };
   const access = new MenuAccess(game as unknown as Game);
   const read = () => access.read().items.find((item) => item.id === "trace")!.description;
@@ -126,7 +126,10 @@ test("a faded Trace follows the recording across a wrap and a change of fly with
   assert.equal(read(), "Grooming");
   game.recorder = new Recorder();
   assert.equal(read(), "Loading brain");
+  game.traceDownload = { fraction: null, seconds: 0 };
   run(game.recorder, fly(), 0.1, TOOL.air);
+  assert.equal(read(), "Loading brain", "the new brain is not ready to replay yet");
+  game.traceDownload = null;
   assert.equal(read(), "Air");
   assert.equal(trace.root.needsMasks, false);
   assert.equal(trace.visibleIn, 0);
