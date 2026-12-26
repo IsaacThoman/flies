@@ -521,6 +521,10 @@ export class Game implements Shell {
     this.overlay.hits.enabled = !!inputs.pointers;
     this.ui.hitsEnabled = !!inputs.pointers;
     this.overlay.scene.add(this.#uiRenderer.mesh);
+    // The controls can link while the opening light and table are prepared.
+    if (this.stage.renderer.extensions.has("KHR_parallel_shader_compile")) {
+      this.stage.renderer.compile(this.#uiRenderer.mesh, this.overlay.camera, this.overlay.scene);
+    }
     this.#applyFrame();
     this.applySettings(false);
     const roster = this.#roster;

@@ -321,9 +321,16 @@ export class Stage {
     const old = this.#env;
     const first = !old && this.renderer.extensions.has("KHR_parallel_shader_compile");
     if (first) {
-      // The backdrop can compile while the sky is filtered. The table
-      // needs that sky, and both need the world's output color space.
+      // Queue the final copy and backdrop before filtering the sky. The
+      // table needs the filtered sky, so its programs have to wait.
+      if (this.#up) {
+        this.renderer.setRenderTarget(null);
+        this.renderer.compile(this.#up.scene, VEIL_CAMERA);
+      }
+      // Compile in the correct output color space. The sky always renders
+      // offscreen, even when the backdrop goes straight to the canvas.
       this.renderer.setRenderTarget(this.#worldTarget);
+      if (this.#worldTarget) this.renderer.compile(this.#envScene, camera);
       const far = camera.clone();
       far.near = FAR.near;
       far.far = FAR.far;
