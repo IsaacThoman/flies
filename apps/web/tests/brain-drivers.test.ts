@@ -1,18 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 import type { BrainRequest, BrainResponse, BrainSenses, BrainState } from "@fly/brain";
-import { REGION_RATE_NAMES, RESTING_SENSES } from "@fly/brain";
+import { MEMORY, REGION_RATE_NAMES, RESTING_SENSES, createBrain, loadConnectome } from "@fly/brain";
+import { SUMMER } from "@fly/body";
 import { COMMAND_ORDER, SENSE_ORDER, STATE_STATS } from "@fly/contracts";
 import type { BrainStatus, NativeBrainBridge } from "@fly/contracts";
 import { MAX_OWN } from "@fly/net";
-import { NATIVE_MOST, createBrains, workerEngine } from "../src/brain/create.ts";
+import { createPicnic } from "@fly/world";
+import { MushroomBody } from "../../../packages/brain/src/learning.ts";
+import { syntheticConnectome } from "../../../packages/brain/src/test-helpers.ts";
+import { InTurn, NATIVE_MOST, createBrains, workerEngine } from "../src/brain/create.ts";
 import { createBrainHost } from "../src/brain/host.ts";
 import { BrainMeter } from "../src/brain/meter.ts";
 import { NativeBrainDriver } from "../src/brain/native-driver.ts";
-import { BrainLoadError } from "../src/brain/download.ts";
+import { ATTEMPTS, BrainDownload, BrainLoadError } from "../src/brain/download.ts";
 import { LOAD_TIMEOUT_MS, MAX_TICK_MS, MAX_WAIT_STEP_MS, STALL_MS, WorkerBrainDriver } from "../src/brain/worker-driver.ts";
+import { LEARNED_VERSION, Remembered, loadFly, saveFly, toBase64 } from "../src/fly-record.ts";
+import { Life } from "../src/life.ts";
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const ready = { type: "ready", neurons: 1, connections: 1, eyes: null, engine: "typescript" } as const;
 const state = (walk = 0.5): BrainState => ({ command: { walk, turn: 0, back: 0, escape: 0, wings: 0, groom: 0, feed: 0, sing: 0, lean: 0 }, stats: { simMs: 10, wallMs: 1, spikes: 500, active: 100, rates: {} } });
 
 function fakeWorker(afterMessages = (check: () => void) => check()) {
@@ -22,6 +29,9 @@ function fakeWorker(afterMessages = (check: () => void) => check()) {
   let terminated = false;
   return {
     sent,
+    get imports() {
+      return sent.flatMap(({ request }) => request.type === "remember" ? [[...new Uint8Array(request.memory)]] : []);
+    },
     get terminated() {
       return terminated;
     },
@@ -54,6 +64,80 @@ function fakeSource(load: () => Promise<ArrayBuffer>, module: ArrayBuffer | null
   };
   return source;
 }
+
+function preload(fetch: typeof globalThis.fetch, signal?: AbortSignal) {
+  const file = { bytes: 1, parts: [{ url: "brain/part.bin", bytes: 1, sha256: "" }] };
+  return new InTurn(new BrainDownload(file, "fly://bundle/", { fetch, signal, online: () => false, wait: async () => {} }), null);
+}
+
+test("the first driver takes the download already in flight and a second waits for its turn", async () => {
+  let release!: (response: Response) => void;
+  const held = new Promise<Response>((resolve) => { release = resolve; });
+  let requests = 0;
+  const source = preload(async () => ++requests === 1 ? held : new Response(Uint8Array.of(2)));
+  assert.equal(requests, 1, "started before there was a driver");
+  const first = fakeWorker(), second = fakeWorker();
+  const a = new WorkerBrainDriver({ source, createWorker: first.factory });
+  const b = new WorkerBrainDriver({ source, createWorker: second.factory });
+  await flush();
+  assert.equal(requests, 1, "no duplicate request while the first is in flight");
+  release(new Response(Uint8Array.of(1)));
+  await flush();
+  assert.equal(requests, 2, "each worker needs its own transferable buffer without a cache");
+  assert.deepEqual(first.sent[0].request, { type: "init", data: Uint8Array.of(1).buffer });
+  assert.deepEqual(second.sent[0].request, { type: "init", data: Uint8Array.of(2).buffer });
+  a.dispose();
+  b.dispose();
+});
+
+test("an early offline failure reaches the first driver once and preserves saved learning across retry", async () => {
+  let requests = 0;
+  const source = preload(async () => {
+    if (++requests <= ATTEMPTS) throw new TypeError("offline");
+    return new Response(Uint8Array.of(1));
+  });
+  await flush();
+  assert.equal(requests, ATTEMPTS);
+  const worker = fakeWorker();
+  const driver = new WorkerBrainDriver({ source, createWorker: worker.factory });
+  const imported = driver.importMemory(Uint8Array.of(7));
+  await flush();
+  assert.equal(driver.failure, "offline");
+  assert.equal(await imported, false);
+  assert.equal(requests, ATTEMPTS, "attaching the driver didn't repeat the failed load");
+  driver.retry();
+  await flush();
+  assert.equal(requests, ATTEMPTS + 1);
+  worker.reply(ready);
+  assert.deepEqual(worker.imports, [[7]]);
+  worker.reply({ type: "remembered", refused: null });
+  assert.equal(driver.status, "running");
+  driver.dispose();
+});
+
+test("failed graphics cancel an active request and prevent a finished preload from starting a worker", async () => {
+  for (const finished of [false, true]) {
+    const boot = new AbortController();
+    let requests = 0, workers = 0, cancelled = false;
+    const source = preload(async (_url, init) => {
+      requests++;
+      if (finished) return new Response(Uint8Array.of(1));
+      return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener("abort", () => {
+        cancelled = true;
+        reject(new Error("cancelled"));
+      }));
+    }, boot.signal);
+    await flush();
+    const worker = fakeWorker();
+    const driver = new WorkerBrainDriver({ source, createWorker: (...args) => { workers++; return worker.factory(...args); } });
+    boot.abort();
+    driver.dispose();
+    await flush();
+    assert.equal(cancelled, !finished);
+    assert.equal(requests, 1);
+    assert.equal(workers, 0);
+  }
+});
 
 test("the worker driver loads the connectome, transfers it and runs once the worker is ready", async () => {
   const worker = fakeWorker();
@@ -90,7 +174,7 @@ test("the worker driver loads the connectome, transfers it and runs once the wor
 const running = async (now: () => number = () => 0, worker = fakeWorker()) => {
   const driver = new WorkerBrainDriver({ createWorker: worker.factory, source: fakeSource(async () => new ArrayBuffer(8)), now });
   await flush();
-  worker.reply({ type: "ready", neurons: 1, connections: 1, eyes: null, engine: "typescript" });
+  worker.reply(ready);
   return { worker, driver };
 };
 
@@ -267,7 +351,7 @@ test("trying again loads again, and a kept copy the brain couldn't be built from
   await flush();
   assert.equal(source.discarded, 1);
   assert.equal(source.loads, 3);
-  worker.reply({ type: "ready", neurons: 1, connections: 1, eyes: null, engine: "typescript" });
+  worker.reply(ready);
   assert.equal(driver.status, "running");
 });
 
@@ -320,13 +404,13 @@ test("the worker host hands over the brain's memory, and a memory it refuses is 
   assert.deepEqual([...new Uint8Array(answer.memory)], [7, 1, 2]);
 });
 
-test("the worker driver asks for memories in turn, takes one given while it loads as it starts, and gives up on all of them when it fails", async () => {
+test("the worker driver answers memory requests in turn and settles unanswered calls when it fails", async () => {
   const worker = fakeWorker();
   const driver = new WorkerBrainDriver({ createWorker: worker.factory, source: fakeSource(async () => new ArrayBuffer(8)) });
   assert.equal(await driver.exportMemory(), null, "nothing to ask while loading");
   const early = driver.importMemory(new Uint8Array([1, 2, 3]));
   await flush();
-  worker.reply({ type: "ready", neurons: 1, connections: 1, eyes: null, engine: "typescript" });
+  worker.reply(ready);
   const remember = worker.sent.find((each) => each.request.type === "remember")!;
   assert.deepEqual([...new Uint8Array((remember.request as Extract<BrainRequest, { type: "remember" }>).memory)], [1, 2, 3]);
   assert.equal(remember.transfer?.length, 1, "a copy, transferred");
@@ -348,6 +432,134 @@ test("the worker driver asks for memories in turn, takes one given while it load
   assert.equal(await lost, null);
   assert.equal(await unanswered, false);
   assert.equal(await driver.importMemory(new Uint8Array([8])), false, "nothing taken while failed");
+});
+
+test("saving after repeated download failures keeps the fly's learned synapse", async () => {
+  const { bytes } = syntheticConnectome();
+  const before = new MushroomBody(loadConnectome(bytes.slice().buffer));
+  assert.equal(before.memory().length, MEMORY.header);
+  before.factors[0] = 0.25;
+  const learned = before.memory();
+  assert.equal(learned.length, MEMORY.header + MEMORY.entry);
+
+  const saved = new Map<string, string>();
+  const store = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) };
+  const make = () => "00000001";
+  const fly = loadFly(0, 0, make, store);
+  fly.learned = { v: LEARNED_VERSION, data: toBase64(learned) };
+  saveFly(0, fly, store);
+
+  let offline = true;
+  const source = fakeSource(async () => {
+    if (offline) throw new BrainLoadError("offline", "You're offline.");
+    return bytes.slice().buffer;
+  });
+  const driver = new WorkerBrainDriver({
+    source,
+    createWorker(onMessage) {
+      const host = createBrainHost(async ({ data }) => ({ brain: createBrain(data), engine: "typescript" }), onMessage);
+      return { post: (request, transfer) => host(structuredClone(request, { transfer })), terminate() {}, afterMessages: queueMicrotask };
+    },
+  });
+  const life = new Life(createPicnic(), driver);
+  const remembered = new Remembered(make, store);
+  remembered.arrive(0, life, 0, SUMMER, "picnic", true);
+  await flush();
+  assert.equal(driver.failure, "offline");
+  driver.retry();
+  await flush();
+  assert.equal(driver.failure, "offline");
+  await remembered.save(0, life, "picnic", 1);
+  offline = false;
+  driver.retry();
+  await flush();
+  assert.equal(driver.status, "running");
+  await remembered.save(0, life, "picnic", 2);
+  assert.deepEqual(loadFly(0, 2, make, store).learned, fly.learned);
+  assert.deepEqual(await driver.exportMemory(), learned);
+  driver.dispose();
+});
+
+test("a replacement worker waits for its own memory acknowledgement before the first tick or save", async () => {
+  const first = fakeWorker(), next = fakeWorker();
+  const workers = [first, next];
+  const driver = new WorkerBrainDriver({ createWorker: (...args) => workers.shift()!.factory(...args), source: fakeSource(async () => new ArrayBuffer(8)) });
+  const bytes = Uint8Array.of(1, 2);
+  const pending = driver.importMemory(bytes);
+  bytes.fill(0);
+  await flush();
+  first.reply(ready);
+  assert.deepEqual(first.imports, [[1, 2]]);
+  first.crash("gone before acknowledging the memory");
+  assert.equal(await pending, false);
+  driver.retry();
+  await flush();
+  next.reply(ready);
+  first.reply({ type: "remembered", refused: null });
+  assert.equal(driver.status, "loading");
+  driver.tick(16, RESTING_SENSES);
+  assert.equal(await driver.exportMemory(), null);
+  assert.deepEqual(next.sent.map(({ request }) => request.type), ["init", "remember"]);
+  assert.deepEqual(next.imports, [[1, 2]]);
+  next.reply({ type: "remembered", refused: null });
+  assert.equal(driver.status, "running");
+  driver.tick(16, RESTING_SENSES);
+  assert.equal(next.sent.at(-1)?.request.type, "tick");
+  driver.dispose();
+});
+
+test("a retry restores the latest confirmed snapshot before trying any unanswered imports", async () => {
+  const { driver, worker } = await running();
+  const initial = driver.importMemory(Uint8Array.of(1));
+  worker.reply({ type: "remembered", refused: null });
+  assert.equal(await initial, true);
+  const newer = driver.exportMemory();
+  worker.reply({ type: "memory", memory: Uint8Array.of(2).buffer });
+  (await newer)!.fill(0);
+  const pending = driver.importMemory(Uint8Array.of(3));
+  worker.crash("gone");
+  assert.equal(await pending, false);
+
+  worker.sent.length = 0;
+  driver.retry();
+  const refused = driver.importMemory(Uint8Array.of(4));
+  await flush();
+  worker.reply(ready);
+  worker.reply({ type: "remembered", refused: null });
+  worker.reply({ type: "remembered", refused: null });
+  worker.reply({ type: "remembered", refused: "This memory is damaged" });
+  assert.equal(await refused, false);
+  assert.equal(driver.status, "running");
+  assert.deepEqual(worker.imports, [[2], [3], [4]]);
+
+  worker.crash("gone again");
+  worker.sent.length = 0;
+  driver.retry();
+  await flush();
+  worker.reply(ready);
+  assert.deepEqual(worker.imports, [[3]], "a refusal kept the last accepted memory");
+  worker.reply({ type: "remembered", refused: null });
+  assert.equal(driver.status, "running", "only the last accepted memory needed restoring");
+  driver.dispose();
+});
+
+test("disposal during a damaged download's retry stops restoration and the next load", async () => {
+  const worker = fakeWorker();
+  const source = fakeSource(async () => new ArrayBuffer(8));
+  const driver = new WorkerBrainDriver({ createWorker: worker.factory, source });
+  const pending = driver.importMemory(Uint8Array.of(1));
+  await flush();
+  worker.reply({ type: "error", message: "Corrupt connectome" });
+  assert.equal(await pending, false);
+  driver.retry();
+  worker.reply(ready);
+  const replacement = driver.importMemory(Uint8Array.of(2));
+  driver.dispose();
+  assert.equal(await replacement, false);
+  await flush();
+  assert.equal(source.loads, 1);
+  assert.deepEqual(worker.imports, []);
+  assert.equal(await driver.exportMemory(), null);
 });
 
 function fakeBridge() {

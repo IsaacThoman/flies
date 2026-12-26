@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import { InTurn } from "../src/brain/create.ts";
 import { ATTEMPTS, BRAIN_CACHE, BRAIN_MODULE_CACHE, BrainDownload, BrainFiles, BrainLoadError } from "../src/brain/download.ts";
 import type { BrainFile } from "../src/brain/download.ts";
 
@@ -106,6 +108,28 @@ test("the first load downloads every part, counting the bytes, and keeps them; t
   assert.equal(net.requests.length, file.parts.length, "no request the second time");
 });
 
+test("an update drops only the older parts in its own brain directory", async () => {
+  const previous = brainFile();
+  const update = brainFile(2);
+  const caches = cacheStorage();
+  const neighbours = ["https://fly.example/preview/", `${BASE}brain/nested/`, "https://other.example/app/"];
+  // These parts were kept by the old downloader in a cache shared across installs.
+  for (const base of [BASE, ...neighbours]) {
+    for (const [url, bytes] of previous.served) caches.entries.set(url.replace(BASE, base), bytes);
+  }
+  const net = server(update.served);
+  const env = { fetch: net.fetch, caches: caches.storage, ...quick };
+  await new BrainDownload(update.file, `${BASE}index.html?brain=wasm`, env).load();
+  await settle();
+  for (const url of previous.served.keys()) assert.equal(caches.entries.has(url), false, url);
+  for (const base of neighbours) {
+    const kept = new BrainDownload(previous.file, base, env);
+    assert.deepEqual(new Uint8Array(await kept.load()), previous.whole);
+    assert.equal(kept.from, "cache", base);
+  }
+  assert.equal(net.requests.length, update.file.parts.length);
+});
+
 test("a part that breaks off carries on from the byte where it stopped", async () => {
   const { file, whole, served } = brainFile();
   const net = server(served, (url, n) => ({ failAfter: url.endsWith(file.parts[1].url) && n === 1 ? 7_000 : undefined }));
@@ -122,6 +146,21 @@ test("a host that doesn't serve ranges sends the part again, and that works too"
   const net = server(served, (url, n) => ({ ignoreRange: true, failAfter: url.endsWith(file.parts[0].url) && n === 1 ? 9_000 : undefined }));
   const download = new BrainDownload(file, BASE, { fetch: net.fetch, ...quick });
   assert.deepEqual(new Uint8Array(await download.load()), whole);
+});
+
+test("cancelling startup during retry backoff settles immediately without another request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const boot = new AbortController();
+  const { file, served } = brainFile();
+  const net = server(served, () => ({ status: 503 }));
+  const download = new BrainDownload(file, BASE, { fetch: net.fetch, signal: boot.signal });
+  const loading = download.load();
+  await flush();
+  assert.equal(net.requests.length, 1);
+  boot.abort();
+  await assert.rejects(loading, { name: "AbortError" });
+  t.mock.timers.runAll();
+  assert.equal(net.requests.length, 1);
 });
 
 test("a connection that keeps breaking off near the same place, on a host without ranges, is reported, not tried for ever", async () => {
@@ -247,7 +286,7 @@ test("the WebAssembly brain comes first and is kept in a cache of its own, count
   const net = server(served);
   const caches = cacheStorage();
   const env = { fetch: net.fetch, caches: caches.storage, ...quick };
-  const files = new BrainFiles(new BrainDownload(brain.file, BASE, env), new BrainDownload(moduleFile, BASE, env, BRAIN_MODULE_CACHE));
+  const files = new InTurn(new BrainDownload(brain.file, BASE, env), new BrainDownload(moduleFile, BASE, env, BRAIN_MODULE_CACHE));
   assert.equal(files.total, brain.whole.length + module.length);
   assert.equal(files.from, null);
   const seen: number[] = [];
@@ -255,6 +294,7 @@ test("the WebAssembly brain comes first and is kept in a cache of its own, count
   assert.deepEqual(new Uint8Array(loaded.data), brain.whole);
   assert.deepEqual(new Uint8Array(loaded.module!), module);
   assert.equal(net.requests[0].url, `${BASE}brain/fly-brain.0.abc.wasm`, "the small file first");
+  assert.ok(seen.includes(module.length), "the first driver can follow the preload before the connectome arrives");
   assert.equal(seen.at(-1), files.total);
   assert.equal(files.from, "network");
   await settle();

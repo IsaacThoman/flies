@@ -48,11 +48,25 @@ export const ATTEMPTS = 4;
 
 type Environment = {
   fetch: typeof fetch;
+  /** The page couldn't start. Stop even a stalled request or a retry waiting its turn. */
+  signal?: AbortSignal | null;
   caches?: CacheStorage | null;
   subtle?: SubtleCrypto | null;
   online?: () => boolean;
   wait?: (ms: number) => Promise<void>;
 };
+
+function wait(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish);
+  });
+}
 
 const hex = (digest: ArrayBuffer) => Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -94,20 +108,27 @@ export class BrainDownload {
     this.#parts = file.parts.map(() => null);
     this.#env = {
       fetch: env.fetch,
+      signal: env.signal ?? null,
       caches: env.caches ?? null,
       subtle: env.subtle ?? null,
       online: env.online ?? (() => true),
-      wait: env.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      wait: env.wait ?? ((ms) => wait(ms, env.signal)),
     };
+  }
+
+  #checkActive() {
+    if (this.#env.signal?.aborted) throw new DOMException("Page startup cancelled", "AbortError");
   }
 
   /** The brain's bytes: the gzipped wire form, whole (wire.ts unpacks it). */
   async load(onProgress: () => void = () => {}): Promise<ArrayBuffer> {
     this.#loaded = false;
     this.kept = null;
-    const cache = await this.#openCache();
+    this.#checkActive();
+    const cache = this.#env.caches ? await this.#openCache() : null;
     if (cache) await this.#letGoOfOthers(cache);
     for (let i = 0; i < this.#parts.length; i++) {
+      this.#checkActive();
       const part = this.file.parts[i];
       this.#parts[i] ??= cache ? await this.#fromCache(cache, i) : null;
       this.#count(onProgress);
@@ -118,10 +139,12 @@ export class BrainDownload {
         this.#suspect.add(i);
         throw new BrainLoadError("damaged", "The fly's brain arrived damaged.");
       }
+      this.#checkActive();
       this.#parts[i] = bytes;
       this.#count(onProgress);
       if (cache) this.#keep(cache, i, bytes);
     }
+    this.#checkActive();
     this.from ??= "cache";
     this.#loaded = true;
     if (cache) this.#settle();
@@ -170,10 +193,13 @@ export class BrainDownload {
     }
   }
 
-  /** Anything else in the cache is an older brain. */
+  /** The cache is shared by every install on this origin. Only retire parts beside ours. */
   async #letGoOfOthers(cache: Cache) {
     try {
-      for (const request of await cache.keys()) if (!this.urls.includes(request.url)) await cache.delete(request);
+      const directories = new Set(this.urls.map((url) => new URL(".", url).href));
+      for (const request of await cache.keys()) {
+        if (directories.has(new URL(".", request.url).href) && !this.urls.includes(request.url)) await cache.delete(request);
+      }
     } catch {
       // Unreadable: it will be overwritten or evicted in time.
     }
@@ -238,10 +264,12 @@ export class BrainDownload {
     let idle = 0;
     try {
       for (;;) {
+        this.#checkActive();
         try {
           await this.#attempt(i, partial, onProgress);
           return partial.bytes;
         } catch (error) {
+          this.#checkActive();
           if (error instanceof BrainLoadError && error.kind === "damaged") this.#suspect.add(i);
           if (error instanceof BrainLoadError && error.kind !== "download") throw error;
           // Progress is more of the part than ever before: a host without ranges starts it again each time, and a
@@ -264,7 +292,9 @@ export class BrainDownload {
   async #attempt(i: number, partial: { bytes: Uint8Array<ArrayBuffer>; at: number }, onProgress: () => void) {
     const resuming = partial.at > 0;
     const abort = new AbortController();
-    let timer = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+    const cancel = () => abort.abort();
+    this.#env.signal?.addEventListener("abort", cancel);
+    let timer = setTimeout(cancel, STALL_TIMEOUT_MS);
     try {
       let response: Response;
       try {
@@ -294,7 +324,7 @@ export class BrainDownload {
           }
           if (next.done) break;
           clearTimeout(timer);
-          timer = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+          timer = setTimeout(cancel, STALL_TIMEOUT_MS);
           this.#take(partial, next.value);
           this.#count(onProgress);
         }
@@ -302,6 +332,7 @@ export class BrainDownload {
       if (partial.at !== partial.bytes.length) throw new BrainLoadError("download", "The fly's brain arrived incomplete.");
     } finally {
       clearTimeout(timer);
+      this.#env.signal?.removeEventListener("abort", cancel);
       // Lets go of the connection on every way out, not only a stall: a refused or overlong answer included.
       abort.abort();
     }
