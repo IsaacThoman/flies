@@ -31,9 +31,8 @@
 // flies' records must fit there beside the settings.
 
 import { MAX_OWN } from "@fly/net";
-import { FLY_HEIGHT, MAX_SLOPE_COS, pressureLeftAlone } from "@fly/body";
+import { clearStance, pressureLeftAlone, standingHeight } from "@fly/body";
 import type { DayPace, Sun } from "@fly/body";
-import { createSurface } from "@fly/world";
 import { fromBase64, isBase64, toBase64 } from "./base64.ts";
 import type { Life } from "./life.ts";
 import { isPlaceId } from "./places/catalog.ts";
@@ -330,13 +329,11 @@ export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here:
   if (memory) void life.brain.importMemory?.(memory);
   const where = fly.where;
   if (alone && where && where.place === here) {
-    // Scenery can change under the same place id. Keep the assigned arrival
-    // spot unless the surface under the saved feet still has room for a fly.
-    const { x, y, z, yaw } = where;
-    const surface = life.world.surface(x, z, createSurface(), y);
-    if (surface.onTable && surface.normal.y >= MAX_SLOPE_COS && surface.underside >= surface.y + FLY_HEIGHT) {
-      life.setDown(x, z, yaw, y);
-    }
+    // Scenery can change, and a fly saved in the air comes down to a
+    // different height. Keep its assigned spot unless it fits down there.
+    const { x, z, yaw } = where;
+    const y = standingHeight(life.world, x, z, where.y);
+    if (y !== null && clearStance(life.world, { x, y, z, yaw })) life.setDown(x, z, yaw, where.y);
   }
   return memory;
 }

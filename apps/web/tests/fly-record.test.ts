@@ -6,8 +6,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrainDriver } from "@fly/contracts";
-import { HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, createIntent, pressureLeftAlone, usualPressure } from "@fly/body";
-import { Pantry, World, createPicnic } from "@fly/world";
+import { FLY_HEIGHT, HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, createIntent, pressureLeftAlone, usualPressure } from "@fly/body";
+import { PICNIC, Pantry, World, createPicnic } from "@fly/world";
+import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
 import { MirroredBrain, unmirrored } from "../src/brain/mirror.ts";
 import { COMPANION_RETRIES, Company } from "../src/company.ts";
 import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, flySlotKey, fromBase64, liveAway, loadFly, mirroredFly, newDeviceKey, newRecap, note, parseFly, readFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
@@ -303,6 +304,38 @@ test("a low overhang or steep wall leaves the fly at its assigned arrival spot",
     restore(fly, after, NOON, SUMMER, place, true);
     assert.deepEqual(after.body.position, { x: 1, y: 0, z: 2 }, place);
     assert.equal(after.body.yaw, 0.3);
+  }
+});
+
+test("an airborne Windowsill save comes down clear of the succulent", () => {
+  const world = new World(sceneFor("windowsill", "tv").place);
+  const before = new Life(world, brain());
+  Object.assign(before.body.position, { x: -177, y: 155, z: -6 });
+  before.body.yaw = -0.75;
+  before.body.mode = "airborne";
+  checkBody(before.body, world);
+  checkReach(before.body, world);
+  const fly = loadFly(0, NOON, make, memory());
+  note(fly, before, "windowsill", NOON);
+  const after = new Life(world, brain());
+  restore(fly, after, NOON, SUMMER, "windowsill", true);
+  checkBody(after.body, world);
+  checkReach(after.body, world);
+});
+
+test("a new overhang between the feet and head blocks only the saved headings it crosses", () => {
+  const world = new World({ ...PICNIC, solids: [{
+    name: "lip", footprint: { kind: "box", x: 0, z: 0.7, hx: 0.2, hz: 0.05, angle: 0 },
+    bottom: FLY_HEIGHT - 0.1, top: { kind: "flat", y: 3 },
+  }] });
+  const fly = loadFly(0, NOON, make, memory());
+  for (const yaw of [0, Math.PI, Math.PI / 2]) {
+    fly.where = { place: "picnic", x: 0, y: 20, z: 0, yaw };
+    const after = new Life(world, brain());
+    after.setDown(4, 5, 0.3);
+    restore(fly, after, NOON, SUMMER, "picnic", true);
+    const { x, y, z } = after.body.position;
+    assert.deepEqual([x, y, z, after.body.yaw], yaw === Math.PI / 2 ? [0, 0, 0, yaw] : [4, 0, 5, 0.3]);
   }
 });
 

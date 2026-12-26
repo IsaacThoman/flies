@@ -6,6 +6,7 @@
 
 export * from "./behavior.ts";
 export * from "./motion.ts";
+export * from "./placement.ts";
 export * from "./senses.ts";
 export * from "./touch.ts";
 export * from "./vision.ts";

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PICNIC, ROSETTE, WINDOWSILL, World } from "@fly/world";
+import { mulberry32 } from "@fly/brain";
+import { GREENHOUSE, PICNIC, ROSETTE, WINDOWSILL, World } from "@fly/world";
 import { FLY_HEIGHT, STEP_UP, FlyBody, createIntent } from "../src/index.ts";
 import { DINER } from "../../world/tests/diner.ts";
-import { boxedIn, checkBody, checkReach, checkWalkSweep, fuzzBody, places, snapshot, still } from "../../../scripts/fuzz/body.ts";
+import { boxedIn, checkBody, checkReach, checkWalkSweep, fuzzBody, places, randomStart, snapshot, still } from "../../../scripts/fuzz/body.ts";
 import type { PlaceId } from "../../../scripts/fuzz/body.ts";
 
 for (const id of Object.keys(places) as PlaceId[]) {
@@ -14,6 +15,28 @@ for (const id of Object.keys(places) as PlaceId[]) {
 
 test("body fuzz: a diner of slabs, rails just over the floor among them, fixed seeds", () => {
   for (const seed of [1, 2, 3]) fuzzBody("diner", seed, 300, seed === 3, DINER);
+});
+
+test("Greenhouse high-start seed 12 skips the seedling crossing its head before the first step", () => {
+  const world = new World(GREENHOUSE);
+  // Mulberry state just before the new start at step 231740.
+  const random = mulberry32(2854417649);
+  const body = new FlyBody(world, randomStart(world, random, true));
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.deepEqual(body.position, { x: 28.91070857644081, y: 0, z: 178.35098030045629 });
+});
+
+test("a random start can brace its legs between two walls, but cannot put a leg through one alone", () => {
+  for (const sides of [[1], [-1, 1]]) {
+    const world = new World({ ...PICNIC, floor: { kind: "rect", hx: 20, hz: 20 }, solids: sides.map(side => ({
+      name: "wall", footprint: { kind: "box", x: side * 1.5, z: 0, hx: 0.5, hz: 5, angle: 0 }, top: { kind: "flat", y: 4 },
+    })) });
+    const draws = [0.5, 0.5, 0, 0.75, 0.5, 0.5];
+    const start = randomStart(world, () => draws.shift()!);
+    assert.equal(start.x, sides.length === 2 ? 0 : 10);
+    checkReach(new FlyBody(world, start), world);
+  }
 });
 
 test("walking escape: the stem slopes down before a leaf that looks low enough to step onto", () => {

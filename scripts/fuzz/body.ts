@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mulberry32 } from "@fly/brain";
-import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, FlyBody, MAX_SLOPE_COS, STEP_UP, createIntent } from "@fly/body";
+import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, FlyBody, MAX_SLOPE_COS, STEP_UP, clearStance, createIntent, standingHeight } from "@fly/body";
 import type { Forces, Intent } from "@fly/body";
 import { CAFE, GREENHOUSE, KITCHEN, LAB, PICNIC, RESTAURANT, WINDOWSILL, World, createSurface, topHeight } from "@fly/world";
 import type { Place, Vec3 } from "@fly/world";
@@ -281,8 +281,11 @@ export function randomStart(world: World, random: () => number, highStarts = fal
   for (let i = 0; i < 10000; i++) {
     const x = (random() * 2 - 1) * (f.kind === "circle" ? f.r : f.hx);
     const z = (random() * 2 - 1) * (f.kind === "circle" ? f.r : f.hz);
-    const s = world.surface(x, z, createSurface(), layered ? random() * limit : Infinity);
-    if (s.onTable && s.normal.y >= MAX_SLOPE_COS && s.y <= limit && s.underside >= s.y + FLY_HEIGHT) return { x, z, yaw: random() * Math.PI * 2, y: s.y };
+    const y = standingHeight(world, x, z, layered ? random() * limit : Infinity);
+    if (y === null || y > limit) continue;
+    // Keep the seed's draw order: only a standable surface gets a heading.
+    const start = { x, z, yaw: random() * Math.PI * 2, y };
+    if (clearStance(world, start)) return start;
   }
   throw new Error("could not sample a standable start");
 }
