@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LAB, SOLIDS, WINDOWSILL, World, createPicnic } from "@fly/world";
 import type { Food } from "@fly/world";
-import { FlyBody, MOUTH_AHEAD, WALL_PATIENCE, createIntent } from "../src/index.ts";
+import { FlyBody, MOUTH_AHEAD, WALL_PATIENCE, createIntent, standingHeight } from "../src/index.ts";
 import type { Forces, Intent } from "../src/index.ts";
 
 /** A bare round table this wide, with nothing on it. */
@@ -57,6 +57,50 @@ test("it doesn't walk off the table", () => {
   run(body, intent({ speed: 10, walking: true }), 5);
   assert.ok(Math.hypot(body.position.x, body.position.z) < 320);
   assert.equal(body.onFeet, true);
+});
+
+function stepUnderShelf(step: number, bottom: number, top = 8) {
+  return new World({ ...WINDOWSILL, solids: [
+    { name: "step", footprint: { kind: "box", x: 5.35, z: 0, hx: 2, hz: 3, angle: 0 }, top: { kind: "flat", y: step } },
+    { name: "shelf", footprint: { kind: "box", x: 2, z: 0, hx: 8, hz: 3, angle: 0 }, top: { kind: "flat", y: top }, bottom },
+  ] });
+}
+
+function walkUnderShelf(world: World) {
+  const body = new FlyBody(world, { x: 0, y: 0, z: 0, yaw: Math.PI / 2 });
+  body.step(intent({ speed: 16, walking: true }), still, 0.3);
+  assert.ok(body.onFeet);
+  return body.position;
+}
+
+test("placing the fly on a step accepts exactly its height of headroom despite rounding", () => {
+  // The surfaces are specified separately, and 0.4 + 1.3 rounds above 1.7.
+  assert.equal(standingHeight(stepUnderShelf(0.4, 1.7), 4, 0, 0.4), 0.4);
+  assert.equal(standingHeight(stepUnderShelf(0.4, 1.69999), 4, 0, 0.4), null);
+});
+
+test("it touches down on a step with exactly enough room under the shelf", () => {
+  const world = stepUnderShelf(0.4, 1.7);
+  const body = new FlyBody(world, { x: 5, y: 0.4, z: 0, yaw: Math.PI / 2 });
+  body.mode = "airborne";
+  body.step(createIntent(), still, DT);
+  assert.ok(body.onFeet && body.events.landed);
+  assert.equal(body.position.y, 0.4);
+  assert.equal(world.solids[body.surface.solid].name, "step");
+});
+
+test("walking onto a step just fits under a shelf, but a real shortfall stops its head", () => {
+  const clear = walkUnderShelf(stepUnderShelf(0.4, 1.7));
+  assert.ok(clear.x > 4 && clear.y === 0.4);
+  const low = walkUnderShelf(stepUnderShelf(0.4, 1.69999));
+  assert.ok(low.x < 2.4 && low.y === 0);
+});
+
+test("it walks under a thin shelf and still checks the step beneath it", () => {
+  const clear = walkUnderShelf(stepUnderShelf(0.1, 1.4, 1.5));
+  assert.ok(clear.x > 4 && clear.y === 0.1);
+  const low = walkUnderShelf(stepUnderShelf(0.2, 1.4, 1.5));
+  assert.ok(low.x > 2 && low.x < 2.4 && low.y === 0);
 });
 
 test("walking off a ledge it falls, and lands on what's below", () => {

@@ -3,12 +3,12 @@
 
 import { TOUCH, createSurface, topHeight } from "@fly/world";
 import type { Vec3, World } from "@fly/world";
-import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, MAX_SLOPE_COS, STEP_UP } from "./motion.ts";
+import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, MAX_SLOPE_COS, MIN_HEADROOM, STEP_UP } from "./motion.ts";
 
 /** Where its feet would come down, if the surface and the air over it allow it. */
 export function standingHeight(world: World, x: number, z: number, below?: number): number | null {
   const s = world.surface(x, z, createSurface(), below);
-  return s.onTable && s.normal.y >= MAX_SLOPE_COS && s.underside >= s.y + FLY_HEIGHT ? s.y : null;
+  return s.onTable && s.normal.y >= MAX_SLOPE_COS && s.underside - s.y >= MIN_HEADROOM ? s.y : null;
 }
 
 const REACH = [...BODY_REACH, ...FEET_REACH];

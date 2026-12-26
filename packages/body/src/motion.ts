@@ -49,6 +49,8 @@ export const MOUTH_AHEAD = 0.5;
 export const MOUTH_UP = 0.08;
 /** The room its body takes over its feet, mm: up to its folded wings. More than a step. */
 export const FLY_HEIGHT = 1.3;
+/** An exact fit still counts when independently rounded surfaces differ by a touch. */
+export const MIN_HEADROOM = FLY_HEIGHT - TOUCH;
 /**
  * How far the body reaches from its feet, in body lengths: its head's front
  * and its abdomen's tip, ahead and behind, and its thorax's sides, from
@@ -348,8 +350,8 @@ export class FlyBody {
       const dz = (c * REACH[k] - s * REACH[k + 1]) * FLY_LENGTH;
       const edge = this.#world.surface(x + dx, z + dz, this.#probe, y + BODY_LOW * FLY_LENGTH);
       const across = Math.max(y, edge.y);
-      if (!edge.onTable || edge.underside < across + FLY_HEIGHT) continue;
-      if (this.#world.underside(x, z, y) < across + FLY_HEIGHT) continue;
+      if (!edge.onTable || edge.underside - across < MIN_HEADROOM) continue;
+      if (this.#world.underside(x, z, y) - across < MIN_HEADROOM) continue;
       p.x = x;
       p.y = across;
       p.z = z;
@@ -518,7 +520,7 @@ export class FlyBody {
           // the fly in the air forever. Let it slide downhill instead.
           if (this.velocity.y >= 0) {
             const rise = this.#rise(hit.solid, origin, dir, hit.t, length - from);
-            if (world.underside(p.x, p.z, p.y) >= p.y + rise + FLY_HEIGHT) {
+            if (world.underside(p.x, p.z, p.y) - (p.y + rise) >= MIN_HEADROOM) {
               py = Math.max(py, rise);
               break;
             }
@@ -679,7 +681,7 @@ export class FlyBody {
         const ahead = scratchA;
         ahead.x = p.x + mx + fx * HEAD_AHEAD * FLY_LENGTH * Math.sign(speed);
         ahead.z = p.z + mz + fz * HEAD_AHEAD * FLY_LENGTH * Math.sign(speed);
-        if (world.wallNormal(ahead.x, ahead.z, p.y + STEP_UP, this.#wall, p.y + FLY_HEIGHT)) {
+        if (world.wallNormal(ahead.x, ahead.z, p.y + STEP_UP, this.#wall, p.y + MIN_HEADROOM)) {
           const into = mx * this.#wall.x + mz * this.#wall.z;
           if (into < 0) {
             mx -= into * this.#wall.x;
@@ -696,7 +698,7 @@ export class FlyBody {
 
   /** What it is pressed against, facing it, into #wall: the wall at its head, or the side its front was kept out of. */
   #pressedBy(p: Vec3) {
-    if (this.#world.wallNormal(this.point(HEAD_AHEAD + 0.2, 0, 0, scratchA).x, scratchA.z, p.y + STEP_UP, this.#wall, p.y + FLY_HEIGHT)) return true;
+    if (this.#world.wallNormal(this.point(HEAD_AHEAD + 0.2, 0, 0, scratchA).x, scratchA.z, p.y + STEP_UP, this.#wall, p.y + MIN_HEADROOM)) return true;
     if (!this.#front) return false;
     this.#wall.x = this.#facing.x;
     this.#wall.y = 0;
@@ -732,7 +734,7 @@ export class FlyBody {
       dir.y = 0;
       dir.z = mz / length;
       // A thin slab can clear the step but catch the top of the body between endpoints.
-      const hit = world.raycast(origin, dir, this.#flightHit, length, FLY_HEIGHT - low - TOUCH);
+      const hit = world.raycast(origin, dir, this.#flightHit, length, MIN_HEADROOM - low);
       if (hit && hit.normal.y === 0) return "blocked";
     }
     if (length > 0 && !pushed) {
@@ -745,15 +747,20 @@ export class FlyBody {
         const hz = z + (Math.cos(this.yaw) * reach * k) / 3;
         if (!world.onTable(hx, hz)) return "blocked";
         const ground = world.surface(hx, hz, this.#probe, y + allowed);
-        if (ground.underside < Math.max(y, ground.y) + FLY_HEIGHT) return "blocked";
-        if (ground.solid >= 0 && solidBottom(world.solids[ground.solid]) > y + STEP_UP) return "blocked";
+        const bottom = ground.solid < 0 ? 0 : solidBottom(world.solids[ground.solid]);
+        if (bottom > y + STEP_UP) {
+          if (bottom - y < MIN_HEADROOM) return "blocked";
+          // The slope allowance can reach the top of a thin shelf. Check the step beneath it instead.
+          world.surface(hx, hz, ground, y + STEP_UP);
+        }
         y = Math.max(y, ground.y);
+        if (ground.underside - y < MIN_HEADROOM) return "blocked";
       }
     }
     // What it stands on there is the highest surface within a step of its feet, with room over it for its body.
     const next = world.surface(x, z, this.#probe, p.y + STEP_UP);
     if (!next.onTable) return "blocked";
-    if (next.underside < Math.max(p.y, next.y) + FLY_HEIGHT) return "blocked";
+    if (next.underside - Math.max(p.y, next.y) < MIN_HEADROOM) return "blocked";
     const rise = next.y - p.y;
     if (rise > 0 && next.normal.y < MAX_SLOPE_COS) return "blocked";
     if (-rise > STEP_DOWN || next.normal.y < MAX_SLOPE_COS) {
@@ -887,7 +894,8 @@ export class FlyBody {
     // too steep to stand on, or more than a step); not something over it.
     const under = world.surface(p.x, p.z, this.#probe, Math.max(p.y + STEP_UP, world.topAbove(p.x, Math.max(p.y, 2 * TOUCH), p.z)));
     const onIt = (under.onTable || under.solid >= 0) && p.y <= under.y;
-    if (onIt && under.underside >= under.y + FLY_HEIGHT && (py >= under.y - STEP_UP || world.heightAt(px, pz, py + STEP_UP) >= under.y - 1e-6)) {
+    const room = under.underside - Math.max(p.y, under.y);
+    if (onIt && room >= MIN_HEADROOM && (py >= under.y - STEP_UP || world.heightAt(px, pz, py + STEP_UP) >= under.y - 1e-6)) {
       // Came down onto it from above.
       if (!under.onTable && under.normal.y >= MAX_SLOPE_COS) {
         p.y = under.y;
@@ -910,7 +918,7 @@ export class FlyBody {
         v.z -= into * n.z * 1.3;
       }
       this.hitAgainst(-into, n.x, n.y, n.z);
-    } else if (onIt || under.underside < Math.max(p.y, under.y) + FLY_HEIGHT) {
+    } else if (onIt || room < MIN_HEADROOM) {
       // Flew into its side, or its body into something over it: back out, bounced off.
       const mx = p.x - px;
       const mz = p.z - pz;
@@ -918,7 +926,7 @@ export class FlyBody {
       p.z = pz;
       p.y = this.#within(px, pz, py, p.y);
       const wall = this.#wall;
-      if (world.wallNormal(p.x + v.x * dt, p.z + v.z * dt, p.y, wall, p.y + FLY_HEIGHT)) {
+      if (world.wallNormal(p.x + v.x * dt, p.z + v.z * dt, p.y, wall, p.y + MIN_HEADROOM)) {
         const into = v.x * wall.x + v.z * wall.z;
         if (into < 0) {
           v.x -= into * wall.x * 1.4;
@@ -969,7 +977,7 @@ export class FlyBody {
     dir.y = 0;
     dir.z = mz / length;
     if (world.raycast(origin, dir, this.#flightHit, length, FLY_HEIGHT - SLACK)) return false;
-    if (world.underside(p.x + mx, p.z + mz, p.y) < p.y + FLY_HEIGHT) return false;
+    if (world.underside(p.x + mx, p.z + mz, p.y) - p.y < MIN_HEADROOM) return false;
     p.x += mx;
     p.z += mz;
     return true;
