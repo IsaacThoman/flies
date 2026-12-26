@@ -69,6 +69,7 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 matte;
 uniform vec3 ink;
 uniform vec4 field;
+uniform vec3 opening;
 uniform vec4 progress;
 uniform sampler2D names;
 varying vec2 vUv;
@@ -78,6 +79,11 @@ void main() {
   if (vKind < -1.5) {
     // The bench is opaque to the edge. Over the fly the field falls away below the names.
     float cover = field.w >= 1.0 ? 1.0 : 0.92 * (1.0 - smoothstep(field.w, 1.0, vUv.y));
+    // In short landscape keep the field behind the maps, clear between them.
+    if (opening.x > 0.0) {
+      float center = 1.0 - smoothstep(opening.x * 0.3, opening.x * 0.9, abs(vUv.x - 0.5));
+      cover *= 1.0 - center * smoothstep(opening.y, opening.z, vUv.y);
+    }
     gl_FragColor = vec4(matte, cover * progress.y);
   } else if (vKind < -0.5) {
     vec4 label = texture2D(names, vec2(vUv.x, 1.0 - vUv.y));
@@ -113,6 +119,7 @@ export class EyesView {
   readonly #uniforms = {
     frame: { value: new THREE.Vector2() },
     field: { value: new THREE.Vector4() },
+    opening: { value: new THREE.Vector3() },
     labels: { value: new THREE.Vector4() },
     maps: { value: new THREE.Vector4() },
     origins: { value: new THREE.Vector4() },
@@ -243,10 +250,14 @@ export class EyesView {
   #place(pictureOnly: boolean) {
     const f = this.#frame;
     const layout = eyesLayout(f, this.#trayTop, this.#faderLeft, this.#grid!, pictureOnly, this.#faderTop);
-    const { split, cx, cy, pitch, apart, span, labelY, caption, fadeFrom, fieldBottom } = layout;
+    const { split, cx, cy, pitch, apart, span, labelY, caption, fadeFrom, fieldBottom, clearAt } = layout;
     const u = this.#uniforms;
     u.frame.value.set(f.design.width, f.design.height);
     u.field.value.set(split, f.design.width - split, fieldBottom, split ? 1 : fadeFrom / fieldBottom);
+    if (clearAt) {
+      const from = (pictureOnly ? labelY : f.safe.top) + caption;
+      u.opening.value.set(apart / (2 * f.design.width), from / fieldBottom, clearAt / fieldBottom);
+    } else u.opening.value.setScalar(0);
     u.maps.value.set(cx - apart / 2, cx + apart / 2, cy, pitch);
     u.labels.value.set(cx - span / 2, labelY, span, caption);
     const tex = u.names.value ??= new THREE.CanvasTexture(document.createElement("canvas"));

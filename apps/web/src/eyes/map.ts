@@ -60,6 +60,37 @@ export function facetGrid(map: EyeMap): FacetGrid {
   return { offsets, width: front - back + 2 / Math.sqrt(3), height: top - bottom + 1 };
 }
 
+// Allow for "Right" and "Picture only" at the largest type size.
+const NAME_WIDTH = 58, PICTURE_WIDTH = 124;
+
+function landscapePhone(frame: Frame, faderLeft: number, room: number, row: number, grid: FacetGrid) {
+  const { design, safe } = frame;
+  // Keep a square of the world clear for the fly and hand. The entire
+  // unfold must pass above the tool name (36 du, 2 above the Tray).
+  const cx = design.width / 2;
+  const gap = Math.max(room, PICTURE_WIDTH + 16);
+  const side = Math.min(cx - safe.left, cx - safe.right, faderLeft - cx) - 8 - gap / 2;
+  const height = room - 38 - 12;
+  if (side < NAME_WIDTH || height <= row) return;
+
+  // Below three CSS pixels per facet, try the names outside the maps.
+  const stacked = Math.min(side / grid.width, (height - row) / grid.height);
+  const beside = Math.min((side - NAME_WIDTH - 8) / grid.width, height / grid.height);
+  const inline = stacked * frame.unit < 3 && beside > stacked;
+  const pitch = inline ? beside : stacked;
+  const w = grid.width * pitch, h = grid.height * pitch;
+  const slot = inline ? w + 8 + NAME_WIDTH : Math.max(w, NAME_WIDTH);
+  const span = gap + 2 * slot;
+  const apart = gap + (inline ? w : slot);
+  const labelApart = inline ? span - NAME_WIDTH : apart;
+  const cy = safe.top + 8 + (inline ? 0 : row) + h / 2;
+  const labelY = inline ? cy - row / 2 : safe.top + 4;
+  const fadeFrom = Math.max(labelY + row, cy - h * 0.14);
+  const fieldBottom = Math.min(safe.top + room, cy + h / 2 + room * 0.15);
+  const clearAt = safe.top + room * 0.55;
+  return { split: 0, cx, cy, pitch, apart, span, row, caption: row, labelY, labelApart, fadeFrom, fieldBottom, clearAt };
+}
+
 /** All distances in design units. The bench has the Fader on the world side of the split. */
 export function eyesLayout(frame: Frame, trayTop: number, faderLeft: number, grid: FacetGrid, pictureOnly: boolean, faderTop = 0) {
   const { design, safe } = frame;
@@ -79,11 +110,16 @@ export function eyesLayout(frame: Frame, trayTop: number, faderLeft: number, gri
   const width = Math.max(1, right - left);
   const gap = Math.min(22, width * 0.06);
   const pitch = Math.max(0, Math.min((width - gap) / (2 * grid.width), (band - caption - 12) / grid.height));
+  // A nearly square window can still fit larger maps above the fly.
+  if (frame.coarse && !bench && design.width > design.height) {
+    const phone = landscapePhone(frame, faderLeft, room, row, grid);
+    if (phone && phone.pitch > pitch) return phone;
+  }
   const w = grid.width * pitch, h = grid.height * pitch;
   // On a wide screen leave the space directly above the head open.
   const centered = Math.min(design.width - 2 * left, 2 * right - design.width);
   const apart = Math.max(w + gap, Math.min(60, width / 2), bench ? 0 : Math.min(w * 1.9, centered - w));
-  const span = Math.min(width, Math.max(apart + Math.max(w, 58), pictureOnly ? 124 : 0));
+  const span = Math.min(width, Math.max(apart + Math.max(w, NAME_WIDTH), pictureOnly ? PICTURE_WIDTH : 0));
   const cx = bench ? left + width / 2 : Math.max(left + span / 2, Math.min(right - span / 2, design.width / 2));
   // Put the words on the darkest part of the field. The shading then gives
   // way to the fly, without a band across its head or a backing behind text.
@@ -91,7 +127,7 @@ export function eyesLayout(frame: Frame, trayTop: number, faderLeft: number, gri
   const labelY = cy - h / 2 - caption - 4;
   const fadeFrom = cy - h * 0.14;
   const fieldBottom = bench ? design.height : Math.min(trayTop, cy + h / 2 + room * 0.15);
-  return { split, cx, cy, pitch, apart, span, row, caption, labelY, fadeFrom, fieldBottom };
+  return { split, cx, cy, pitch, apart, span, row, caption, labelY, labelApart: apart, fadeFrom, fieldBottom, clearAt: 0 };
 }
 
 export type EyesLayout = ReturnType<typeof eyesLayout>;

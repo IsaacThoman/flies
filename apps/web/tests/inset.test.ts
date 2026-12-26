@@ -124,6 +124,60 @@ test("upright maps can centre over the fly only when the entire picture clears t
   assert.ok(above.pitch > beside.pitch);
 });
 
+test("landscape phones flank the fly with legible maps clear of the tool name, even with Picture only", (t) => {
+  const original = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = original; });
+  for (const textScale of [1, 1.2]) {
+    uiPreferences.textScale = textScale;
+    for (const [width, height, inset, bottom, minWidth] of [
+      [758, 320, 47, 17, 90], [667, 375, 0, 0, 125], [852, 393, 59, 21, 125], [568, 320, 0, 0, 75],
+    ]) {
+      const frame = frameFor(width, height, { left: inset, right: inset, top: 0, bottom }, true);
+      const { design, safe, unit } = frame;
+      const trayTop = design.height - safe.bottom - 112;
+      const rail = depthLayout(frame, trayTop, false);
+      for (const g of [grid, standIn]) {
+        const l = eyesLayout(frame, trayTop, rail.x, g, true, rail.y);
+        const name = `${width}×${height} at ${textScale}×`;
+        assert.deepEqual(l, eyesLayout(frame, trayTop, rail.x, g, false, rail.y), name);
+        const w = g.width * l.pitch, h = g.height * l.pitch;
+        assert.ok(w * unit >= minWidth && l.pitch * unit >= 2.5, name);
+        close(l.cx, design.width / 2, name);
+        assert.ok(l.apart - w >= trayTop - 1e-5, name);
+        assert.ok(l.cy - h / 2 >= safe.top && l.cy + h / 2 < trayTop - 38, name);
+        assert.ok(l.cx - l.span / 2 >= safe.left && l.cx + l.span / 2 <= rail.x, name);
+        assert.ok(l.clearAt > l.labelY + l.caption && l.clearAt < trayTop * 0.6, name);
+
+        const canvas = blankCanvas();
+        drawEyesLabels(canvas, l, true);
+        const [left, right, picture] = writtenOn(canvas);
+        const map = (l.span - l.apart) / 2;
+        assert.ok(left.x >= left.width / 2 && right.x + right.width / 2 <= l.span, name);
+        assert.ok(left.x + left.width / 2 < picture.x - picture.width / 2, name);
+        assert.ok(picture.x + picture.width / 2 < right.x - right.width / 2, name);
+        close(picture.y, left.y, name);
+        if (l.labelY + l.caption < l.cy - h / 2) {
+          close(left.x, map, name);
+          close(right.x, l.span - map, name);
+        } else {
+          assert.ok(left.x + left.width / 2 < map - w / 2, name);
+          assert.ok(right.x - right.width / 2 > l.span - map + w / 2, name);
+          assert.ok(picture.width < l.apart - w, name);
+        }
+      }
+    }
+  }
+});
+
+test("a nearly square touch window keeps the larger pair above the fly", () => {
+  const frame = frameFor(640, 499, undefined, true);
+  const trayTop = frame.design.height - 112;
+  const rail = depthLayout(frame, trayTop, false);
+  const l = eyesLayout(frame, trayTop, rail.x, grid, false, rail.y);
+  close(l.cy + grid.height * l.pitch / 2, trayTop / 2 - 4);
+  assert.equal(l.clearAt, 0);
+});
+
 test("the bench is only for landscape touch layouts with a short side of at least 400 design units", () => {
   assert.equal(benchMode(TV_FRAME), false);
   assert.equal(benchMode(frameFor(1024, 768)), false);
