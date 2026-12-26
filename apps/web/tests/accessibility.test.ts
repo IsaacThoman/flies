@@ -77,7 +77,7 @@ function play() {
     panel: { widgets: new Map() }, tray: { keyRect() {} }, fader: {}, xray: { amount: 0 },
     eyesView: {}, trace: { accessItems: () => [] },
     accessInput() {}, menuChanged() {},
-    chooseTool(index: number) { selectTrayTool(hands, index); },
+    chooseTool(index: number) { held = null; selectTrayTool(hands, index); },
     setDepth(value: number) { depth.set(value, false, false, false); },
     get accessTarget() { return held; },
     useAccessible(target: Parameters<Game["useAccessible"]>[0]) {
@@ -105,10 +105,58 @@ test("tray focus, selection and use are separate, including the two foods", () =
     assert.equal(hands.current.id + ":" + hands.variant.id, expected[i]);
     assert.equal(uses.length, 0);
   }
-  access.send({ id: "use", action: "focus" });
-  access.send({ id: "use", action: "activate" });
+  const ball = access.read().items.find((item) => item.name === "Send the ball")!;
+  access.send({ id: ball.id, action: "focus" });
+  assert.deepEqual(uses, []);
+  access.send({ id: ball.id, action: "activate" });
   assert.deepEqual(uses, ["use"]);
   assert.equal(access.read().focus, "tool:ball");
+});
+
+test("a queued action can only use the tool it named, even before the browser updates its buttons", () => {
+  const { access, uses } = play();
+  const activate = (id: string) => access.send({ id, action: "activate" });
+  const action = (name: string) => access.read().items.find((item) => item.name === name)!.id;
+  const sugar = action("Drop sugar");
+  activate("tool:ball");
+  activate(sugar);
+  assert.deepEqual(uses, []);
+  const ball = action("Send the ball");
+  activate("tool:bitter");
+  activate(sugar);
+  activate(ball);
+  activate("use");
+  assert.deepEqual(uses, []);
+  activate(action("Drop bitter"));
+  activate("tool:sugar");
+  assert.equal(action("Drop sugar"), sugar);
+  activate(sugar);
+  assert.deepEqual(uses, ["use", "use"]);
+});
+
+test("stale strokes, puffs and stops cannot replace or interrupt a different hold", () => {
+  const { access, uses } = play();
+  const activate = (id: string) => access.send({ id, action: "activate" });
+  activate("tool:feather");
+  activate("face");
+  const faceStop = access.read().focus;
+  activate("back-stroke");
+  assert.deepEqual(uses, ["face"]);
+  activate(faceStop);
+  activate("back-stroke");
+  const backStop = access.read().focus;
+  activate(faceStop);
+  assert.equal(access.read().focus, backStop);
+  activate("tool:air");
+  activate("face");
+  activate("air");
+  activate(backStop);
+  activate("stop");
+  assert.deepEqual(uses, ["face", "stop", "back", "air"]);
+  activate(access.read().focus);
+  activate("tool:ball");
+  activate("air");
+  assert.deepEqual(uses, ["face", "stop", "back", "air", "stop"]);
 });
 
 test("each named hold puts focus on Stop and returns it to the selected tool when released", () => {
@@ -123,7 +171,6 @@ test("each named hold puts focus on Stop and returns it to the selected tool whe
     assert.equal(access.read().focus, tool);
     access.send({ id, action: "activate" });
     const state = access.read();
-    assert.equal(state.focus, "stop");
     assert.equal(state.items.find((item) => item.id === state.focus)?.name, stop);
     assert.ok(!state.items.some((item) => item.id === id));
     access.send({ id: state.focus, action: "activate" });

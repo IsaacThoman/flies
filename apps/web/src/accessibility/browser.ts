@@ -92,7 +92,9 @@ export function browserAccessibility(game: Game) {
       const button = document.createElement("button");
       button.type = "button";
       if (item.kind === "switch" || item.kind === "tab") button.setAttribute("role", item.kind);
-      button.addEventListener("click", () => send(item.id, "activate"));
+      button.addEventListener("click", () => {
+        if (button.isConnected) send(item.id, "activate");
+      });
       node = button;
     }
     node.addEventListener("focus", () => {

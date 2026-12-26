@@ -36,6 +36,9 @@ export class MenuAccess {
       items: [{ id: "leave-watch", name: "Return to fly", kind: "action" }],
     };
     if (g.screen === "play") {
+      if (g.movingTo) return {
+        key: "travel", name: "Flies", status: `Moving to ${placeInfo(g.movingTo).name}`, focus: "", items: [],
+      };
       if (!g.replaying) return this.#play();
       const items = g.why.accessItems();
       return { key: "rewind", name: "Rewind", status: "", items,
@@ -64,13 +67,14 @@ export class MenuAccess {
       id: "tool:" + tool.id, name: tool.name, kind: "action", selected: index === i,
       group: "Tools", position: i + 1, size: TRAY_TOOLS.length, bounds: g.tray.keyRect(i),
     }));
-    if (g.accessTarget) items.push({ id: "stop", kind: "action", name: g.accessTarget === "air" ? "Stop blowing" : "Stop stroking" });
+    const stop = g.accessTarget && "stop:" + g.accessTarget;
+    if (stop) items.push({ id: stop, kind: "action", name: g.accessTarget === "air" ? "Stop blowing" : "Stop stroking" });
     else if (selected.id === "feather") items.push(
       { id: "face", kind: "action", name: "Stroke its face" },
       { id: "back-stroke", kind: "action", name: "Stroke its back" },
     );
     else if (selected.id === "air") items.push({ id: "air", kind: "action", name: "Blow air" });
-    else items.push({ id: "use", kind: "action", name: selected.id === "ball" ? "Send the ball" : "Drop " + selected.name.toLowerCase() });
+    else items.push({ id: "use:" + selected.id, kind: "action", name: selected.id === "ball" ? "Send the ball" : "Drop " + selected.name.toLowerCase() });
     // The intended value advances immediately, even midway through a zoom.
     const value = Math.round(g.depth.target);
     items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: 4, step: 1,
@@ -88,7 +92,7 @@ export class MenuAccess {
     }
     items.push({ id: "shelf", kind: "action", name: "Shelf" });
     return { key: "play", name: placeInfo(g.here).name, status: "", surface: g.panel, items,
-      focus: g.accessTarget ? "stop" : "tool:" + selected.id, announcement: g.announcement };
+      focus: stop ?? "tool:" + selected.id, announcement: g.announcement };
   }
 
   #online(): AccessibleScreen {
@@ -113,6 +117,14 @@ export class MenuAccess {
       name: door ? "Join " + (g.knock?.name ?? "room") : online.heading, body: online.message || context };
   }
 
+  #hasBackButton() {
+    const { screen, screens } = this.game;
+    if (screen === "play") return false;
+    const surface = screen === "online" ? screens.online?.accessSurface : screens[screen].surface;
+    // A hidden or disabled Back still owns the command and can reject it.
+    return surface?.widgets.has("back") ?? false;
+  }
+
   send(command: SemanticCommand) {
     const g = this.game;
     const { action, id } = command;
@@ -126,12 +138,10 @@ export class MenuAccess {
       if (activate && id === "retry" && g.brain.status === "failed") g.retryBrain();
       return;
     }
-    g.accessInput();
-    if (id === "back") {
-      if (!activate) {
-        if (g.screen === "shelf") g.screens.shelf.access(command);
-        return;
-      }
+    if (g.screen === "play" && g.movingTo) return;
+    g.accessInput(action !== "focus");
+    if (id === "back" && !this.#hasBackButton()) {
+      if (!activate) return;
       if (g.screen === "about" || g.screen === "online") g.screens[g.screen]?.press("back", false);
       else g.back();
     } else if (g.screen === "play") {
@@ -143,8 +153,15 @@ export class MenuAccess {
         if (id === "shelf") g.open("shelf");
         else if (id === "open-rewind") g.openRewind();
         else if (id.startsWith("tool:")) g.chooseTool(TRAY_TOOLS.findIndex((tool) => tool.id === id.slice(5)));
-        else if (id === "stop" || id === "use" || id === "face" || id === "air") g.useAccessible(id);
-        else if (id === "back-stroke") g.useAccessible("back");
+        // A queued press can arrive after the hand changes, before its buttons refresh.
+        else if (g.accessTarget) {
+          if (id === "stop:" + g.accessTarget) g.useAccessible("stop");
+        } else {
+          const selected = TRAY_TOOLS[trayIndex(g.hands)];
+          if (!selected.hold && id === "use:" + selected.id) g.useAccessible("use");
+          else if (selected.id === "air" && id === "air") g.useAccessible("air");
+          else if (selected.id === "feather" && (id === "face" || id === "back-stroke")) g.useAccessible(id === "face" ? "face" : "back");
+        }
       }
     } else if (g.screen === "online") g.screens.online?.access(command);
     else if (g.screen === "shelf") g.screens.shelf.access(command);

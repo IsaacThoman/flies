@@ -380,7 +380,7 @@ export class ReplayView {
     }];
     if (this.eventCount > 1) items.push({
       id: "why-event", kind: "slider", name: "Event", min: 1, max: this.eventCount, step: 1,
-      value: this.#index + 1, valueText: this.summary,
+      value: this.#index + 1, valueText: `${this.#index + 1} of ${this.eventCount}. ${this.summary}`,
       bounds: this.#onScreen({ x: next.x + next.w, y: next.y, w: bounds.w - next.x - next.w, h: next.h }),
     });
     if (this.#playable) {

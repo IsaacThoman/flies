@@ -389,7 +389,7 @@ test("touch, event navigation and accessibility share the same selection and pau
   assert.equal(view.at, -0.3);
   assert.ok(!view.stepEvent(1));
   assert.equal(view.accessItems().find((i) => i.id === "why-event")?.value, 2);
-  assert.equal(view.accessItems().find((i) => i.id === "why-event")?.valueText, view.summary);
+  assert.equal(view.accessItems().find((i) => i.id === "why-event")?.valueText, "2 of 2. Tool, Air.");
   assert.ok(tap(layout.prev));
   assert.equal(view.eventIndex, 0);
   assert.equal(view.at, -0.7);

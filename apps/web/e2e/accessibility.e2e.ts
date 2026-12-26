@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import { chromium, webkit } from "playwright";
 import type { Browser, Locator, Page } from "playwright";
 import axe from "axe-core";
+import { AT_ROOT_PROPERTY } from "@fly/contracts";
 import { build } from "vite";
 import { MAX_FLIES, PROTOCOL, tableCode } from "@fly/net";
 import { startServer } from "../../server/src/server.ts";
@@ -78,6 +79,20 @@ async function tools(page: Page) {
   await selected("Sugar", "slot=sugar,tool=feed,variant=sugar,food=0");
   await tab(button("Bitter"));
   assert.equal(await button("Sugar").getAttribute("aria-pressed"), "true");
+  const stale = await button("Drop sugar").evaluate(async node => {
+    const drop = node as HTMLButtonElement;
+    const choose = (name: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click();
+    choose("Ball");
+    drop.click(); // Already queued before the mirror refreshes.
+    await Promise.resolve();
+    choose("Sugar");
+    await Promise.resolve();
+    drop.click(); // The new Drop sugar has its own button.
+    const { hands } = (globalThis as unknown as { __fly: Game }).__fly;
+    return { ball: hands.ball.active, dropped: hands.events.dropped };
+  });
+  assert.deepEqual(stale, { ball: false, dropped: null });
+  assert.ok(await focused(button("Sugar")));
   await activate("Drop sugar");
   await waitWithin(page, "food=1", 8);
   await activate("Bitter");
@@ -145,10 +160,11 @@ async function rewind(page: Page) {
     await page.keyboard.press("Home");
     await waitWithin(page, "whyIndex=0", 8);
     assert.equal(await event.inputValue(), "1");
+    assert.ok((await event.getAttribute("aria-valuetext"))?.startsWith(`1 of ${count}. `));
     await page.keyboard.press("End");
     await waitWithin(page, `whyIndex=${count - 1}`, 8);
     assert.equal(await event.inputValue(), String(count));
-    assert.ok(await event.getAttribute("aria-valuetext"));
+    assert.ok((await event.getAttribute("aria-valuetext"))?.startsWith(`${count} of ${count}. `));
   } else assert.equal(await event.count(), 0);
   const timeline = await tab(page.getByRole("slider", { name: "Replay timeline" }));
   await page.keyboard.press("End");
@@ -352,8 +368,34 @@ async function postcards(page: Page, url: string) {
   }
   assert.equal(await button("Visit").count(), 0);
   await audit("postcards");
-  await activate("Garden table");
-  await waitFor(page, "screen=play,place=picnic,moving=", 240_000);
+  // The native remote asks who owns Back synchronously, before the next game frame.
+  const rootAfter = (name: string) => button(name).evaluate((node, flag) => {
+    (node as HTMLButtonElement).click();
+    return (globalThis as Record<string, unknown>)[flag];
+  }, AT_ROOT_PROPERTY);
+  const about = await rootAfter("About");
+  await heading("About the fly");
+  const shelf = await rootAfter("Back");
+  await heading("Shelf");
+
+  await tab(button("Garden table"));
+  const travel = await button("Garden table").evaluate(async node => {
+    (node as HTMLButtonElement).click();
+    await Promise.resolve(); // Read the newly published screen before the veil lifts.
+    return {
+      status: document.querySelector('[role="status"]')?.textContent,
+      actions: Array.from(document.querySelectorAll("section button"), b => b.textContent),
+    };
+  });
+  // As soon as the controls return, a deliberate action can interrupt the wide shot.
+  const dropped = await button("Drop sugar").evaluate(node => {
+    (node as HTMLButtonElement).click();
+    return (globalThis as unknown as { __fly: Game }).__fly.hands.events.dropped;
+  });
+  assert.deepEqual({ about, shelf, travel, dropped }, {
+    about: false, shelf: true, travel: { status: "Moving to Garden table", actions: [] }, dropped: "sugar",
+  });
+  await waitFor(page, "screen=play,place=picnic,moving=,food=1", 240_000);
   await heading("Garden table");
 }
 

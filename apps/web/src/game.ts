@@ -656,6 +656,8 @@ export class Game implements Shell {
     return this.#here;
   }
 
+  get movingTo() { return this.#moving?.to; }
+
   /** The listed rooms, while Online is showing them. */
   get rooms() {
     return this.#lobby?.rooms ?? null;
@@ -1153,11 +1155,12 @@ export class Game implements Shell {
   menuChanged() { this.accessibilityChanged?.(); }
 
   /** Host commands consume their input before the next frame can wake Watch. */
-  accessInput() {
+  accessInput(interact = true) {
     this.devices.at = performance.now();
     this.#seenInput = this.devices.at;
     this.controlsVisible = true;
     if (this.wallpaper) this.#stopWallpaper();
+    else if (interact && this.screen === "play" && !this.#moving && this.#travelBeat) this.#finishArrival();
   }
 
   get canTransfer() {
@@ -1813,6 +1816,7 @@ export class Game implements Shell {
     if (!this.places.includes(id) || id === this.#here || this.#moving?.to === id || (this.online && !table)) return;
     // From however dark the veil already is.
     this.#moving = { to: id, t: this.stage.veil * VEIL_OUT, arrived: false };
+    this.menuChanged();
   }
 
   /** The veil over the world while the fly is carried somewhere else, and the moment it arrives. */
@@ -1839,6 +1843,15 @@ export class Game implements Shell {
       this.stage.veil = 0;
       this.#moving = null;
       this.#establishedAt = this.time + ESTABLISH;
+      this.menuChanged();
+    }
+  }
+
+  #finishArrival() {
+    this.#establishedAt = this.time;
+    if (this.#establishing) {
+      this.director.endWhole();
+      this.#establishing = false;
     }
   }
 
@@ -1874,7 +1887,13 @@ export class Game implements Shell {
     this.overlay.dirty = true;
   }
 
+  #publishRoot() {
+    (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = !this.#loading && this.screen === "shelf" && !this.wallpaper;
+  }
+
   #entered() {
+    // A VoiceOver activation can replace the screen and receive Back between frames.
+    this.#publishRoot();
     const current = this.screen;
     this.replaying = false;
     this.#stimulusAt = -Infinity;
@@ -2074,7 +2093,7 @@ export class Game implements Shell {
     this.#inputs.pointers?.endFrame();
     this.#inputs.keyboard?.endFrame();
     this.hands.clearEvents();
-    (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = !this.#loading && this.screen === "shelf" && !this.wallpaper;
+    this.#publishRoot();
     this.frameMs = performance.now() - started;
     this.frameMsAverage += (this.frameMs - this.frameMsAverage) * 0.05;
     if (now - this.#datasetAt > 200) {
@@ -2336,11 +2355,7 @@ export class Game implements Shell {
     // Once the veil lifts, let an explicit action take over the shot.
     if (current === "play" && !this.#moving && this.#travelBeat &&
       (remote.presses.length || keyboard?.actions.length || pointers?.gestures.some((g) => g.type === "down"))) {
-      this.#establishedAt = this.time;
-      if (this.#establishing) {
-        this.director.endWhole();
-        this.#establishing = false;
-      }
+      this.#finishArrival();
     }
 
     // On TV a first click wakes the controls. Consume a held click until its

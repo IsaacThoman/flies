@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AT_ROOT_PROPERTY } from "@fly/contracts";
 import type { NativeVoiceOverBridge, VoiceOverAction, VoiceOverScreen } from "@fly/contracts";
+import { createFly } from "@fly/fly";
 import { Button, Kit, Slider, Stepper, Surface, Toggle, UiLayer, instrumentTheme } from "@fly/ui";
 import type { WidgetSemantics } from "@fly/ui";
 import { createPicnic } from "@fly/world";
@@ -19,6 +20,8 @@ import { Tray } from "../src/ui/shell/tray.ts";
 import { NativeTextEntry } from "../src/ui/text-entry.ts";
 import { Trace } from "../src/ui/trace.ts";
 import { Recorder } from "../src/why/recorder.ts";
+import { ReplayView } from "../src/why/replay.ts";
+import { TOOL } from "../src/why/signals.ts";
 import { blankCanvas } from "./canvas.ts";
 import { fly, run } from "./recording.ts";
 
@@ -87,7 +90,7 @@ test("tvOS leaves the projection dormant until enabled and drops queued work on 
   assert.equal(r.backs(), 0);
 });
 
-test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases a held tool", async () => {
+function playRig() {
   const r = rig();
   const panel = new Surface(r.surface.kit, "play");
   const hands = new Hands(createPicnic());
@@ -102,16 +105,39 @@ test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases 
   const sent: string[] = [];
   Object.assign(r.game, {
     screen: "play", here: "picnic", panel, hands, depth, tray, trace, xray: { amount: 0 }, eyesView: {},
-    chooseTool(index: number) { selectTrayTool(hands, index); },
+    chooseTool(index: number) { Object.assign(r.game, { accessTarget: null }); selectTrayTool(hands, index); },
     setDepth(value: number) { depth.set(value, false, false, false); },
     useAccessible(target: string) {
-      Object.assign(r.game, { accessTarget: target === "stop" ? null : target });
+      Object.assign(r.game, { accessTarget: target === "stop" || target === "use" ? null : target });
       sent.push(target);
       r.game.menuChanged();
     },
   });
   r.connect();
   const item = (id: string) => r.current().items.find((i) => i.id === id);
+  return { ...r, item, tray, depth, recorder, trace, sent };
+}
+
+test("tvOS rejects a queued Drop sugar after Ball selection on the same Play surface", async () => {
+  const r = playRig();
+  const { surface, items } = r.current();
+  const sugar = items.find((item) => item.name === "Drop sugar")!;
+  r.send("tool:ball", "activate", surface);
+  r.send(sugar.id, "activate", surface);
+  assert.deepEqual(r.sent, []);
+  await Promise.resolve();
+  assert.equal(r.current().surface, surface);
+  assert.equal(r.current().focus, "tool:ball");
+  assert.equal(r.item(sugar.id), undefined);
+  const ball = r.current().items.find((item) => item.name === "Send the ball")!;
+  r.send(sugar.id, "activate", surface);
+  r.send(ball.id, "activate", surface);
+  assert.deepEqual(r.sent, ["use"]);
+});
+
+test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases a held tool", async () => {
+  const r = playRig();
+  const { item, tray, depth, recorder, trace, sent } = r;
   assert.deepEqual(item("tool:feather")?.bounds, tray.keyRect(2));
   assert.equal(item("open-rewind"), undefined);
   run(recorder, fly(), 0.1);
@@ -133,14 +159,44 @@ test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases 
   }
   r.send("face", "activate");
   await Promise.resolve();
-  assert.ok(item("stop"));
-  assert.equal(r.current().focus, "stop");
+  const stopStroke = r.current().focus;
+  assert.equal(item(stopStroke)?.name, "Stop stroking");
   assert.equal(item("face"), undefined);
+  r.send("tool:air", "activate");
+  await Promise.resolve();
+  r.send("air", "activate");
+  r.send(stopStroke, "activate");
+  await Promise.resolve();
+  assert.equal(item(r.current().focus)?.name, "Stop blowing");
   const count = r.screens.length;
   r.session(0);
   await Promise.resolve();
-  assert.deepEqual(sent, ["face", "stop"]);
+  assert.deepEqual(sent, ["face", "air", "stop"]);
   assert.equal(r.screens.length, count);
+});
+
+test("adjusting between two isolated Sugar events publishes a distinct VoiceOver value without moving focus", async () => {
+  const r = rig();
+  const recorder = new Recorder(), f = fly();
+  run(recorder, f, 1);
+  for (let i = 0; i < 2; i++) {
+    run(recorder, f, 0.1, TOOL.sugar);
+    run(recorder, f, 3.1);
+  }
+  const why = new ReplayView(createFly().nerves, r.surface.kit.layer);
+  why.open(recorder);
+  Object.assign(r.game, { screen: "play", replaying: true, why });
+  r.connect();
+  const event = () => r.current().items.find((item) => item.id === "why-event")!;
+  const { surface, focus } = r.current();
+  assert.equal(focus, event().id);
+  const latest = event().value;
+  r.send(focus, "decrement");
+  await Promise.resolve();
+  assert.equal(why.eventIndex, 0);
+  assert.equal(r.current().surface, surface);
+  assert.equal(r.current().focus, focus);
+  assert.deepEqual([event().value, latest], ["1 of 2. Tool, Sugar.", "2 of 2. Tool, Sugar."]);
 });
 
 test("tvOS mirrors the kit's order, focus, labels, state and transformed design bounds", async () => {
