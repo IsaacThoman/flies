@@ -43,16 +43,21 @@ previews need; without it the picture is relative and `og:url` is omitted.
 Upload `dist/` to the site's base path. For legacy table links, also place
 the association file at the host root. Regular builds ignore room invites.
 
-Measured on 26 December 2026 with `npm run build`, Node 24.24.0 and zlib
-1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The standalone build totals 17.00 MB
-across 22 files, before the optional policy, help page and association. Sizes use
-decimal units, rounded per row. Gzip figures use Node's default `gzipSync`.
-Actual transfer depends on server compression and what the browser caches.
+Measured on 26 December 2026 at `e1824c58` with `npm run build`, Node 24.24.0
+and zlib 1.4-02826db on an Apple M5 Pro running macOS 27.0.1. The sizes below
+describe the default build, 17.00 MB across 22 files. Enabling the policy
+and help page gave 17.02 MB across 24 files, including a 1.50 MB entry
+script (440 KB gzipped). Neither build included an association file.
+Sizes use decimal units, rounded per row. Gzip figures use Node's default
+`gzipSync`. Actual transfer depends on server compression and the browser cache.
+See the [launch measurements](measurements.md#web-build-and-launch) for
+fresh and cached visits, including the Caddy deployment on a throttled
+connection.
 
 | Path | Size | Cache-Control | Content-Type |
 | --- | --- | --- | --- |
 | `index.html` | 5.3 KB | `no-cache` | `text/html` |
-| `sw.js` (the service worker) | 2.8 KB | `no-cache` | `text/javascript` |
+| `sw.js` (the service worker) | 2.9 KB | `no-cache` | `text/javascript` |
 | `manifest.webmanifest` | 0.9 KB | `no-cache` | `application/manifest+json` |
 | `assets/index-<hash>.js` | 1.49 MB, 436 KB gzipped | `public, max-age=31536000, immutable` | `text/javascript` |
 | `assets/brain.worker-<hash>.js` | 153 KB, 57 KB gzipped | the same | `text/javascript` |
