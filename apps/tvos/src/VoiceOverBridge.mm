@@ -96,7 +96,7 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
   NSUInteger _session, _surface;
   FlyControls *_view;
   NSDictionary<NSString *, FlyControl *> *_controls;
-  __weak FlyControl *_preferred, *_focused, *_adjusting;
+  __weak FlyControl *_preferred, *_focused;
 }
 
 - (instancetype)initWithHost:(JSHost *)host controller:(UIViewController *)controller display:(DisplayTarget *)display {
@@ -134,7 +134,7 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
       [_view removeFromSuperview];
       _view = nil;
       _controls = nil;
-      _preferred = _focused = _adjusting = nil;
+      _preferred = _focused = nil;
       _needsFocus = NO;
     }
     [host perform:^(JSGlobalContextRef ctx) {
@@ -149,7 +149,7 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
   }
 }
 
-- (void)publish:(NSDictionary *)screen announcement:(NSString *)announcement {
+- (void)publish:(NSDictionary *)screen announcement:(NSString *)announcement adjustedId:(NSString *)adjustedId {
   if (!_running || [screen[@"session"] unsignedIntegerValue] != _session) return;
   NSUInteger surface = [screen[@"surface"] unsignedIntegerValue];
   CGFloat width = [screen[@"width"] doubleValue], height = [screen[@"height"] doubleValue];
@@ -181,7 +181,8 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
     NSDictionary *box = item[@"bounds"];
     control.unitFrame = CGRectMake([box[@"x"] doubleValue] / width, [box[@"y"] doubleValue] / height,
                                    [box[@"w"] doubleValue] / width, [box[@"h"] doubleValue] / height);
-    if (control == _adjusting && control == _focused && ![control.accessibilityValue isEqual:item[@"value"]]) adjusted = YES;
+    if (control == _focused && [identifier isEqual:adjustedId] &&
+        ![control.accessibilityValue isEqual:item[@"value"]]) adjusted = YES;
     control.accessibilityLabel = item[@"name"];
     control.accessibilityValue = item[@"value"];
     control.accessibilityHint = item[@"hint"];
@@ -201,7 +202,6 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
   _controls = controls;
   _preferred = preferred;
   if (lost || moved) _focused = nil;
-  _adjusting = nil;
   _view.accessibilityViewIsModal = [screen[@"modal"] boolValue];
   if (reordered) _view.accessibilityElements = order;
   if (![self inFront]) { _needsFocus = YES; return; }
@@ -232,7 +232,6 @@ static UIAccessibilityTraits Traits(NSDictionary *item) {
     if (!identifier.length || (control.accessibilityTraits & UIAccessibilityTraitNotEnabled)) return NO;
     if ([action isEqual:@"increment"] || [action isEqual:@"decrement"]) {
       if (!(control.accessibilityTraits & UIAccessibilityTraitAdjustable)) return NO;
-      _adjusting = control;
     }
   }
   NSUInteger surface = _surface;

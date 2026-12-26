@@ -33,6 +33,7 @@ export interface NativeVoiceOverBridge {
   session: number;
   onSession?: (session: number) => void;
   onCommand?: (surface: number, id: string, action: VoiceOverAction) => void;
-  /** A VoiceOverScreen as JSON. Announcements are one-shot results of the player's own actions. */
-  publish(screen: string, announcement?: string): void;
+  /** A VoiceOverScreen as JSON. Announcements are one-shot results. Only the
+   * snapshot answering an adjustment carries its control ID. */
+  publish(screen: string, announcement?: string, adjustedId?: string): void;
 }

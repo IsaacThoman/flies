@@ -448,9 +448,10 @@ NATIVE(N_publishVoiceOver) {
   NSDictionary *screen = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
   if (![screen isKindOfClass:NSDictionary.class]) return JSValueMakeUndefined(ctx);
   NSString *announcement = argc > 1 && JSValueIsString(ctx, argv[1]) ? ToNS(ctx, argv[1]) : nil;
+  NSString *adjustedId = argc > 2 && JSValueIsString(ctx, argv[2]) ? ToNS(ctx, argv[2]) : nil;
   JSHost *host = gHost;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [host.voiceOver publish:screen announcement:announcement];
+    [host.voiceOver publish:screen announcement:announcement adjustedId:adjustedId];
   });
   return JSValueMakeUndefined(ctx);
 }

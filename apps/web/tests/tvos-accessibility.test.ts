@@ -30,9 +30,11 @@ function rig() {
   const surface = new Surface(new Kit(new UiLayer(make), make), "about");
   const screens: VoiceOverScreen[] = [];
   const announcements: string[] = [];
+  const adjustments: (string | undefined)[] = [];
   const bridge: NativeVoiceOverBridge = {
     session: 0,
-    publish(json, announcement) {
+    publish(json, announcement, adjustedId) {
+      adjustments.push(adjustedId);
       screens.push(JSON.parse(json));
       if (announcement) announcements.push(announcement);
     },
@@ -56,7 +58,7 @@ function rig() {
   };
   const current = () => screens.at(-1)!;
   const send = (id: string, action: VoiceOverAction, surface = current().surface) => bridge.onCommand!(surface, id, action);
-  return { about, game, surface, screens, announcements, bridge, connect, session, send, current, backs: () => backs };
+  return { about, game, surface, screens, announcements, adjustments, bridge, connect, session, send, current, backs: () => backs };
 }
 
 test("tvOS leaves the projection dormant until enabled and drops queued work on disable", async (t) => {
@@ -190,13 +192,26 @@ test("adjusting between two isolated Sugar events publishes a distinct VoiceOver
   const event = () => r.current().items.find((item) => item.id === "why-event")!;
   const { surface, focus } = r.current();
   assert.equal(focus, event().id);
+  // UIKit may still have a playback update queued when it posts the gesture.
   const latest = event().value;
+  why.togglePlayback();
+  r.game.menuChanged();
+  await Promise.resolve();
+  assert.equal(r.screens.length, 2);
+  assert.equal(event().value, latest);
   r.send(focus, "decrement");
   await Promise.resolve();
   assert.equal(why.eventIndex, 0);
   assert.equal(r.current().surface, surface);
   assert.equal(r.current().focus, focus);
   assert.deepEqual([event().value, latest], ["1 of 2. Tool, Sugar.", "2 of 2. Tool, Sugar."]);
+  assert.deepEqual(r.adjustments, [undefined, undefined, focus]);
+
+  r.send(focus, "decrement"); // already at the first event
+  why.togglePlayback();
+  r.game.menuChanged();
+  await Promise.resolve();
+  assert.deepEqual(r.adjustments, [undefined, undefined, focus, undefined]);
 });
 
 test("tvOS mirrors the kit's order, focus, labels, state and transformed design bounds", async () => {

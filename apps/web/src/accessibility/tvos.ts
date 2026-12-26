@@ -99,6 +99,7 @@ export function connectTvOSAccessibility(game: Game,
     let owner: Screen["surface"];
     let result: number | undefined;
     let pending = false;
+    let adjustment: string | undefined;
     const sync = () => {
       pending = false;
       if (game.accessibilityChanged !== changed) return;
@@ -121,9 +122,13 @@ export function connectTvOSAccessibility(game: Game,
           announce = event.text;
         }
       }
+      // A playback snapshot may already be on its way to UIKit when it sends
+      // an adjustment. Identify the reply here, and consume even a no-op.
+      const adjustedId = replaced ? undefined : adjustment;
+      adjustment = undefined;
       if (json === previous && !announce) return;
       previous = json;
-      bridge.publish(json, announce);
+      bridge.publish(json, announce, adjustedId);
     };
     const changed = () => {
       if (!pending) { pending = true; queueMicrotask(sync); }
@@ -146,7 +151,11 @@ export function connectTvOSAccessibility(game: Game,
         model.send({ id, action });
       } else {
         const value = adjusted(item, action === "increment" ? 1 : -1);
-        if (value !== undefined) model.send({ id, action: "value", value });
+        if (value !== undefined) {
+          adjustment = id;
+          model.send({ id, action: "value", value });
+          changed();
+        }
       }
     };
     sync();
