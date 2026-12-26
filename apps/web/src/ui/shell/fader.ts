@@ -207,6 +207,10 @@ class Scale extends Widget {
   get label() { return this.root.visible ? STEPS[this.#step].label : ""; }
   get length() { return this.root.visible ? this.#bar.w : 0; }
 
+  // Fading the parent panel doesn't change the projection. Keep the reading
+  // available so an idle fade can't take VoiceOver focus away from the ruler.
+  get reading() { return this.root.visible ? { id: this.id, ...this.describeContents() } : null; }
+
   protected override describeContents() {
     return { kind: "text" as const, name: "Scale", value: STEPS[this.#step].spoken };
   }
@@ -276,6 +280,7 @@ export class Fader {
   get root() { return this.#slider.root; }
   get dragging() { return this.#dragging; }
   get scaleBarLabel() { return this.#scale.label; }
+  get scaleReading() { return this.#scale.reading; }
   get scaleBarWidthDu() { return this.#scale.length; }
   // The name and scale both clear the map before the first facet moves.
   get leftEdge() { return this.root.x; }

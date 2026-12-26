@@ -79,7 +79,7 @@ export class MenuAccess {
     const value = Math.round(g.depth.target);
     items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: 4, step: 1,
       value, valueText: STOPS[value] });
-    const scale = g.panel.widgets.get("scale")?.describe();
+    const scale = g.fader.scaleReading;
     if (scale) items.push(scale);
     const eyes = g.accessEyes;
     if (eyes) items.push({ id: "eyes-lens", kind: "text", name: "Fly’s eyes", description: eyes });

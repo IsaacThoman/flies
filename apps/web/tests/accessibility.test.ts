@@ -7,6 +7,7 @@ import { MenuAccess } from "../src/accessibility/model.ts";
 import type { Game } from "../src/game.ts";
 import { Depth } from "../src/instrument.ts";
 import { Hands, selectTrayTool } from "../src/tools/hands.ts";
+import { playRig } from "./shell-rig.ts";
 
 test("web mirrors controls by default, a native host follows VoiceOver, and explicit flags win", () => {
   const host = globalThis as typeof globalThis & { __flyVoiceOver?: boolean };
@@ -177,6 +178,23 @@ test("each named hold puts focus on Stop and returns it to the selected tool whe
     assert.equal(access.read().focus, tool);
   }
   assert.deepEqual(uses, ["face", "stop", "back", "stop", "air", "stop"]);
+});
+
+test("the scale remains available when Play fades, until the lens leaves the measured view", () => {
+  const { panel, tray, trace, fader } = playRig();
+  const access = new MenuAccess({
+    screen: "play", here: "lab", hands: new Hands(createLab()), depth: new Depth(),
+    panel, tray, trace, fader, xray: { amount: 0 }, eyesView: {},
+  } as unknown as Game);
+  const scale = () => access.read().items.find((item) => item.id === "scale");
+  const shown = scale();
+  assert.equal(shown?.value, "1 millimetre");
+  panel.root.visible = false;
+  assert.deepEqual(scale(), shown);
+  for (const [depth, units] of [[4, 60], [0, 60], [2, 0]]) {
+    fader.update(1 / 60, depth, units, false);
+    assert.equal(scale(), undefined);
+  }
 });
 
 test("Depth reports the intended stop immediately, including a reversal while the lens is moving", () => {
