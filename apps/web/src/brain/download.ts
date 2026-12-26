@@ -119,8 +119,10 @@ export class BrainDownload {
     };
   }
 
-  #checkActive() {
+  #checkActive(first?: FirstPart) {
     if (this.#env.signal?.aborted) throw new DOMException("Page startup cancelled", "AbortError");
+    // A module failure can cancel the first request even while its cache is opening.
+    if (first?.request.signal.aborted) throw first.request.signal.reason;
   }
 
   /** The brain's bytes: the gzipped wire form, whole (wire.ts unpacks it). */
@@ -132,17 +134,26 @@ export class BrainDownload {
     this.kept = null;
     this.#checkActive();
     const cache = this.#env.caches ? await this.#openCache() : null;
-    if (cache && !cacheOnly) await this.#letGoOfOthers(cache, first?.module);
+    if (cache && !cacheOnly) {
+      this.#checkActive(first);
+      await this.#letGoOfOthers(cache, first?.module);
+    }
     for (let i = 0; i < this.#parts.length; i++) {
-      if (i === 1 && first) await first.module;
-      this.#checkActive();
+      if (i === 1 && first) {
+        await first.module;
+        first = undefined;
+      }
+      this.#checkActive(first);
       const part = this.file.parts[i];
       this.#parts[i] ??= cache ? await this.#fromCache(cache, i) : null;
+      // A verified copy from another tab supersedes an interrupted transfer.
+      if (this.#parts[i] && this.#partial?.index === i) this.#partial = null;
       this.#count(onProgress);
       if (this.#parts[i]) continue;
       if (cacheOnly) return null;
+      this.#checkActive(first);
       this.from = "network";
-      const bytes = await this.#download(i, onProgress, i === 0 ? first : undefined);
+      const bytes = await this.#download(i, onProgress, first);
       if (!(await this.#intact(bytes, part))) {
         this.#suspect.add(i);
         throw new BrainLoadError("damaged", "The fly's brain arrived damaged.");
@@ -263,8 +274,6 @@ export class BrainDownload {
   }
 
   async #download(i: number, onProgress: () => void, first?: FirstPart): Promise<Uint8Array<ArrayBuffer>> {
-    // The module may already have failed while the cache was opening.
-    if (first?.request.signal.aborted) throw first.request.signal.reason;
     if (this.#partial?.index !== i) {
       try {
         this.#partial = { index: i, bytes: new Uint8Array(this.file.parts[i].bytes), at: 0, best: 0 };

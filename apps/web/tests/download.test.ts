@@ -418,6 +418,36 @@ test("a damaged module stops at the first part and a retry reuses the verified b
   assert.deepEqual(net.requests.slice(1).map((r) => r.url), [moduleUrl, ...files.connectome.urls.slice(1)]);
 });
 
+test("a verified cache hit replaces a cancelled prefix even after eviction", async () => {
+  const { brain, moduleUrl, first, net, start } = webStart((url, n) => url === first && n === 1
+    ? { failAfter: 3, swap: new Uint8Array(3) } : {});
+  const { entries, storage } = cacheStorage();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let broken = true;
+  const files = start({ caches: storage, fetch: async (url, options) => {
+    if (broken && String(url) === moduleUrl) {
+      await pending;
+      return new Response(null, { status: 404 });
+    }
+    return net.fetch(url, options);
+  } });
+  const loading = files.load(() => {
+    if (files.connectome.received === 3) release();
+  });
+  await assert.rejects(loading, { kind: "missing" });
+  broken = false;
+
+  // Another tab finishes the same download before this one retries.
+  for (const [url, bytes] of brain.served) entries.set(url, bytes);
+  assert.deepEqual(new Uint8Array((await files.load()).data), brain.whole);
+  assert.equal(files.received, files.total);
+
+  entries.delete(first);
+  assert.deepEqual(new Uint8Array((await files.load()).data), brain.whole);
+  assert.deepEqual(net.requests.at(-1), { url: first, range: null });
+});
+
 test("a missing module cancels a stalled first request before a retry", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { brain, moduleUrl, first, net, start } = webStart();
@@ -442,11 +472,16 @@ test("a module failure while the connectome cache opens prevents even a late fir
   const { moduleUrl, net, start } = webStart(() => ({ status: 404 }));
   const { storage } = cacheStorage();
   const open = storage.open;
+  let reads = 0;
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   storage.open = async (name) => {
-    if (name === BRAIN_CACHE) await pending;
-    return open(name);
+    const cache = await open(name);
+    if (name === BRAIN_CACHE) {
+      await pending;
+      cache.match = async () => { reads++; return undefined; };
+    }
+    return cache;
   };
   const files = start({ fetch: net.fetch, caches: storage });
   const failed = assert.rejects(files.load(), { kind: "missing" });
@@ -454,6 +489,7 @@ test("a module failure while the connectome cache opens prevents even a late fir
   assert.deepEqual(net.requests.map((r) => r.url), [moduleUrl]);
   release();
   await failed;
+  assert.equal(reads, 0);
   assert.deepEqual(net.requests.map((r) => r.url), [moduleUrl]);
 });
 
