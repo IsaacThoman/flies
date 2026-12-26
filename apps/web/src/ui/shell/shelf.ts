@@ -11,7 +11,7 @@ import type { Point, Shell } from "../screens/types.ts";
 import { STRINGS } from "../strings.ts";
 import { PlateKey, PlateScreen, chevron, lettering, tint, wrapLines } from "./plate.ts";
 import { LightWheel, learnedSmells, memoryHeight, meter, needsLayout, paintNeeds, paintSmells, smellItems } from "./shelf-dials.ts";
-import { Postcards } from "./shelf-postcards.ts";
+import { MIN_PRINT_HEIGHT, Postcards } from "./shelf-postcards.ts";
 
 export type ShelfOptions = {
   readonly places: readonly PlaceId[];
@@ -142,7 +142,7 @@ export class ShelfScreen extends PlateScreen {
   readonly #options: ShelfOptions;
   readonly #clip = new Group();
   readonly #content = new Group();
-  readonly #thumb = new Scrim(0, 0, 0, 0.5);
+  readonly #thumb = new Scrim(0, 0, 0, 0.7);
   readonly #rule = new Scrim(0, 0, 0, 0.18);
   readonly #postcards: Postcards;
   readonly #light: LightWheel;
@@ -229,7 +229,8 @@ export class ShelfScreen extends PlateScreen {
 
   layout(frame: Frame) {
     const safe = safeRect(frame);
-    const w = Math.min(this.#postcards.cards.length === 1 ? 692 : 756, Math.max(1, safe.w - 16));
+    const lone = this.#postcards.cards.length === 1;
+    const w = Math.min(lone ? 692 : 756, Math.max(1, safe.w - 16));
     const room = Math.max(1, safe.h - 16);
     const wide = w >= 500;
     const pad = wide ? Math.round(w * 0.03) : w < 260 ? 12 : 16;
@@ -244,20 +245,27 @@ export class ShelfScreen extends PlateScreen {
     const controls = this.#settings.length * (key + rowGap) - rowGap;
     const dial = Math.round(Math.max(88, Math.min(116, (wide ? left : usable) * 0.31)));
     const footer = usable < 252 ? 44 : key;
-    const headRoom = short ? 26 : 36;
-    const footRoom = short ? 12 : 18;
+    // A tight shelf borrows space from the margins and places the
+    // caption beside the print. Preserve thumb room and the focus ring.
+    const tight = !!this.#back && (lone || w >= 300) && room < (wide ? 330 : 420);
+    const printY = tight ? 10 : short ? 16 : 20;
+    const headRoom = printY + (tight ? 8 : short ? 10 : 16);
+    const footRoom = tight ? 10 : short ? 12 : 18;
     // TV has no pointer exit. Keep its two links under the settings, leaving
     // the full right column for readings and their explanation.
-    const dock = this.#back ? footer + (short ? 12 : 16) : 0;
+    const dock = this.#back ? footer + (tight ? 10 : short ? 12 : 16) : 0;
     const underSettings = this.#back ? 0 : footer + 16;
     const available = room - headRoom - footRoom - dock;
-    const gauges = !wide ? w < 260 ? 104 : 118 : memories ? Math.ceil(needsLayout(right).text) + 24 :
-      short ? Math.max(98, Math.min(116, available - 100)) : 128;
+    const minimum = tight ? MIN_PRINT_HEIGHT : this.#back ? 96 : 80;
+    // Leave enough height to show a full row of places above the dials
+    // before resorting to fewer, horizontal cards.
+    const preferred = memories ? Math.ceil(needsLayout(right).text) + 24 : short ? 116 : 128;
+    const gaugeRoom = Math.max(98, available - (lone || memories ? minimum : 96));
+    const gauges = wide ? Math.min(preferred, gaugeRoom) : w < 260 ? 104 : 118;
     const bottom = wide ? Math.max(Math.max(controls, dial) + underSettings, gauges + (memories ? memories + 8 : 0)) :
       gauges + 12 + controls + (memories ? 14 + memories : 0);
     // On a scrolling phone, size the photo to end the first view after a
     // complete row. An even shorter window can start with the photo alone.
-    const minimum = this.#back ? 96 : 80;
     let limit = available - bottom;
     if (!wide && limit < minimum) {
       limit = available - gauges;
@@ -275,13 +283,16 @@ export class ShelfScreen extends PlateScreen {
     this.placePlate(frame, w, h);
     this.#clip.place(0, 0, w, clip);
     this.#content.place(0, 0, w, full);
-    this.#postcards.layout(w, prints, short);
+    this.#postcards.layout(w, prints, printY);
     this.#postcardBottom = top - 5;
 
     this.#rule.visible = wide;
     this.#rule.place(pad + left + gap / 2, top, 1, bottom);
     tint(this.#rule, this.theme.soft);
-    const desk = wide ? bottom - underSettings : gauges;
+    // Tall lists of learned smells should not push the controls below
+    // the fold while the postcard at the top still has focus.
+    const visible = Math.max(controls, dial, clip - top - 6);
+    const desk = wide ? Math.min(bottom - underSettings, visible) : gauges;
     this.#light.place(pad, top + (desk - dial) / 2, dial, dial);
     this.#light.read(this.#options.getLight());
     const inset = wide ? dial + (w < 644 ? 14 : 22) : 0;

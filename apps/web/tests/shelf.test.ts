@@ -229,6 +229,40 @@ test("TV shows the whole memory explanation beside the settings, including with 
   }
 });
 
+test("the short Shelf keeps the Light wheel and both readings whole, even with a row of places", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  const wide = frameFor(758, 320, { left: 47, top: 0, right: 47, bottom: 17 }, true);
+  const sizes = [
+    wide, frameFor(812, 375, { left: 44, top: 0, right: 44, bottom: 21 }, true),
+    frameFor(511, 500, { left: 0, top: 24, right: 0, bottom: 20 }, true),
+    frameFor(400, 330, undefined, true),
+  ];
+  for (const places of [web, full]) for (const frame of places === web ? [...sizes, frameFor(320, 446, undefined, true)] : sizes) {
+    const { screen, box, target, item, saved, step } = setup(frame, places, false);
+    const edge = box("about").y - 5;
+    const message = `${places.length} places at ${frame.design.width} × ${frame.design.height}`;
+    for (const memory of [null, changed]) {
+      saved.memory = memory;
+      step();
+      target("place:lab");
+      target("light");
+      for (const id of ["light", "hunger", "pressure"]) {
+        const b = id === "light" ? box(id) : item(id)!.bounds!;
+        assert.ok(b.y >= screen.pane!.y && b.y + b.h <= edge, id + " " + message);
+      }
+      if (frame.design.height >= 300 || frame.design.width >= 500) {
+        for (const id of ["pace", "delay"]) {
+          const row = box(id);
+          assert.ok(row.y + row.h <= edge, id + " " + message);
+          target(id);
+        }
+      }
+    }
+  }
+});
+
 test("All four postcards share one row on a TV-sized screen", () => {
   const { screen, target, box, layer, step } = setup();
   const prints = screen.accessItems().filter((item) => item.group === "Places");
@@ -254,6 +288,7 @@ test("Focusing each place reveals the whole 16:9 print on the same row", (t) => 
   t.after(() => { uiPreferences.textScale = before; });
   const sizes = [
     TV_FRAME, frameFor(1280, 720), frameFor(834, 1194, undefined, true), frameFor(1194, 834, undefined, true),
+    frameFor(758, 320, { left: 47, right: 47, top: 0, bottom: 17 }, true), frameFor(400, 330, undefined, true),
     frameFor(659, 393, undefined, true), frameFor(480, 320, undefined, true), frameFor(320, 480, undefined, true), phone,
   ];
   for (const scale of [1, 1.2]) for (const frame of sizes) for (const places of [web, tv, full, availablePlaces("rooms")]) {

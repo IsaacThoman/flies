@@ -10,6 +10,10 @@ const GAP = 18;
 const ASPECT = 16 / 9;
 const TURN_SPACE = 41;
 const LIFT_SPACE = 14;
+const MIN_PHOTO = 44;
+const SIDE_LABEL = 128;
+/** A photograph plus 5 du of frame above and below. */
+export const MIN_PRINT_HEIGHT = MIN_PHOTO + 10;
 
 type PrintRow = { visible: number; edge: number; w: number; h: number };
 
@@ -139,7 +143,7 @@ export class Postcards {
     this.focus(here, true);
   }
 
-  #columns(width: number, pad: number) {
+  #columns(width: number, pad: number, side: boolean) {
     const count = this.cards.length;
     if (count === 1 || width < 440) return 1;
     // A longer name or larger type may need one fewer print between the arrows.
@@ -147,6 +151,7 @@ export class Postcards {
     g.font = instrumentFont(14, 600);
     let min = 104;
     for (const card of this.cards) min = Math.max(min, Math.ceil(g.measureText(placeInfo(card.placeId).name).width) + 14);
+    if (side) min += Math.ceil(MIN_PHOTO * ASPECT) + 10;
     if (count <= 4 && count * min + (count - 1) * GAP <= width - 2 * pad) return count;
     const room = width - 2 * (TURN_SPACE + LIFT_SPACE);
     return Math.max(1, Math.min(4, Math.floor((room + GAP) / (min + GAP))));
@@ -154,28 +159,29 @@ export class Postcards {
 
   measure(width: number, limit: number, coarse: boolean, pad: number): PrintRow {
     const count = this.cards.length;
-    const visible = this.#columns(width, pad);
+    // When the name no longer fits below the photograph, let the
+    // neighbouring print move off the row before shrinking the type.
+    const line = Math.ceil(22 * uiPreferences.textScale);
+    const side = (count === 1 && (width >= 440 || limit < 96)) || limit < MIN_PRINT_HEIGHT + line;
+    const visible = this.#columns(width, pad, side);
     const scrolls = visible < count;
-    const peek = coarse && scrolls && visible === 1;
+    const peek = coarse && scrolls && visible === 1 && !side;
     const inset = scrolls ? TURN_SPACE + LIFT_SPACE : count === 1 ? Math.ceil(width * 0.03) + 10 : pad;
     const gaps = (visible - 1) * GAP;
     const slot = peek ? width * 0.69 : (width - 2 * inset - gaps) / visible;
-    // The props reach the edges of a 16:9 print. Narrow the whole key on
-    // a short shelf. A lone web print can share its width with the name.
-    const side = count === 1 && width >= 440;
-    const share = side ? 0.64 : 1;
-    const caption = side ? 0 : Math.ceil(22 * uiPreferences.textScale);
-    const photo = Math.min((slot - 10) * share, (Math.min(limit, 160) - caption - 10) * ASPECT);
+    const caption = side ? 0 : line;
+    const image = (Math.min(limit, 160) - caption - 10) * ASPECT;
+    const maxWidth = side ? Math.max(MIN_PHOTO * ASPECT, slot - 10 - SIDE_LABEL) : slot - 10;
+    const photo = Math.min(image, maxWidth);
     const h = photo / ASPECT + caption + 10;
-    const w = photo / share + 10;
+    const w = side ? Math.min(slot, Math.max(photo / 0.64, photo + SIDE_LABEL) + 10) : photo + 10;
     const margin = (width - w * visible - gaps) / 2;
     const edge = !scrolls ? 0 : peek ? 6 : Math.max(TURN_SPACE, margin - LIFT_SPACE);
     return { visible, edge, w, h };
   }
 
-  layout(width: number, { visible, edge, w, h }: PrintRow, short: boolean) {
+  layout(width: number, { visible, edge, w, h }: PrintRow, y: number) {
     this.#visible = visible;
-    const y = short ? 16 : 20;
     const clip = this.#window.place(edge, 0, width - 2 * edge, h + y + LIFT_SPACE);
     this.#pitch = w + GAP;
     this.#rail.place(0, 0, this.#pitch * this.cards.length, clip.h);
