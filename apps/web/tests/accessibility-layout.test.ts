@@ -12,6 +12,7 @@ import { Depth } from "../src/instrument.ts";
 import { benchLayout } from "../src/nerves/panel.ts";
 import { Hands, selectTrayTool } from "../src/tools/hands.ts";
 import { safeRect } from "../src/ui/layout.ts";
+import { SyncScreen } from "../src/ui/screens/sync.ts";
 import { AboutScreen } from "../src/ui/shell/about.ts";
 import { ReplayView } from "../src/why/replay.ts";
 import { fly, run } from "./recording.ts";
@@ -114,4 +115,35 @@ test("About and the notice reader keep their title and copy clear of the active 
     assert.ok(layout.heading.x >= back.x + back.w && layout.body!.y >= back.y + back.h);
     about.surface.access({ id, action: "activate" });
   }
+});
+
+test("an offscreen Back key cannot pull the transfer heading over Import file", () => {
+  const frame = frameFor(320, 300, { top: 24, right: 0, bottom: 20, left: 0 }, true);
+  const { kit, shell, open } = screenRig(frame, {
+    syncView: () => ({
+      title: "Transfer code ready", icon: "share", canGoBack: true,
+      detail: "Open the code or file on the other screen.",
+      actions: [
+        { id: "transfer-copy", label: "Copy code", icon: "share" },
+        { id: "transfer-file", label: "Export file", icon: "save" },
+        { id: "transfer-paste", label: "Paste code", icon: "pencil" },
+        { id: "transfer-read", label: "Import file", icon: "save" },
+      ],
+    }),
+  });
+  const sync = new SyncScreen(shell, kit);
+  open(sync);
+  const model = new MenuAccess({ screen: "sync", screens: { sync } } as unknown as Game);
+  const state = model.read();
+  check(frame, browserLayout(frame, state));
+  // Keep the cropped, single-column case covered even if the panel reflows.
+  let y = 20;
+  for (const item of state.items) {
+    if (item.id === "back") item.bounds = { x: 22, y: -40, w: 40, h: 40 };
+    else {
+      item.bounds = { x: 22, y, w: 212, h: 40 };
+      y += 52;
+    }
+  }
+  check(frame, browserLayout(frame, state));
 });

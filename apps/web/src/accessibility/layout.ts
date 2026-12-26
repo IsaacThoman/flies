@@ -68,9 +68,9 @@ export function browserLayout(frame: Frame, screen: Screen, tray?: Pick<Tray, "b
   let heading = slot();
   let body = screen.body ? slot() : undefined;
   const live = hasStatus ? slot() : { x: safe.x, y: safe.y, w: 1, h: 1 };
-  for (const item of screen.items) if (!items.has(item.id)) items.set(item.id, slot());
 
   // About and save management paint the page between Back and the actions.
+  // Only use the drawn keys here. A fallback slot could be anywhere in the margin.
   const panel = widgets?.get("panel")?.root;
   const back = items.get("back");
   if (panel && back && (screen.key === "about" || screen.key === "sync")) {
@@ -81,5 +81,6 @@ export function browserLayout(frame: Frame, screen: Screen, tray?: Pick<Tray, "b
     for (const box of items.values()) if (box.y >= y) bottom = Math.min(bottom, box.y);
     if (body) body = visible({ x: panel.x, y, w: panel.w, h: bottom - y }, safe) ?? body;
   }
+  for (const item of screen.items) if (!items.has(item.id)) items.set(item.id, slot());
   return { heading, body, live, items };
 }
