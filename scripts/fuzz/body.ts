@@ -152,8 +152,10 @@ function walkBarrier(a: Vec3, b: Vec3, world: World) {
   const dx = b.x - a.x, dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
   if (length < 1e-6) return null;
-  const start = { x: a.x, y: Math.max(a.y, b.y) + STEP_UP + 0.001, z: a.z };
-  const ray = world.raycast(start, { x: dx / length, y: 0, z: dz / length }, hit, length);
+  const low = STEP_UP + 0.001;
+  const start = { x: a.x, y: Math.max(a.y, b.y) + low, z: a.z };
+  // A slab can clear the step but catch the body. Touching its underside still fits.
+  const ray = world.raycast(start, { x: dx / length, y: 0, z: dz / length }, hit, length, FLY_HEIGHT - low - 1e-6);
   return ray && ray.normal.y <= 1e-6 && ray.t < length - 1e-6 ? world.solids[ray.solid] : null;
 }
 
@@ -164,20 +166,22 @@ export function checkWalkSweep(before: ReturnType<typeof snapshot>, body: FlyBod
   if (Math.abs((b.x - a.x) * Math.cos(body.yaw) - (b.z - a.z) * Math.sin(body.yaw)) > 1e-6) return;
   const wall = walkBarrier(a, b, world);
   if (!wall) return;
-  // A level ray from the rim of a plate can hit fruit the fly walked
-  // under after descending. Only accept this if the same walk replays
-  // to the same spot and every individual step clears the way.
+  // The walk can dip under a slab even if both ends are at the same height.
+  // Require a real change of height and a clear replay to the same spot.
   const reason = `walk tunneled through ${wall.name}`;
   const steps = Math.ceil(dt / (1 / 60));
-  assert.ok(steps > 1 && intent.takeOff === null && wall.bottom !== undefined && a.y !== b.y, reason);
+  assert.ok(steps > 1 && intent.takeOff === null && wall.bottom !== undefined, reason);
   const replay = new FlyBody(world, { ...a, yaw: before.yaw });
   Object.assign(replay.velocity, before.velocity);
   replay.mode = before.mode;
+  let changedHeight = false;
   for (let i = 0; i < steps; i++) {
     const p = { ...replay.position };
     replay.step(intent, forces, dt / steps);
+    changedHeight ||= p.y !== replay.position.y;
     assert.ok(replay.onFeet && !walkBarrier(p, replay.position, world), reason);
   }
+  assert.ok(changedHeight, reason);
   assert.deepEqual(replay.position, b, reason);
 }
 

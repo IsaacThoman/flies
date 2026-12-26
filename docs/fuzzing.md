@@ -60,13 +60,19 @@ against sides and slopes too steep to stand on, stepping over low rises with
 at most eight stair advances per ray. These reach checks allow 0.02 mm of
 overlap. Leg overlap is also allowed when sampled nearby sides face each other
 and prevent clearance on both sides. These are sampled checks, not a test of
-the full drawn body. Straight grounded motion with an unchanged heading is
-also ray-checked for tunneling when displacement aligns with the heading; bent
-sliding paths cannot be checked using their chord. If a level ray hits an
-overhang during a change of height, the check repeats the step at the
-body’s substep interval. The replay has to stay grounded, clear every
-segment and arrive at exactly the same point. Dedicated regressions cover
-thin walls and a grazing box corner in `packages/body/tests/motion.test.ts`,
+the full drawn body.
+
+For a straight walk aligned with an unchanged heading, `checkWalkSweep` uses
+one level ray to sweep from just above step height to the top of the body.
+This catches walls and low overhangs. A bent slide cannot be checked using
+its chord. Measuring from the higher endpoint can make the ray hit a slab
+the fly walked under on lower ground, even if both ends of a dip are at the
+same height. In that case the check replays the walk at the body's substep
+interval. The replay must stay grounded, change height, clear every segment
+and arrive at exactly the same point. Tests cover the cherry overhang, a
+rail with exactly enough clearance and walks on slopes in
+`packages/body/tests/fuzz.test.ts`, thin walls and a grazing box corner in
+`packages/body/tests/motion.test.ts`,
 and panes, walls, corners, a card thinner than the head, a slab's edge and a
 gap narrower than the legs in `packages/body/tests/reach.test.ts`.
 

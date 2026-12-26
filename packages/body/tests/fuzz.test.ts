@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ROSETTE, WINDOWSILL, World } from "@fly/world";
+import { PICNIC, ROSETTE, WINDOWSILL, World } from "@fly/world";
 import { FLY_HEIGHT, STEP_UP, FlyBody, createIntent } from "../src/index.ts";
 import { DINER } from "../../world/tests/diner.ts";
-import { boxedIn, checkWalkSweep, fuzzBody, places, snapshot, still } from "../../../scripts/fuzz/body.ts";
+import { boxedIn, checkBody, checkReach, checkWalkSweep, fuzzBody, places, snapshot, still } from "../../../scripts/fuzz/body.ts";
 import type { PlaceId } from "../../../scripts/fuzz/body.ts";
 
 for (const id of Object.keys(places) as PlaceId[]) {
@@ -50,6 +50,47 @@ test("walking escape: at the foot of a ramp the fly can step up or pass under a 
     body.step({ ...createIntent(), live: true, speed: 16, walking: true }, still, 0.3);
     assert.ok(body.onFeet && body.position.x > 3.5);
   }
+});
+
+test("the walking sweep catches a fictitious crossing under a cherry even with clear endpoints", () => {
+  const world = new World(PICNIC);
+  const body = new FlyBody(world, { x: -96.6, y: 0, z: 58, yaw: 0 });
+  checkBody(body, world);
+  checkReach(body, world);
+  const before = snapshot(body);
+  const room = world.underside(body.position.x, 63, 0);
+  assert.ok(room > STEP_UP + 0.001 && room < FLY_HEIGHT);
+  body.place(body.position.x, 68, 0, 0);
+  checkBody(body, world);
+  checkReach(body, world);
+  const intent = { ...createIntent(), live: true, speed: 10 };
+  assert.throws(() => checkWalkSweep(before, body, world, intent, still, 1), /walk tunneled through cherry/);
+});
+
+test("a straight walk under a rail with exactly enough room clears the sweep", () => {
+  const world = new World(DINER);
+  const body = new FlyBody(world, { x: 100, y: 0, z: 205, yaw: 0 });
+  const before = snapshot(body);
+  const intent = { ...createIntent(), live: true, speed: 15 };
+  body.step(intent, still, 2);
+  assert.equal(world.underside(100, 220, 0), FLY_HEIGHT);
+  assert.ok(body.onFeet && body.yaw === before.yaw && body.position.x === 100 && body.position.z > 230);
+  checkWalkSweep(before, body, world, intent, still, 2);
+});
+
+test("a straight walk can dip under a rail and finish at the starting height", () => {
+  const box = (x: number) => ({ kind: "box", x, z: 0, hx: 2, hz: 5, angle: 0 }) as const;
+  const world = new World({ ...DINER, solids: [
+    { name: "down", footprint: box(-6), top: { kind: "ramp", low: 2, high: 0 } },
+    { name: "rail", footprint: box(0), bottom: 2.1, top: { kind: "flat", y: 4 } },
+    { name: "up", footprint: box(6), top: { kind: "ramp", low: 0, high: 2 } },
+  ] });
+  const body = new FlyBody(world, { x: -6, z: 0, yaw: Math.PI / 2 });
+  const before = snapshot(body);
+  const intent = { ...createIntent(), live: true, speed: 15 };
+  body.step(intent, still, 0.8);
+  assert.ok(body.onFeet && body.yaw === before.yaw && body.position.x === 6 && body.position.y === before.position.y);
+  checkWalkSweep(before, body, world, intent, still, 0.8);
 });
 
 test("a long walk down the plate can clear the underside of the peach, but cannot cross its skin", () => {
