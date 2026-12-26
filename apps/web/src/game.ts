@@ -1998,6 +1998,7 @@ export class Game implements Shell {
       const at = Date.now();
       for (const c of this.#roster) this.#tallies.get(c.life)?.update(c.life, at, dt);
       if (this.remembered.due(dt)) this.#keepFlies();
+      if (this.edition === "web") this.remembered.saveMeal(life, this.#here, at);
       if (playing) this.#reactions();
       this.#paddle(dt);
     }

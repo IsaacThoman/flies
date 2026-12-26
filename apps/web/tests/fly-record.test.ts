@@ -591,6 +591,37 @@ test("a mirrored companion whose brain failed gets its new brain behind the mirr
   assert.ok(c.life.brain instanceof MirroredBrain);
 });
 
+test("meal saves coalesce behind a transfer and a delayed answer cannot overwrite the same fly's replacement", async () => {
+  const store = memory(), remembered = new Remembered(make, store);
+  const requests: ((bytes: Uint8Array) => void)[] = [];
+  const first = new Life(createPicnic(), {
+    ...brain(), exportMemory: () => new Promise<Uint8Array>(resolve => requests.push(resolve)),
+  });
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const transfer = remembered.checkpoint(0, first, "picnic", NOON);
+  first.sweetBite = first.pantry.drop("honey", 0, 0);
+  const eat = () => {
+    for (let frame = 0; frame < 120; frame++) {
+      first.time += 1 / 60;
+      remembered.saveMeal(first, "picnic", NOON + first.time * 1000);
+    }
+  };
+  eat();
+  assert.equal(requests.length, 1, "the transfer doesn't have to chase meal saves");
+  requests[0](Uint8Array.of(1, 2, 3));
+  assert.equal((await transfer)?.learned?.data, "AQID");
+  const before = store.saved["flies.fly.0"];
+  eat();
+  assert.equal(requests.length, 2, "at most one meal export outstanding");
+  assert.equal(store.saved["flies.fly.0"], before, "no write until the worker replies");
+  const replacement = { ...remembered.get(0)!, name: "June" };
+  assert.ok(saveFly(0, replacement, store));
+  requests[1](Uint8Array.of(4));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(remembered.localSaved, false);
+  assert.deepEqual(loadFly(0, NOON, make, store), replacement);
+});
+
 test("an outgoing transfer waits for the autosave that overtook its memory export", async () => {
   const store = memory(), remembered = new Remembered(make, store);
   const requests: ((bytes: Uint8Array) => void)[] = [];

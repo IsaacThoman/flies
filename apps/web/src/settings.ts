@@ -139,7 +139,9 @@ const LEARNED_KEY = "flies.learned";
 const TABLE_KEY = "flies.table";
 
 const FLY_KEY = "flies.fly.";
+const DAY_KEY = "flies.day";
 export const flySlotKey = (slot: number) => FLY_KEY + slot;
+const daySlotKey = (slot: number) => slot ? DAY_KEY + "." + slot : DAY_KEY;
 
 export type Storage = Pick<globalThis.Storage, "getItem" | "setItem"> & Partial<Pick<globalThis.Storage, "removeItem">> & {
   previousItem?(key: string): string | null;
@@ -148,10 +150,11 @@ export type Storage = Pick<globalThis.Storage, "getItem" | "setItem"> & Partial<
 // A tab running the previous build can still save on its way out. Only the
 // browser needs separate slots. Keep the old ones available for first arrival.
 export function browserStorage(local: Storage): Storage {
-  const current = (key: string) => key.startsWith(FLY_KEY) ? "flies.web.fly." + key.slice(FLY_KEY.length) : key;
+  const isolated = (key: string) => key.startsWith(FLY_KEY) || key === DAY_KEY || key.startsWith(DAY_KEY + ".");
+  const current = (key: string) => isolated(key) ? key.replace("flies.", "flies.web.") : key;
   return {
     getItem: key => local.getItem(current(key)),
-    previousItem: key => key.startsWith(FLY_KEY) ? local.getItem(key) : null,
+    previousItem: key => isolated(key) ? local.getItem(key) : null,
     setItem: (key, text) => local.setItem(current(key), text),
     removeItem: local.removeItem && (key => local.removeItem?.(current(key))),
   };
@@ -177,14 +180,19 @@ export function storage(): Storage | null {
   }
 }
 
-/** A saved object, or null if there is none or it can't be read. */
-export function read(store: Storage | null, key: string): Record<string, unknown> | null {
+function savedObject(store: Storage | null, key: string) {
+  const text = store?.getItem(key) ?? store?.previousItem?.(key);
   try {
-    const saved: unknown = JSON.parse(store?.getItem(key) ?? store?.previousItem?.(key) ?? "null");
+    const saved: unknown = JSON.parse(text ?? "null");
     return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : null;
   } catch {
     return null;
   }
+}
+
+/** A saved object, or null if there is none or it can't be read. */
+export function read(store: Storage | null, key: string): Record<string, unknown> | null {
+  try { return savedObject(store, key); } catch { return null; }
 }
 
 export function write(store: Storage | null, key: string, value: unknown) {
@@ -355,23 +363,39 @@ export function saveTableSeat(seat: TableSeat, store: Storage | null = storage()
 /** What the fly has done on `date` (the local day, as YYYY-MM-DD): mm walked, meals begun, take-offs, and seconds flying and grooming. */
 export type Day = { date: string; walked: number; meals: number; takeOffs: number; flown: number; groomed: number };
 export const DAY_COUNTS = ["walked", "meals", "takeOffs", "flown", "groomed"] as const;
-const DAY_KEY = "flies.day";
 
 /** A day with nothing done in it yet. */
 export const freshDay = (date: string): Day => ({ date, walked: 0, meals: 0, takeOffs: 0, flown: 0, groomed: 0 });
 
+// Tabs can start with the same totals. Adding them would count that history twice.
+function mergeDay(day: Day, saved: Record<string, unknown> | null, id?: string) {
+  if (!saved || saved.date !== day.date || (id && saved.id && saved.id !== id)) return false;
+  for (const count of DAY_COUNTS) {
+    const value = saved[count];
+    if (typeof value === "number" && Number.isFinite(value) && value > day[count]) day[count] = value;
+  }
+  return true;
+}
+
 /** Today's tally as saved, or a fresh one if the save is of another day; a count that isn't one starts again from nothing. */
 export function loadDay(date: string, store: Storage | null = storage(), slot = 0, id?: string): Day {
   const day = freshDay(date);
-  const saved = read(store, slot ? DAY_KEY + "." + slot : DAY_KEY);
-  if (!saved || saved.date !== date || (id && saved.id && saved.id !== id)) return day;
-  for (const key of DAY_COUNTS) {
-    const value = saved[key];
-    if (typeof value === "number" && Number.isFinite(value) && value >= 0) day[key] = value;
+  const key = daySlotKey(slot);
+  const saved = read(store, key);
+  // An idle fly may never trigger a save before the old tab closes.
+  if (mergeDay(day, saved, id) && store?.previousItem) {
+    try {
+      if (store.getItem(key) === null) write(store, key, id ? { ...day, id } : saved);
+    } catch { /* Storage became unavailable. Keep counting in memory. */ }
   }
   return day;
 }
 
 export function saveDay(day: Day, store: Storage | null = storage(), slot = 0, id?: string) {
-  write(store, slot ? DAY_KEY + "." + slot : DAY_KEY, id ? { ...day, id } : day);
+  const key = daySlotKey(slot);
+  if (store?.previousItem) {
+    // A blocked read cannot establish that the other tab saved nothing.
+    try { mergeDay(day, savedObject(store, key), id); } catch { return; }
+  }
+  write(store, key, id ? { ...day, id } : day);
 }

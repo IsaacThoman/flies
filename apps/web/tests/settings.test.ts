@@ -5,8 +5,9 @@ import { test } from "node:test";
 import { World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
-import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, flySlotKey, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDeviceSettings, saveDay, saveSettings, saveShelf, storage } from "../src/settings.ts";
+import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, browserStorage, flySlotKey, freshDay, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDeviceSettings, saveDay, saveSettings, saveShelf, storage } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
+import { SAVE_EVERY, Tally } from "../src/stats/tally.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
 import { screenRig } from "./shell-rig.ts";
 
@@ -44,10 +45,12 @@ test("Apple hosts keep their local slot with or without the save bridge", (t) =>
       host.__fliesSave = bridge ? () => {} : undefined;
       const store = storage()!;
       store.setItem(flySlotKey(0), "fly");
+      store.setItem("flies.day", "day");
       store.setItem("flies.settings", "settings");
-      const key = native || bridge || protocol === "fly:" ? "flies.fly.0" : "flies.web.fly.0";
-      assert.deepEqual(local.saved, { [key]: "fly", "flies.settings": "settings" });
-      delete local.saved[key];
+      const prefix = native || bridge || protocol === "fly:" ? "flies." : "flies.web.";
+      assert.deepEqual(local.saved, { [prefix + "fly.0"]: "fly", [prefix + "day"]: "day", "flies.settings": "settings" });
+      delete local.saved[prefix + "fly.0"];
+      delete local.saved[prefix + "day"];
     }
   }
 });
@@ -117,6 +120,71 @@ test("the fly's day comes back on the same day, and starts again from nothing on
   assert.deepEqual(loadDay("2026-11-16", broken), { date: "2026-11-16", walked: 0, meals: 0, takeOffs: 0, flown: 5, groomed: 0 });
   for (const raw of ["", "{", "[]", "null"]) assert.deepEqual(loadDay("2026-11-16", memory({ "flies.day": raw })).meals, 0, raw);
   assert.equal(loadDay("2026-11-16", null).walked, 0);
+});
+
+test("a browser keeps each fly's day on arrival even if a tab on the old build saves on its way out", () => {
+  const local = memory(), store = browserStorage(local);
+  const date = "2026-11-16";
+  for (const slot of [0, 1, 2, 3]) {
+    const key = slot ? "day." + slot : "day";
+    const day = { ...freshDay(date), meals: slot + 1 };
+    saveDay(day, local, slot, "June");
+    const old = local.getItem("flies." + key);
+    assert.deepEqual(loadDay(date, store, slot, "June"), day);
+    assert.equal(local.getItem("flies.web." + key), old);
+    saveDay(freshDay(date), local, slot, "June");
+    assert.deepEqual(loadDay(date, browserStorage(local), slot, "June"), day);
+    saveDay({ ...day, walked: 3 }, store, slot, "June");
+    assert.equal(loadDay(date, local, slot, "June").walked, 0);
+  }
+});
+
+test("an older day without a fly ID belongs to the fly that took it over", () => {
+  const day = { ...freshDay("2026-11-16"), meals: 2 };
+  const local = memory({ "flies.day": JSON.stringify(day) });
+  const store = browserStorage(local);
+  assert.deepEqual(loadDay(day.date, store, 0, "June"), day);
+  assert.deepEqual(loadDay(day.date, store, 0, "Fig"), freshDay(day.date));
+  assert.equal(local.getItem("flies.day"), JSON.stringify(day));
+});
+
+test("a browser that cannot read the day's totals cannot overwrite them", () => {
+  const day = { ...freshDay("2026-11-16"), meals: 2 };
+  const local = memory(), store = browserStorage(local);
+  saveDay(day, store, 0, "June");
+  const get = local.getItem;
+  local.getItem = () => { throw Error("blocked"); };
+  assert.deepEqual(loadDay(day.date, store, 0, "June"), freshDay(day.date));
+  saveDay(freshDay(day.date), store, 0, "June");
+  local.getItem = get;
+  assert.deepEqual(loadDay(day.date, store, 0, "June"), day);
+});
+
+test("two browser tallies can save in either order without rolling back today's counts or counting twice", () => {
+  const local = memory();
+  const noon = new Date(2026, 10, 16, 12).getTime();
+  const date = "2026-11-16";
+  function open() {
+    const store = browserStorage(local);
+    return new Tally(freshDay(date), noon, date => loadDay(date, store, 0, "June"), day => saveDay(day, store, 0, "June"));
+  }
+  const fed = open(), stale = open();
+  const meal = { ...freshDay(date), meals: 2, walked: 4.5, groomed: 1 };
+  fed.update(meal, noon, SAVE_EVERY);
+  stale.update({ ...freshDay(date), walked: 2, takeOffs: 1, flown: 0.5 }, noon, 1);
+  stale.save();
+  const both = { ...meal, takeOffs: 1, flown: 0.5 };
+  assert.deepEqual(stale.day, both);
+  assert.deepEqual(open().day, both);
+  fed.update({ ...meal, meals: 3 }, noon, SAVE_EVERY);
+  assert.deepEqual(open().day, { ...both, meals: 3 });
+
+  const store = browserStorage(local);
+  saveDay({ ...freshDay(date), walked: 1 }, store, 0, "Fig");
+  assert.deepEqual(loadDay(date, store, 0, "Fig"), { ...freshDay(date), walked: 1 });
+  const tomorrow = freshDay("2026-11-17");
+  saveDay(tomorrow, store, 0, "Fig");
+  assert.deepEqual(loadDay(tomorrow.date, store, 0, "Fig"), tomorrow);
 });
 
 test("a save from an older build keeps what it has and takes today's defaults for the rest", () => {

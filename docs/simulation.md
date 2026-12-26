@@ -86,12 +86,18 @@ use the other three slots. The Apple apps keep local saves under
 `flies.fly.<slot>`. A browser uses `flies.web.fly.<slot>`, copying the
 original record on the fly’s first arrival after an upgrade. An older tab
 can still write to the original key when it closes without undoing a meal
-or an import in the new tab.
+or an import in the new tab. The browser keeps today’s activity under
+`flies.web.day`. When two tabs save the same fly on the same day, it keeps
+the higher count for each activity. That protects the running tally
+without counting their shared history twice.
 
 `apps/web/src/fly-record.ts` saves the fly’s id, name, arrival time,
 hunger, crop, thirst, sleep pressure and pace, place and position, the
 smells it has encountered and its learned weights. Saves run every 30
-seconds and on events such as hiding or leaving the page.
+seconds and on events such as hiding or leaving the page. The browser
+also requests a memory snapshot on the first sweet bite, at most once
+per second during the meal and once after it. Leaving a page can’t wait
+for a worker reply. The next visit uses the last completed snapshot.
 
 The current places use `whereV2` for coordinates, leaving the original
 `where` empty so an older app can use its own safe starting point. If

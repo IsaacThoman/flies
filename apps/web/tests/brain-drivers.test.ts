@@ -434,6 +434,64 @@ test("the worker driver answers memory requests in turn and settles unanswered c
   assert.equal(await driver.importMemory(new Uint8Array([8])), false, "nothing taken while failed");
 });
 
+test("a short meal saves what the worker learns after the first bite even if pagehide gets no answer", async () => {
+  const brain = createBrain(syntheticConnectome().bytes.slice().buffer, { seed: 1 });
+  let now = 0, exports = 0, leaving = false;
+  const driver = new WorkerBrainDriver({
+    source: fakeSource(async () => new ArrayBuffer(0)), now: () => now,
+    createWorker(onMessage) {
+      const host = createBrainHost(async () => ({ brain, engine: "typescript" }), (reply) => {
+        if (reply.type === "memory") {
+          exports++;
+          if (leaving) return;
+        }
+        queueMicrotask(() => onMessage(reply));
+      });
+      return { post: host, terminate() {}, afterMessages: queueMicrotask };
+    },
+  });
+  const saved = new Map<string, string>();
+  const store = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) };
+  const make = () => "00000001";
+  const life = new Life(createPicnic(), driver), remembered = new Remembered(make, store);
+  remembered.arrive(0, life, now, SUMMER, "picnic", true);
+  await flush();
+  const step = async () => {
+    now += 100;
+    life.step(0.1, now);
+    remembered.saveMeal(life, "picnic", now);
+    await flush();
+  };
+  const { x, y, z } = life.body.position;
+  life.pantry.drop("honey", x, z, y);
+  await step();
+  assert.equal(exports, 0, "taste alone isn't a bite");
+  await step();
+  assert.ok(life.sweetBite);
+  assert.equal(exports, 1);
+  assert.equal(brain.memory().length, MEMORY.header, "the first export was still naive");
+
+  // In the synthetic connectome a left loom activates the Kenyon cells.
+  driver.tick(100, { ...RESTING_SENSES, loomLeft: 1 });
+  await flush();
+  for (let i = 0; i < 3; i++) await step();
+  life.pantry.reset([]);
+  for (let i = 0; i < 40; i++) await step();
+  const learned = brain.memory();
+  assert.ok(learned.length > MEMORY.header);
+  assert.equal(exports, 2, "one follow-up after the meal, then no polling");
+  assert.equal(loadFly(0, now, make, store).learned?.data, toBase64(learned));
+
+  leaving = true;
+  const last = remembered.save(0, life, "picnic", now);
+  driver.dispose();
+  await last;
+  const back = loadFly(0, now, make, store);
+  assert.ok(back.body!.fullness > 0);
+  assert.deepEqual(back.mealSmells, remembered.get(0)?.mealSmells);
+  assert.equal(back.learned?.data, toBase64(learned));
+});
+
 test("saving after repeated download failures keeps the fly's learned synapse", async () => {
   const { bytes } = syntheticConnectome();
   const before = new MushroomBody(loadConnectome(bytes.slice().buffer));

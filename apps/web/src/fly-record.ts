@@ -345,7 +345,12 @@ export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here:
 export const KEEP_EVERY = 30;
 const NO_SMELLS: readonly string[] = [];
 
-type Arrival = LocalSlot & { life: Life; fly: FlyRecord; sync: Remembered["sync"] };
+type Arrival = LocalSlot & {
+  life: Life; fly: FlyRecord; sync: Remembered["sync"];
+  exporting?: boolean;
+  mealDue?: boolean;
+  nextMealSave?: number;
+};
 
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
@@ -456,16 +461,27 @@ export class Remembered {
     return fly ? this.#smells.get(fly) ?? null : null;
   }
 
+  /** The browser's one fly. Pagehide can't wait for a worker, so ask after
+   * the first sweet bite and at most once a second as it eats. Even a single
+   * bite needs a follow-up if the worker was finishing the previous tick. */
+  saveMeal(life: Life, here: PlaceId, now: number) {
+    const arrival = this.#active(0, life);
+    if (!arrival || arrival.sync) return;
+    if (life.sweetBite) arrival.mealDue = true;
+    // Never queue behind a slow worker or overtake a transfer's own export.
+    if (!arrival.mealDue || arrival.exporting || life.time < (arrival.nextMealSave ?? 0)) return;
+    arrival.mealDue = !!life.sweetBite;
+    arrival.nextMealSave = life.time + 1;
+    void this.save(0, life, here, now, "onMemory");
+  }
+
   /**
-   * Saves the fly in `slot` as `life` is now, with what its brain had learned
-   * when last asked; and asks it again, saving once more when it answers. Its
-   * brain answers a moment later, off this thread, so what is saved now is at
-   * most one save behind (KEEP_EVERY). Resolves, once its brain has answered,
-   * with the reading of what it answered, even
-   * if a newer save has the record by then; or the last reading, if it had
-   * nothing to answer with.
+   * Saves the fly as it is now with the last confirmed memory, then again
+   * when its brain answers. A live meal only needs the second write.
+   * Resolves with the reading of that answer even if a newer save has the
+   * record by then, or the last reading if the brain had nothing to give.
    */
-  save(slot: number, life: Life, here: PlaceId, now: number): Promise<readonly SmellMemoryReading[] | null> {
+  save(slot: number, life: Life, here: PlaceId, now: number, when: "now" | "onMemory" = "now"): Promise<readonly SmellMemoryReading[] | null> {
     const arrival = this.#active(slot, life);
     const epoch = this.sync?.epoch(slot);
     if (!arrival || epoch === null) return Promise.resolve(null);
@@ -474,7 +490,7 @@ export class Remembered {
     // Checkpoint its body and learning without moving its saved feet.
     const away = fly.where && this.#places && !this.#places.includes(fly.where.place);
     note(fly, life, away ? null : here, now);
-    this.#save(slot, arrival);
+    if (when === "now") this.#save(slot, arrival);
     const asked = life.brain.exportMemory?.().then((memory) => {
       if (!memory) return null;
       const reading = readMemory(memory, smellMemoryMap());
@@ -488,8 +504,11 @@ export class Remembered {
       if (changed) this.onMemory?.(life, here, now, memory);
       return reading;
     }).catch(() => null);
-    const exported: Promise<readonly SmellMemoryReading[] | null> =
-      (asked ?? Promise.resolve(null)).then((reading) => reading ?? this.smellMemory(slot));
+    const exported: Promise<readonly SmellMemoryReading[] | null> = (asked ?? Promise.resolve(null)).then((reading) => {
+      if (this.#exports.get(slot) === exported) arrival.exporting = false;
+      return reading ?? this.smellMemory(slot);
+    });
+    arrival.exporting = true;
     this.#exports.set(slot, exported);
     return exported;
   }
