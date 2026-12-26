@@ -131,6 +131,17 @@ function copyInto(from: FlyState, to: FlyState) {
   Object.assign(to.hand, from.hand);
 }
 
+function landingHeight(world: World, x: number, z: number, below?: number): number | null {
+  const standing = world.surface(x, z, surface, below);
+  return standing.onTable && standing.underside >= standing.y + CLEAR ? standing.y : null;
+}
+
+/** Where a fly can land at its last reported position, if there is room. */
+export function restingHeight(world: World, x: number, y: number, z: number) {
+  // Rounding all three coordinates on the wire can put feet just below a slope.
+  return landingHeight(world, x, z, y + LEASH_SLACK);
+}
+
 /**
  * Whether a fly coming back after `seconds` away may be at `at`, having
  * been last at (x, y, z): somewhere it could stand, within a walk of there
@@ -138,10 +149,9 @@ function copyInto(from: FlyState, to: FlyState) {
  */
 export function mayReturnTo(world: World, at: Spot, x: number, y: number, z: number, seconds: number): boolean {
   const [ax, az, yaw, ay] = at;
-  if (!Number.isFinite(ax + az + yaw) || (ay !== undefined && !Number.isFinite(ay)) || !world.onTable(ax, az)) return false;
-  const standing = world.surface(ax, az, surface, ay);
-  if (standing.underside < standing.y + CLEAR) return false;
-  return Math.hypot(ax - x, standing.y - y, az - z) <= RETURN_PACE * Math.min(RETURN_SECONDS, Math.max(0, seconds)) + 3;
+  if (!Number.isFinite(ax + az + yaw) || (ay !== undefined && !Number.isFinite(ay))) return false;
+  const height = landingHeight(world, ax, az, ay);
+  return height !== null && Math.hypot(ax - x, height - y, az - z) <= RETURN_PACE * Math.min(RETURN_SECONDS, Math.max(0, seconds)) + 3;
 }
 
 /** How far apart flies are set down round the place's start, mm: two body lengths, so they find each other. */

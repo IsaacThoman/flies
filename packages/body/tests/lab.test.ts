@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AGAR_DISH, FORCEPS, LAB_SOLIDS, NOTEBOOK, at, createLab } from "@fly/world";
+import { AGAR_DISH, FORCEPS, LAB_SOLIDS, NOTEBOOK, ODORANTS, Pantry, at, createLab, smellAt } from "@fly/world";
 import { FlyBody, createIntent } from "../src/index.ts";
 import type { Forces, Intent } from "../src/index.ts";
 
@@ -11,6 +11,40 @@ const still: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
 const walk: Intent = { ...createIntent(), live: true, walking: true, speed: 6 };
 /** The yaw that faces along a footprint's own u axis (turned by `angle`). */
 const along = (angle: number) => Math.atan2(Math.cos(angle), -Math.sin(angle));
+
+test("the starting heading leads across the scale to the smell and taste of spilt food", () => {
+  const world = createLab();
+  const pantry = new Pantry(world, world.place.patches);
+  const body = new FlyBody(world, world.place.start);
+  const p = body.position;
+  const scent = () => smellAt(pantry.foods, still.air, p.x, p.y, p.z, new Float64Array(ODORANTS.length));
+  const start = scent();
+  assert.ok(start.some((v) => v > 0), "can already smell food");
+  assert.equal(pantry.touching(p.x, p.y, p.z, 0), null);
+  for (let t = 0; t < 10; t += DT) {
+    body.step(walk, still, DT);
+    assert.equal(p.y, 0, "a clear walk along the bench");
+    const food = pantry.touching(p.x, p.y, p.z, 0);
+    if (!food) continue;
+    assert.equal(food.name, "fly food");
+    assert.ok(food.sweet > 0);
+    assert.ok(scent().some((v, i) => v > start[i]), "the scent grew stronger");
+    return;
+  }
+  assert.fail("the fly never reached the spill");
+});
+
+test("a walking fly can pass under the hairs sticking out of the brush", () => {
+  const tip = LAB_SOLIDS.find((s) => s.name === "bristles")!.footprint;
+  assert.equal(tip.kind, "ellipse");
+  const start = at(tip, 0, -4);
+  const body = new FlyBody(createLab(), { ...start, yaw: tip.angle });
+  for (let t = 0; t < 1.5; t += DT) {
+    body.step(walk, still, DT);
+    assert.equal(body.position.y, 0);
+  }
+  assert.ok(Math.hypot(body.position.x - start.x, body.position.z - start.z) > 8, "walked out the other side");
+});
 
 test("at the lab bench, a walking fly steps up onto the notebook and across its pages", () => {
   const start = at(NOTEBOOK, -NOTEBOOK.hx - 4, 20);

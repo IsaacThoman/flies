@@ -6,7 +6,6 @@
 // however close the camera comes.
 
 import * as THREE from "three";
-import { LAB_START } from "@fly/world";
 
 /** The lab's back wall, mm from the bench's middle, and its windows: their middles across, their open part, and where the blinds begin. */
 export const BACK_Z = -2300;
@@ -43,7 +42,15 @@ float labWindowLight(vec3 p, vec3 n) {
 }`;
 
 /** The direct sun through the windows, against the palette's "sun" (the daylight from them all round): this many times as bright. */
-export const SUNBEAM = 2.2;
+export const SUNBEAM = 1.45;
+
+// The renderer has no tone mapping. Roll the brightest highlights into the
+// display range, preserving hue and the shape of the reflection at grazing angles.
+export const HIGHLIGHTS = /* glsl */ `
+float peak = max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b);
+float excess = max(peak - 0.58, 0.0);
+outgoingLight *= (0.58 + 0.39 * excess / (0.39 + excess)) / max(peak, 0.58);
+#include <opaque_fragment>`;
 
 /** The sun through the windows, for a material's shader: its uniforms. */
 export type Sunbeam = { uSunDir: { value: THREE.Vector3 }; uSunColor: { value: THREE.Color }; uSunBeam: { value: number } };
@@ -60,7 +67,12 @@ export type Finish = { rough: number; metal?: number; texture?: number; glow?: n
 export function finish(geometry: THREE.BufferGeometry, f: Finish): THREE.BufferGeometry {
   const n = geometry.attributes.position.count;
   const data = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) data.set([f.rough, f.metal ?? 0, f.texture ?? 0, f.glow ?? 0], i * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = f.rough;
+    data[i + 1] = f.metal ?? 0;
+    data[i + 2] = f.texture ?? 0;
+    data[i + 3] = f.glow ?? 0;
+  }
   geometry.setAttribute("surface", new THREE.BufferAttribute(data, 4));
   return geometry;
 }
@@ -115,6 +127,10 @@ float labBox(vec2 p, vec2 lo, vec2 hi, float soft) {
 vec3 labGlints(vec3 r, float soft) {
   vec3 c = vec3(0.0);
   float day = 1.0 - uGlow;
+  // Window light scattered off the worktop forms a broad band in upright
+  // glass and steel even when their reflection points below the horizon.
+  float bounce = 1.0 - smoothstep(0.12, 0.58 + soft, abs(r.y + 0.32));
+  c += (uWindow * 0.26 + vec3(0.055)) * bounce * smoothstep(-0.4, 0.9, -r.x);
   if (r.z < -0.05) {
     // The windows, seen from the bench: three of them, their frames dark, blinds over their tops.
     vec2 p = vec2(r.x, r.y) / -r.z;
@@ -153,8 +169,8 @@ export const glints = (): Glints => ({ uGlow: { value: 0 }, uLampDir: { value: n
  * The one material for nearly everything opaque on the bench: three's
  * standard material with its finish per vertex. Foam (the plugs, the fly pad,
  * the wipe) is open-celled: round pores a tenth to a third of a millimetre
- * across. Fly
- * food is grains of cornmeal set in molasses: bumps of about the same size.
+ * across. Fly food is grains of cornmeal set in molasses, coarser on the
+ * dried crumbs than where the syrup still coats them.
  * Both fade to their average where a pixel covers several, so they never
  * shimmer.
  */
@@ -183,9 +199,8 @@ if (vSurface.y > 0.5) {
   diffuseColor.rgb *= 0.97 + labFinish * 0.04;
 }
 if (vSurface.z != 0.0) {
-  // Two octaves of smooth noise, cut into blobs: pores in foam, grains in cornmeal, irregular as both are.
-  float n = labNoise(q) * 0.65 + labNoise(q * 2.3 + 7.1) * 0.35;
   if (vSurface.z > 0.0) {
+    float n = labNoise(q) * 0.65 + labNoise(q * 2.3 + 7.1) * 0.35;
     // Foam: round open pores where the cell walls part, a tenth to a third of a millimetre across, some cells without, and the odd larger one.
     vec3 c1 = q * 1.6;
     vec3 h1 = labHash3(floor(c1) + 0.5);
@@ -200,12 +215,15 @@ if (vSurface.z != 0.0) {
     diffuseColor.rgb *= mix(1.0, mix(0.95, 1.0 - pit * (0.32 - n * 0.12), fine), vSurface.z);
     labBump = -pit * vSurface.z * fine;
   } else {
-    // Cornmeal: rounded grains, some lighter, some darker, with molasses between.
-    float grain = smoothstep(0.5, 0.66, n);
-    float tone = labNoise(q * 0.7 + 3.3);
-    vec3 lit = diffuseColor.rgb * mix(0.85, 1.25, tone);
-    diffuseColor.rgb = mix(diffuseColor.rgb * 0.95, mix(diffuseColor.rgb * 0.74, lit, grain), labDetail * -vSurface.z);
-    labBump = grain * -vSurface.z * labDetail;
+    // Fade the finest meal before the larger grains, especially when
+    // looking across a spill. Finer grains also stand less proud of it.
+    vec3 freq = vec3(0.94, 4.3, 10.8);
+    vec3 visible = 1.0 - smoothstep(0.27, 0.68, size * freq);
+    vec3 meal = vec3(labNoise(q * freq.x), labNoise(q * freq.y + 7.1), labNoise(q * freq.z + 3.3));
+    meal = (meal - 0.5) * visible * -vSurface.z;
+    labFinish = dot(meal, vec3(0.36, 0.69, 0.62));
+    diffuseColor.rgb *= 0.93 + vec3(0.42, 0.68, 0.82) * labFinish;
+    labBump = dot(meal, vec3(0.28, 0.15, 0.065));
   }
 }`,
       )
@@ -215,7 +233,7 @@ if (vSurface.z != 0.0) {
         "#include <normal_fragment_maps>",
         /* glsl */ `#include <normal_fragment_maps>
 {
-  // A bump map from the pits or grains, a tenth of a millimetre deep (three's perturbNormalArb, with the height worked out here).
+  // Heights in tenths of a millimetre (three's perturbNormalArb).
   vec3 sx = dFdx(-vViewPosition);
   vec3 sy = dFdy(-vViewPosition);
   float h = labBump * 0.1;
@@ -231,6 +249,11 @@ if (vSurface.z != 0.0) {
         "#include <lights_fragment_end>",
         /* glsl */ `#include <lights_fragment_end>
 ${BEAM_FRAGMENT}
+// Keep the enamel pigment visible underneath the broad specular reflection
+// of the sun. Even a wide, rough highlight can otherwise look like a bulb.
+vec3 sun = reflectedLight.directSpecular;
+float strength = max(sun.r, max(sun.g, sun.b));
+reflectedLight.directSpecular *= mix(0.085 / (0.085 + strength), 1.0, vSurface.y);
 // Glossy things (the agar, wet food, the lacquer, chrome) show the room's bright things in them.
 if (vSurface.x < 0.35) {
   float f = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 3.0);
@@ -238,6 +261,7 @@ if (vSurface.x < 0.35) {
   reflectedLight.indirectSpecular += labGlints(labReflect(normal), vSurface.x * 0.25) * (spec + (1.0 - spec) * f) * (1.0 - vSurface.x * 2.2) * mix(0.55, 1.0, vSurface.y);
 }`,
       )
+      .replace("#include <opaque_fragment>", HIGHLIGHTS);
   };
   material.customProgramCacheKey = () => "lab-surface";
   return material;
@@ -247,37 +271,26 @@ if (vSurface.x < 0.35) {
  * Clear glass and plastic: nearly invisible face on, bright at the edges where
  * it turns away, as a vial or a beaker is. Vertex colours tint each piece.
  */
-export function clearMaterial(shine: Glints): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.5, side: THREE.DoubleSide });
+export function clearMaterial(shine: Glints, liquid = false): THREE.MeshStandardMaterial {
+  // Water sorts beneath its vessel. Drawing its back faces as well would
+  // double the opacity inside the meniscus and obscure the glass foot.
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1, side: liquid ? THREE.FrontSide : THREE.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shine);
     shader.fragmentShader = shader.fragmentShader.replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${GLINTS}`).replace(
       "#include <opaque_fragment>",
       /* glsl */ `float facing = abs(dot(normal, normalize(vViewPosition)));
-float edge = pow(1.0 - facing, 2.5);
-// The windows and the panels, bright in the glass.
-outgoingLight += labGlints(labReflect(normal), 0.01) * (0.04 + edge * 0.65);
-diffuseColor.a = clamp(0.055 + edge * 0.6 + dot(outgoingLight, vec3(0.33)) * 0.07, 0.0, 0.85);
-#include <opaque_fragment>`,
+float edge = pow(1.0 - facing, 2.0);
+// Through the edge there is a longer path in the glass. Tint the
+// transmitted light there, leaving the reflected windows clear.
+vec3 reflection = labGlints(labReflect(normal), 0.038);
+outgoingLight *= mix(vec3(1.0), vec3(0.18, 0.32, 0.37), edge);
+outgoingLight += reflection * (0.2 + edge * 0.5);
+diffuseColor.a = min(${liquid ? "0.1" : "0.065"} + edge * 0.64 + dot(reflection, vec3(0.08)), 0.8);
+${HIGHLIGHTS}`,
     );
   };
-  material.customProgramCacheKey = () => "lab-clear";
-  return material;
-}
-
-/** A separate liquid surface sorts beneath the vessel wall, so its meniscus stays distinct from glass rims. */
-export function liquidMaterial(shine: Glints): THREE.MeshStandardMaterial {
-  const material = clearMaterial(shine);
-  material.side = THREE.FrontSide;
-  const compile = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    compile.call(material, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "clamp(0.055 + edge * 0.6 + dot(outgoingLight, vec3(0.33)) * 0.07, 0.0, 0.85)",
-      "clamp(0.08 + edge * 0.55 + dot(outgoingLight, vec3(0.33)) * 0.06, 0.0, 0.8)",
-    );
-  };
-  material.customProgramCacheKey = () => "lab-liquid";
+  material.customProgramCacheKey = () => liquid ? "lab-liquid" : "lab-clear";
   return material;
 }
 
@@ -289,7 +302,7 @@ export function liquidMaterial(shine: Glints): THREE.MeshStandardMaterial {
  * shows the windows and the panels softly, more as it turns away.
  */
 export function benchMaterial(map: THREE.Texture, beam: Sunbeam, shine: Glints): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0, envMapIntensity: 0.5 });
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.76, metalness: 0, envMapIntensity: 0.52 });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, beam, shine);
     shader.vertexShader = shader.vertexShader
@@ -302,7 +315,21 @@ export function benchMaterial(map: THREE.Texture, beam: Sunbeam, shine: Glints):
         "#include <lights_fragment_end>",
         /* glsl */ `#include <lights_fragment_end>
 ${BEAM_FRAGMENT}
-reflectedLight.indirectSpecular += labGlints(labReflect(normal), 0.06) * (0.02 + 0.22 * pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 4.0));`,
+// At a grazing angle the satin top reflects more of the room than of
+// its own pigment. The warm key falls away into the cooler window light.
+vec3 r = labReflect(normal);
+float grazing = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+float key = smoothstep(-0.3, 0.95, dot(r, uSunDir));
+vec3 cool = uWindow * vec3(0.17, 0.42, 0.72);
+#if NUM_HEMI_LIGHTS > 0
+  cool += hemisphereLights[0].skyColor * vec3(0.15, 0.28, 0.38) * uGlow;
+#endif
+vec3 reflected = mix(cool, uSunColor * (0.56 * uSunBeam + 0.34 * uGlow), key);
+float sheen = 0.42 * grazing;
+reflectedLight.indirectDiffuse *= 1.0 - sheen;
+reflectedLight.directDiffuse *= 1.0 - sheen;
+reflectedLight.directSpecular *= 0.24;
+reflectedLight.indirectSpecular += reflected * sheen + labGlints(r, 0.14) * (0.006 + 0.022 * grazing);`,
       )
       .replace(
         "#include <map_fragment>",
@@ -316,7 +343,7 @@ reflectedLight.indirectSpecular += labGlints(labReflect(normal), 0.06) * (0.02 +
   vec3 h = labHash3(cell + 0.5);
   float d = length(fract(q) - 0.5 - (h.xy - 0.5) * 0.6);
   float fleck = (1.0 - smoothstep(0.06 + h.z * 0.14, 0.1 + h.z * 0.16, d)) * step(0.8, labHash(cell));
-  float tone = mix(1.0, h.z > 0.85 ? 1.05 : 0.8 + h.x * 0.12, fleck);
+  float tone = mix(1.0, h.z > 0.85 ? 1.05 : 0.85 + h.x * 0.10, fleck);
   // Fewer, larger, softer grains, half a millimetre across.
   vec2 q2 = vWorld.xz * 1.1;
   float size2 = max(max(length(dFdx(q2)), length(dFdy(q2))), 1e-4);
@@ -326,21 +353,7 @@ reflectedLight.indirectSpecular += labGlints(labReflect(normal), 0.06) * (0.02 +
   float grain = (1.0 - smoothstep(0.08, 0.2, d2)) * step(0.9, h2.z) * (1.0 - smoothstep(0.3, 0.8, size2));
   // A soft mottle, a few millimetres across, as poured resin has.
   float mottle = labNoise(vWorld * 0.09) * 0.6 + labNoise(vWorld * 0.31) * 0.4;
-  diffuseColor.rgb *= mix(0.982, tone, detail) * (1.0 - grain * 0.1) * (0.975 + mottle * 0.05);
-  // A flat strip of calibration tape gives the nearby fly a familiar millimetre scale.
-  vec2 tape = vWorld.xz - vec2(${LAB_START.x.toFixed(1)}, ${(LAB_START.z - 5).toFixed(1)});
-  vec2 pixel = max(fwidth(tape), vec2(0.01));
-  vec2 edge = 1.0 - smoothstep(vec2(7.5, 1.5) - pixel, vec2(7.5, 1.5) + pixel, abs(tape));
-  float label = edge.x * edge.y;
-  float at = tape.x + 7.0;
-  float nearest = floor(at + 0.5);
-  float major = 1.0 - step(0.1, mod(nearest, 5.0));
-  float tick = (1.0 - smoothstep(0.04, 0.04 + pixel.x, abs(at - nearest))) * min(1.0, 0.08 / pixel.x);
-  tick *= smoothstep(-1.05 - pixel.y, -1.05 + pixel.y, tape.y) * (1.0 - smoothstep(-0.4 + major * 0.55, -0.4 + major * 0.55 + pixel.y, tape.y));
-  float line = (1.0 - smoothstep(0.04, 0.04 + pixel.y, abs(tape.y + 1.0))) * min(1.0, 0.08 / pixel.y);
-  float ends = 1.0 - smoothstep(7.0, 7.0 + pixel.x, abs(tape.x));
-  vec3 paper = mix(vec3(0.82, 0.80, 0.70), vec3(0.13, 0.16, 0.18), max(tick, line) * ends * 0.85);
-  diffuseColor.rgb = mix(diffuseColor.rgb, paper, label * 0.94);
+  diffuseColor.rgb *= mix(0.998, tone, detail) * (1.0 - grain * 0.05) * (0.96 + mottle * 0.08);
 }`,
       )
       .replace(
@@ -348,7 +361,8 @@ reflectedLight.indirectSpecular += labGlints(labReflect(normal), 0.06) * (0.02 +
         /* glsl */ `#include <roughnessmap_fragment>
 // Wiped smoother in long arcs where the bench is cleaned.
 roughnessFactor *= 0.85 + 0.3 * labNoise(vec3(vWorld.x * 0.012, 0.0, vWorld.z * 0.05));`,
-      );
+      )
+      .replace("#include <opaque_fragment>", HIGHLIGHTS);
   };
   material.customProgramCacheKey = () => "lab-bench";
   return material;

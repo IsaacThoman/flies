@@ -3,18 +3,17 @@
 // (apps/web/src/scene/bubbles.ts); shared, that drifts apart within seconds.
 // So here each bubble's path is worked out from the room's clock: each slot
 // blows a bubble after another, each drawn from the table's seed, the slot
-// and its count, drifting on the breeze in closed form. Where it ends (it
-// touches something, drifts off, the rain bursts it, a ball hits it) is
-// found by bisecting the path between the times a device looks, so devices
-// that look at different moments find the same end and blow the same next
-// bubble. A fly bursting one is told by its own device, since only that
-// device knows where its fly really is.
+// and its count, drifting on the breeze in closed form. Each device bisects
+// the same steps along the path to find when it touches the table, drifts
+// off or bursts in the rain. A thrown ball has its own path to check against
+// the bubbles. A fly bursting one is told by its own device, since only
+// that device knows where its fly really is.
 //
 // They drift on the picnic's breeze (@fly/world, BREEZE); gusts don't move
 // these bubbles, since a gust is felt on each device a little differently.
 
 import type { World } from "@fly/world";
-import { BREEZE, createSurface } from "@fly/world";
+import { BREEZE } from "@fly/world";
 import { ballAt } from "./ball.ts";
 import type { BallWire } from "./protocol.ts";
 import { mix, stream } from "./random.ts";
@@ -23,8 +22,10 @@ import { mix, stream } from "./random.ts";
 export const TABLE_BUBBLES = 8;
 /** A burst bubble is gone after this long, s, and the next comes then (or later, in the rain). */
 export const POP_SECONDS = 0.12;
-/** Devices look at least this often along a path for its end, s. */
-const STEP = 0.1;
+/** Sample even brief contacts with the table at the same 60 Hz on every device. */
+const STEP = 1 / 60;
+/** Longest interval between checks for a thrown ball, s. */
+const BALL_STEP = 0.1;
 
 export type TableBubble = {
   /** Which bubble this slot is on. */
@@ -54,7 +55,6 @@ export class TableBubbles {
   readonly slots: TableBubble[] = [];
   readonly #seed: number;
   readonly #world: World;
-  readonly #surface = createSurface();
   /** How hard it is raining (0 to 1): the table's weather. */
   rain = 0;
 
@@ -109,17 +109,12 @@ export class TableBubbles {
     return t >= b.t0 && (b.poppedAt < 0 || t < b.poppedAt) && (b.goneAt < 0 || t < b.goneAt);
   }
 
-  /** It ends here: touching something, or under the rain. */
-  #ends(b: TableBubble, t: number) {
+  /** A bubble bursts on contact or in the rain, or drifts out of sight. */
+  #end(b: TableBubble, t: number) {
     const p = this.position(b, t, scratch);
-    const s = this.#world.surface(p.x, p.z, this.#surface);
-    if (p.y - b.r < s.y + 0.5 || p.y < b.r) return true;
-    return (t - b.t0) * 0.5 * this.rain >= b.rainClock;
-  }
-
-  #off(b: TableBubble, t: number) {
-    const p = this.position(b, t, scratch);
-    return p.x > 640 || Math.abs(p.z) > 700;
+    if (p.y - b.r < this.#world.heightAt(p.x, p.z) + 0.5 || p.y < b.r) return "pop";
+    if ((t - b.t0) * 0.5 * this.rain >= b.rainClock) return "pop";
+    return p.x > 640 || Math.abs(p.z) > 700 ? "gone" : null;
   }
 
   /** Moves every slot on to room time t (s): finds where bubbles ended, and blows the next ones. */
@@ -136,16 +131,16 @@ export class TableBubbles {
         this.#blow(b, slot, b.cycle + 1, end);
         continue;
       }
-      // Look along the path from where it was last looked at, a step at a time, for its end.
+      // Keep both ends of the search tied to birth. Clipping a step to the
+      // frame changes the bisection error, which the next bubble inherits.
       while (b.checked < t) {
         const from = b.checked;
-        const to = Math.min(t, from + STEP);
-        if (this.#ends(b, to)) {
-          b.poppedAt = bisect(from, to, (x) => this.#ends(b, x));
-          break;
-        }
-        if (this.#off(b, to)) {
-          b.goneAt = bisect(from, to, (x) => this.#off(b, x));
+        const to = from + STEP;
+        if (this.#end(b, to)) {
+          const at = bisect(from, to, (x) => this.#end(b, x) !== null);
+          if (at > t) return;
+          if (this.#end(b, at) === "pop") b.poppedAt = at;
+          else b.goneAt = at;
           break;
         }
         b.checked = to;
@@ -173,8 +168,8 @@ export class TableBubbles {
   hitBy(a: number, b: number, reach: number, ball: BallWire) {
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
-      for (let t = a; t < b; t += STEP) {
-        const to = Math.min(b, t + STEP);
+      for (let t = a; t < b; t += BALL_STEP) {
+        const to = Math.min(b, t + BALL_STEP);
         if (!this.#touching(s, to, reach, ball)) continue;
         let lo = t;
         let hi = to;

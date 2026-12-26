@@ -8,6 +8,7 @@ export * from "./picnic.ts";
 export * from "./windowsill.ts";
 export * from "./lab.ts";
 export * from "./restaurant.ts";
+export * from "./cafe.ts";
 export * from "./pantry.ts";
 export * from "./forecast.ts";
 export * from "./pace.ts";

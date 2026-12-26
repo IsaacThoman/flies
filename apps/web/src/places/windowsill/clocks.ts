@@ -48,6 +48,8 @@ float wallHands(vec2 q, float px) {
     batons = max(batons, twelve * (1.0 - smoothstep(-px, px, max(abs(abs(q.x) - 0.045) - 0.022, abs(q.y - 0.815) - 0.115))));
     float marks = max(max(clockTicks(q, 60.0, 0.85, 0.93, 0.016, px), batons), clockRing(q, 0.955, 0.975, px));
     vec3 c = mix(diffuseColor.rgb, CLOCK_INK, marks);
+    // A sliver of shade inside the rolled bezel, strongest above the hands.
+    c *= 1.0 - 0.35 * smoothstep(0.83, 1.04, length(q + vec2(-0.02, 0.04)));
     // The alarm, set: a thin brass hand with an arrow's head.
     float a = ${((ALARM_AT / 12) * Math.PI * 2).toFixed(4)};
     float alarm = max(clockHand(q, a, 0.6, 0.0, 0.022, 0.022, px), clockHand(q, a, 0.72, -0.56, 0.36, 0.0, px));
@@ -62,7 +64,8 @@ float wallHands(vec2 q, float px) {
     c = mix(c, CLOCK_RED, second);
     c = mix(c, CLOCK_INK, clockSpot(q, vec2(0.0), 0.06, px));
     c = mix(c, CLOCK_BRASS, clockSpot(q, vec2(0.0), 0.024, px));
-    diffuseColor.rgb = c;
+    float reflection = smoothstep(0.35, 1.15, q.y - 0.42 * q.x);
+    diffuseColor.rgb = c + vec3(0.105, 0.13, 0.15) * reflection;
   }
   d = ${onDial(WALL_DIAL)};
   if (abs(d.z) < 0.5 && length(d.xy) < 1.0) {

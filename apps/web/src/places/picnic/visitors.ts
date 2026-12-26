@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import type { Looming } from "@fly/body";
-import { DECOR, TABLE_RADIUS } from "@fly/world";
+import { DECOR, SOLIDS, TABLE_RADIUS } from "@fly/world";
 import type { Vec3, World } from "@fly/world";
 import { canvas2d, canvasTexture, freeze, paint } from "../../scene/build.ts";
 import { shaded } from "../../scene/shade.ts";
@@ -30,14 +30,8 @@ function hide(mesh: THREE.Object3D, looming: Looming) {
 
 /** One wing's span, mm: a small tortoiseshell's, twenty times the fly. */
 const WING = 24;
-/** Where a butterfly may settle a while: the tops of the fruit, the jam's cover, the lemonade's lid. */
-const PERCHES = [
-  { x: 176, z: -12 },
-  { x: 18, z: 52 },
-  { x: 104, z: -98 },
-  { x: -112, z: -64 },
-  { x: -128, z: 54 },
-];
+/** Dry perches, in a fixed order for a visit planned from a room's random stream. */
+const PERCHES = ["apple", "strawberry", "jam", "orange slice"].map(name => SOLIDS.find(s => s.name === name)!.footprint);
 /** It keeps this far from the fly, mm, and leaves a perch if the fly comes closer. */
 const BUTTERFLY_CLEAR = 60;
 
@@ -534,9 +528,9 @@ transformed.y += rise;`;
 export const LEAF_FRAGMENT = /* glsl */ `
 float midrib = 1.0 - smoothstep(0.0, 0.05 + fwidth(vLeaf.y) * 1.5, abs(vLeaf.y));
 float rib = vLeaf.x * 9.0 - abs(vLeaf.y) * 1.6;
-float lateral = 1.0 - smoothstep(0.0, 0.07 + fwidth(rib) * 1.5, abs(fract(rib) - 0.5) - 0.42);
+float lateral = (1.0 - smoothstep(0.0, 0.045 + fwidth(rib), abs(fract(rib) - 0.5))) * (1.0 - smoothstep(0.1, 0.6, fwidth(rib)));
 lateral *= smoothstep(0.06, 0.18, abs(vLeaf.y)) * (1.0 - smoothstep(0.8, 0.98, abs(vLeaf.y))) * smoothstep(0.04, 0.12, vLeaf.x);
-diffuseColor.rgb = mix(diffuseColor.rgb, uVein, max(midrib * 0.9, lateral * 0.45));`;
+diffuseColor.rgb = mix(diffuseColor.rgb, uVein, max(midrib * 0.74, lateral * 0.36));`;
 
 function leafMaterial(length: number, vein: string) {
   const uniforms = { uLift: { value: 0 }, uTime: { value: 0 }, uLength: { value: length }, uVein: { value: new THREE.Color(vein) } };
@@ -586,14 +580,14 @@ export class Leaves {
 
   constructor() {
     const { leaf } = DECOR;
-    this.#rest = leafMaterial(leaf.length, "#c6ef7a");
-    this.resting = new THREE.Mesh(leafGeometry(leaf.length, "#5fc236", "#7fd64a"), this.#rest.material);
+    this.#rest = leafMaterial(leaf.length, "#a8ae72");
+    this.resting = new THREE.Mesh(leafGeometry(leaf.length, "#586f40", "#84935b"), this.#rest.material);
     // Lying along its angle, the stem toward the table's middle.
     this.resting.position.set(leaf.x, 0.12, leaf.z);
     this.resting.rotation.y = leaf.angle + Math.PI / 2;
     freeze(this.resting);
-    this.#free = leafMaterial(38, "#f4ec9a");
-    this.loose = new THREE.Mesh(leafGeometry(38, "#a9cc3e", "#d9b23c"), this.#free.material);
+    this.#free = leafMaterial(38, "#d8bd73");
+    this.loose = new THREE.Mesh(leafGeometry(38, "#9c873d", "#bb793d"), this.#free.material);
     this.loose.rotation.order = "YXZ";
     this.loose.visible = false;
   }

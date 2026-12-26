@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RESTAURANT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
+import { RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
 import type { Place, Solid } from "@fly/world";
 import { DINER } from "../../world/tests/diner.ts";
 import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
@@ -108,12 +108,12 @@ test("walking into a wall head on it stops with its front feet at it, and still 
 
 test("landing by a wall, facing it, it comes down with its head and legs out of the wall", () => {
   const world = new World(WINDOWSILL);
-  const jar = WINDOWSILL.solids.find((s) => s.name === "honey jar")!.footprint as { x: number; z: number; r: number };
-  // Just off the jar's side, facing into it, coming down.
-  const body = airborne(world, jar.x, 6, jar.z + jar.r + 0.3, Math.PI, { x: 0, y: -100, z: -20 });
+  const pot = SUCCULENT_POT;
+  // Just off the pot's side, facing into it, coming down into the saucer.
+  const body = airborne(world, pot.x, 6, pot.z + pot.r + 0.3, Math.PI, { x: 0, y: -100, z: -20 });
   run(body, world, intent(), 1);
   assert.ok(body.onFeet);
-  assert.ok(Math.hypot(body.position.x - jar.x, body.position.z - jar.z) > jar.r + 1.2);
+  assert.ok(Math.hypot(body.position.x - pot.x, body.position.z - pot.z) > pot.r + 1.2);
 });
 
 test("landed between two things closer than its legs reach, its body is kept out of both, its legs left between them, and it can fly off", () => {

@@ -28,7 +28,7 @@ export function at(f: { x: number; z: number; angle: number }, u: number, v: num
 }
 
 /** The stereo microscope's base: a heavy box with a round stage plate let into it, turned a little toward the room. */
-export const MICROSCOPE = { x: -215, z: -125, hx: 112, hz: 92, angle: 0.2, height: 30 };
+export const MICROSCOPE = { x: -220, z: -125, hx: 112, hz: 92, angle: -0.08, height: 30 };
 const PILLAR = at(MICROSCOPE, 0, -66);
 /** Its dimmer knob, a knurled wheel standing out of the base's right side. */
 const DIMMER = at(MICROSCOPE, MICROSCOPE.hx + 4.5, 40);
@@ -41,12 +41,12 @@ export const RACK = { x: -15, z: -192, hx: 66, hz: 50, angle: -0.05, height: 62,
 export const VIAL_RADIUS = 12.5;
 
 /** The paintbrush, its tip toward the fly pad: the handle's middle, its half-length and radius, and the way it lies. */
-export const BRUSH = { x: -42, z: 128, angle: -0.62, handle: 72, r: 2.6 };
-const FERRULE = along(BRUSH.x, BRUSH.z, BRUSH.angle, -BRUSH.handle - 9);
-const BRISTLES = along(BRUSH.x, BRUSH.z, BRUSH.angle, -BRUSH.handle - 24);
+export const BRUSH = { x: -42, z: 128, angle: -0.62, handle: 72, r: 2.6, ferrule: 18 };
+const FERRULE = along(BRUSH.x, BRUSH.z, BRUSH.angle, -BRUSH.handle - BRUSH.ferrule / 2);
+const BRISTLES = along(BRUSH.x, BRUSH.z, BRUSH.angle, -BRUSH.handle - BRUSH.ferrule - 5);
 
 /** Fine forceps lying flat, slightly open: where the arms join, which way the tips point, how long, how far apart the tips, how thick. */
-export const FORCEPS = { x: 112, z: 34, angle: 2.9, length: 108, open: 7, thick: 0.8 };
+export const FORCEPS = { x: 150, z: 44, angle: 2.96, length: 108, open: 7, thick: 0.8 };
 
 function forcepsArms(): Solid[] {
   const { x, z, angle, length, open, thick } = FORCEPS;
@@ -80,16 +80,16 @@ export const OPEN_VIAL = { x: 78, z: -62, rim: 95, plug: 116, food: 22 };
 /** The dish of grape-juice agar, poured to the brim, with its lid off. */
 export const AGAR_DISH = { x: -34, z: -52, r: 44, rim: 11.5, agar: 11 };
 /** The open lab notebook, slim enough to step up onto. */
-export const NOTEBOOK = { x: 228, z: 152, hx: 118, hz: 84, angle: 0.1, thick: 0.8 };
+export const NOTEBOOK = { x: 212, z: 141, hx: 118, hz: 84, angle: 0.1, thick: 0.8 };
 /** A drop of water on its right-hand page, over a line of writing. */
 export const DROP = { ...at(NOTEBOOK, 45, -24), r: 3.4, height: 1.9 };
 /** The desk lamp: its heavy round base, and its stem. */
 export const LAMP = { x: 282, z: -88, r: 62, base: 18, stem: { x: 290, z: -104, r: 6.5, top: 300 } };
 /** A lab timer, its display reading nothing yet. */
-export const TIMER = { x: -205, z: 172, hx: 33, hz: 29, angle: 0.25, height: 24 };
+export const TIMER = { x: -185, z: 158, hx: 33, hz: 29, angle: 0.25, height: 24 };
 /** The foil-covered beaker and the wash bottle. */
 export const BEAKER = { x: 136, z: -172, r: 34, height: 96 };
-export const BOTTLE = { x: 345, z: -205, r: 37, height: 165, cap: 14, capTop: 186 };
+export const BOTTLE = { x: -386, z: -162, r: 37, height: 165, cap: 14, capTop: 186 };
 
 /** What each solid is, for the scene builder to draw it: the names below. */
 export const LAB_SOLIDS: readonly Solid[] = [
@@ -112,13 +112,14 @@ export const LAB_SOLIDS: readonly Solid[] = [
   { name: "lamp base", footprint: { kind: "circle", x: LAMP.x, z: LAMP.z, r: LAMP.r }, top: { kind: "dome", base: LAMP.base, height: 5, power: 1 } },
   { name: "lamp stem", footprint: { kind: "circle", x: LAMP.stem.x, z: LAMP.stem.z, r: LAMP.stem.r }, top: { kind: "flat", y: LAMP.stem.top } },
   { name: "timer", footprint: { kind: "box", x: TIMER.x, z: TIMER.z, hx: TIMER.hx, hz: TIMER.hz, angle: TIMER.angle }, top: { kind: "flat", y: TIMER.height } },
-  { name: "tip box", footprint: { kind: "box", x: -336, z: 178, hx: 60, hz: 40, angle: -0.35 }, top: { kind: "flat", y: 64 } },
+  { name: "tip box", footprint: { kind: "box", x: -317.3, z: 176.3, hx: 43, hz: 32, angle: -0.35 }, top: { kind: "flat", y: 50 } },
   // A used wipe, crumpled: soft and low enough at its foot to climb.
-  { name: "wipe", footprint: { kind: "ellipse", x: -338, z: 52, rx: 30, rz: 25, angle: 0.5 }, top: { kind: "dome", base: 0, height: 16, power: 1 } },
-  // The paintbrush lying where it was put down: its handle, its metal ferrule and its fine tip, each round enough to be close to what is drawn.
-  { name: "brush", footprint: { kind: "ellipse", x: BRUSH.x, z: BRUSH.z, rx: BRUSH.handle, rz: BRUSH.r, angle: BRUSH.angle }, top: { kind: "dome", base: BRUSH.r, height: BRUSH.r, power: 0.5 } },
-  { name: "ferrule", footprint: { kind: "ellipse", x: FERRULE.x, z: FERRULE.z, rx: 12, rz: 2, angle: BRUSH.angle }, top: { kind: "dome", base: 2, height: 2, power: 0.5 } },
-  { name: "bristles", footprint: { kind: "ellipse", x: BRISTLES.x, z: BRISTLES.z, rx: 8, rz: 1.1, angle: BRUSH.angle }, top: { kind: "dome", base: 1, height: 1, power: 0.5 } },
+  { name: "wipe", footprint: { kind: "ellipse", x: -385, z: -237, rx: 30, rz: 25, angle: 0.5 }, top: { kind: "dome", base: 0, height: 16, power: 1 } },
+  // The brush is cylindrical from the butt of its handle to the mouth
+  // of its ferrule. The finer bundle of hairs leaves room to walk under.
+  { name: "brush", footprint: { kind: "box", x: BRUSH.x, z: BRUSH.z, hx: BRUSH.handle, hz: BRUSH.r, angle: BRUSH.angle }, top: { kind: "vault", base: BRUSH.r, height: BRUSH.r, power: 0.5 } },
+  { name: "ferrule", footprint: { kind: "box", ...FERRULE, hx: BRUSH.ferrule / 2, hz: BRUSH.r, angle: BRUSH.angle }, top: { kind: "vault", base: BRUSH.r, height: BRUSH.r, power: 0.5 } },
+  { name: "bristles", footprint: { kind: "ellipse", ...BRISTLES, rx: 8, rz: 1.1, angle: BRUSH.angle }, bottom: BRUSH.r - 1.1, top: { kind: "dome", base: BRUSH.r, height: 1.1, power: 0.5 } },
   // The forceps' arms are just thin enough to step up onto and walk along.
   ...forcepsArms(),
   { name: "notebook", footprint: { kind: "box", x: NOTEBOOK.x, z: NOTEBOOK.z, hx: NOTEBOOK.hx, hz: NOTEBOOK.hz, angle: NOTEBOOK.angle }, top: { kind: "flat", y: NOTEBOOK.thick } },
@@ -144,11 +145,8 @@ export const LAB_START = { x: 12, z: 28, yaw: 2.55 };
 
 /** Flat things on the bench that change nothing for the fly: drawn, not felt. */
 export const LAB_DECOR = {
-  /** Strips of labelling tape stuck to the bench. */
-  tape: [
-    { x: -40, z: 236, hx: 60, hz: 9, angle: 0.02, color: "#f2c94c" },
-    { x: 360, z: -20, hx: 34, hz: 8, angle: -1.45, color: "#7fb8e6" },
-  ],
+  /** The adhesive millimetre scale, beside the fly's starting point. */
+  scale: { x: LAB_START.x + 2, z: LAB_START.z - 5.5, width: 14, height: 2.8, angle: 0.08 },
   /** A dab of yeast paste on the agar. */
   yeast: { x: -30, z: -48, r: 6 },
   /** Grains of cornmeal no taller than half a millimetre, round the drips: where, how far round, how many. */

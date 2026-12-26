@@ -210,14 +210,6 @@ function topSite(world: World, x: number, z: number, layer: number, surface: Sur
   return true;
 }
 
-const EXCEPTIONS: Partial<Record<keyof typeof SCENES, Readonly<Record<string, string>>>> = {
-  windowsill: {
-    clock: "The round drum and back bead need a redesign of the stepped collision slices.",
-    bell: "The clock drum also overlaps the bells' column envelopes beside those slices.",
-    "basil tip": "The leafy crown uses a smooth collision envelope rather than individual foliage.",
-  },
-};
-
 for (const scene of Object.values(SCENES)) test(`${scene.id}: drawn tops and sides stay inside felt surfaces`, (t) => {
   const cpu = process.cpuUsage();
   const world = new World(scene.place);
@@ -243,7 +235,6 @@ for (const scene of Object.values(SCENES)) test(`${scene.id}: drawn tops and sid
   let lod: Lod = "near";
   const report = (name: string, kind: string, x: number, y: number, z: number, drawn: number, felt: number) => {
     const message = `${scene.id}/${lod}: ${name} ${kind} (${x.toFixed(3)}, ${y.toFixed(3)}, ${z.toFixed(3)}) drawn=${drawn.toFixed(3)} felt=${felt.toFixed(3)} mm`;
-    if (EXCEPTIONS[scene.id]?.[name]) return;
     failures.set(message, message);
   };
   const rough = (x: number, y: number, z: number) => world.solids.some((s) => NO_PRINTS.has(s.name) && inside(s.footprint, x, z) && y >= (s.bottom ?? 0) && y <= topPeak(s.top) + 3);
