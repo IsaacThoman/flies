@@ -48,11 +48,13 @@ const dome = (
 });
 
 /** Each banana is a continuous envelope of overlapping rounds, including its tapered ends. */
-export const KITCHEN_BANANAS = [0, 1].map((row) =>
+// Keep room for a landing between the two curves. Touching skins form a
+// trough too steep to stand on and too narrow for a fly to fall through.
+export const KITCHEN_BANANAS = [-74, -35].map((stemZ) =>
   Array.from({ length: 25 }, (_, i): Solid => {
     const t = i / 24;
     const x = -246 + 185 * t;
-    const z = -68 - 29 * Math.sin(Math.PI * t) + row * 33;
+    const z = stemZ - 29 * Math.sin(Math.PI * t);
     const r = 3 + 14 * Math.pow(Math.sin(Math.PI * t), 0.6);
     return {
       name: "kitchen banana",
