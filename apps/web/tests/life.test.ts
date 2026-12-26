@@ -160,3 +160,16 @@ test("the brain is told the air's temperature at its antennae only when the fly 
   life.step(1 / 60, performance.now());
   assert.equal(told!.temperatureLeft, undefined);
 });
+
+test("replacing a fly starts a new clock, activity history and sensory sample", () => {
+  const life = new Life(new World(places.picnic), new Commands());
+  Object.assign(life, { time: 93, walked: 84, eaten: 2, meals: 3, takeOffs: 4, flown: 1, groomed: 7, walkedStep: 2, walkedOnto: 6 });
+  Object.assign(life.sensed, { sweet: 1, wind: 0.5, touch: 4, loomLeft: 80 });
+  life.restart(new Commands());
+  const fresh = new Life(new World(places.picnic), new Commands());
+  for (const key of ["time", "walked", "eaten", "meals", "takeOffs", "flown", "groomed", "walkedStep", "walkedOnto"] as const) {
+    assert.equal(life[key], fresh[key], key);
+  }
+  assert.deepEqual(life.sensed, fresh.sensed);
+  assert.equal(life.activity, "waiting");
+});

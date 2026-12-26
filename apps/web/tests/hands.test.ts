@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { Pantry, SCENT_DROPS, World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { DINER } from "../../../packages/world/tests/diner.ts";
-import { FLY_LENGTH, MOUTH_AHEAD, MOUTH_REACH } from "@fly/body";
-import { FEATHER_REACH, FEATHER_REST, FEED_KINDS, POINTER_RETURN, PUFF_RADIUS, PUFF_SPEED, Hands, TOOLS, toolFromWire, toolToWire } from "../src/tools/hands.ts";
+import { Contacts, FLY_LENGTH, FlyBody, MOUTH_AHEAD, MOUTH_REACH, SenseTracker } from "@fly/body";
+import { FEATHER_REACH, FEATHER_REST, FEED_KINDS, POINTER_RETURN, PUFF_RADIUS, PUFF_SPEED, Hands, TOOLS, TRAY_TOOLS, selectTrayTool, toolFromWire, toolToWire, trayIndex } from "../src/tools/hands.ts";
 import { FINGER_HALF_WIDTH } from "../src/tools/finger.ts";
 import { SMELL_MEMORY_DATA } from "../src/smell-memory-data.ts";
 
@@ -17,8 +17,168 @@ function setup() {
   const fly = { position: { x: 0, y: 0, z: 0 }, yaw: 0, onFeet: true };
   const eye = { x: 0, y: 5, z: -10 };
   const update = (dt: number, use = false) => hands.update(dt, { use, holding: use, eye }, fly, pantry);
-  return { hands, pantry, update };
+  return { hands, pantry, fly, eye, update };
 }
+
+test("five tray keys select without using the hand or changing any saved dials", () => {
+  const hands = new Hands(new World(bare), { view: { kind: "wide" }, light: { kind: "dusk" }, weather: { kind: "mist" } });
+  assert.deepEqual(TRAY_TOOLS.map((key) => key.name), ["Sugar", "Bitter", "Feather", "Air", "Ball"]);
+  assert.deepEqual(TRAY_TOOLS.map((key) => key.hold), [false, false, true, true, false]);
+  assert.equal(trayIndex(hands), 0);
+  const expected = ["feed:sugar", "feed:laced", "feather:feather", "blow:gentle", "swoop:ball"];
+  for (const i of [1, 2, 3, 4, 0]) {
+    assert.ok(selectTrayTool(hands, i));
+    assert.equal(trayIndex(hands), i);
+    assert.equal(hands.current.id + ":" + hands.variant.id, expected[i]);
+    hands.clearEvents();
+    assert.ok(!selectTrayTool(hands, i));
+    assert.ok(!hands.events.toolChanged && !hands.events.variantChanged);
+  }
+  for (const i of [-1, 5, 1.5, NaN]) assert.ok(!selectTrayTool(hands, i));
+  assert.equal(trayIndex(hands), 0);
+  assert.deepEqual([hands.view, hands.timeOfDay, hands.weather], ["wide", "dusk", "mist"]);
+  assert.ok(!hands.falling.length && !hands.ball.active && !hands.blowing && !hands.stroking);
+});
+
+test("Sugar and Bitter each take one press to switch and one to drop", () => {
+  const { hands, update, pantry } = setup();
+  for (const i of [1, 0]) {
+    assert.ok(selectTrayTool(hands, i));
+    assert.equal(hands.falling.length, 0);
+    update(0, true);
+    assert.equal(hands.falling.length, 1);
+    update(0.2);
+  }
+  assert.deepEqual(pantry.foods.map((food) => food.kind), ["laced", "sugar"]);
+});
+
+test("Air reaches the fly at 450 to 1300 mm/s over 1.2 seconds, at any frame rate", () => {
+  const world = new World(bare);
+  const body = new FlyBody(world, bare.start);
+  const pantry = new Pantry(world);
+  const hands = new Hands(world);
+  const eye = { x: 4, y: 5, z: -10 };
+  selectTrayTool(hands, 3);
+  hands.movePointer(body.position, { x: 0, y: 1, z: 0 });
+  for (const fps of [30, 60, 120]) {
+    const tracker = new SenseTracker();
+    for (let frame = 0; frame <= 1.5 * fps; frame++) {
+      const dt = frame ? 1 / fps : 0;
+      hands.update(dt, { use: frame === 0, holding: true, eye }, body, pantry);
+      const speed = 450 + 850 * Math.min(1, frame / (1.2 * fps));
+      const { x, y, z } = hands.air;
+      assert.ok(Math.abs(hands.puffSpeed - speed) < 1e-8);
+      assert.ok(Math.abs(Math.hypot(x, y, z) - speed) < 1e-8);
+      const wind = tracker.update({ dt, body, world, pantry, air: hands.air, looming: [], eyesOpen: true, proboscis: 0 }).wind;
+      if (frame === 0.6 * fps) assert.ok(wind > 0.82 && wind < 0.85);
+      if (frame === 1.2 * fps) assert.ok(wind > 0.99);
+    }
+    hands.update(0, { use: false, holding: false, eye }, body, pantry);
+    assert.equal(hands.puffSpeed, 0);
+    assert.deepEqual(hands.air, { x: 0, y: 0, z: 0 });
+  }
+});
+
+test("Air resets on another press, a tool change or a move to another place", () => {
+  const { hands, update } = setup();
+  selectTrayTool(hands, 3);
+  update(0.6, true);
+  assert.equal(hands.puffSpeed, 875);
+  update(0, true);
+  assert.equal(hands.puffSpeed, 450);
+  selectTrayTool(hands, 2);
+  update(0, true);
+  assert.equal(hands.puffSpeed, 0);
+  selectTrayTool(hands, 3);
+  update(0, true);
+  assert.equal(hands.puffSpeed, 450);
+  hands.clear();
+  assert.equal(hands.puffSpeed, 0);
+  assert.deepEqual(hands.air, { x: 0, y: 0, z: 0 });
+});
+
+test("a hidden hand stops all contact, including the resting feather, but food already falling lands", () => {
+  const { hands, pantry, fly, eye, update } = setup();
+  const contacts = new Contacts();
+  hands.movePointer(fly.position, { x: 0, y: 1, z: 0 });
+  update(0, true);
+  hands.clearEvents();
+  for (const i of [0, 1, 2, 3, 4]) {
+    selectTrayTool(hands, i);
+    for (const holding of [true, false]) {
+      hands.update(0.02, { inactive: true, use: true, holding, eye }, fly, pantry);
+      assert.ok(hands.inactive && !hands.stroking && !hands.blowing);
+      assert.equal(hands.stroke, 0);
+      assert.equal(hands.reach(fly, hands.air), 0);
+      hands.touch(fly, contacts);
+      assert.equal(contacts.count, 0);
+    }
+  }
+  assert.equal(hands.events.dropped, null);
+  assert.ok(!hands.ball.active);
+  assert.equal(hands.events.landed, "sugar");
+  selectTrayTool(hands, 2);
+  update(0);
+  hands.touch(fly, contacts);
+  assert.equal(contacts.strongest, FEATHER_REST);
+  update(0, true);
+  hands.touch(fly, contacts);
+  assert.equal(contacts.strongest, 1);
+});
+
+test("a Tray feather needs a press, stays put through a long stroke and lifts cleanly on release", () => {
+  const { hands, pantry, fly, eye } = setup();
+  const contacts = new Contacts();
+  const frame = { eye, use: false, holding: false, liftOnRelease: true };
+  selectTrayTool(hands, 2);
+  hands.catchUp(fly);
+  hands.update(0.02, frame, fly, pantry);
+  assert.equal(hands.stroke, 0);
+  assert.equal(hands.inactive, false);
+  hands.touch(fly, contacts);
+  assert.equal(contacts.count, 0);
+
+  hands.movePointer(fly.position, { x: 0, y: 1, z: 0 });
+  frame.holding = true;
+  for (let i = 0; i < 60 * (POINTER_RETURN + 1); i++) hands.update(1 / 60, frame, fly, pantry);
+  assert.equal(hands.following, false);
+  assert.equal(hands.stroke, 1);
+  hands.touch(fly, contacts);
+  assert.equal(contacts.strongest, 1);
+
+  frame.holding = false;
+  hands.update(0.02, frame, fly, pantry);
+  const after = new Contacts();
+  hands.touch(fly, after);
+  assert.equal(after.count, 0);
+  assert.equal(hands.stroke, 0);
+  assert.equal(hands.stroking, false);
+});
+
+test("putting away a held tool interrupts its stroke or puff on that frame", () => {
+  const { hands, pantry, fly } = setup();
+  const eye = { x: 0, y: 5, z: 0 };
+  const contacts = new Contacts();
+  const hold = (dt: number, inactive: boolean) => hands.update(dt, { inactive, use: false, holding: true, eye }, fly, pantry);
+  hands.movePointer(fly.position, { x: 0, y: 1, z: 0 });
+  selectTrayTool(hands, 2);
+  hold(0, false);
+  assert.ok(hands.stroking && hands.stroke > 0);
+  hold(0, true);
+  hands.touch(fly, contacts);
+  assert.equal(contacts.count, 0);
+  assert.equal(hands.stroke, 0);
+  assert.ok(!hands.stroking);
+
+  selectTrayTool(hands, 3);
+  hold(1.2, false);
+  assert.deepEqual(hands.air, { x: 0, y: -1300, z: 0 });
+  hold(0, true);
+  assert.equal(hands.puffSpeed, 0);
+  assert.deepEqual(hands.air, { x: 0, y: 0, z: 0 });
+  hold(0, false);
+  assert.equal(hands.puffSpeed, 450);
+});
 
 for (const [tool, event, value] of [["feed", "dropped", "sugar"], ["swoop", "swooped", true]] as const) {
   test(`a Select press with ${tool} leaves one event for the frame's reactions`, () => {
@@ -230,7 +390,7 @@ test("Feed's Clear dropped kind removes offerings and falling food, leaving patc
   assert.deepEqual(pantry.foods, [patch, found], "clearing an empty table is harmless");
 });
 
-test("a tool travels to a table by a code of its own, not its place on the shelf: the shelf's order can change, and a code this shelf hasn't is no tool", () => {
+test("tools keep their wire codes across reordering, and unknown codes select no tool", () => {
   const codes = TOOLS.map((_, i) => toolToWire(i));
   assert.equal(new Set(codes).size, TOOLS.length, "each its own");
   for (let i = 0; i < TOOLS.length; i++) assert.equal(toolFromWire(codes[i]), i);
