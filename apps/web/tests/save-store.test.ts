@@ -4,6 +4,7 @@ import { mergeDocument } from "../src/save-documents.ts";
 import { SaveProgress } from "../src/save-progress.ts";
 import { SaveStore } from "../src/save-store.ts";
 import type { DocumentKey, SaveOpen, SaveRequest } from "../src/save-store.ts";
+import { browserStorage } from "../src/settings.ts";
 
 const pref = (value: unknown, counter = 0, replica = "device1") => JSON.stringify({ v: 1, counter, replica, value });
 
@@ -66,6 +67,19 @@ test("the local adapter preserves settings and rolls back a rejected multi-key i
   assert.equal(JSON.parse(local.getItem("flies.settings")!).hints, false);
   assert.throws(() => store.writeLocal([{ key: "flies.fly.0", value: "replacement" }, { key: "flies.fly.1", value: "{}" }]), /full/);
   assert.equal(local.getItem("flies.fly.0"), "original");
+});
+
+test("a browser import verifies and rolls back only the current slots", () => {
+  const local = storage([["flies.fly.0", "old"], ["flies.web.fly.1", "kept"]]);
+  const store = new SaveStore(browserStorage(local));
+  const set = local.setItem;
+  local.setItem = (key, value) => {
+    if (key !== "flies.web.fly.1") set(key, value);
+  };
+  assert.throws(() => store.writeLocal([{ key: "flies.fly.0", value: "replacement" }, { key: "flies.fly.1", value: "other" }]), /not saved/);
+  assert.deepEqual(Object.fromEntries(local.values), { "flies.fly.0": "old", "flies.web.fly.1": "kept" });
+  local.setItem = () => {};
+  assert.throws(() => store.writeLocal([{ key: "flies.fly.0", value: "old" }]), /not saved/, "the identical old copy is not a receipt");
 });
 
 test("local single-fly settings leave the saved roster and unavailable places intact", () => {

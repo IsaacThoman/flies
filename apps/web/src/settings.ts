@@ -138,7 +138,24 @@ const SHELF_KEY = "flies.shelf";
 const LEARNED_KEY = "flies.learned";
 const TABLE_KEY = "flies.table";
 
-export type Storage = Pick<globalThis.Storage, "getItem" | "setItem"> & Partial<Pick<globalThis.Storage, "removeItem">>;
+const FLY_KEY = "flies.fly.";
+export const flySlotKey = (slot: number) => FLY_KEY + slot;
+
+export type Storage = Pick<globalThis.Storage, "getItem" | "setItem"> & Partial<Pick<globalThis.Storage, "removeItem">> & {
+  previousItem?(key: string): string | null;
+};
+
+// A tab running the previous build can still save on its way out. Only the
+// browser needs separate slots. Keep the old ones available for first arrival.
+export function browserStorage(local: Storage): Storage {
+  const current = (key: string) => key.startsWith(FLY_KEY) ? "flies.web.fly." + key.slice(FLY_KEY.length) : key;
+  return {
+    getItem: key => local.getItem(current(key)),
+    previousItem: key => key.startsWith(FLY_KEY) ? local.getItem(key) : null,
+    setItem: (key, text) => local.setItem(current(key), text),
+    removeItem: local.removeItem && (key => local.removeItem?.(current(key))),
+  };
+}
 
 /** These choices carry across devices. The rest depend on the current screen or session. */
 export const SHARED_SETTINGS = ["pace", "hints", "place"] as const;
@@ -151,7 +168,10 @@ export function isSetting<K extends keyof Settings>(key: K, value: unknown): val
 
 export function storage(): Storage | null {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    if (typeof localStorage === "undefined") return null;
+    const host = globalThis as { __native?: unknown; __fliesSave?: unknown };
+    if (typeof location === "undefined" || location.protocol === "fly:" || host.__native || typeof host.__fliesSave === "function") return localStorage;
+    return browserStorage(localStorage);
   } catch {
     return null;
   }
@@ -160,7 +180,7 @@ export function storage(): Storage | null {
 /** A saved object, or null if there is none or it can't be read. */
 export function read(store: Storage | null, key: string): Record<string, unknown> | null {
   try {
-    const saved: unknown = JSON.parse(store?.getItem(key) ?? "null");
+    const saved: unknown = JSON.parse(store?.getItem(key) ?? store?.previousItem?.(key) ?? "null");
     return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : null;
   } catch {
     return null;

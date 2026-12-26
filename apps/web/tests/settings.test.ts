@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { World } from "@fly/world";
 import type { Place } from "@fly/world";
 import { TV_FRAME } from "../src/display.ts";
-import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDeviceSettings, saveDay, saveSettings, saveShelf } from "../src/settings.ts";
+import { DEFAULT_SETTINGS, KEPT, WALLPAPER_DELAYS, flySlotKey, loadDay, loadLearned, loadSettings, loadShelf, practise, saveDeviceSettings, saveDay, saveSettings, saveShelf, storage } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { Hands, TOOLS } from "../src/tools/hands.ts";
 import { screenRig } from "./shell-rig.ts";
@@ -25,6 +25,32 @@ const shelfSaved = (value: unknown) => memory({ "flies.shelf": typeof value === 
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 16, 20);
+
+test("Apple hosts keep their local slot with or without the save bridge", (t) => {
+  const host = globalThis as Record<string, unknown>;
+  for (const key of ["localStorage", "location", "__native", "__fliesSave"]) {
+    const original = Object.getOwnPropertyDescriptor(host, key);
+    t.after(() => {
+      if (original) Object.defineProperty(host, key, original);
+      else Reflect.deleteProperty(host, key);
+    });
+  }
+  const local = memory();
+  Object.defineProperty(host, "localStorage", { value: local, configurable: true });
+  for (const protocol of ["fly:", "https:"]) {
+    host.location = { protocol };
+    for (const native of [true, false]) for (const bridge of [true, false]) {
+      host.__native = native ? {} : undefined;
+      host.__fliesSave = bridge ? () => {} : undefined;
+      const store = storage()!;
+      store.setItem(flySlotKey(0), "fly");
+      store.setItem("flies.settings", "settings");
+      const key = native || bridge || protocol === "fly:" ? "flies.fly.0" : "flies.web.fly.0";
+      assert.deepEqual(local.saved, { [key]: "fly", "flies.settings": "settings" });
+      delete local.saved[key];
+    }
+  }
+});
 
 test("settings come back as they were saved", () => {
   const store = memory();

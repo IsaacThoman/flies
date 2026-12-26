@@ -162,7 +162,7 @@ async function fullDevice(device: Device) {
     g.life.hunger.level = 0.05;
     g.life.hunger.fullness = 0.9;
   });
-  await withFullStorage(page, async () => {
+  await withFullStorage(page, "flies.fly.0", async () => {
     await button("Use iCloud");
     await page.waitForFunction(g => g.brain.status === "running" &&
       (g.screens.sync.accessName === "Not saved" || g.screen === "play"), game);

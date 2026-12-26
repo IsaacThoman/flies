@@ -81,8 +81,13 @@ oscillators, the clock's push toward sleep, sleep pressure and how deeply it sle
 
 ## From launch to launch
 
-The app keeps its fly in slot zero (`flies.fly.0` for local storage).
-The [rooms harness](online.md) can use the other three slots.
+The app keeps its fly in slot zero. The [rooms harness](online.md) can
+use the other three slots. The Apple apps keep local saves under
+`flies.fly.<slot>`. A browser uses `flies.web.fly.<slot>`, copying the
+original record on the fly’s first arrival after an upgrade. An older tab
+can still write to the original key when it closes without undoing a meal
+or an import in the new tab.
+
 `apps/web/src/fly-record.ts` saves the fly’s id, name, arrival time,
 hunger, crop, thirst, sleep pressure and pace, place and position, the
 smells it has encountered and its learned weights. Saves run every 30

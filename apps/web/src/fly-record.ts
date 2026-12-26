@@ -1,6 +1,6 @@
 // Each fly this device lives is one fly from launch to launch: its record,
-// kept in localStorage under `flies.fly.<slot>` (its place in line, 0 the
-// followed fly), says who it is (a random id, and when it first arrived) and
+// kept in localStorage by slot (its place in line, 0 for the first fly),
+// says who it is (a random id, and when it first arrived) and
 // what its body was when it was last seen: how hungry, how full its crop, how
 // thirsty, how much sleep it needed, and where it stood; and what its brain
 // had learned. Coming back, the time away is lived out by the body's own sums
@@ -39,18 +39,18 @@ import type { Life } from "./life.ts";
 import { isPlaceId } from "./places/catalog.ts";
 import type { PlaceId } from "./places/catalog.ts";
 import { clockHours } from "./scene/light.ts";
-import { read, storage, writeText } from "./settings.ts";
+import { flySlotKey, read, storage, writeText } from "./settings.ts";
 import type { Storage } from "./settings.ts";
 import { SMELL_NAMES, metSmell, smellMemoryMap } from "./smell-memory-map.ts";
 import { readMemory } from "./smell-memory.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 
 export { fromBase64, toBase64 } from "./base64.ts";
+export { flySlotKey } from "./settings.ts";
 
 export const FLY_VERSION = 1;
 /** The most one fly's record may take, characters of JSON: a record any larger isn't saved, and the one before it stays. */
 export const FLY_LIMIT = 96 * 1024;
-export const flySlotKey = (slot: number) => "flies.fly." + slot;
 export const FLY_NAME_MAX = 24;
 
 /** A key for a fly, a handoff or a seat at a table. */
@@ -156,13 +156,29 @@ export function loadFly(slot: number, now: number, make: () => string, store: St
 }
 
 // A failed read (undefined) must never give permission to fill an empty slot (null).
+type LocalSlot = { localText: string | null | undefined };
+
 function slotText(store: Storage | null, key: string) {
   try { return store?.getItem(key); } catch { return undefined; }
 }
 
+function previousSlot(store: Storage | null, key: string) {
+  try { return store?.previousItem?.(key) ?? null; } catch { return undefined; }
+}
+
+function matchesSlot(store: Storage | null, key: string, { localText }: LocalSlot) {
+  const current = slotText(store, key);
+  // A tab that couldn't read at launch can only adopt a genuinely empty
+  // slot. Once loaded, only another current build can supersede our save.
+  if (localText === undefined) return current === null && previousSlot(store, key) === null;
+  return current === localText;
+}
+
 function loadSlot(slot: number, now: number, make: () => string, store: Storage | null, names?: readonly string[]) {
-  const text = slotText(store, flySlotKey(slot));
-  if (text === undefined) return { fly: newFly(make(), now, names), text: null, saved: false };
+  const key = flySlotKey(slot);
+  const localText = slotText(store, key);
+  const text = localText === null ? previousSlot(store, key) : localText;
+  if (text === undefined) return { fly: newFly(make(), now, names), localText: undefined, saved: false };
   let record: Record<string, unknown> | null = null;
   if (text) {
     try {
@@ -172,9 +188,13 @@ function loadSlot(slot: number, now: number, make: () => string, store: Storage 
   }
   const existing = parseFly(record, now, names);
   // A name added to a legacy record should already be there if the app closes during arrival.
-  if (existing && (record?.v !== FLY_VERSION || record.name === existing.name)) return { fly: existing, text, saved: true };
+  if (existing && text && (record?.v !== FLY_VERSION || record.name === existing.name)) {
+    if (localText !== null) return { fly: existing, localText, saved: true };
+    // Preserve even fields this build can't interpret until the fly actually saves.
+    return { fly: existing, ...writeSlot(key, text, store, { localText }) };
+  }
   const fly = existing ?? newFly(make(), now, names);
-  return { fly, ...writeFly(slot, fly, store, text) };
+  return { fly, ...writeFly(slot, fly, store, { localText }) };
 }
 
 /** A slot that has lived here before, without creating a record for an empty slot. */
@@ -216,20 +236,22 @@ export function saveFly(slot: number, fly: FlyRecord, store: Storage | null = st
   return writeFly(slot, fly, store).saved;
 }
 
-function writeFly(slot: number, fly: FlyRecord, store: Storage | null, expected?: string | null) {
-  const key = flySlotKey(slot);
-  const text = JSON.stringify(flyPayload(fly));
-  const previous = { text: expected ?? null, saved: false };
+function writeFly(slot: number, fly: FlyRecord, store: Storage | null, expected?: LocalSlot) {
+  return writeSlot(flySlotKey(slot), JSON.stringify(flyPayload(fly)), store, expected);
+}
+
+function writeSlot(key: string, text: string, store: Storage | null, expected?: LocalSlot) {
+  const previous = { localText: expected?.localText, saved: false };
   if (text.length > FLY_LIMIT) return previous;
   // Another tab can import even an older copy of the same fly. Neither id
   // nor save time distinguishes that from the checkpoint we started with.
-  if (expected !== undefined && slotText(store, key) !== expected) return previous;
+  if (expected && !matchesSlot(store, key, expected)) return previous;
   if (!writeText(store, key, text)) return previous;
   const stored = slotText(store, key);
   // If reads became blocked after setItem, retry against what we wrote,
   // but only report success once we can verify it.
   if (stored !== undefined && stored !== text) return previous;
-  return { text, saved: stored === text };
+  return { localText: text, saved: stored === text };
 }
 
 export function flyPayload(fly: FlyRecord) {
@@ -323,7 +345,7 @@ export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here:
 export const KEEP_EVERY = 30;
 const NO_SMELLS: readonly string[] = [];
 
-type Arrival = { life: Life; fly: FlyRecord; sync: Remembered["sync"]; localText: string | null };
+type Arrival = LocalSlot & { life: Life; fly: FlyRecord; sync: Remembered["sync"] };
 
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
@@ -366,7 +388,7 @@ export class Remembered {
     const memory = restore(fly, life, now, sun, here, alone, recap);
     if (memory) this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
     this.#exports.delete(slot);
-    this.#flies.set(slot, { life, fly, sync: this.sync, localText: local?.text ?? null });
+    this.#flies.set(slot, { life, fly, sync: this.sync, localText: local?.localText });
     // Sample both antennae in the bite's own step, including scents met before the meal.
     let sampledAt = -1;
     const sampled = new Set<string>();
@@ -405,7 +427,7 @@ export class Remembered {
    * autosaves are fine, but another tab may have replaced even the same ID. */
   localMatches(slot: number) {
     const arrival = this.#flies.get(slot);
-    return !!arrival && !this.sync && !arrival.sync && slotText(this.#store, flySlotKey(slot)) === arrival.localText;
+    return !!arrival && !this.sync && !arrival.sync && matchesSlot(this.#store, flySlotKey(slot), arrival);
   }
 
   /** Picking a print explicitly retires the checkpoint from another edition. */
@@ -491,8 +513,8 @@ export class Remembered {
   #save(slot: number, arrival: Arrival) {
     if (arrival.sync) arrival.sync.checkpoint(slot, arrival.fly);
     else {
-      const { text, saved } = writeFly(slot, arrival.fly, this.#store, arrival.localText);
-      arrival.localText = text;
+      const { localText, saved } = writeFly(slot, arrival.fly, this.#store, arrival);
+      arrival.localText = localText;
       if (slot === 0) this.localSaved = saved;
     }
   }

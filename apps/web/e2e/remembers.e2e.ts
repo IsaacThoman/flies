@@ -50,7 +50,8 @@ try {
   assert.equal(first.size, 1);
   const id = first.get(0)!;
   assert.match(id, /^[0-9a-f]{32}$/);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.fly.0")!).id), id);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.web.fly.0")!).id), id);
+  assert.equal(await page.evaluate(() => localStorage.getItem("flies.fly.0")), null, "new profiles use only the browser slot");
 
   step("given a body no new fly has, at a spot the place never starts it at, then reloaded with saved wiring");
   const map = smellMemoryMap();
@@ -76,25 +77,26 @@ try {
     life.rhythm!.pressure = 0.95;
     return { x, z, start: [start.x, start.z] };
   });
-  // A new page reads the body saved on pagehide. Install the wiring fixture
-  // before the game starts, after any last export by the page we're leaving.
+  // Before the new page starts, put the body saved on pagehide and the
+  // wiring fixture in the previous build's slot to exercise the upgrade.
   await page.addInitScript((data) => {
     const marker = "test.smell-memory";
     if (sessionStorage.getItem(marker)) return;
     sessionStorage.setItem(marker, "true");
-    const key = "flies.fly.0";
+    const key = "flies.web.fly.0";
     const saved = localStorage.getItem(key);
     if (!saved) return;
     const record = JSON.parse(saved);
     record.name = "June";
     record.learned = { v: 1, data };
     record.metSmells = ["banana"];
-    localStorage.setItem(key, JSON.stringify(record));
+    localStorage.setItem("flies.fly.0", JSON.stringify(record));
+    localStorage.removeItem(key);
   }, bytes.toString("base64"));
   await page.reload();
   await gameUp(page);
   const back = await readState(page);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.fly.0")!) as { id: string; body: { hunger: number; fullness: number; thirst: number; sleep: { pressure: number } }; whereV2: { x: number; z: number } });
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("flies.web.fly.0")!) as { id: string; body: { hunger: number; fullness: number; thirst: number; sleep: { pressure: number } }; whereV2: { x: number; z: number } });
 
   step("the same fly: its id, its hunger and crop, its thirst, its need for sleep and where it stood");
   assert.equal(kept(back).get(0), id);
@@ -155,7 +157,7 @@ try {
   await chooseFlies(page, 1);
   await waitFor(page, "flies=1,company=");
   assert.deepEqual([...kept(await readState(page))], [[0, id]]);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.fly.1")!).id), second, "kept while it is away");
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("flies.web.fly.1")!).id), second, "kept while it is away");
   await chooseFlies(page, 2);
   const returned = kept(await companyAwake(page, 2));
   assert.equal(returned.get(1), second);
@@ -169,21 +171,23 @@ try {
   await solo.goto(url);
   const single = await waitFor(solo, "brain=running,screen=play,flies=1,company=", 120_000);
   assert.deepEqual([...kept(single)], [[0, id]]);
-  const companion = await solo.evaluate(() => localStorage.getItem("flies.fly.1")!);
+  const companion = await solo.evaluate(() => localStorage.getItem("flies.web.fly.1")!);
   assert.equal(JSON.parse(companion).id, second);
 
   step("Transfer fly exports live memory and resists a late file read and a stale confirmation in another tab");
   const other = await context.newPage();
   other.on("pageerror", (error) => errors.push(error.message));
+  let imported: string;
   try {
-    await transferFly(solo, other, id, bytes);
+    imported = await transferFly(solo, other, id, bytes);
   } finally {
     await other.close();
   }
-  assert.equal(await solo.evaluate(() => localStorage.getItem("flies.fly.1")), companion, "the companion's whole record stays intact");
+  assert.equal(await solo.evaluate(() => localStorage.getItem("flies.web.fly.1")), companion, "the companion's whole record stays intact");
   step("accepting a café fly changes the active place across reloads, cancelling keeps Lab");
   await useEdition(solo, "full");
   await solo.reload();
+  assert.equal(kept(await waitFor(solo, "screen=play")).get(0), imported, "an older tab's final save cannot undo the import");
   await transferPlace(solo);
   step("a full device flags the unsaved fly on the Shelf and still exports it");
   await transferUnsaved(solo);
