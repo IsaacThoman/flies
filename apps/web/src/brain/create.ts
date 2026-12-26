@@ -116,7 +116,8 @@ export function prepareBrain(signal?: AbortSignal): BrainSource {
     online: () => navigator.onLine !== false,
   };
   const module = BRAIN_MODULE && workerEngine(location.search) === "wasm" ? new BrainDownload(BRAIN_MODULE, document.baseURI, env, BRAIN_MODULE_CACHE) : null;
-  return new InTurn(new BrainDownload(BRAIN_FILE, document.baseURI, env), module);
+  const offlineFallback = () => !!env.caches && !env.online() && new URLSearchParams(location.search).get("brain") !== "wasm";
+  return new InTurn(new BrainDownload(BRAIN_FILE, document.baseURI, env), module, offlineFallback);
 }
 
 /**
@@ -128,8 +129,8 @@ export class InTurn extends BrainFiles {
   #first: BrainFiles["load"] | null;
   #turn: Promise<void>;
 
-  constructor(connectome: BrainDownload, module: BrainDownload | null) {
-    super(connectome, module);
+  constructor(connectome: BrainDownload, module: BrainDownload | null, offlineFallback?: () => boolean) {
+    super(connectome, module, offlineFallback);
     let progress: (() => void) | undefined;
     const first = super.load(() => progress?.());
     this.#first = (onProgress) => {

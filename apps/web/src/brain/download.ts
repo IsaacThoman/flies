@@ -121,18 +121,22 @@ export class BrainDownload {
   }
 
   /** The brain's bytes: the gzipped wire form, whole (wire.ts unpacks it). */
-  async load(onProgress: () => void = () => {}): Promise<ArrayBuffer> {
+  load(onProgress?: () => void): Promise<ArrayBuffer>;
+  /** A cache-only read returns null at the first missing or damaged part. */
+  load(onProgress: () => void, cacheOnly: boolean): Promise<ArrayBuffer | null>;
+  async load(onProgress: () => void = () => {}, cacheOnly = false): Promise<ArrayBuffer | null> {
     this.#loaded = false;
     this.kept = null;
     this.#checkActive();
     const cache = this.#env.caches ? await this.#openCache() : null;
-    if (cache) await this.#letGoOfOthers(cache);
+    if (cache && !cacheOnly) await this.#letGoOfOthers(cache);
     for (let i = 0; i < this.#parts.length; i++) {
       this.#checkActive();
       const part = this.file.parts[i];
       this.#parts[i] ??= cache ? await this.#fromCache(cache, i) : null;
       this.#count(onProgress);
       if (this.#parts[i]) continue;
+      if (cacheOnly) return null;
       this.from = "network";
       const bytes = await this.#download(i, onProgress);
       if (!(await this.#intact(bytes, part))) {
@@ -357,11 +361,13 @@ export class BrainDownload {
 export class BrainFiles implements BrainSource {
   readonly connectome: BrainDownload;
   readonly module: BrainDownload | null;
-  readonly #downloads: BrainDownload[];
+  #downloads: BrainDownload[];
+  readonly #offlineFallback?: () => boolean;
 
-  constructor(connectome: BrainDownload, module: BrainDownload | null) {
+  constructor(connectome: BrainDownload, module: BrainDownload | null, offlineFallback?: () => boolean) {
     this.connectome = connectome;
     this.module = module;
+    this.#offlineFallback = offlineFallback;
     this.#downloads = module ? [module, connectome] : [connectome];
   }
 
@@ -383,7 +389,17 @@ export class BrainFiles implements BrainSource {
   }
 
   async load(onProgress: () => void = () => {}) {
-    const module = this.module ? await this.module.load(onProgress) : null;
+    if (this.module) this.#downloads = [this.module, this.connectome];
+    let module = this.module ? await this.module.load(onProgress, this.#offlineFallback?.() ?? false) : null;
+    // A new page can be installed without its new WebAssembly module. The
+    // worker already has the TypeScript brain if the whole connectome is here.
+    if (this.module && !module) {
+      this.#downloads = [this.connectome];
+      const data = await this.connectome.load(onProgress, true);
+      if (data) return { data, module: null };
+      this.#downloads = [this.module, this.connectome];
+      module = await this.module.load(onProgress);
+    }
     return { data: await this.connectome.load(onProgress), module };
   }
 

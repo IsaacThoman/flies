@@ -98,13 +98,18 @@ fill with bytes received during a deliberately interrupted download.
 ## Getting the brain to the browser
 
 The browser needs the connectome parts and a simulation that runs on them.
-Where supported, it uses the brain's C++ (`packages/brain-native`) built as WebAssembly, and
-otherwise `packages/brain`'s TypeScript, dynamically loaded by the worker
-only when selected. Both implement the same simulation; bit comparisons use matched inputs
-and the engines described in the C++ README. In the historical runs below,
-WebAssembly was faster in Chromium and used about half the brain memory.
-`?brain=typescript` or `?brain=wasm` on the page's address
-picks one, for tests and comparisons; nothing shows it to players.
+By default the worker runs the C++ implementation in `packages/brain-native`
+as WebAssembly. It also bundles the TypeScript implementation from
+`packages/brain` for browsers without WebAssembly. Both implement the same
+simulation. See the [comparison limits](../packages/brain-native/README.md#where-it-cant-be-the-same)
+for matching inputs. In the historical runs below, WebAssembly was faster
+in Chromium and used about half the brain memory.
+
+An offline upgrade can leave the new page ready before its new WebAssembly
+module. If the complete cached connectome passes its integrity checks, the
+worker runs TypeScript for this visit. The next online load fetches the
+missing module and returns to WebAssembly. Explicit `?brain=typescript` and
+`?brain=wasm` selections keep their requested engine.
 
 The fly has one worker. Only the private rooms harness can start
 companions. There `InTurn` (`apps/web/src/brain/create.ts`) serializes

@@ -65,7 +65,9 @@ other way on request, as bytes tied to the connectome: the driver's
 
 In a browser, including the iPhone and iPad app, each brain runs in its own Web
 Worker. It uses `packages/brain-native` built as WebAssembly by default where
-supported, and the TypeScript implementation otherwise; `?brain=wasm` and
+supported. The worker also bundles the TypeScript implementation for other
+browsers and for [offline upgrades](web.md#getting-the-brain-to-the-browser)
+with the full connectome but no current module. `?brain=wasm` and
 `?brain=typescript` select one explicitly. The browser downloads compressed
 connectome parts and tries to keep them in persistent storage where available.
 Missing, changed or evicted parts need downloading again. `InTurn` serializes

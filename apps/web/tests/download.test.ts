@@ -308,3 +308,53 @@ test("the WebAssembly brain comes first and is kept in a cache of its own, count
   const plain = await new BrainFiles(new BrainDownload(brain.file, BASE, env), null).load();
   assert.equal(plain.module, null, "the TypeScript brain needs no module");
 });
+
+function offlineUpdate() {
+  const brain = brainFile();
+  const module = Uint8Array.of(1, 2, 3);
+  const part = { url: "brain/fly-brain.0.new.wasm", bytes: module.length, sha256: sha(module) };
+  const moduleFile = { bytes: module.length, parts: [part] };
+  const caches = cacheStorage();
+  for (const [url, bytes] of brain.served) caches.entries.set(url, bytes.slice());
+  let online = false;
+  const net = server(new Map([...brain.served, [BASE + part.url, module]]), () => online ? {} : { status: 503 });
+  const env = { fetch: net.fetch, caches: caches.storage, online: () => online, ...quick };
+  const files = new InTurn(new BrainDownload(brain.file, BASE, env), new BrainDownload(moduleFile, BASE, env, BRAIN_MODULE_CACHE), () => !online);
+  return { brain, module, url: BASE + part.url, caches, files, requests: net.requests, reconnect: () => { online = true; } };
+}
+
+test("an offline update can run the kept connectome without the new module, then fetch just the module online", async () => {
+  const { brain, module, url, files, requests, reconnect } = offlineUpdate();
+  const seen: number[] = [];
+  const offline = await files.load(() => seen.push(files.received / files.total));
+  assert.equal(offline.module, null);
+  assert.deepEqual(new Uint8Array(offline.data), brain.whole);
+  assert.equal(files.from, "cache");
+  assert.equal(files.total, brain.file.bytes);
+  assert.equal(files.received, brain.file.bytes);
+  assert.equal(seen.at(-1), 1);
+  assert.equal(requests.length, 0);
+
+  reconnect();
+  const next = await files.load();
+  assert.deepEqual(new Uint8Array(next.module!), module);
+  assert.equal(files.from, "network");
+  assert.equal(files.total, brain.file.bytes + module.length);
+  assert.equal(files.received, files.total);
+  assert.deepEqual(requests.map((r) => r.url), [url]);
+});
+
+test("an offline update with a damaged cached part still needs the download, starting with the module", async () => {
+  const { brain, module, url, files, caches, requests, reconnect } = offlineUpdate();
+  const damaged = BASE + brain.file.parts[1].url;
+  caches.entries.get(damaged)![0] ^= 1;
+  await assert.rejects(files.load(), { kind: "offline" });
+  assert.equal(caches.entries.has(damaged), false);
+  assert.equal(files.total, brain.file.bytes + module.length);
+  assert.deepEqual(requests.map((r) => r.url), Array(ATTEMPTS).fill(url));
+
+  reconnect();
+  const next = await files.load();
+  assert.deepEqual(new Uint8Array(next.data), brain.whole);
+  assert.deepEqual(requests.slice(ATTEMPTS).map((r) => r.url), [url, damaged]);
+});

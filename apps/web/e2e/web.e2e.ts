@@ -25,6 +25,7 @@ import { chromium } from "playwright";
 import { build } from "vite";
 import { Fingers, chromiumPath, contextFor, gpuFlags, holdSteady, readState, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { serveSite } from "../../../scripts/serve.ts";
+import { BRAIN_MODULE_CACHE } from "../src/brain/download.ts";
 import type { Game } from "../src/game.ts";
 import { PUBLIC_OWNER } from "../tests/privacy-fixture.ts";
 import { LEVELS } from "../src/quality.ts";
@@ -252,9 +253,25 @@ try {
   // A service worker's earlier document revalidation can finish after the offline navigation.
   const fetchedCode = site.requests.slice(asked).filter((r) => r.path.includes("/brain/") || (r.path.endsWith(".js") && !r.path.endsWith("/sw.js")));
   assert.deepEqual(fetchedCode, [], "neither the fallback code nor brain data is fetched");
-  await context.setOffline(false);
+
+  step("an offline update without its new module runs the kept connectome until the next online load");
+  assert.ok(await page.evaluate((name) => caches.delete(name), BRAIN_MODULE_CACHE));
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  const beforeUpdate = brainRequests().length;
   await page.goto(site.url);
-  await waitFor(page, "brain=running,screen=play,brainEngine=wasm", 60_000);
+  const updated = await waitFor(page, "brain=running,screen=play", 60_000);
+  assert.equal(updated.brainEngine, "typescript");
+  assert.equal(updated.from, "cache");
+  assert.equal(updated.total, typescript.total);
+  assert.equal(updated.received, typescript.total);
+  assert.equal(brainRequests().length, beforeUpdate);
+  await context.setOffline(false);
+  await page.reload();
+  const online = await waitFor(page, "brain=running,screen=play,brainEngine=wasm", 60_000);
+  assert.equal(online.total, awake.total);
+  assert.equal(online.received, awake.total);
+  assert.deepEqual(brainRequests().slice(beforeUpdate).map((r) => path.extname(r.path)), [".wasm"]);
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
 
   step("the web Shelf offers Lab bench alone, and only watching keeps the screen awake");
   await openShelf(page);
