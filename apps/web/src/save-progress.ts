@@ -1,8 +1,15 @@
+import { availablePlaces, type Edition } from "./instrument.ts";
 import { mergeDocument, parseDocument, progressKey, readPreference } from "./save-documents.ts";
 import type { Revision } from "./save-documents.ts";
 import { SHARED_SETTINGS, loadSettings, saveDeviceSettings, saveSettings, savedSettings } from "./settings.ts";
 import type { Settings, SharedSetting, Storage } from "./settings.ts";
 import type { DocumentKey, DocumentWrite, SaveEvent, SaveStore } from "./save-store.ts";
+
+// These overrides are for this screen only. A cloud save may also be opened
+// on a device with more places, or back in the room harness.
+const SINGLE_FLY = {
+  flies: 1, visit: -1, followedFly: 0, restingFlies: 0, wallpaperPlaces: "home", eyes: "high", pixels: "classic",
+} satisfies Partial<Settings>;
 
 type Preferences = Partial<Pick<Settings, SharedSetting>>;
 type ProgressChange = { settings?: Preferences };
@@ -22,6 +29,7 @@ function text(store: Storage | null, key: string): string | null {
 /** The app's current view of the private progress documents. One view belongs to one account. */
 export class SaveProgress {
   readonly #store: SaveStore;
+  readonly #edition: Edition;
   readonly #replica: string;
   readonly #off: () => void;
   readonly #listeners = new Set<(event: ProgressChange) => void>();
@@ -31,7 +39,8 @@ export class SaveProgress {
   #importing: Promise<boolean> | undefined;
   #closed = false;
 
-  constructor(store: SaveStore) {
+  constructor(store: SaveStore, edition: Edition = "rooms") {
+    this.#edition = edition;
     this.#store = store;
     this.#replica = store.active ? store.snapshot.replica : "";
     this.#off = store.subscribe((event) => this.#changed(event));
@@ -53,17 +62,32 @@ export class SaveProgress {
     const settings = loadSettings(this.#store.legacy);
     if (this.synced) Object.assign(settings, this.#preferences());
     this.#settings = { ...settings };
+    return this.forDisplay(settings);
+  }
+
+  forDisplay(settings: Settings) {
+    if (this.#edition !== "rooms") Object.assign(settings, SINGLE_FLY);
+    const places = availablePlaces(this.#edition);
+    if (!places.includes(settings.place)) settings.place = places[0];
     return settings;
   }
 
-  saveSettings(settings: Settings) {
+  saveSettings(settings: Settings, chosenPlace?: Settings["place"]) {
+    if (this.#closed || (this.#replica && !this.synced)) return;
+    const previous = this.#settings;
+    if (previous && this.#edition !== "rooms") {
+      // Only choosing a print changes the saved place. In particular, turning
+      // the idle camera off on TV must not move a phone's fly out of the café.
+      settings = { ...settings, place: chosenPlace ?? previous.place };
+      for (const key of Object.keys(SINGLE_FLY) as (keyof typeof SINGLE_FLY)[]) {
+        Object.assign(settings, { [key]: previous[key] });
+      }
+    }
+    this.#settings = { ...settings };
     if (!this.#replica) {
-      if (!this.#closed) saveSettings(settings, this.#store.legacy);
+      saveSettings(settings, this.#store.legacy);
       return;
     }
-    if (!this.synced) return;
-    const previous = this.#settings;
-    this.#settings = { ...settings };
     saveDeviceSettings(settings, this.#store.legacy);
     const changes: DocumentWrite[] = [];
     for (const field of SHARED_SETTINGS) {

@@ -1,13 +1,14 @@
-import { FLY_LIMIT, FLY_VERSION, flyPayload, parseFly } from "./fly-record.ts";
+import { FLY_LIMIT, FLY_VERSION, flyPayload, newDeviceKey, parseFly } from "./fly-record.ts";
 import type { FlyRecord } from "./fly-record.ts";
 import type { SaveRequest } from "./save-store.ts";
-import { newDeviceKey } from "./online/invite.ts";
 
 const ROSTER = "Roster:main";
 export const LEASE_MS = 90_000;
 const RENEW_MS = LEASE_MS / 3;
 const RETRY_MS = 5_000;
+const RELEASE_RETRIES = 2;
 const TAKEOVER_MS = LEASE_MS + 2_000;
+const CHECKPOINT_MS = 1_000;
 const SLOTS = 4;
 
 type RecordVersion = { value: string; version: string; at?: number };
@@ -19,10 +20,12 @@ type Holder = { session: string; device: string; grant: string };
 type Lease = { epoch: number; holder: Holder | null; requested: Holder | null };
 type Checkpoint = { v: 1; payload: Record<string, unknown>; lease: Lease; sequence: number };
 type Roster = { v: 1; slots: (string | null)[] };
+type Sleep = { staged: Promise<unknown> | undefined; optingOut: boolean; release?: Promise<void> };
 type Slot = {
   checkpoint: Checkpoint | null;
   confirmed: number;
   renewAt: number;
+  renewing?: string;
   seek: boolean;
   seen: { grant: string; since: number } | null;
   pending: Record<string, unknown> | null;
@@ -57,7 +60,8 @@ function readCheckpoint(record: RecordVersion | null, id: string): Checkpoint | 
 /** A cache may describe a fly. Only a conditional server acknowledgement gives it a place to live. */
 export class FlyHandoff {
   state: HandoffState = "opening";
-  onCheckpoint?: (slot: number) => void;
+  /** Stage the body now and return the save that stages the brain's reply. */
+  onCheckpoint?: (slot: number) => void | Promise<unknown>;
   readonly #slots: Slot[] = Array.from({ length: SLOTS }, () => ({ checkpoint: null, confirmed: 0, renewAt: 0, seek: false, seen: null, pending: null }));
   readonly #session: string;
   readonly replica: string;
@@ -71,8 +75,8 @@ export class FlyHandoff {
   #server: { at: number; mono: number } | null = null;
   #busy = false;
   #inFlight: Promise<void> | null = null;
-  #hidden = false;
-  #retire = false;
+  #cancelCheckpoint?: () => void;
+  #sleep?: Sleep;
   #generation = 0;
   #next = 0;
   #wanted = 1;
@@ -138,7 +142,7 @@ export class FlyHandoff {
 
   epoch(slot: number): number | null {
     const current = this.#slots[slot];
-    return !this.#hidden && current.confirmed > this.#now() ? current.checkpoint?.lease.epoch ?? null : null;
+    return current.confirmed > this.#now() ? current.checkpoint?.lease.epoch ?? null : null;
   }
 
   checkpoint(slot: number, fly: FlyRecord) {
@@ -173,13 +177,13 @@ export class FlyHandoff {
 
   /** A transfer may fill a vacant slot or retry an import of the same fly. */
   async importFly(payload: Record<string, unknown>) {
-    if (this.#busy || this.#hidden || !this.#rosterReady || !isID(payload.id) || payload.v !== FLY_VERSION) return false;
+    if (this.#busy || this.#sleep || this.state === "account" || !this.#rosterReady || !isID(payload.id) || payload.v !== FLY_VERSION) return false;
     this.#busy = true;
     const generation = this.#generation;
     try {
       const raw = (await this.#read([ROSTER]))[ROSTER] ?? null;
       const roster = readRoster(raw);
-      if (!roster || !raw || generation !== this.#generation || this.#hidden) return false;
+      if (!roster || !raw || generation !== this.#generation || this.#sleep) return false;
       if (roster.slots.includes(payload.id)) return true;
       const slot = roster.slots.indexOf(null);
       if (slot < 0) return false;
@@ -188,7 +192,7 @@ export class FlyHandoff {
         { key: keyOf(payload.id), version: null, value: JSON.stringify({ v: 1, payload, lease: emptyLease(), sequence: 0 }) },
         { key: ROSTER, version: raw.version, value: JSON.stringify(roster) },
       ]);
-      return imported && generation === this.#generation;
+      return imported.ok && generation === this.#generation;
     } finally {
       this.#busy = false;
       this.changed();
@@ -214,20 +218,43 @@ export class FlyHandoff {
     this.changed();
   }
 
-  /** Stops ownership immediately, including an acquisition completing after suspension. */
-  async sleep() {
-    this.#hidden = true;
+  /** Keep the current epoch for the final brain reply. A suspending TV has no next frame to collect it. */
+  async sleep({ suspended = false, onStaged }: { suspended?: boolean; onStaged?: () => void } = {}) {
+    if (!this.#sleep) {
+      // An interrupted live handoff already has a fallback. A foreground opt-out can still collect a fresh export.
+      const wait = !suspended && (!this.#cancelCheckpoint || !!onStaged);
+      this.#cancelCheckpoint?.();
+      const staged = this.#waitForCheckpoint(this.#slots.keys(), wait);
+      this.#sleep = { staged, optingOut: !!onStaged };
+      if (!staged) this.#freeze();
+    } else if (onStaged) this.#sleep.optingOut = true;
+    else if (suspended && !this.#sleep.optingOut) this.#freeze();
+    const sleep = this.#sleep;
+    await sleep.staged;
+    if (this.#sleep === sleep) {
+      this.#freeze();
+      sleep.release ??= this.#release(sleep);
+    }
+    onStaged?.();
+    await sleep.release;
+  }
+
+  #freeze() {
     for (const slot of this.#slots) slot.confirmed = 0;
+    this.#cancelCheckpoint?.();
+  }
+
+  async #release(sleep: Sleep) {
     await this.#inFlight;
-    if (!this.#hidden) return;
-    this.#retire = true;
-    this.changed();
-    await this.update();
+    if (this.#sleep !== sleep || this.state === "account") return;
+    await this.#startStep();
   }
 
   wake() {
-    if (!this.#hidden) return;
-    this.#hidden = false;
+    // Play locally already changed the save destination. A wake cannot take that choice back.
+    if (!this.#sleep || this.#sleep.optingOut || this.state === "account") return;
+    this.#freeze();
+    this.#sleep = undefined;
     for (let i = 0; i < SLOTS; i++) {
       if (!(this.#wanted & (1 << i))) continue;
       this.#slots[i].seen = null;
@@ -238,10 +265,10 @@ export class FlyHandoff {
 
   accountChanged() {
     this.#generation++;
+    this.#freeze();
+    this.#sleep = undefined;
     this.state = "account";
-    this.#hidden = true;
     for (const slot of this.#slots) {
-      slot.confirmed = 0;
       slot.checkpoint = null;
       slot.pending = null;
     }
@@ -250,14 +277,18 @@ export class FlyHandoff {
   /** Once at a game boundary. There is no network request until a renewal, an event or a pending handoff needs one. */
   update(): Promise<void> | undefined {
     if (this.#inFlight) return this.#inFlight;
-    if (this.state === "account" || this.#busy) return;
+    if (this.state === "account" || this.#busy || this.#sleep) return;
     const now = this.#now();
     const primary = this.#slots[0];
     if (this.state === "here" && this.epoch(0) === null) {
       this.state = "offline";
-      primary.seek = !this.#hidden;
+      primary.seek = true;
     }
-    if (now < this.#next || (this.#hidden && !this.#retire)) return;
+    if (now < this.#next) return;
+    return this.#startStep();
+  }
+
+  #startStep() {
     const work = this.#step().finally(() => { this.#inFlight = null; });
     this.#inFlight = work;
     return work;
@@ -267,36 +298,35 @@ export class FlyHandoff {
     const primary = this.#slots[0];
     this.#busy = true;
     this.#retry = false;
+    this.#next = Infinity;
     const generation = this.#generation;
+    const sleep = this.#sleep;
     try {
-      if (!this.#hidden && !this.#retire && !await this.#prepare(generation)) return;
+      if (!sleep && !await this.#prepare(generation)) return;
       if (!this.#rosterReady) return;
-      for (let i = 0; i < SLOTS && generation === this.#generation; i++) {
+      for (let i = 0; i < SLOTS && generation === this.#generation && sleep === this.#sleep; i++) {
         const current = this.#slots[i];
-        const releasing = this.#retire || !(this.#wanted & (1 << i));
+        const releasing = !!sleep || !(this.#wanted & (1 << i));
         if (!releasing && current.confirmed && this.epoch(i) === null) {
           current.confirmed = 0;
           current.seek = true;
         }
-        if (releasing && current.checkpoint?.lease.holder?.session !== this.#session) continue;
-        if (!releasing && !current.seek && this.epoch(i) === null) continue;
+        // A failed release freezes play, but we still owe the checkpoint while the server shows our grant.
+        const ours = current.checkpoint?.lease.holder?.session === this.#session;
+        if (!ours && (releasing || !current.seek)) continue;
         await this.#reconcile(i, generation, releasing);
-      }
-      if (this.#retire) {
-        this.#retire = false;
-        if (!this.#hidden) this.bringBack();
       }
     } catch {
       if (generation === this.#generation && this.epoch(0) === null && this.state !== "away") this.state = "offline";
-      this.#retry = !this.#hidden;
+      this.#retry = !this.#sleep;
     } finally {
       this.#busy = false;
-      this.#next = this.#now() + RETRY_MS;
-      if (!this.#retry) {
-        this.#next = Infinity;
+      // A notification during the request may already have asked for another read.
+      if (this.#retry) this.#next = Math.min(this.#next, this.#now() + RETRY_MS);
+      else {
         for (const slot of this.#slots) if (slot.confirmed > this.#now()) this.#next = Math.min(this.#next, slot.renewAt, slot.confirmed);
       }
-      if (generation === this.#generation && !this.#hidden && (this.#retire || (primary.seek && primary.checkpoint?.lease.holder === null))) this.#next = Math.min(this.#next, this.#now() + RETRY_MS);
+      if (!this.#sleep && primary.seek && primary.checkpoint?.lease.holder === null) this.#next = Math.min(this.#next, this.#now() + RETRY_MS);
     }
   }
 
@@ -312,7 +342,7 @@ export class FlyHandoff {
       const at = reply.records?.[changes[0].key]?.at;
       if (typeof at === "number" && Number.isFinite(at)) this.#server = { at, mono: this.#now() };
     }
-    return reply.ok;
+    return reply;
   }
 
   async #prepare(generation: number) {
@@ -323,7 +353,7 @@ export class FlyHandoff {
       if (complete) return true;
     }
     const raw = (await this.#read([ROSTER]))[ROSTER] ?? null;
-    if (generation !== this.#generation || this.#hidden) return false;
+    if (generation !== this.#generation || this.#sleep) return false;
     const roster = raw ? readRoster(raw) : { v: 1 as const, slots: Array<string | null>(SLOTS).fill(null) };
     if (!roster) {
       this.state = "unsupported";
@@ -352,15 +382,15 @@ export class FlyHandoff {
     }
     if (changes.length) {
       changes.push({ key: ROSTER, value: JSON.stringify(roster), version: raw?.version ?? null });
-      if (!await this.#write(changes)) {
+      if (!(await this.#write(changes)).ok) {
         this.#retry = true;
         return false;
       }
     }
-    if (generation !== this.#generation || this.#hidden) return false;
+    if (generation !== this.#generation || this.#sleep) return false;
     const ids = roster.slots.filter(isID);
     const records = await this.#read(ids.map(keyOf));
-    if (generation !== this.#generation || this.#hidden) return false;
+    if (generation !== this.#generation || this.#sleep) return false;
     for (let i = 0; i < SLOTS; i++) {
       const id = roster.slots[i];
       if (id && !this.#slots[i].checkpoint) this.#slots[i].checkpoint = readCheckpoint(records[keyOf(id)] ?? null, id);
@@ -373,13 +403,42 @@ export class FlyHandoff {
     return true;
   }
 
-  async #reconcile(i: number, generation: number, releasing: boolean) {
+  // Stage every body immediately. All the brains together get at most one second to update their last known memory.
+  #waitForCheckpoint(slots: Iterable<number>, wait = true) {
+    const saves: Promise<unknown>[] = [];
+    let deadline = this.#now() + CHECKPOINT_MS;
+    for (const i of slots) {
+      if (this.epoch(i) === null) continue;
+      try {
+        const saving = this.onCheckpoint?.(i);
+        if (saving) {
+          saves.push(saving.catch(() => {}));
+          deadline = Math.min(deadline, this.#slots[i].confirmed);
+        }
+      } catch { /* The synchronous save may still be usable. */ }
+    }
+    const ms = deadline - this.#now();
+    if (!wait || !saves.length || ms <= 0) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancel!: () => void;
+    const stop = new Promise<void>((resolve) => {
+      this.#cancelCheckpoint = cancel = resolve;
+      timer = setTimeout(resolve, ms);
+    });
+    return Promise.race([Promise.all(saves), stop]).finally(() => {
+      clearTimeout(timer);
+      if (this.#cancelCheckpoint === cancel) this.#cancelCheckpoint = undefined;
+    });
+  }
+
+  async #reconcile(i: number, generation: number, releasing: boolean, retries = RELEASE_RETRIES): Promise<void> {
     const slot = this.#slots[i];
     const id = slot.checkpoint?.payload.id;
     if (!isID(id)) return;
     const key = keyOf(id);
+    const sleep = this.#sleep;
     const raw = (await this.#read([key]))[key] ?? null;
-    if (generation !== this.#generation) return;
+    if (generation !== this.#generation || this.#sleep !== sleep) return;
     const found = readCheckpoint(raw, id);
     if (!found || !raw) {
       slot.confirmed = 0;
@@ -390,22 +449,43 @@ export class FlyHandoff {
     const previous = slot.checkpoint;
     slot.checkpoint = found;
     const { lease } = found;
-    releasing ||= this.#hidden;
-    if (lease.holder?.session === this.#session && (releasing || lease.requested)) {
-      if (this.epoch(i) !== null) this.onCheckpoint?.(i);
-      const payload = previous?.lease.epoch === lease.epoch ? slot.pending : null;
+    const at = this.#now();
+    const ours = lease.holder?.session === this.#session;
+    // A renewal may have committed even if its reply was lost. Only that grant can carry our staged save forward.
+    const sameLease = ours && previous?.lease.epoch === lease.epoch &&
+      (previous.lease.holder?.grant === lease.holder?.grant || slot.renewing === lease.holder?.grant);
+    slot.renewing = undefined;
+    if (!sameLease) slot.pending = null;
+    const held = sameLease && this.epoch(i) !== null;
+    if (held && (releasing || lease.requested || at >= slot.renewAt)) {
+      await this.#waitForCheckpoint([i]);
+      if (generation !== this.#generation || this.#sleep !== sleep || slot.checkpoint !== found) return;
+      if (this.epoch(i) !== lease.epoch) {
+        this.#retry = true;
+        return;
+      }
+      releasing = !(this.#wanted & (1 << i));
+    }
+    if (sameLease && (releasing || lease.requested)) {
+      const payload = slot.pending;
       slot.confirmed = 0;
       slot.seek = false;
-      if (i === 0) this.state = lease.requested ? "away" : "opening";
+      if (i === 0) this.state = "opening";
       // The request reserves the next grant for that session until the released grant has been observed for its full duration.
       const next = { ...found, payload: payload ?? found.payload, sequence: found.sequence + (payload ? 1 : 0), lease: { ...lease, holder: lease.requested, requested: null } };
-      if (await this.#write([{ key, value: JSON.stringify(next), version: raw.version }])) {
-        if (generation !== this.#generation) return;
+      const released = await this.#write([{ key, value: JSON.stringify(next), version: raw.version }]);
+      if (generation !== this.#generation) return;
+      if (released.ok) {
         slot.checkpoint = next;
         slot.pending = null;
+        if (i === 0 && lease.requested) this.state = "away";
+      } else if (released.error === "conflict" && retries > 0 && this.#sleep === sleep) {
+        // A request can land between the read and release. There may be no next frame to deliver the frozen save.
+        return this.#reconcile(i, generation, releasing, retries - 1);
       } else {
-        this.#retry = !this.#hidden;
-        if (releasing && !this.#hidden) slot.seek = !!(this.#wanted & (1 << i));
+        if (i === 0) this.state = "offline";
+        this.#retry = !this.#sleep;
+        if (releasing && !this.#sleep) slot.seek = !!(this.#wanted & (1 << i));
       }
       return;
     }
@@ -414,9 +494,7 @@ export class FlyHandoff {
       slot.pending = null;
       return;
     }
-    const at = this.#now();
-    const held = this.epoch(i) !== null && lease.holder?.session === this.#session && previous?.lease.epoch === lease.epoch;
-    const reserved = lease.holder?.session === this.#session && slot.seek;
+    const reserved = ours && slot.seek;
     if (!held) slot.confirmed = 0;
     if (!held && !reserved && lease.holder) {
       if (i === 0) this.state = "away";
@@ -433,10 +511,8 @@ export class FlyHandoff {
     }
     if (!held && !slot.seek) return;
     if (held && at < slot.renewAt) return;
-    if (held) this.onCheckpoint?.(i);
-    const staged = lease.holder?.session === this.#session && previous?.lease.epoch === lease.epoch ? slot.pending : null;
     const retained = lease.holder ? this.#recovery(id) : undefined;
-    let pending = staged;
+    let pending = slot.pending;
     if (!pending && retained?.epoch === lease.epoch && retained.grant === lease.holder?.grant) {
       const saved = json<Record<string, unknown>>({ value: retained.value, version: "" });
       if (saved?.id === id && saved.v === FLY_VERSION && retained.value.length <= FLY_LIMIT) pending = saved;
@@ -445,19 +521,19 @@ export class FlyHandoff {
       ...found, payload: pending ?? found.payload, sequence: found.sequence + (pending ? 1 : 0),
       lease: { epoch: lease.epoch + (held ? 0 : 1), holder: this.#holder(), requested: null },
     };
+    if (held) slot.renewing = next.lease.holder?.grant;
     const confirmed = await this.#write([{ key, value: JSON.stringify(next), version: raw.version }]);
     if (generation !== this.#generation) return;
-    if (!confirmed) {
+    if (!confirmed.ok) {
       this.#retry = true;
       return;
     }
     slot.checkpoint = next;
+    slot.renewing = undefined;
     if (slot.pending === pending || !held) slot.pending = null;
     slot.seen = null;
-    if (this.#hidden || this.#retire) {
-      this.#retire = true;
-      return;
-    }
+    // Sleep and wake may both have happened while a renewal was on the wire.
+    if (this.#sleep || (held && !slot.confirmed)) return;
     if (this.#now() >= at + LEASE_MS) {
       this.#retry = true;
       return;
