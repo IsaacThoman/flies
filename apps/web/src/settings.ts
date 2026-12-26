@@ -278,21 +278,14 @@ export function saveShelf(shelf: ShelfChoices, store: Storage | null = storage()
 
 /**
  * What the game has taught, each by the player doing it, after which it isn't
- * taught again on any launch: the arrival (the first launch) and the fly's
- * name; the button that opens the Ring; following a companion (game.ts #teach);
- * and Build mode's own, one step at a time (ui/shell/build.ts).
- * A hint for a button stays until it has been used twice: once can be an
- * accident, and the second time shows it was meant.
+ * taught again on any launch: the button that opens the Ring and following a
+ * companion. A hint for a button stays until it has been used twice.
  */
-export const BUILD_LESSONS = ["build-choose", "build-place", "build-turn", "build-pick-up", "build-remove", "build-undo", "build-exit"] as const;
-export type BuildLesson = (typeof BUILD_LESSONS)[number];
-export const LESSONS = ["arrival", "name", "ring", "company", ...BUILD_LESSONS] as const;
+export const LESSONS = ["ring", "company"] as const;
 export type Lesson = (typeof LESSONS)[number];
 export type Learned = { [L in Lesson]?: true };
 /** Times a lesson's action has been done short of learning it. */
 export type Practised = { [L in Lesson]?: number };
-/** The steps of the first launch are learned as they are done; the hints for buttons, at the second use. */
-const ONCE: readonly Lesson[] = ["arrival", "name"];
 const TWICE = 2;
 
 /** What has been taught, of the lessons this build has, and how far along the rest are: anything else an older build kept is passed over. */
@@ -313,7 +306,7 @@ export function loadLearned(store: Storage | null = storage()): { learned: Learn
 export function practise(lesson: Lesson, learned: Learned, practised: Practised, store: Storage | null = storage()): boolean {
   if (learned[lesson]) return false;
   const times = (practised[lesson] ?? 0) + 1;
-  if (ONCE.includes(lesson) || times >= TWICE) {
+  if (times >= TWICE) {
     learned[lesson] = true;
     delete practised[lesson];
   } else practised[lesson] = times;
@@ -358,15 +351,4 @@ export function loadDay(date: string, store: Storage | null = storage(), slot = 
 
 export function saveDay(day: Day, store: Storage | null = storage(), slot = 0, id?: string) {
   write(store, slot ? DAY_KEY + "." + slot : DAY_KEY, id ? { ...day, id } : day);
-}
-
-const BUILDS_KEY = "flies.builds";
-
-/** What the player has built in each place, as kept (packages/world/src/kit.ts, `keepPieces`): each place's pieces are checked against it when it is built. */
-export function loadBuilds(store: Storage | null = storage()): Record<string, unknown> {
-  return read(store, BUILDS_KEY) ?? {};
-}
-
-export function saveBuilds(builds: Record<string, unknown>, store: Storage | null = storage()) {
-  write(store, BUILDS_KEY, builds);
 }

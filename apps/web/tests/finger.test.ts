@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Contacts, FLY_HEIGHT, FlyBody, MAX_SLOPE_COS, TOUCH_PARTS, createIntent, pressContacts } from "@fly/body";
 import type { Forces } from "@fly/body";
-import { World, createSurface, withPieces } from "@fly/world";
+import { World, createSurface } from "@fly/world";
 import type { Place, Vec3 } from "@fly/world";
-import { Builder } from "../src/tools/build.ts";
 import { AWAY, FINGER_HALF_WIDTH, FINGER_LENGTH, FINGER_THICKNESS, Finger, LIFT, RESTING_TOUCH, fingerHeight } from "../src/tools/finger.ts";
 
 const DT = 1 / 60;
@@ -177,10 +176,11 @@ test("a fly standing beside a still finger isn't touched by it", () => {
   assert.equal(touchOf(finger, body).count, 0);
 });
 
-test("put down over a wall of the kit, however it lies under it, it rests on the wall and never comes down into it", () => {
+test("put down over a narrow wall, however it lies under it, it rests on the wall and never comes down into it", () => {
   // A wall 1.5 mm thick across the finger's length, between where a coarse look would find it.
   for (const z of [17, 21.3, 26.7, 33]) {
-    const { world, finger, frame, pointer } = setup(withPieces(bare, [{ kind: "wall", x: 0, z, turns: 0, y: 0 }]));
+    const withWall: Place = { ...bare, solids: [{ name: "wall", footprint: { kind: "box", x: 0, z, hx: 10, hz: 0.75, angle: 0 }, top: { kind: "flat", y: 3 } }] };
+    const { world, finger, frame, pointer } = setup(withWall);
     pointer.z = 12;
     frame();
     finger.use();
@@ -189,59 +189,6 @@ test("put down over a wall of the kit, however it lies under it, it rests on the
     assert.ok(Math.abs(finger.tip.y - 3) < 1e-6, `wall at ${z}: the finger's underside at ${finger.tip.y}`);
     assert.ok(wall >= 0 && wall < world.movingFrom);
   }
-});
-
-test("no piece of the kit is built into the fingertip or onto it; beside it, or under it lifted high enough, one is", () => {
-  const { world, finger, frame, pointer } = setup();
-  const builder = new Builder(world, {}, () => {});
-  builder.enter("bare", bare);
-  builder.keepOut = (piece) => finger.blocks(piece);
-  pointer.z = 40;
-  frame();
-  finger.use();
-  until(frame, () => finger.tip.y === 0, 5);
-  const fly = [{ x: 0, y: 0, z: 0 }];
-  const at = (x: number, z: number) => builder.point("tile-blue", { x, y: 0, z }, false, fly[0], fly, []).ok;
-  assert.equal(at(0, 40), false, "under its tip");
-  assert.equal(at(0, 60), false, "under its length");
-  assert.equal(at(0, 20), true, "in front of it");
-  assert.equal(at(30, 50), true, "beside it");
-  // Lifted, a tile (0.5 mm) goes under it, and the finger comes down onto the tile.
-  finger.use();
-  until(frame, () => finger.tip.y >= LIFT - 1e-6, 3);
-  assert.equal(at(0, 50), true, "under it lifted");
-  assert.ok(builder.use("tile-blue", fly, []));
-  finger.use();
-  until(frame, () => false, 3);
-  assert.ok(Math.abs(finger.tip.y - 0.5) < 1e-6, `it rests on the tile at ${finger.tip.y}`);
-});
-
-test("pieces built or taken away while a fly stands on the finger don't drop it: it is still carried", () => {
-  const { world, finger, frame, body, pointer, walk } = setup();
-  const builder = new Builder(world, {}, () => {});
-  builder.enter("bare", bare);
-  builder.keepOut = (piece) => finger.blocks(piece);
-  pointer.z = 12;
-  frame();
-  finger.use();
-  const rest = createIntent();
-  rest.live = true;
-  until(() => frame(true, rest), () => finger.tip.y === 0, 5);
-  walk.speed = 8;
-  walk.walking = true;
-  assert.ok(until(() => frame(true, walk), () => finger.carries(body) || (finger.isFinger(body.surface.solid) && body.position.y > FINGER_THICKNESS * 0.8), 6));
-  // A tile elsewhere: the world is loaded again, the finger's solids after it.
-  const fly = [body.position];
-  assert.ok(builder.point("tile-red", { x: -60, y: 0, z: 0 }, false, body.position, fly, []).ok);
-  assert.ok(builder.use("tile-red", fly, []));
-  finger.use();
-  until(() => frame(true, rest), () => finger.tip.y >= LIFT - 1e-6, 3);
-  assert.ok(finger.carries(body), "still on it");
-  for (let t = 0; t < 1; t += DT) {
-    pointer.x += 20 * DT;
-    frame(true, rest);
-  }
-  assert.ok(finger.carries(body) && body.onFeet, "carried");
 });
 
 test("against a tall rounded thing it rests on what is under it, no higher than it rides up over, and never climbs it", () => {

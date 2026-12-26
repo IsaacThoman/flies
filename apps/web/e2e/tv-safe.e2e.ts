@@ -14,7 +14,7 @@ import { LEVELS } from "../src/quality.ts";
 import { safeRect } from "../src/ui/layout.ts";
 import type { HomeTileId } from "../src/ui/shell/home.ts";
 import { outsideSafe, quadOverflows } from "../tests/tv-safe-bounds.ts";
-import { focusHome, focusRingSlot, revealFlyBookFocus, seedHomeSightings, waitForCameraFocus } from "./shell.ts";
+import { focusHome, focusRingSlot, waitForCameraFocus } from "./shell.ts";
 
 const viewport = { width: 1920, height: 1080 };
 const insets = { top: 60, right: 80, bottom: 60, left: 80 };
@@ -72,37 +72,11 @@ async function tour(page: Page) {
   await waitFor(page, "screen=play,brain=running", 120_000);
   await waitFor(page, "eyesInset=top-right,nerves=top-right,statsPanel~^top-(?:left|right)$", 60_000);
   await check("Play with corner lenses", true);
-  await seedHomeSightings(page);
   await back("screen=home");
   await check("Home");
 
-  await openTile("fly", "screen=fly-book,flyBookPage=profile");
-  await check("Fly Book / profile");
-  await revealFlyBookFocus(page);
-  for (const tab of ["needs", "today", "memories", "companions"]) {
-    await press("ArrowRight");
-    await wait(`flyBookPage=${tab}`);
-    await check(`Fly Book / ${tab}`);
-  }
-  await back("screen=home");
-
-  await openTile("notebook", "screen=notebook,notebookChapter=today");
-  await check("Notebook / Today");
-  await press("ArrowRight");
-  await wait("notebookFocus=book:chapters:meals");
-  await press("Enter");
-  await wait("notebookChapter=meals");
-  await check("Notebook / Meals");
-  await press("ArrowDown");
-  await wait("notebookFocus=book:entry:0");
-  await press("Enter");
-  await wait("notebookDetail~^meal:");
-  await check("Notebook / entry");
-  await back("screen=notebook,notebookDetail=");
-  await back("screen=home");
-
   for (const [tile, spec] of [
-    ["album", "screen=album"], ["places", "screen=places"], ["lessons", "screen=lessons"],
+    ["places", "screen=places"],
     ["visit", "screen=online,onlineView=rooms,rooms~.+"],
   ] as const) {
     await openTile(tile, spec);
@@ -125,15 +99,6 @@ async function tour(page: Page) {
   await back("screen=settings");
   await back("screen=home");
 
-  await openTile("lessons", "screen=lessons,lessonsLocked~.+,lessonsFocus=today");
-  await press("Enter");
-  await wait("screen=home,focus=try-0");
-  await check("Home / Today's sightings");
-  await press("Enter");
-  await wait("screen=places,placesDetail=kitchen");
-  await check("Try / kitchen postcard");
-  await back("screen=places,placesDetail=");
-  await back("screen=home");
   await focusHome(page, "play");
   await check("Home / Play");
   await press("Enter");
@@ -141,28 +106,15 @@ async function tour(page: Page) {
   await back("screen=home");
   await back("screen=play");
 
-  await press("ArrowUp");
-  await focusRingSlot(page, "build");
-  await check("Tool ring / Build");
-  await press("Enter");
-  await wait("ringOpen=false,screen=play,buildMode=on");
-  await check("Build");
-  await back("screen=play,buildMode=off");
-
   const cameraKinds = async () => {
     await press("ArrowUp");
     await focusRingSlot(page, "camera");
     await check("Tool ring / Camera");
     await press("ArrowUp");
-    await waitForCameraFocus(page, "photo");
+    await waitForCameraFocus(page, "above");
   };
   await cameraKinds();
   await check("Tool ring / Camera kinds");
-  await press("Enter");
-  await wait("ringOpen=false,screen=photo,slot=camera");
-  await check("Photo viewfinder");
-  await back("screen=play");
-  await cameraKinds();
   await press("ArrowLeft");
   await waitForCameraFocus(page, "why");
   await press("Enter");

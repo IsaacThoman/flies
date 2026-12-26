@@ -2,14 +2,12 @@
 // looking at it and for scripted checks. Starts its own Vite server unless
 // --url is given.
 //
-//   node scripts/play.ts [--url http://localhost:5173/] [--query ui=gallery] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--arrival] [--headed] <step>...
+//   node scripts/play.ts [--url http://localhost:5173/] [--query ui=gallery] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
 //
 // --device takes one of Playwright's device descriptors (a phone or a tablet,
 // with its screen, touch and pixel ratio); --landscape turns it on its side.
 // --size sets the window's size (with a device, its screen's). --query adds to
-// the page's query (`ui=gallery` shows the UI layer's gallery). A fresh
-// profile is one that has arrived before (contextFor); --arrival makes it a
-// new player's, whose first launch is the arrival.
+// the page's query (`ui=gallery` shows the UI layer's gallery).
 //
 // Steps run in order. Points on the screen (x,y) run from 0 to 1 across and
 // down the canvas.
@@ -332,7 +330,7 @@ export async function targetOf(page: Page, kind: string, index?: number, dial?: 
       if (kind.startsWith("kit:")) {
         const id = kind.slice(4);
         const wanted = id === "in-hand" && index === null ? game.hud.inHand.index : index;
-        const owner = game.nameCard.isOpen ? "name" : game.nav.current === "play" ? game.playHitOwner : game.nav.current;
+        const owner = game.nav.current === "play" ? game.playHitOwner : game.nav.current;
         const { ui } = game;
         // Run the hit test where the tap will land after the widget moves.
         function settled(card: import("@fly/ui").Quad) {
@@ -406,7 +404,7 @@ export async function screenOf(page: Page, what: "fly" | "hand"): Promise<Pt> {
   }, what)) as Pt;
 }
 
-export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean; arrival?: boolean };
+export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean };
 
 /**
  * The local hour every page's clock reads when the run starts: just after sunrise, when a fly is up and about
@@ -453,19 +451,14 @@ export const holdSteady = (context: BrowserContext, quality = 0, { visit = null 
     globalThis.Date = Shifted as DateConstructor;
   }, [quality, CLOCK_SHIFT, visit] as const);
 
-/**
- * The browser context for a window of a size, or a device (a phone, a tablet) held either way. Its
- * profile is a player's who has arrived and named their fly (apps/web/src/settings.ts, "flies.learned"):
- * a test of anything else isn't held up by the first launch's arrival. `arrival` makes it a new player's.
- */
-export function contextFor({ url, width = 1280, height = 720, device, landscape = false, arrival = false }: OpenOptions): BrowserContextOptions {
-  const storageState = arrival ? undefined : { cookies: [], origins: [{ origin: new URL(url).origin, localStorage: [{ name: "flies.learned", value: JSON.stringify({ arrival: true, name: true }) }] }] };
-  if (!device) return { viewport: { width, height }, storageState };
+/** The browser context for a window of a size, or a device (a phone, a tablet) held either way. */
+export function contextFor({ width = 1280, height = 720, device, landscape = false }: OpenOptions): BrowserContextOptions {
+  if (!device) return { viewport: { width, height } };
   const d = devices[device];
   if (!d) throw new Error(`No such device: ${device}`);
   const v = d.viewport;
   const [w, h] = landscape ? [Math.max(v.width, v.height), Math.min(v.width, v.height)] : [v.width, v.height];
-  return { ...d, viewport: { width: w, height: h }, screen: { width: w, height: h }, storageState };
+  return { ...d, viewport: { width: w, height: h }, screen: { width: w, height: h } };
 }
 
 export async function openGame(options: OpenOptions, own: (stop: () => Promise<void>) => void = () => {}, errors: string[] = []) {
@@ -509,7 +502,6 @@ async function main() {
   let headed = false;
   let device: string | undefined;
   let landscape = false;
-  let arrival = false;
   const steps: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--url") url = args[++i];
@@ -517,7 +509,6 @@ async function main() {
     else if (args[i] === "--size") size = args[++i];
     else if (args[i] === "--device") device = args[++i];
     else if (args[i] === "--landscape") landscape = true;
-    else if (args[i] === "--arrival") arrival = true;
     else if (args[i] === "--headed") headed = true;
     else steps.push(args[i]);
   }
@@ -546,7 +537,7 @@ async function main() {
     }
     if (query) url += (url.includes("?") ? "&" : "?") + query;
     const [width, height] = (size || "1280x720").split("x").map(Number);
-    const { page } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape, arrival }, (owned) => { stopBrowser = owned; }, errors);
+    const { page } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape }, (owned) => { stopBrowser = owned; }, errors);
     if (device && size) await page.setViewportSize({ width, height });
     const fingers = await Fingers.on(page);
     const pt = (spec: string) => spec.split(",").map(Number) as Pt;

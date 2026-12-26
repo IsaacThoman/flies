@@ -41,7 +41,7 @@ export async function settingsRow(page: Page, tab: "screensaver" | "display" | "
   await waitFor(page, `focus=${row}`);
 }
 
-/** Set up the desired room size, including when the table has too few seats. Book actions are exercised in fly-book.e2e.ts. */
+/** Set up the desired local fly count, including when a room has fewer seats. */
 export async function chooseFlies(page: Page, count: number) {
   await page.evaluate((flies) => {
     const game = (globalThis as unknown as { __fly: Game }).__fly;

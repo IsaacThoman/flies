@@ -5,7 +5,6 @@ import { FLY_VERSION, flyPayload } from "../src/fly-record.ts";
 import { SaveStore } from "../src/save-store.ts";
 import type { SaveRequest, SavedCheckpoint } from "../src/save-store.ts";
 import { decodeTransfer, encodeTransfer, TRANSFER_CODE_LIMIT } from "../src/transfer.ts";
-import { Notebook } from "../src/notebook/notebook.ts";
 
 type AuthorityRecord = { value: string; version: string; at: number };
 const start = Date.UTC(2026, 0, 1);
@@ -192,17 +191,14 @@ test("a restarted device recovers a checkpoint only if the observed lease still 
   assert.ok(restarted.epoch(0)! > epoch!);
 });
 
-test("transfer preserves compatible memory and notebook progress, and rejects damaged, future and oversized codes", async () => {
+test("transfer preserves compatible memory and rejects damaged, future and oversized codes", async () => {
   const fly = flyPayload({ id: id(5), name: "June", metSmells: ["fruit"], at: start, born: start - 500, body: null, where: null,
     learned: { v: 1, data: "AAECAw==" }, others: {} });
-  const notebook = new Notebook(null, fly.id);
-  notebook.unlock("kitchen");
-  const code = await encodeTransfer({ fly, notebook: notebook.state });
+  const code = await encodeTransfer({ fly });
   const decoded = await decodeTransfer(code);
   assert.deepEqual(decoded.fly, fly);
-  assert.ok(decoded.notebook.unlocks.includes("kitchen"));
   await assert.rejects(() => decodeTransfer(code.slice(0, 16) + (code[16] === "A" ? "B" : "A") + code.slice(17)));
   await assert.rejects(() => decodeTransfer("flies2." + code.slice(7)));
   await assert.rejects(() => decodeTransfer("A".repeat(TRANSFER_CODE_LIMIT + 1)));
-  await assert.rejects(() => encodeTransfer({ fly: { ...fly, name: "😀".repeat(50_000) }, notebook: notebook.state }));
+  await assert.rejects(() => encodeTransfer({ fly: { ...fly, name: "😀".repeat(50_000) } }));
 });

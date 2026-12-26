@@ -1,28 +1,22 @@
-// Play's few things on screen (docs/design.md, "Play"): the fly badge at the
-// top left (its enamel, what it is doing as an icon, a need beside it only
-// while that need is notable, its companions as dots that the camera follows
-// on a press), what is in hand at the bottom with the kinds either side, a
-// Home button at the top right for a pointer, and the welcome back after time
-// away. All cards and springs: nothing here is drawn again unless the kind in
-// hand changes its name.
+// Play's few things on screen: the fly status pill at the top left (what it is
+// doing, notable physiological needs, and companion dots when running several
+// local flies), what is in hand at the bottom with its neighbouring kinds, and
+// a Home button at the top right for a pointer.
 
-import { Button, Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sparkle, Sprite, Surface, TYPE, Target, Toast, Widget, measure, write } from "@fly/ui";
+import { Button, Carousel, Glass, Group, IconBubble, KIT_HIT, LabelPill, MOTION, SPACE, Scrim, Sprite, Surface, TYPE, Target, Toast, Widget, write } from "@fly/ui";
 import type { Card, CarouselItem, Hit, IconId, Kit, KitPoint, Quad } from "@fly/ui";
 import type { SafeArea } from "@fly/contracts";
 import type { Activity } from "../../life.ts";
 import { flyCount } from "../screens/visit-art.ts";
 import type { HudLayout } from "../layout.ts";
 import { STRINGS } from "../strings.ts";
-import { ReturnCard } from "./return-card.ts";
-import type { RewardLane } from "./reward-lane.ts";
 
-/** What the badge shows: the followed fly (its enamel, its name, what it does, its notable needs) and the others this device lives. */
+/** What the status pill shows: activity, notable needs, and companion dots when living several flies. */
 export type BadgeState = {
   colour: string;
-  name: string;
   activity: Activity;
   needs: readonly IconId[];
-  /** The other flies' enamel colours, in line. */
+  /** The other flies' colours, in line. */
   companions: readonly string[];
   switchCue?: boolean;
 };
@@ -43,15 +37,13 @@ const ACTIVITY_ICONS: Readonly<Record<Activity, IconId>> = {
 };
 
 const SIZE_VISIT = 40;
-const DOT = 22;
+const DOT = 18;
 const ICON = 32;
 const NEED = 26;
 const MATE = 14;
 /** Most needs shown at once: hunger, thirst, sleep. */
 const NEEDS = 3;
 const MATES = 3;
-/** The widest a name gets on the badge (design units); a longer one ends in an ellipsis. */
-const NAME_MOST = 150;
 
 const rgb = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -59,28 +51,24 @@ const rgb = (hex: string): [number, number, number] => {
 };
 
 /**
- * The fly badge: an enamel dot, its name, an activity icon, the notable needs
- * and the other flies' dots, on one pill of glass that grows to hold them. A
- * press on it opens the fly's book; on another fly's dot, follows that fly.
+ * The fly status pill: an activity icon, notable needs, and (when living
+ * several flies) dots to follow another fly.
  */
 class Badge extends Widget {
   readonly glass = new Glass();
   readonly #dot = new Scrim(1, 1, 1, 1);
-  readonly #name: Card;
   readonly #switchCue: LabelPill;
-  readonly #own = new Target();
   readonly #activity: Sprite;
   readonly #needs: Sprite[] = [];
   readonly #mates: Scrim[] = [];
   readonly #mateHits: Target[] = [];
   #width = 0;
-  #text = "";
   #colour = "";
   #activityShown: Activity | "" = "";
   #needCount = 0;
   #shownNeeds: readonly IconId[] = [];
   #mateCount = 0;
-  /** Pressed: 0 on the followed fly's part of it, 1 to 3 on another fly's dot. */
+  /** Pressed on another fly's dot (1 to 3). */
   onFollow: ((index: number) => void) | null = null;
 
   constructor(surface: Surface, parent: Quad | null) {
@@ -89,13 +77,9 @@ class Badge extends Widget {
     this.glass.shadow = 0.7;
     layer.add(this.glass, this.root);
     layer.add(this.#dot, this.root);
-    this.#name = this.card("name", 1, 1, (g, w, h) => write(g, this.#text, 0, h / 2 + 1, { size: TYPE.label, width: w }));
-    this.#name.hittable = false;
+    this.#dot.visible = false;
     this.#switchCue = new LabelPill(this.kit, surface.owner, "badge:switch", this.root);
-    this.#switchCue.text = STRINGS.flyBook.switchFly;
-    // Its own part, the dot to the needs, opens its book; added before the other flies' dots, so theirs are over it.
-    this.#own.owner = surface.owner;
-    layer.add(this.#own, this.root).is(KIT_HIT, 0, 0, this.id);
+    this.#switchCue.text = STRINGS.switchFly;
     this.#activity = layer.sprite(this.kit.icon("act-resting"), this.root);
     for (let i = 0; i < NEEDS; i++) {
       const s = layer.sprite(this.kit.icon("need-hungry"), this.root);
@@ -114,7 +98,6 @@ class Badge extends Widget {
       this.#mateHits.push(hit);
     }
     this.glass.motion();
-    this.onActivate = () => this.onFollow?.(0);
   }
 
   sync(state: BadgeState) {
@@ -122,11 +105,6 @@ class Badge extends Widget {
     if (state.colour !== this.#colour) {
       this.#colour = state.colour;
       this.#dot.tint(...rgb(state.colour));
-    }
-    if (state.name !== this.#text) {
-      this.#text = state.name;
-      this.#name.invalidate();
-      relayout = true;
     }
     if (state.activity !== this.#activityShown) {
       this.#activityShown = state.activity;
@@ -141,7 +119,6 @@ class Badge extends Widget {
         const image = this.kit.icon(state.needs[i]);
         if (s.image !== image || !s.visible) {
           s.image = image;
-          // A need that has just become notable pops in.
           if (!s.visible) s.motion().scale.snap(0.4).to(1);
         }
       }
@@ -152,6 +129,7 @@ class Badge extends Widget {
       relayout = true;
     }
     const mates = Math.min(MATES, state.companions.length);
+    this.#dot.visible = mates > 0;
     for (let i = 0; i < MATES; i++) {
       const on = i < mates;
       this.#mates[i].visible = on;
@@ -166,12 +144,6 @@ class Badge extends Widget {
     this.#switchCue.show(!!state.switchCue);
   }
 
-  get rewardClearance() {
-    const cue = this.#switchCue.root;
-    const shown = cue.opacity > 0.01 || (cue.springs?.opacity.target ?? 0) > 0;
-    return this.root.y + (shown ? cue.y + cue.h : this.root.h);
-  }
-
   /** Where another fly's dot is on the screen (its middle, design units), into `out`: false if it isn't shown. */
   mateAt(index: number, out: [number, number]) {
     const dot = this.#mates[index];
@@ -183,7 +155,7 @@ class Badge extends Widget {
 
   protected override describeContents() {
     const needs = this.#shownNeeds.map((icon) => icon.slice("need-".length));
-    return { name: this.#text ? `Open ${this.#text}’s fly book` : "Open fly book", description: [this.#activityShown, ...needs].filter(Boolean).join(", ") };
+    return { name: "Fly status", description: [this.#activityShown, ...needs].filter(Boolean).join(", ") };
   }
 
   /** Its width now, for what sits beside it. */
@@ -193,22 +165,17 @@ class Badge extends Widget {
 
   override pointUp(hit: Hit, p: KitPoint, use: boolean) {
     super.pointUp(hit, p, false);
-    if (use) this.onFollow?.(hit.index);
+    if (use && hit.index > 0) this.onFollow?.(hit.index);
   }
 
   protected layout(_w: number, h: number) {
     let x = SPACE.md;
     const cy = h / 2;
-    this.#dot.place(x, cy - DOT / 2, DOT, DOT);
-    this.#dot.radius = DOT / 2;
-    x += DOT + SPACE.sm;
-    const nameWidth = this.#text ? Math.min(NAME_MOST, Math.ceil(measure(this.kit.g, this.#text, TYPE.label))) : 0;
-    if (nameWidth > 0) {
-      this.resize(this.#name, nameWidth, h);
-      this.#name.place(x, 0, nameWidth, h);
-      x += nameWidth + SPACE.sm;
+    if (this.#mateCount > 0) {
+      this.#dot.place(x, cy - DOT / 2, DOT, DOT);
+      this.#dot.radius = DOT / 2;
+      x += DOT + SPACE.sm;
     }
-    this.#name.visible = nameWidth > 0;
     this.#activity.place(x, cy - ICON / 2, ICON, ICON);
     x += ICON;
     for (let i = 0; i < this.#needCount; i++) {
@@ -216,7 +183,6 @@ class Badge extends Widget {
       this.#needs[i].place(x, cy - NEED / 2, NEED, NEED);
       x += NEED;
     }
-    this.#own.place(0, 0, x + SPACE.sm, h);
     if (this.#mateCount > 0) x += SPACE.md;
     for (let i = 0; i < this.#mateCount; i++) {
       this.#mates[i].place(x, cy - MATE / 2, MATE, MATE);
@@ -240,10 +206,6 @@ export class PlayHud {
   readonly home: IconBubble;
   readonly visit: Button;
   readonly toast: Toast;
-  readonly returning: ReturnCard;
-  /** Once, after the first entry: a halo round the Home button. */
-  readonly #halo = new Scrim(0.5, 0.92, 1, 0);
-  readonly #sparkle: Sparkle;
   /** The remote's button that opens the Ring, shown beside what's in hand until the Ring has been opened once. */
   readonly #hint: Sprite;
   readonly #name: LabelPill;
@@ -277,11 +239,6 @@ export class PlayHud {
     this.#hint.opacity = 0;
     this.#hint.motion().opacity.tune(MOTION.fade);
     this.toast = new Toast(kit, "play", s.content);
-    this.returning = new ReturnCard(kit, s.content);
-    kit.layer.add(this.#halo, s.content);
-    this.#halo.feather = 10;
-    this.#halo.motion().opacity.tune(0.9, 1);
-    this.#sparkle = new Sparkle(kit, s.content);
   }
 
   /** Where everything goes (ui/layout.ts, which the pictures in the corners keep clear of too). */
@@ -289,7 +246,7 @@ export class PlayHud {
     this.#layout = L;
     this.#nameY = L.nameY;
     this.#cx = L.cx;
-    this.badge.place(L.badge.x, L.badge.y, Math.max(120, this.badge.width), L.badge.h);
+    this.badge.place(L.badge.x, L.badge.y, Math.max(60, this.badge.width), L.badge.h);
     this.inHand.place(L.hand.x, L.hand.y, L.hand.w, L.hand.h);
     this.weather.place(L.weather.x, L.weather.y, L.weather.w, L.weather.h);
     this.#name.placeAt(L.cx, L.nameY);
@@ -302,10 +259,7 @@ export class PlayHud {
     const x = side ? L.home.x + L.home.w - chipW : L.cx - chipW / 2;
     const y = side ? L.hand.y + L.hand.h - SIZE_VISIT : L.hand.y - SIZE_VISIT - SPACE.sm;
     this.visit.place(x, y, chipW, SIZE_VISIT);
-    this.#halo.place(L.home.x - 6, L.home.y - 6, L.home.w + 12, L.home.h + 12);
-    this.#halo.radius = L.home.w / 2 + 6;
     this.toast.layout(width, height, safe);
-    this.returning.layout(L);
   }
 
   /** What's in hand: the kinds of its slot, and which is held. */
@@ -383,56 +337,12 @@ export class PlayHud {
     this.#ringLabel.show(on);
   }
 
-  /** The name just given lands on the badge: it springs in from small, with a burst of sparkle. */
-  greet() {
-    const r = this.badge.root;
-    r.motion().scale.snap(0.5).to(1);
-    this.#sparkle.burst(r.x + SPACE.md + 11, r.y + r.h / 2, 10);
-  }
-
-  /**
-   * Shows the way Home, once: the Home button glows (for a pointer), or a
-   * wordless card at the top pairs the button that goes there (`back`) with
-   * Home's icon, and slides away by itself.
-   */
-  beckonHome(back: IconId | null) {
-    if (back) this.toast.show({ icon: back, icons: ["home"] });
-    else {
-      this.#halo.motion().opacity.snap(0.9).to(0);
-      this.home.root.motion().scale.snap(1.25).to(1);
-    }
-  }
-
   update(dt: number, badge: BadgeState) {
     this.badge.sync(badge);
     // Hidden once faded, so it takes no taps.
     if (!this.#homeShown && this.home.root.opacity < 0.01) this.home.root.visible = false;
     this.toast.update(dt);
     this.surface.update(dt);
-  }
-
-  reserveRewardSpace(lane: Pick<RewardLane, "block">) {
-    const hand = this.inHand.root;
-    for (const w of this.surface.widgets.values()) {
-      const q = w.root;
-      if (q.parent === hand) this.#reserveRewardControl(lane, q, hand.x, hand.y);
-    }
-    this.#reserveRewardControl(lane, this.weather.root);
-    this.#reserveRewardControl(lane, this.#hint);
-    this.#reserveRewardControl(lane, this.#ringLabel.root);
-    this.#reserveRewardControl(lane, this.#name.root);
-    this.#reserveRewardControl(lane, this.visit.root);
-  }
-
-  #reserveRewardControl(lane: Pick<RewardLane, "block">, q: Quad, x = 0, y = 0) {
-    const m = q.springs;
-    if (!q.visible || (q.opacity <= 0.01 && (m?.opacity.target ?? 0) <= 0.01)) return;
-    const dx = m?.dx.target ?? q.dx;
-    const dy = m?.dy.target ?? q.dy;
-    const dw = q.w * (Math.max(1, q.scale, m?.scale.target ?? 1) - 1);
-    const dh = q.h * (Math.max(1, q.scale, m?.scale.target ?? 1) - 1);
-    lane.block(x + q.x + Math.min(dx, q.dx) - dw / 2, y + q.y + Math.min(dy, q.dy) - dh / 2,
-      q.w + dw + Math.abs(dx - q.dx), q.h + dh + Math.abs(dy - q.dy));
   }
 
   /** Under the HUD, the whole of it fades with the controls (for the screensaver) and the Ring dims it. */
@@ -453,10 +363,8 @@ const HINT = HINT_SIZE;
 const HINT_ICON = 42;
 
 /**
- * A button shown where its action happens (docs/design.md, "Look":
- * teaching is better as a hint drawn in the world): one glass bubble with
- * the glyph of whatever the player holds, beside the point it is about (the
- * hand, a piece about to be built), bobbing a little. No words.
+ * A button shown where its action happens: one glass bubble with the glyph of
+ * whatever the player holds, beside the point it is about, bobbing a little.
  */
 export class WorldHint {
   readonly root = new Group();
@@ -498,7 +406,6 @@ export class WorldHint {
       if (icon) {
         this.#icon.image = this.#kit.icon(icon);
         this.root.visible = true;
-        // It comes as a bubble does: from small, with a little spring.
         if (!this.#shown) m.scale.snap(0.5);
         m.scale.to(1);
         m.opacity.to(1);
@@ -522,7 +429,6 @@ export class WorldHint {
   update(dt: number) {
     if (!this.root.visible) return;
     this.#time += dt;
-    // A slow bob, as something floating would.
     const bob = Math.sin(this.#time * 2.4) * 3;
     this.root.x = Math.round(this.#x + SPACE.lg);
     this.root.y = Math.round(this.#y - HINT - SPACE.sm + bob);
@@ -537,10 +443,7 @@ const BAR_H = 6;
 
 /**
  * The fly's brain on its way (a browser downloads it, then builds it): a
- * small glass pill at the bottom with the waiting icon the badge also shows,
- * and a bar of the bytes come so far, measured; while it is being built
- * there is nothing to measure, so a bead moves along instead. No words, and
- * the world and the fly stay in view the whole time.
+ * small glass pill at the bottom with the waiting icon and a bar of bytes.
  */
 export class WakingPill {
   readonly root = new Group();
@@ -617,8 +520,6 @@ export class WakingPill {
       this.#fill.tint(0.47, 0.85, 0.36);
       this.#fill.place(this.#barX, y, w, BAR_H);
     } else {
-      // A bead going to and fro means work, without promising how much is left.
-      this.#fill.visible = true;
       const bead = 18;
       const at = (0.5 + 0.5 * Math.sin(this.#time * 2)) * (this.#barW - bead);
       this.#fill.tint(0.62, 0.91, 1);
@@ -631,9 +532,4 @@ export class WakingPill {
 /** The glyph of the button that uses what's in hand, on whatever the player holds; a finger or a mouse shows itself. */
 export function selectGlyph(device: string): IconId {
   return device === "remote" ? "remote-press" : device === "keys" ? "key-enter" : device === "pad" ? "pad-a" : device === "touch" ? "tap" : "mouse-click";
-}
-
-/** The glyph of the button that goes Home (Back), on whatever the player holds, or null for a pointer, which has the Home button. */
-export function backGlyph(device: string): IconId | null {
-  return device === "remote" ? "remote-back" : device === "keys" ? "key-escape" : device === "pad" ? "pad-b" : null;
 }

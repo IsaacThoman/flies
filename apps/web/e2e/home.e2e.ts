@@ -14,14 +14,10 @@ import type { Page } from "playwright";
 import { canvasPoint, contextFor, Fingers, holdSteady, mouseDrag, openGame, readState, startServer, stopServer, targetOf, waitFor, waitForGameTime } from "../../../scripts/play.ts";
 import { clickKit, pickSlot, tapNextKind } from "./shell.ts";
 import { LABEL_SWIPE } from "../src/controls.ts";
-import { LESSONS_UNLOCK } from "../src/lessons/catalog.ts";
-import { UNLOCKS } from "../src/notebook/notebook.ts";
 import type { Game } from "../src/game.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import { LEVELS } from "../src/quality.ts";
 import { TOOLS } from "../src/tools/hands.ts";
-
-const lessonCount = UNLOCKS.find(({ ids }) => ids.includes(LESSONS_UNLOCK))!.count;
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
 let url = values.url;
@@ -66,44 +62,7 @@ try {
   await clickKit(page, "play");
   await waitFor(page, "screen=play");
 
-  step("a sealed Lesson leads to today's Try actions, and Try readies the selected tool")
-  await game(page, `(() => {
-    const old = g.notebook.state;
-    g.notebook.apply({ ...old, today: { ...old.today, entries: ["feather:face", "meal:honey", "kit:tile"] } });
-  })()`);
-  await openHome();
-  await clickKit(page, "lessons");
-  await waitFor(page, `screen=lessons,lessonsLocked=${lessonCount},lessonsFocus=today`);
-  await page.keyboard.press("Enter");
-  await waitFor(page, "screen=home,focus=try-0");
-  await page.keyboard.press("Enter");
-  await waitFor(page, "screen=play,tool=feather,variant=feather");
-  await openHome();
-  await clickKit(page, "try-1");
-  await waitFor(page, "screen=play,tool=feed,variant=honey");
-  await openHome();
-  await clickKit(page, "try-2");
-  await waitFor(page, "screen=play,tool=build");
-  await page.keyboard.press("Escape");
-  await waitFor(page, "screen=play,tool=feed");
-
-  await game(page, `(() => {
-    g.notebook.unlock("kitchen");
-    const old = g.notebook.state;
-    g.notebook.apply({ ...old, today: { ...old.today, entries: ["spot:kitchen", "feather:face", "meal:honey"] } });
-  })()`);
-  await openHome();
-  await clickKit(page, "try-0");
-  await waitFor(page, "screen=places,placesDetail=kitchen");
-  assert.equal((await readState(page)).place, "picnic", "Try offers the postcard and leaves travel for the player");
-  await page.keyboard.press("Escape");
-  await waitFor(page, "placesDetail=");
-  await page.keyboard.press("Escape");
-  await waitFor(page, "screen=home");
-  await clickKit(page, "play");
-  await waitFor(page, "screen=play");
-
-  step("an idle Home wakes into Play, with the wake press spent")
+  step("an idle Home wakes into Play, with the wake press spent");
   await openHome();
   // Put the fly on a clear part of the table so a meal can't postpone Watch.
   await game(page, "(g.life.setDown(-40, -190, 0), g.settings.wallpaperAfter = 1)");
@@ -195,7 +154,7 @@ try {
       await fingers.tap(await targetOf(touch, "kit:play"));
       await waitFor(touch, "screen=play");
       await home();
-      await fingers.tap(landscape && device === "iPad Pro 11" ? [0.06, 0.55] : [0.45, 0.12]);
+      await fingers.tap([0.45, 0.12]);
       await waitFor(touch, "screen=play");
     } finally {
       await context.close();

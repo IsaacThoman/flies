@@ -281,7 +281,7 @@ icon sprites. Hover, focus, presses and comings and goings only move them.
 
 Home, the Ring, the Play controls, Settings and About use the kit. The
 legacy overlay (`apps/web/src/ui/overlay.ts`) still draws the loading
-screen, Journal, Online, frame stats and labels for the fly's-eye picture
+screen, Online, frame stats and labels for the fly's-eye picture
 onto a canvas the frame's size. It is the layer's first quad.
 `?ui=gallery` shows every component
 of the kit over the game (`&sky=night` or `&sky=noon` for the light behind),

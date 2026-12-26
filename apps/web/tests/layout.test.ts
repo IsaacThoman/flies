@@ -174,13 +174,12 @@ test("About keeps its reading and notice controls safe and every notice reachabl
   }
 });
 
-test("Home makes the fly's book, Notebook and Album reachable by remote", () => {
-  const destinations = ["fly-book", "notebook", "album"];
-  for (const [steps, target] of destinations.entries()) {
+test("Home makes Places, Visit and Settings reachable by remote", () => {
+  const destinations = [[0, "places"], [1, "online"], [3, "settings"]] as const;
+  for (const [steps, target] of destinations) {
     const game = shell(TV_FRAME, "remote");
     const opened: string[] = [];
     game.open = (id) => { opened.push(id); };
-    game.openFlyBook = () => {};
     const { kit, step } = kitRig();
     const home = homeRig(game, kit);
     home.layout(TV_FRAME);

@@ -1,11 +1,8 @@
-// The Ring's eight slots and the kinds in each (docs/design.md, "The Ring"),
-// as the hand's tools (tools/hands.ts) do them: a slot is a tool and the
-// kinds of it the player can hold now. A kind the notebook hasn't unlocked
-// yet is left out, not shown greyed: the Ring holds only what can be used.
+// The Ring's seven slots and the kinds in each, as the hand's tools
+// (tools/hands.ts) do them: a slot is a tool and its kinds.
 
 import type { IconId } from "@fly/ui";
 import { isScentDrop } from "@fly/world";
-import { UNLOCKS } from "../../notebook/notebook.ts";
 import { TOOLS } from "../../tools/hands.ts";
 import type { ToolId } from "../../tools/hands.ts";
 import { STRINGS } from "../strings.ts";
@@ -13,12 +10,12 @@ import { STRINGS } from "../strings.ts";
 export type SlotId = keyof typeof STRINGS.ring;
 
 /** A kind in a slot: a tool, and which of its kinds (its variant). */
-export type Kind = { readonly tool: number; readonly variant: number; readonly icon: IconId; readonly label: string; readonly photo?: true };
+export type Kind = { readonly tool: number; readonly variant: number; readonly icon: IconId; readonly label: string };
 
 export type Slot = {
   readonly id: SlotId;
   readonly icon: IconId;
-  /** The tool its kinds belong to, and further tools whose kinds it also carries (the camera's ways of looking). */
+  /** The tool its kinds belong to, and further tools whose kinds it also carries. */
   readonly tools: readonly ToolId[];
   /** Only these of a tool's kinds, if given. */
   readonly only?: Readonly<Partial<Record<ToolId, readonly string[]>>>;
@@ -31,17 +28,12 @@ export const SLOTS: readonly Slot[] = [
   { id: "finger", icon: "slot-finger", tools: ["finger"] },
   { id: "breeze", icon: "slot-breeze", tools: ["blow"] },
   { id: "ball", icon: "slot-ball", tools: ["swoop"] },
-  // A picture, and the other ways of looking that aren't a framing: through its eyes, inside it, its last seconds again.
-  { id: "camera", icon: "slot-camera", tools: ["view"], only: { view: ["follow", "eyes", "inside", "why"] } },
-  { id: "build", icon: "slot-build", tools: [] },
+  { id: "camera", icon: "slot-camera", tools: ["view"], only: { view: ["follow", "above", "eyes", "inside", "why"] } },
   { id: "sky", icon: "slot-sky", tools: ["sky"] },
 ];
 
 /** The framings Down steps through, nearest first. */
 export const FRAMINGS = ["close", "follow", "wide", "table", "above"] as const;
-
-/** Every kind some unlock gives: until it is unlocked, it isn't in the Ring. */
-const GATED: ReadonlySet<string> = new Set(UNLOCKS.flatMap((u) => u.ids));
 
 const ICONS: Readonly<Record<string, IconId>> = {
   "feed:sugar": "food-sugar",
@@ -92,8 +84,8 @@ export const kindIcon = (tool: ToolId, variant: string): IconId => ICONS[`${tool
 export const weatherIcon = (weather: string): IconId => WEATHER_ICONS[weather] ?? "weather-now";
 export const framingIcon = (view: string): IconId => ICONS[`view:${view}`] ?? "frame-follow";
 
-/** The kinds a slot holds now, `unlocked` saying which gated ones the notebook has given. */
-export function kindsOf(slot: Slot, unlocked: (id: string) => boolean): Kind[] {
+/** The kinds a slot holds. */
+export function kindsOf(slot: Slot): Kind[] {
   const kinds: Kind[] = [];
   for (const id of slot.tools) {
     const tool = TOOLS.findIndex((t) => t.id === id);
@@ -101,11 +93,7 @@ export function kindsOf(slot: Slot, unlocked: (id: string) => boolean): Kind[] {
     const only = slot.only?.[id];
     TOOLS[tool].variants.forEach((v, variant) => {
       if (only && !only.includes(v.id)) return;
-      // A kind is unlocked by its own id, or by a family's (the scent drops all come at once).
-      const key = (v as { unlock?: string }).unlock ?? v.id;
-      if (GATED.has(key) && !unlocked(key)) return;
-      if (slot.id === "camera" && v.id === "follow") kinds.push({ tool, variant, icon: "slot-camera", label: STRINGS.photo.mode, photo: true });
-      else kinds.push({ tool, variant, icon: kindIcon(id, v.id), label: v.label });
+      kinds.push({ tool, variant, icon: kindIcon(id, v.id), label: v.label });
     });
   }
   return kinds;

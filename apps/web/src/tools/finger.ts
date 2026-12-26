@@ -29,8 +29,8 @@
 
 import type { Contacts, FlyBody, Looming } from "@fly/body";
 import { FLY_HEIGHT, FLY_LENGTH, STEP_UP } from "@fly/body";
-import { PIECE_SHAPES, createSurface, footprintRadius, inside, pieceAngle, topHeight } from "@fly/world";
-import type { Piece, Solid, Surface, Vec3, World } from "@fly/world";
+import { createSurface, footprintRadius, inside, topHeight } from "@fly/world";
+import type { Solid, Surface, Vec3, World } from "@fly/world";
 
 /** Half the finger's width, mm, and how high its skin rises over its underside: a finger 15 mm across beside a fly 2.5 mm long. */
 export const FINGER_HALF_WIDTH = 7.5;
@@ -421,22 +421,6 @@ export class Finger {
     const along = this.#along(x, z);
     const lateral = this.#lateral(x, z);
     return fingerHeight(along, lateral) >= 0 || Math.hypot(along - RISE_LOW, lateral) < RISE_RADIUS;
-  }
-
-  /**
-   * Whether a piece of the kit (packages/world/src/kit.ts) set down there
-   * would be in the finger: under its footprint and as high as its underside.
-   * The finger rests on pieces and rides up over them; a piece is never built
-   * into it, or onto it.
-   */
-  blocks(piece: Piece): boolean {
-    if (!this.present) return false;
-    const shape = PIECE_SHAPES[piece.kind];
-    if (piece.y + shape.height <= this.tip.y + 1e-6) return false;
-    const f = shape.footprint(piece.x, piece.z, pieceAngle(piece));
-    const r = footprintRadius(f);
-    for (let x = f.x - r; x <= f.x + r + 1e-9; x += 0.5) for (let z = f.z - r; z <= f.z + r + 1e-9; z += 0.5) if (inside(f, x, z) && this.covers(x, z)) return true;
-    return false;
   }
 
   /**

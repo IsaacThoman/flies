@@ -20,9 +20,6 @@ export const PRESETS: Record<Exclude<View, "table">, { distance: number; pitch: 
   above: { distance: 13.4, pitch: 1.4 },
 };
 
-/** Frames the work area from a three-quarter angle, with room for a blueprint. */
-export const BUILD_VIEW = { distance: 112, pitch: Math.PI / 4 } as const;
-
 /** The vertical field of view in play, degrees, framed for the TV's 16:9 (fieldOfView). */
 export const PLAY_FOV = 30;
 /** The nearest the camera comes to the fly's middle when zoomed (mm): the fly fills the picture. */
@@ -58,8 +55,6 @@ export class OrbitRig {
   #farthest = 800;
   /** Where the player has put the camera: yaw, pitch, distance. */
   readonly #goal = { yaw: 0, pitch: PRESETS.follow.pitch, distance: PRESETS.follow.distance };
-  readonly #buildAt = new THREE.Vector3();
-  #beforeBuild: { yaw: number; pitch: number; distance: number; view: View; behind: boolean } | null = null;
   /** The player's own orbit while a place just arrived at is shown whole. */
   #beforeWhole: { yaw: number; pitch: number; distance: number; view: View; behind: boolean } | null = null;
   /** Where it is, on its way there, and how quickly each is going (the time constant of its ease, s). */
@@ -102,7 +97,6 @@ export class OrbitRig {
 
   /** A new place: as far out as it goes there, starting afresh. */
   useScene(scene: SceneCamera) {
-    this.leaveBuild();
     this.#scene = scene;
     const whole = scene.whole;
     this.#farthest = Math.hypot(whole.distance, whole.height) * (Math.tan((whole.fov * Math.PI) / 360) / Math.tan((PLAY_FOV * Math.PI) / 360));
@@ -157,44 +151,6 @@ export class OrbitRig {
     this.#goal.yaw = this.#yaw + wrap(yaw - this.#yaw);
     this.#turnEase = seconds;
     this.#behind = false;
-  }
-
-  get building() { return this.#beforeBuild !== null; }
-
-  keepBuildNear(at: THREE.Vector3Like) {
-    // A small stroll can use the projection offset. If the fly leaves the
-    // work area altogether, move the pivot so it stays in front of the lens.
-    const room = Math.min(BUILD_VIEW.distance, Math.max(this.#goal.distance, this.#distance)) * 0.45;
-    const dx = at.x - this.#buildAt.x, dy = at.y - this.#buildAt.y, dz = at.z - this.#buildAt.z;
-    if (dx * dx + dy * dy + dz * dz > room * room) this.recentreBuild(at);
-  }
-
-  recentreBuild(at: THREE.Vector3Like) {
-    if (this.building) this.#buildAt.copy(at);
-  }
-
-  enterBuild(at?: Readonly<THREE.Vector3Like>) {
-    if (this.#beforeBuild) return;
-    const goal = this.#goal;
-    this.#beforeBuild = { ...goal, view: this.view, behind: this.#behind };
-    this.#buildAt.copy(at ?? this.#target);
-    goal.distance = Math.min(BUILD_VIEW.distance, this.#farthest);
-    goal.pitch = BUILD_VIEW.pitch;
-    goal.yaw = this.#yaw + wrap(goal.yaw - this.#yaw);
-    this.#behind = false;
-    this.#turnEase = this.#distanceEase = VIEW_EASE;
-  }
-
-  leaveBuild() {
-    const before = this.#beforeBuild;
-    if (!before) return;
-    this.#beforeBuild = null;
-    this.view = before.view;
-    this.#behind = before.behind;
-    this.#goal.yaw = this.#yaw + wrap(before.yaw - this.#yaw);
-    this.#goal.pitch = before.pitch;
-    this.#goal.distance = before.distance;
-    this.#turnEase = this.#distanceEase = VIEW_EASE;
   }
 
   /** Shows the whole place (arriving somewhere), keeping the player's own orbit (its distance, height and side) to come back to. */
@@ -263,24 +219,18 @@ export class OrbitRig {
     const v = body.velocity;
     const t = this.#target;
     const goal = this.#goal;
-    const building = this.#beforeBuild !== null;
     const fov = (Math.atan(Math.tan((fieldOfView(PLAY_FOV, cam.aspect) * Math.PI) / 360) * wider) * 360) / Math.PI;
     if (this.#behind) {
       goal.yaw = this.#yaw + wrap(body.yaw + Math.PI - this.#yaw);
       this.#behind = false;
     }
     if (!this.#started) {
-      if (building) t.copy(this.#buildAt);
-      else t.set(p.x, p.y + MIDDLE, p.z);
+      t.set(p.x, p.y + MIDDLE, p.z);
       this.#yaw = goal.yaw;
       this.#pitch = goal.pitch;
       this.#distance = goal.distance;
       this.#aimOff.set(0, 0, 0);
       this.#fov = fov;
-    } else if (building) {
-      // Keep the drop cell stable even when the fly takes off beneath the hand.
-      if (uiPreferences.reduceMotion) t.copy(this.#buildAt);
-      else t.lerp(this.#buildAt, 1 - Math.exp(-dt / VIEW_EASE));
     } else {
       // Led by the fly's own speed, just enough that smoothing a stride never leaves it behind a steady walk or flight.
       const decay = Math.exp(-dt / FOLLOW_EASE);

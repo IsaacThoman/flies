@@ -10,7 +10,6 @@
 // `beginUi` scales it over the whole canvas before the UI is drawn. The
 // Apple TV's host does the same itself (contracts' UiComposite).
 
-import type { BuildClearance } from "./scene/build-clearance.ts";
 import * as THREE from "three";
 import { TV_FRAME, worldSize } from "./display.ts";
 import type { Frame, PixelSize, Pixels } from "./display.ts";
@@ -119,10 +118,7 @@ export class Stage {
   #seen: THREE.Object3D | null = null;
   #uncull: THREE.Object3D[] = [];
 
-  readonly #buildClearance?: BuildClearance;
-
-  constructor(canvas: HTMLCanvasElement, time: TimeOfDay, scene: Scene, buildClearance?: BuildClearance) {
-    this.#buildClearance = buildClearance;
+  constructor(canvas: HTMLCanvasElement, time: TimeOfDay, scene: Scene) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance", stencil: false });
     renderer.setPixelRatio(1);
     renderer.setSize(TV_FRAME.width, TV_FRAME.height, false);
@@ -135,7 +131,7 @@ export class Stage {
     this.light = new Daylight(time, scene.palettes, scene.open);
     const started = performance.now();
     this.backdrop = scene.buildBackdrop(this.light);
-    this.set = scene.buildSet(this.#buildClearance);
+    this.set = scene.buildSet();
     // Nothing is shown yet: the rest of it at once.
     while (this.set.more?.());
     this.buildMs = performance.now() - started;
@@ -171,7 +167,7 @@ export class Stage {
     this.light.use(scene.palettes, scene.open);
     const started = performance.now();
     this.backdrop = scene.buildBackdrop(this.light);
-    this.set = scene.buildSet(this.#buildClearance);
+    this.set = scene.buildSet();
     this.buildMs = performance.now() - started;
     this.buildStepMs = this.buildMs;
     this.#unseen = null;

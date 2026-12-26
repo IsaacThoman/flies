@@ -5,13 +5,10 @@ import type { PlaceId } from "../src/places/catalog.ts";
 import { POSTCARD_ORDER, placesLayout } from "../src/ui/screens/places-model.ts";
 import { clickKit, homeTile } from "./shell.ts";
 
-/** Set up a destination for scene tests. Places e2e covers earning the unlock. */
+/** Travel to a destination for scene tests. */
 export async function travelToPlace(page: Page, place: PlaceId) {
   const state = await waitFor(page, "screen=play,moving=", 120_000);
   if (state.place === place) return;
-  await page.evaluate((id) => {
-    (globalThis as unknown as { __fly: Game }).__fly.notebook.unlock(id);
-  }, place);
   await page.keyboard.press("Escape");
   await waitFor(page, "screen=home");
   // Let the returning board settle before aiming at its Places tile.

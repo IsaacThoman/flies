@@ -10,9 +10,9 @@ import { SMELL_MEMORY_DATA } from "../src/smell-memory-data.ts";
 
 const bare: Place = { floor: { kind: "rect", hx: 500, hz: 500 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 300 };
 
-function setup(isUnlocked?: (id: string) => boolean) {
+function setup() {
   const world = new World(bare);
-  const hands = new Hands(world, {}, isUnlocked);
+  const hands = new Hands(world, {});
   const pantry = new Pantry(world);
   const fly = { position: { x: 0, y: 0, z: 0 }, yaw: 0, onFeet: true };
   const eye = { x: 0, y: 5, z: -10 };
@@ -88,9 +88,9 @@ test("frame end clears every hands event even when a pause skips the regular upd
   hands.stepVariant(1);
   hands.stepVariant(-1);
   hands.stepVariant(-1);
-  assert.deepEqual(hands.events, { dropped: "sugar", landed: "sugar", swooped: true, built: false, toolChanged: true, variantChanged: true, blocked: true });
+  assert.deepEqual(hands.events, { dropped: "sugar", landed: "sugar", swooped: true, toolChanged: true, variantChanged: true, blocked: true });
   hands.clearEvents();
-  assert.deepEqual(hands.events, { dropped: null, landed: null, swooped: false, built: false, toolChanged: false, variantChanged: false, blocked: false });
+  assert.deepEqual(hands.events, { dropped: null, landed: null, swooped: false, toolChanged: false, variantChanged: false, blocked: false });
 });
 
 test("food dropped where the pointer is under a table falls from under its top onto the floor there", () => {
@@ -188,33 +188,14 @@ for (const kind of ["coffee", "laced"] as const) {
   });
 }
 
-test("Feed skips locked kinds in both directions and updates as the notebook unlocks them", () => {
-  const unlocked = new Set<string>();
-  const { hands, pantry, update } = setup((id) => unlocked.has(id));
-  const choices = () => {
-    const ids = [hands.variant.id];
-    while (hands.stepVariant(1)) ids.push(hands.variant.id);
-    return ids;
-  };
-  assert.deepEqual(choices(), ["sugar", "honey", "berry", "water", "coffee", "laced", "clear"]);
-  assert.ok(hands.stepVariant(-1));
-  assert.equal(hands.variant.id, "laced");
-  unlocked.add("banana");
-  assert.deepEqual(choices(), ["laced", "banana", "clear"]);
-  assert.ok(hands.stepVariant(1, true));
-  assert.equal(hands.variant.id, "sugar");
-  unlocked.add("jam");
-  unlocked.add("scent-drops");
-  assert.deepEqual(choices(), [...FEED_KINDS.map(({ id }) => id), "clear"]);
-  for (const { id, unlock } of FEED_KINDS) {
-    if (!unlock) continue;
+test("Feed makes every food and scent drop available from the start", () => {
+  const { hands, pantry, update } = setup();
+  const ids = [hands.variant.id];
+  while (hands.stepVariant(1)) ids.push(hands.variant.id);
+  assert.deepEqual(ids, [...FEED_KINDS.map(({ id }) => id), "clear"]);
+  for (const { id } of FEED_KINDS) {
     hands.variants[0] = hands.current.variants.findIndex((v) => v.id === id);
-    unlocked.delete(unlock);
     hands.clearEvents();
-    update(0, true);
-    assert.equal(hands.events.dropped, null);
-    assert.equal(hands.events.blocked, true);
-    unlocked.add(unlock);
     update(0, true);
     assert.equal(hands.events.dropped, id);
     update(1);
@@ -254,8 +235,9 @@ test("a tool travels to a table by a code of its own, not its place on the shelf
   assert.equal(new Set(codes).size, TOOLS.length, "each its own");
   for (let i = 0; i < TOOLS.length; i++) assert.equal(toolFromWire(codes[i]), i);
   // The codes released builds send keep their meaning (the Sky taking Light's and Weather's): an older device reads them as it always has.
-  for (const [code, id] of ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger", "build"].entries()) assert.equal(TOOLS[toolFromWire(code)].id, id);
-  assert.equal(toolFromWire(10), -1, "the retired camera tool has no world action");
+  for (const [code, id] of ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger"].entries()) assert.equal(TOOLS[toolFromWire(code)].id, id);
+  assert.equal(toolFromWire(9), -1, "retired tools have no world action");
+  assert.equal(toolFromWire(10), -1);
   assert.equal(toolFromWire(200), -1);
 });
 

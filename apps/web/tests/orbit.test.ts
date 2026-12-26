@@ -5,7 +5,7 @@ import type { FlyBody } from "@fly/body";
 import { World, createPicnic } from "@fly/world";
 import { picnic } from "../src/places/picnic/index.ts";
 import { SCENES } from "../src/places/index.ts";
-import { BUILD_VIEW, CameraDirector, NEAREST, PITCH, PRESETS } from "../src/camera.ts";
+import { CameraDirector, NEAREST, PITCH, PRESETS } from "../src/camera.ts";
 import type { View } from "../src/camera.ts";
 import { DRAG_ROUND, DRAG_UP, NOTCH_ZOOM, PlayControls } from "../src/controls.ts";
 import type { PlayTarget } from "../src/controls.ts";
@@ -367,44 +367,6 @@ test("on every shape of screen the field of view is the same at every zoom and t
   }
 });
 
-test("Build eases to a turnable three-quarter view and back to the player's exact orbit", () => {
-  const director = new CameraDirector(world, 16 / 9, picnic.camera);
-  const body = fakeBody(world, 0, 120, 0.6);
-  director.turnBy(2.5, 0.31);
-  director.zoomBy(1.7);
-  settle(director, body, 6);
-  const before = { yaw: director.yaw, pitch: director.pitch, reach: director.reach, view: director.view };
-  const eye = director.camera.position.clone();
-  director.enterBuild();
-  director.enterBuild();
-  assert.equal(director.pitch, BUILD_VIEW.pitch);
-  assert.equal(director.reach, BUILD_VIEW.distance);
-  assert.deepEqual(director.camera.position, eye, "entering leaves the current frame alone");
-  director.update(body, 1 / 60);
-  assert.ok(placeOf(director, body).distance < BUILD_VIEW.distance);
-  settle(director, body, 7);
-  assert.ok(Math.abs(placeOf(director, body).pitch - BUILD_VIEW.pitch) < 1e-6);
-  director.turnBy(1.5, 0.12);
-  director.zoomBy(0.75);
-  settle(director, body, 7);
-  assert.ok(Math.abs(wrap(director.yaw - before.yaw) - 1.5) < 1e-9);
-  const inBuild = director.camera.position.clone();
-  const elsewhere = fakeBody(world, 20, 150, 1.2);
-  settle(director, elsewhere, 7);
-  assert.ok(director.camera.position.distanceTo(inBuild) < 1e-5, "the fly can leave the work area without pulling the camera along");
-  director.leaveBuild();
-  director.leaveBuild();
-  assert.deepEqual(director.camera.position, inBuild, "leaving leaves the current frame alone");
-  assert.ok(Math.abs(wrap(director.yaw - before.yaw)) < 1e-9);
-  assert.equal(director.pitch, before.pitch);
-  assert.equal(director.reach, before.reach);
-  assert.equal(director.view, before.view);
-  director.update(body, 1 / 60);
-  assert.ok(director.camera.position.distanceTo(inBuild) < inBuild.distanceTo(eye) / 2);
-  settle(director, body, 7);
-  assert.ok(director.camera.position.distanceTo(eye) < 1e-5);
-});
-
 test("a place just arrived at is shown whole, then the camera goes back to the player's own zoom and side", () => {
   const director = new CameraDirector(world, 16 / 9, picnic.camera);
   const body = fakeBody(world, 0, 120, 0.6);
@@ -458,50 +420,4 @@ test("sheets and lenses reframe the fly without taking over the player's orbit o
   director.frameFor(300, 600);
   settle(director, body, 2);
   assert.ok(director.camera.projectionMatrix.equals(projection), "closing restores the full projection");
-});
-
-test("a fright lesson fits the fly, mark and the end of the ball's approach as the camera turns", () => {
-  const width = 854, height = 480;
-  const director = new CameraDirector(world, width / height, picnic.camera);
-  const body = fakeBody(world, -8, -8, 0.6);
-  const { framing } = director;
-  framing.begin(width, height, { left: 36, right: 36, top: 27, bottom: 27 });
-  framing.block(42, 86, 178, 240);
-  framing.block(300, 28, 255, 86);
-  framing.block(270, 360, 300, 120);
-  director.frameFor(width, height);
-  director.setView("close");
-  const mark = { x: body.position.x + 3, y: body.position.y, z: body.position.z + 3 };
-  const ball = {
-    via: { x: mark.x + 25, y: mark.y + 13, z: mark.z + 21 },
-    from: { x: mark.x + 215, y: mark.y + 70, z: mark.z + 245 },
-  };
-  const approach = new THREE.Vector3().copy(ball.via).lerp(ball.from, 0.12);
-  const { x, y, w, h } = framing.window;
-  const fits = (point: THREE.Vector3Like) => {
-    const at = project(director.camera, point);
-    const screenX = (at.x + 1) * width / 2;
-    const screenY = (1 - at.y) * height / 2;
-    assert.ok(screenX >= x && screenX <= x + w && screenY >= y && screenY <= y + h && Math.abs(at.z) < 1,
-      `subject at ${screenX.toFixed(1)}, ${screenY.toFixed(1)} stays inside the shot`);
-  };
-
-  director.frameLesson(mark, null);
-  settle(director, body, 1);
-  fits(mark);
-  fits(middleOf(body));
-  director.frameLesson(mark, ball);
-  for (let i = 0; i < 70; i++) {
-    director.turnBy(0.12, 0);
-    director.update(body, 1 / 60);
-    fits(mark);
-    fits(middleOf(body));
-    fits(ball.via);
-    fits(approach);
-    if (i >= 9) {
-      const eye = director.camera.position, p = body.position;
-      assert.ok((eye.x - p.x) * (ball.via.x - p.x) + (eye.z - p.z) * (ball.via.z - p.z) < 0,
-        "the camera films the fly from the side away from the ball");
-    }
-  }
 });

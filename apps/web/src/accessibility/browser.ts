@@ -35,10 +35,6 @@ export function browserAccessibility(game: Game) {
   let key = "";
   let previousSurface: Surface | null | undefined;
   let previousFocus = "";
-  let framing = "";
-  let framingSince = 0;
-  let lastFraming = -Infinity;
-  let previousReward = 0;
   let engaged = false;
   let pending = false;
   let restoreFocus = false;
@@ -124,25 +120,7 @@ export function browserAccessibility(game: Game) {
     setText(heading, state.name);
     setText(body, state.body ?? "");
     if (body.hidden !== !state.body) body.hidden = !state.body;
-    if (state.reward && previousReward !== state.reward.id) {
-      previousReward = state.reward.id;
-      setText(live, state.reward.text);
-    } else if (state.framing) {
-      const now = performance.now();
-      if (framing !== state.framing) {
-        framing = state.framing;
-        framingSince = now;
-      }
-      // Briefly lost sight of the fly as the player pans should not become speech.
-      if (live.textContent !== framing && now - framingSince >= 500 && now - lastFraming >= 2000) {
-        lastFraming = now;
-        setText(live, framing);
-      }
-    } else if (!state.reward) {
-      framing = "";
-      lastFraming = -Infinity;
-      setText(live, state.status);
-    }
+    setText(live, state.status);
 
     const ids = new Set(state.items.map((i) => i.id));
     const tabGroups = new Set(state.items.filter((item) => item.kind === "tab").map((item) => item.group ?? "Tabs"));

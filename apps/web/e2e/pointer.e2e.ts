@@ -213,11 +213,11 @@ async function fingers() {
     );
 
     step("fingers: Clear dropped removes offerings without taking the place's food");
-    // Along the kinds, one tap and one shown change at a time, to the last.
-    for (let i = 0; i < 12; i++) {
+    // Stepping back from honey wraps directly through sugar to clear.
+    for (let i = 0; i < 20; i++) {
       const at = (await readState(page)).variant;
       if (at === "clear") break;
-      await tapNextKind(page, tap);
+      await tapNextKind(page, tap, -1);
       await waitFor(page, `variant~^(?!${at}$)`);
     }
     await waitFor(page, "variant=clear");
@@ -393,7 +393,7 @@ async function mouse() {
     await waitFor(page, "device=mouse");
     await clickKit(page, "home");
     await waitFor(page, "screen=home");
-    for (const tile of ["fly", "notebook", "album", "settings"]) {
+    for (const tile of ["places", "visit", "watch", "settings"]) {
       await moveTo(...await targetOf(page, `kit:${tile}`), 4);
     }
     await waitFor(page, "device=mouse,ring=false,focus=");

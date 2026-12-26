@@ -1,33 +1,26 @@
 import {
-  BookSpread, Button, Carousel, CHAPTER_COLOR, COLOR, CounterChip, Dialog, drawIcon, Gauge, Grid, Group, ICON_GROUPS,
-  IconBubble, Kit, ListRow, Panel, PrintDrop, SIZE, SPACE, StampEmblem, StarRow, Stepper, Surface, Tabs, Tile,
-  Toast, Toggle, Tooltip, Slider, slideIn,
+  Button, Carousel, COLOR, CounterChip, Dialog, drawIcon, Gauge, Grid, Group, ICON_GROUPS,
+  IconBubble, Kit, ListRow, Panel, SIZE, SPACE, StarRow, Stepper, Surface, Tabs, Tile,
+  Toggle, Tooltip, Slider, slideIn,
 } from "@fly/ui";
-import type { AtlasImage, BookEntry, Box, ButtonOptions, IconId, KitPoint, TabItem, ToastOptions, UiLayer, Widget } from "@fly/ui";
+import type { AtlasImage, Box, ButtonOptions, IconId, KitPoint, TabItem, UiLayer, Widget } from "@fly/ui";
 import type { Display } from "../display.ts";
 import type { Gesture, Press } from "../input.ts";
 import { pageCanvas } from "./cards.ts";
-import { PRINT_H, PRINT_W, RARE_SCALE, RewardPrint } from "./rewards/print.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.gallery;
 const TABS: readonly TabItem[] = [
   { id: "buttons", icon: "remote-click", label: WORDS.buttons },
   { id: "rows", icon: "settings-controls", label: WORDS.rows },
-  { id: "grid", icon: "slot-build", label: WORDS.grid },
-  { id: "book", icon: "home-notebook", label: STRINGS.home.notebook },
-  { id: "rewards", icon: "star", label: WORDS.rewards },
+  { id: "grid", icon: "slot-food", label: WORDS.grid },
   { id: "icons", icon: "pencil", label: WORDS.icons },
 ];
-const CHAPTERS: TabItem[] = (["meals", "feet", "air", "resting", "places"] as const).map((id) => ({
-  id, icon: `chapter-${id}`, label: STRINGS.chapters[id], color: CHAPTER_COLOR[id],
-}));
 const FOODS = (Object.keys(STRINGS.food) as (keyof typeof STRINGS.food)[]).map((id) => ({
   id, icon: `food-${id}` as const, label: STRINGS.food[id],
 }));
 const PALETTE = [...FOODS.map(({ icon }) => icon), ...Object.values(ICON_GROUPS).flat().filter((id) => id.startsWith("piece-"))];
 const ICONS = Object.values(ICON_GROUPS).flat();
-const WELCOME: ToastOptions = { icon: "clock-away", icons: ["need-hungry", "need-sleepy"] };
 const NEEDS = [
   ["need-hungry", COLOR.hunger, 0.72],
   ["need-thirsty", COLOR.thirst, 0.42],
@@ -162,7 +155,7 @@ export class Gallery {
     let page = this.#pages[index];
     if (!page) {
       const root = this.#newRoot().place(0, HEADER, this.#width, this.#bodyHeight);
-      const build = [this.#buttons, this.#rows, this.#grid, this.#book, this.#rewards, this.#icons][index];
+      const build = [this.#buttons, this.#rows, this.#grid, this.#icons][index];
       this.#pages[index] = page = build.call(this, root);
     }
     page.root.visible = true;
@@ -240,14 +233,14 @@ export class Gallery {
       new IconBubble(surface, "sample-help", { icon: "settings-about" }, root),
     ];
     const tiles = [
-      new Tile(surface, "sample-home:fly", { icon: "home-fly", label: STRINGS.home.fly }, root),
-      new Tile(surface, "sample-home:book", { icon: "home-notebook", label: STRINGS.home.notebook }, root),
-      new Tile(surface, "sample-home:album", { icon: "home-album", label: STRINGS.home.album }, root),
+      new Tile(surface, "sample-home:places", { icon: "home-places", label: STRINGS.home.places }, root),
+      new Tile(surface, "sample-home:visit", { icon: "home-visit", label: STRINGS.home.visit }, root),
+      new Tile(surface, "sample-home:watch", { icon: "home-watch", label: STRINGS.home.watch }, root),
     ];
-    const chip = new CounterChip(surface, "sample-count", { icon: "check", text: STRINGS.notebook.count(2, 3) }, root);
+    const chip = new CounterChip(surface, "sample-count", { icon: "check", text: "2/3" }, root);
     const stars = new StarRow(surface, "sample-stars", { score: 2 }, root);
     const showScore = (score: number) => {
-      chip.text = STRINGS.notebook.count(score, 3);
+      chip.text = `${score}/3`;
       stars.show(score);
     };
     buttons[0].onActivate = () => showScore(2);
@@ -280,7 +273,7 @@ export class Gallery {
     const panel = new Panel(this.#surface, "rows-panel", { title: WORDS.controls }, root);
     const rows = [
       new ListRow(this.#surface, "row-value", {
-        label: STRINGS.home.notebook, icon: "home-notebook", value: STRINGS.chapters.weather,
+        label: STRINGS.home.places, icon: "home-places", value: STRINGS.places.home,
       }, panel.root),
       new ListRow(this.#surface, "row-chevron", { label: STRINGS.home.settings, icon: "home-settings", chevron: true }, panel.root),
       new Toggle(this.#surface, "row-toggle", { label: WORDS.hints, value: true }, panel.root),
@@ -361,148 +354,6 @@ export class Gallery {
         const y = Math.max(0, (h - gridH - 118) / 2);
         grid.place((w - width) / 2, y, width, gridH);
         carousel.place((w - Math.min(360, w)) / 2, y + gridH + SPACE.lg, Math.min(360, w), SIZE.bubble);
-      },
-    };
-  }
-
-  #book(root: Group): Page {
-    const surface = this.#surface;
-    const entries: BookEntry[] = [
-      { id: "sugar", icon: "food-sugar", label: STRINGS.food.sugar, state: "photographed", stars: 3 },
-      { id: "honey", icon: "food-honey", label: STRINGS.food.honey, state: "seen" },
-      { id: "tasting", icon: "act-tasting", label: STRINGS.notebook.unseen, state: "unseen" },
-      { id: "berry", icon: "food-berry", label: STRINGS.food.berry, state: "seen" },
-      { id: "coffee", icon: "food-coffee", label: STRINGS.food.coffee, state: "photographed", stars: 2 },
-      { id: "banana", icon: "food-banana", label: STRINGS.food.banana, state: "seen" },
-    ];
-    const spread = entries.concat([
-      { id: "jam", icon: "food-jam", label: STRINGS.food.jam, state: "seen" },
-      { id: "water", icon: "food-water", label: STRINGS.food.water, state: "photographed", stars: 1 },
-      { id: "laced", icon: "food-laced", label: STRINGS.food.laced, state: "seen" },
-      { id: "feeding", icon: "act-feeding", label: STRINGS.notebook.unseen, state: "unseen" },
-      { id: "scent", icon: "food-scent-drops", label: STRINGS.food["scent-drops"], state: "seen" },
-      { id: "clear", icon: "food-clear", label: STRINGS.notebook.unseen, state: "unseen" },
-    ]);
-    const narrowCount = STRINGS.notebook.count(5, 6);
-    const wideCount = STRINGS.notebook.count(9, 12);
-    const book = new BookSpread(surface, "notebook", { chapters: CHAPTERS, count: narrowCount, entries }, root);
-    for (const tab of book.tabs.widgets) tab.ringInset = 5;
-    const stamps = [
-      new StampEmblem(surface, "stamp-earned", { icon: "stamp-first", earned: true }, root),
-      new StampEmblem(surface, "stamp-locked", { icon: "stamp-chapter" }, root),
-    ];
-    stamps[0].onActivate = () => stamps[0].land();
-    let next = 2.5;
-    return {
-      root,
-      layout(w, h) {
-        const wide = w >= 628;
-        const d = wide ? 56 : 60;
-        if (wide) {
-          const rail = d + SPACE.xxl;
-          const bookW = Math.min(696, w - rail);
-          const bookH = Math.min(328, h);
-          const x = (w - bookW - rail) / 2;
-          book.place(x, (h - bookH) / 2, bookW, bookH);
-          if (book.count !== wideCount) book.setEntries(spread, wideCount);
-          const sx = x + bookW + SPACE.xxl;
-          stamps[0].place(sx, h / 2 - d - SPACE.md, d, d);
-          stamps[1].place(sx, h / 2 + SPACE.md, d, d);
-        } else {
-          // The earned stamp approaches from above at 1.7 times its resting size.
-          const landingRoom = 72;
-          const bookH = Math.min(448, h - d - landingRoom);
-          const bookW = Math.min(508, w);
-          const y = (h - bookH - d - landingRoom) / 2;
-          book.place((w - bookW) / 2, y, bookW, bookH);
-          if (book.count !== narrowCount) book.setEntries(entries, narrowCount);
-          placeRow(stamps, [d, d], (w - 2 * d - SPACE.xxl) / 2, y + bookH + landingRoom, d, SPACE.xxl);
-        }
-      },
-      update(dt) {
-        next -= dt;
-        if (next <= 0) {
-          next += 3.5;
-          stamps[0].land();
-        }
-      },
-    };
-  }
-
-  #rewards(root: Group): Page {
-    const surface = this.#surface;
-    const kit = surface.kit;
-    const actions = [
-      ["reward-dialog", { icon: "home-notebook", label: WORDS.dialog }],
-      ["reward-toast", { icon: "clock-away", label: WORDS.toast }],
-      ["reward-print", { icon: "home-album", label: WORDS.print }],
-      ["reward-day", { icon: "stamp-today", label: WORDS.dayPrint }],
-      ["reward-rare", { icon: "star", label: WORDS.rarePrint }],
-    ] as const;
-    const buttons = actions.map(([id, option]) => new Button(surface, id, option, root));
-    const widths = actions.map(([, option]) => Button.widthFor(kit, option));
-    const rowWidth = totalWidth(widths, SPACE.lg);
-    const effects = kit.layer.add(new Group(), root);
-    effects.clipChildren = true;
-    const toast = new Toast(kit, OWNER, effects);
-    // PrintDrop brings its own reusable Sparkle burst at the point of landing.
-    const print = new PrintDrop(kit, OWNER, {}, effects);
-    const sample = new RewardPrint(kit, effects, "gallery:reward");
-    let effectW = 0;
-    let effectH = 0;
-    const playSample = (rare: boolean) => {
-      const x = (effectW - PRINT_W) / 2;
-      const y = (effectH - PRINT_H) / 2;
-      const fit = Math.min(1, effectW / ((PRINT_W + 26) * RARE_SCALE), effectH / ((PRINT_H + 26) * RARE_SCALE));
-      sample.size = fit * (rare ? RARE_SCALE : 1);
-      if (rare) sample.play(WORDS.printCaption, "act-flying", null, null, null, 0,
-        { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { rare: true });
-      else sample.play(STRINGS.food.honey, "food-honey", null, "stamp-today", null, 0,
-        { x: effectW * 0.24, y: effectH * 0.65 }, x, y, { day: ["piece-leaf", "slot-feather", "food-honey"] });
-      sample.aim({ x: effectW * 0.84, y: effectH * 0.28 }, 0);
-    };
-    buttons[3].onActivate = () => playSample(false);
-    buttons[4].onActivate = () => playSample(true);
-    buttons[0].onActivate = () => {
-      this.#pointerTarget = "";
-      this.#dialog.open({ text: WORDS.dialogText, icon: "home-notebook" });
-    };
-    buttons[1].onActivate = () => toast.show(WELCOME);
-    buttons[2].onActivate = () => {
-      sample.stop();
-      print.drop({ icon: "act-flying", color: COLOR.aqua, caption: WORDS.printCaption });
-    };
-    return {
-      root,
-      layout(w, h) {
-        const wide = w >= rowWidth;
-        const top = wide ? 20 : SPACE.md;
-        const height = SIZE.pill;
-        const buttonW = Math.max(...widths);
-        const columns = wide ? buttons.length : Math.max(1, Math.min(3, Math.floor((w + SPACE.sm) / (buttonW + SPACE.sm))));
-        const bandH = Math.ceil(buttons.length / columns) * (height + SPACE.md) - SPACE.md;
-        if (wide) placeRow(buttons, widths, (w - rowWidth) / 2, top, height, SPACE.lg);
-        else for (let i = 0; i < buttons.length; i++) {
-          const count = Math.min(columns, buttons.length - Math.floor(i / columns) * columns);
-          const width = count * buttonW + (count - 1) * SPACE.sm;
-          buttons[i].place((w - width) / 2 + i % columns * (buttonW + SPACE.sm), top + Math.floor(i / columns) * (height + SPACE.md), buttonW, height);
-        }
-        const ew = Math.min(w, 440);
-        const y = top + bandH + SPACE.lg;
-        const eh = Math.max(1, Math.min(260, h - y));
-        effectW = ew;
-        effectH = eh;
-        sample.stop();
-        effects.place((w - ew) / 2, y, ew, eh);
-        const toastTop = eh - SPACE.xl - print.root.h / 2 - height / 2 - SPACE.lg;
-        toast.layout(ew, eh, { left: 0, right: ew / 2, top: toastTop, bottom: 0 });
-        print.layout(ew, eh, { left: 0, right: SPACE.sm, top: 0, bottom: 0 });
-      },
-      enter: () => toast.show(WELCOME),
-      update(dt) {
-        toast.update(dt);
-        print.update(dt);
-        sample.update(dt);
       },
     };
   }

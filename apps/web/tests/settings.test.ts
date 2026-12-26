@@ -217,17 +217,16 @@ test("a time of day and a weather chosen on the Light and Weather tools come bac
 test("what the hints have taught comes back, of the lessons this build has, a button's hint at its second use", () => {
   const store = memory();
   const { learned, practised } = loadLearned(store);
-  assert.equal(practise("arrival", learned, practised, store), true, "the first launch's steps are learned as they are done");
   assert.equal(practise("ring", learned, practised, store), false, "once may be an accident");
-  assert.deepEqual(loadLearned(store), { learned: { arrival: true }, practised: { ring: 1 } }, "and is remembered on the next launch");
+  assert.deepEqual(loadLearned(store), { learned: {}, practised: { ring: 1 } }, "and is remembered on the next launch");
   assert.equal(practise("ring", learned, practised, store), true);
   assert.equal(practise("ring", learned, practised, store), false, "already learned");
-  for (const lesson of ["name", "company", "build-place", "build-place"] as const) practise(lesson, learned, practised, store);
-  assert.deepEqual(loadLearned(store), { learned: { arrival: true, ring: true, name: true, "build-place": true }, practised: { company: 1 } });
-  // A lesson since dropped (including the Watch cue), or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
-  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, watch: true, tools: true, swoop: 1, ring: "yes", company: 0.5, "build-turn": true }) });
-  assert.deepEqual(loadLearned(old), { learned: { arrival: true, "build-turn": true }, practised: {} });
-  for (const raw of ["", "{", "null", '["arrival"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), { learned: {}, practised: {} }, raw);
+  practise("company", learned, practised, store);
+  assert.deepEqual(loadLearned(store), { learned: { ring: true }, practised: { company: 1 } });
+  // A lesson since dropped, or a value that isn't a yes or a count, is passed over; what an older build learned stays learned.
+  const old = memory({ "flies.learned": JSON.stringify({ arrival: true, watch: true, tools: true, swoop: 1, ring: "yes", company: true }) });
+  assert.deepEqual(loadLearned(old), { learned: { company: true }, practised: {} });
+  for (const raw of ["", "{", "null", '["ring"]', "true"]) assert.deepEqual(loadLearned(memory({ "flies.learned": raw })), { learned: {}, practised: {} }, raw);
   assert.deepEqual(loadLearned(null), { learned: {}, practised: {} });
 });
 
@@ -320,7 +319,7 @@ test("Settings divides the saved choices across Screensaver, Display and Control
       assert.notEqual(screen.surface.describe().find((item) => item.kind === "tab" && item.selected)?.id, `page:${group}`);
     }
     assert.deepEqual(ids.sort(), Object.keys(DEFAULT_SETTINGS)
-      .filter((key) => !["visit", "flies", "restingFlies", "followedFly", "place"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
+      .filter((key) => !["visit", "restingFlies", "followedFly", "place"].includes(key) && (weatherOutside || key !== "realWeather")).sort());
     press(screen, "back");
     assert.deepEqual(shell.asked, ["open about", "back"]);
   }
@@ -381,13 +380,14 @@ test("Settings reloads outside changes, and remote steps apply Activity, pixels 
   assert.deepEqual(shell.asked, ["apply", "apply", "apply", "apply"]);
 });
 
-test("the roster is managed outside Settings even on hosts with several brains", () => {
+test("Settings shows Flies count only on hosts with several brains", () => {
   for (const maxFlies of [1, 2, 3, 4]) {
     const shell = fakeShell();
     shell.maxFlies = maxFlies;
     const screen = settingsScreen(shell);
     const row = screen.surface.describe().find(({ id }) => id === "flies");
-    assert.equal(row, undefined);
+    if (maxFlies === 1) assert.equal(row, undefined);
+    else assert.deepEqual(row?.options, Array.from({ length: maxFlies }, (_, i) => String(i + 1)));
   }
 });
 
