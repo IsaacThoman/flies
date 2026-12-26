@@ -106,6 +106,7 @@ export class AboutScreen extends PlateScreen {
   #lines: Line[] = [];
   #line = 23;
   #rows = 1;
+  #step = 0;
   #notice: Article = "about";
   #offset = 0;
   #aboutOffset = 0;
@@ -199,9 +200,7 @@ export class AboutScreen extends PlateScreen {
   override press(button: RemoteButton, repeat: boolean) {
     this.surface.showFocus(true);
     if (button === "up" || button === "down") {
-      // On a short screen a wrapped heading may have been held back two lines.
-      const step = Math.max(1, Math.min(3, this.#rows - 2)) * this.#line;
-      this.#scroll(this.#offset + (button === "up" ? -step : step));
+      this.#scroll(this.#offset + (button === "up" ? -this.#step : this.#step));
     } else if (!repeat) {
       if (button === "left" || button === "right") this.#turn(button === "left" ? -1 : 1);
       else if (button === "select") this.surface.focus.current?.select();
@@ -293,15 +292,20 @@ export class AboutScreen extends PlateScreen {
     const g = this.kit.g;
     const w = this.#page.w;
     const lines: Line[] = [];
+    let overlap = 2;
     for (const block of this.#blocks()) {
-      if (block.heading) {
-        for (const text of wrapLines(g, block.heading, w, 18, 600)) lines.push({ text, heading: true });
-      }
+      const title = block.heading ? wrapLines(g, block.heading, w, 18, 600) : [];
+      // A separator and a held-back heading must never fill the entire window.
+      if (lines.length && this.#rows > title.length + 1) lines.push({ text: "", heading: false });
+      overlap = Math.max(overlap, title.length);
+      for (const text of title) lines.push({ text, heading: true });
       const body = typeof this.#notice === "number" && this.#notice >= 3 ? block.body.split(/\n{2,}/).map((p) => p.replace(/\n/g, " ")).join("\n\n") : block.body;
-      for (const text of wrapLines(g, body, w, 16)) lines.push({ text, heading: false });
-      lines.push({ text: "", heading: false });
+      for (const text of wrapLines(g, body, w, 16)) {
+        if (text || (this.#rows > 1 && lines.at(-1)?.text)) lines.push({ text, heading: false });
+      }
     }
-    if (lines.length) lines.pop();
+    // A press must not skip the start of a heading deferred to the next page.
+    this.#step = Math.max(1, Math.min(3, this.#rows - overlap)) * this.#line;
     this.#lines = lines;
     this.#scroll(this.#offset);
     this.#page.invalidate();
