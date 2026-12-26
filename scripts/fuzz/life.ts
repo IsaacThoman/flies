@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { mulberry32 } from "@fly/brain";
+import type { BrainCommand } from "@fly/brain";
 import { FLY_HEIGHT } from "@fly/body";
 import { World } from "@fly/world";
 import { Life } from "../../apps/web/src/life.ts";
 import { InProcessBrain } from "./brain.ts";
 import { checkBody, checkReach, checkRecovery, places, randomStart, snapshot } from "./body.ts";
 import type { PlaceId } from "./body.ts";
+
+export function checkCommand(command: BrainCommand) {
+  for (const [key, value] of Object.entries(command)) {
+    const minimum = key === "turn" || key === "lean" ? -1 : 0;
+    assert.ok(Number.isFinite(value), `${key} command not finite`);
+    assert.ok(value >= minimum && value <= 1, `${key} command out of bounds: ${value}`);
+  }
+}
 
 export function checkMove(life: Life, id: PlaceId) {
   const oldFoods = new Set(life.pantry.foods);
@@ -22,6 +31,9 @@ export function checkMove(life: Life, id: PlaceId) {
 }
 
 export function fuzzLife(id: PlaceId, seed: number, duration: number, data: ArrayBuffer, progress?: (seconds: number) => void, driver?: InProcessBrain) {
+  // Preserve the destinations of recorded seeds in the original six rooms.
+  const others: PlaceId[] = id === "cafe" ? ["lab", "picnic", "windowsill"] :
+    (Object.keys(places) as PlaceId[]).filter(p => p !== id && p !== "cafe");
   const random = mulberry32(seed);
   const brain = driver ?? new InProcessBrain(data, seed);
   const life = new Life(new World(places[id]), brain);
@@ -46,7 +58,6 @@ export function fuzzLife(id: PlaceId, seed: number, duration: number, data: Arra
       const dt = Math.min(duration - time, random() < 0.01 ? 0.2 : 1 / 30);
       if (time >= nextMove) {
         moveModes.add(life.eating ? "feeding" : life.body.mode);
-        const others = (Object.keys(places) as PlaceId[]).filter(p => p !== id);
         const destination = others[Math.floor(random() * others.length)];
         checkMove(life, destination);
         // Excursions exercise the carry; return so this run's hours belong to its named place.
@@ -93,10 +104,7 @@ export function fuzzLife(id: PlaceId, seed: number, duration: number, data: Arra
       assert.equal(life.sensed.light, undefined, "eyes must stay shut");
       assert.ok(life.intent.live, "live brain produced stale commands");
       const state = brain.state!;
-      for (const [key, value] of Object.entries(state.command)) {
-        assert.ok(Number.isFinite(value), `${key} command not finite`);
-        assert.ok(value >= (key === "turn" ? -1 : 0) && value <= 1, `${key} command out of bounds`);
-      }
+      checkCommand(state.command);
       for (const key of ["simMs", "wallMs", "spikes", "active"] as const) assert.ok(Number.isFinite(state.stats[key]) && state.stats[key] >= 0, `${key} statistic not finite/nonnegative`);
       for (const value of [...Object.values(state.stats.rates), ...brain.regionRates]) assert.ok(Number.isFinite(value) && value >= 0, "rate not finite/nonnegative");
       for (const value of Object.values(life.sensed)) if (typeof value === "number") assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);

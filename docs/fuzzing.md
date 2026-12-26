@@ -1,10 +1,10 @@
 # Headless life fuzzing
 
-The harness drives the six [private room worlds](world.md#private-room-fixtures)
-without drawing. They include Garden table (`picnic`), Windowsill and Lab
-bench. The `restaurant` run uses the original Restaurant, with its tables,
-bar and floor. The full edition's Café table shares that id and has separate
-tests in `packages/world/tests/cafe.test.ts` and `apps/web/tests/cafe.test.ts`.
+The harness drives all four public places and the six [private room
+worlds](world.md#private-room-fixtures) without drawing. Three places are
+shared. Use `--place cafe` for Café table and `--place restaurant` for
+the original Restaurant with tables, bar and floor. The app uses the same
+ID for these two scenes, so the harness names each geometry separately.
 
 The harness never supplies an extra decision to the live brain. Recovery
 probes run separate copies of the body, with deliberately chosen intents,
@@ -18,7 +18,7 @@ npm run --silent fuzz -- --kind body --place restaurant --seeds 1,2,3 --duration
 
 - `--kind body|life|both` (default `both`). Body runs need no connectome;
   life runs need the packed connectome (`npm run brain:fetch` if absent).
-- `--place all|picnic|windowsill|lab|restaurant|greenhouse|kitchen` (default `all`).
+- `--place all|picnic|windowsill|lab|cafe|restaurant|greenhouse|kitchen` (default `all`).
 - `--seeds 1,2,3` lists actual unsigned 32-bit seeds, not a seed count.
 - `--duration 3600` is simulated **seconds per seed per place**, default one
   hour. Thus three seeds at 21600 seconds give 18 hours per place for
@@ -83,9 +83,10 @@ native drivers. Time goes through the brain rather than being skipped, and no
 `light` is sent, so hand-wired looming remains enabled. Random events drop
 food near and far, stroke the fly, blow air, move a looming sphere, and carry
 the fly to another place and back. Excursions are instantaneous so the
-reported time belongs to the named place. Carries go to any of the other
-places, preserve the brain, set the fly at the new start (on the surface its
-`y` names) standing still, and replace all food with the new patches. Food
+reported time belongs to the named place. Café table sends the fly to one of the other three public places.
+In each of the six rooms the destinations retain their original order
+so earlier seeds still replay. Carries preserve the brain, set the fly
+standing still on the new starting surface and replace the food patches. Food
 dropped at the fly or a random start lies on the surface at or below that
 height, rather than an overhead surface. Commands, readout/region rates,
 stats, senses and food amounts are checked, along with the shared body-state

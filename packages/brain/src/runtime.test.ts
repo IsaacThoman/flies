@@ -243,7 +243,7 @@ test("createBrain runs the synthetic connectome end to end", () => {
   assert.deepEqual(Object.keys(state.stats.rates), [...READOUTS.map((r) => r.name), ...REGION_RATE_NAMES, ...teachingNames]);
   for (const [key, value] of Object.entries(state.command)) {
     assert.ok(Number.isFinite(value), key);
-    assert.ok(value >= (key === "turn" ? -1 : 0) && value <= 1, `${key} ${value}`);
+    assert.ok(value >= (key === "turn" || key === "lean" ? -1 : 0) && value <= 1, `${key} ${value}`);
   }
   // Any dt adds up: 0, a fraction of a step, and a 100 ms tick.
   let total = 0;

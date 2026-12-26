@@ -11,7 +11,7 @@ import { DEFAULT_CONNECTOME_PATH } from "../../../packages/brain/src/node.ts";
 import { InProcessBrain, brainData } from "../../../scripts/fuzz/brain.ts";
 import { checkBody, places } from "../../../scripts/fuzz/body.ts";
 import type { PlaceId } from "../../../scripts/fuzz/body.ts";
-import { checkMove, fuzzLife } from "../../../scripts/fuzz/life.ts";
+import { checkCommand, checkMove, fuzzLife } from "../../../scripts/fuzz/life.ts";
 
 class Commands implements BrainDriver {
   readonly status = "running";
@@ -25,6 +25,17 @@ class Commands implements BrainDriver {
   tick() { this.stateAt = performance.now(); }
   dispose() {}
 }
+
+test("life fuzz accepts backward lean and left turns, and rejects out-of-range commands", () => {
+  const command = new Commands().state.command;
+  checkCommand({ ...command, lean: -1, turn: -0.5 });
+  for (const key of Object.keys(command)) {
+    const minimum = key === "turn" || key === "lean" ? -1 : 0;
+    for (const value of [minimum - 0.01, 1.01, NaN]) {
+      assert.throws(() => checkCommand({ ...command, [key]: value }), new RegExp(key));
+    }
+  }
+});
 
 for (const id of Object.keys(places) as PlaceId[]) {
   for (const mode of ["walking", "airborne", "feeding"] as const) {
