@@ -258,6 +258,12 @@ test("A short Shelf shows the settings, Light and both readings with a full row 
         assert.ok(row.y + row.h <= edge, id + " " + message);
         target(id);
       }
+      if (frame === wide && !memory) {
+        const y = box("pace").y;
+        screen.point({ ...target("pace"), type: "wheel", dy: 30 });
+        step();
+        assert.equal(box("pace").y, y, "the complete landscape panel should not scroll");
+      }
     }
   }
 });
@@ -312,13 +318,14 @@ test("All four postcards share one row on a TV-sized screen", () => {
   assert.equal(layer.atlas.draws, draws);
 });
 
-test("Focusing each place reveals the whole 16:9 print on the same row", (t) => {
+test("Focusing each place reveals the whole 16:9 print and its raised outline on the same row", (t) => {
   const before = uiPreferences.textScale;
   t.after(() => { uiPreferences.textScale = before; });
   const sizes = [
     TV_FRAME, frameFor(1280, 720), frameFor(834, 1194, undefined, true), frameFor(1194, 834, undefined, true),
     frameFor(758, 320, { left: 47, right: 47, top: 0, bottom: 17 }, true), frameFor(400, 330, undefined, true),
     frameFor(659, 393, undefined, true), frameFor(480, 320, undefined, true), frameFor(320, 480, undefined, true), phone,
+    frameFor(400, 410, undefined, true), frameFor(740, 292, { left: 44, right: 44, bottom: 16, top: 0 }, true),
   ];
   for (const scale of [1, 1.2]) for (const frame of sizes) for (const places of [web, tv, full, availablePlaces("rooms")]) {
     uiPreferences.textScale = scale;
@@ -333,8 +340,12 @@ test("Focusing each place reveals the whole 16:9 print on the same row", (t) => 
       assert.equal(screen.focusId, id);
       const root = screen.surface.widgets.get(id)!.root;
       const photo = prints.find((q) => q.parent === root)!;
+      const ring = layer.quads.find((q) => q.parent === root && q.x < 0 && q.w > root.w && !q.culled);
       const message = `${id}, ${places.length} places, ${frame.design.width} × ${frame.design.height} at ${scale}×`;
       assert.equal(root.y, prints[0].parent!.y, message);
+      assert.ok(ring, message);
+      assert.ok(ring.wy >= ring.cy0 - 0.01 && ring.wy + ring.h * ring.wd <= ring.cy1 + 0.01, message);
+      assert.ok(ring.wx >= ring.cx0 - 0.01 && ring.wx + ring.w * ring.wa <= ring.cx1 + 0.01, message);
       assert.ok(photo.h >= 44 && Math.abs(photo.w / photo.h - 16 / 9) < 1e-6, message);
       assert.ok(!photo.culled && photo.wx >= photo.cx0 && photo.wx + photo.w * photo.wa <= photo.cx1, message);
       assert.ok(photo.wy >= photo.cy0 && photo.wy + photo.h * photo.wd <= photo.cy1, message);

@@ -256,9 +256,10 @@ export class ShelfScreen extends PlateScreen {
     // A tight shelf borrows space from the margins and places the
     // caption beside the print. Preserve thumb room and the focus ring.
     const tight = !!this.#back && (lone || strip || w >= 300) && room < (wide ? 330 : 420);
-    const printY = shallow ? 8 : tight ? 10 : short ? 16 : 20;
+    // At full lift a print grows 3% on each edge beyond its five-unit outline.
+    const printY = (wide || strip) && room < 260 ? 12 : tight ? 15 : short ? 16 : 20;
     const headRoom = printY + (tight ? 8 : short ? 10 : 16);
-    const footRoom = shallow ? 8 : tight ? 10 : short ? 12 : 18;
+    const footRoom = shallow ? 6 : tight ? 9 : short ? 12 : 18;
     // TV has no pointer exit. Keep its two links under the settings, leaving
     // the full right column for readings and their explanation.
     const dock = this.#back ? footer + (short || tight ? footRoom : 16) : 0;
