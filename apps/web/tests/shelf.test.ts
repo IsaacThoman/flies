@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Card, HitMap, Sprite, uiPreferences } from "@fly/ui";
+import { Card, HitMap, Scrim, Sprite, uiPreferences } from "@fly/ui";
 import { MenuAccess } from "../src/accessibility/model.ts";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import type { Frame } from "../src/display.ts";
@@ -32,7 +32,7 @@ function reading(smell: string, sweet: number | null, fright: number | null): Sm
 const changed = [reading("banana", 0.25, 0.004), reading("fruit", 0.05, null), reading("fly food", 0.32, 0.6)];
 const met = changed.map(({ smell }) => smell);
 
-function setup(frame: Frame = TV_FRAME, places = full, extras = true) {
+function setup(frame: Frame = TV_FRAME, places = full, extras = true, syncLabel = extras ? "iCloud & transfer" : undefined) {
   const { layer, kit, step: animate } = kitRig(frame);
   const settings = { ...DEFAULT_SETTINGS };
   const saved = {
@@ -44,7 +44,7 @@ function setup(frame: Frame = TV_FRAME, places = full, extras = true) {
   const shell = {
     shape: frame, glyphs: frame.coarse ? null : "remote", settings, life,
     get here() { return saved.here; },
-    weatherOutside: extras, syncLabel: extras ? "iCloud & transfer" : undefined,
+    weatherOutside: extras, syncLabel,
     smellMemory: () => saved.memory, applySettings: () => calls.push("apply"),
     open: (id: string) => calls.push(id), back: () => calls.push("back"),
   } as unknown as Shell;
@@ -76,7 +76,15 @@ function setup(frame: Frame = TV_FRAME, places = full, extras = true) {
     screen.point({ ...p, type: "up", tap: true });
     step();
   }
-  return { layer, kit, shell, screen, settings, saved, life, calls, step, item, box, target, tap };
+  function swipe(id: string, dx: number, type: "cancel" | "up" = "up") {
+    const p = target(id);
+    screen.point(p);
+    screen.point({ ...p, type: "drag", x: p.x + dx, dx });
+    step(1);
+    screen.point({ ...p, type, x: p.x + dx, dx });
+    step();
+  }
+  return { layer, kit, shell, screen, settings, saved, life, calls, step, item, box, target, tap, swipe };
 }
 
 test("Shelf lists just this edition’s places and controls, and opens on the world left behind", () => {
@@ -237,10 +245,10 @@ test("A short Shelf shows the settings, Light and both readings with a full row 
   const sizes = [
     wide, frameFor(812, 375, { left: 44, top: 0, right: 44, bottom: 21 }, true),
     frameFor(511, 500, { left: 0, top: 24, right: 0, bottom: 20 }, true),
-    frameFor(400, 330, undefined, true), frameFor(428, 320, undefined, true),
+    frameFor(400, 330, undefined, true), frameFor(428, 320, undefined, true), frameFor(320, 446, undefined, true),
     frameFor(740, 292, { left: 44, right: 44, top: 0, bottom: 16 }, true),
   ];
-  for (const places of [web, full]) for (const frame of places === web ? [...sizes, frameFor(320, 446, undefined, true)] : sizes) {
+  for (const places of [web, full]) for (const frame of sizes) {
     const { screen, box, target, item, saved, step } = setup(frame, places, false);
     const edge = box("about").y - 5;
     const message = `${places.length} places at ${frame.design.width} × ${frame.design.height}`;
@@ -265,6 +273,81 @@ test("A short Shelf shows the settings, Light and both readings with a full row 
         assert.equal(box("pace").y, y, "the complete landscape panel should not scroll");
       }
     }
+  }
+});
+
+test("Narrow phones and split windows fit both settings above the footer without scrolling", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  for (const scale of [1, 1.2]) for (const [width, height] of [
+    [320, 420], [320, 446], [345, 446], [375, 446], [390, 420], [400, 446], [511, 464],
+  ]) {
+    uiPreferences.textScale = scale;
+    const { screen, box, target, step } = setup(frameFor(width, height, undefined, true), full, false, "Transfer fly");
+    const message = `${width} × ${height} at ${scale}×`;
+    const delay = box("delay");
+    assert.ok(delay.y + delay.h <= box("about").y - 5, message);
+    for (const id of ["place:lab", "light", "pace", "delay", "about", "sync", "back"]) target(id);
+    const y = box("place:lab").y;
+    screen.point({ ...target("pace"), type: "wheel", dy: 60 });
+    step();
+    assert.equal(box("place:lab").y, y, message);
+  }
+});
+
+test("The next postcard stays in reach and clear of the scroll thumb when smells fill a narrow Shelf", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  const { screen, layer, saved, step, target, box } = setup(frameFor(320, 446, undefined, true), full, false, "Transfer fly");
+  saved.memory = changed;
+  step();
+  const next = screen.surface.widgets.get("place:picnic")!.root;
+  const thumb = layer.quads.find((q) => q instanceof Scrim && q.parent === screen.panel.root && q.w < screen.panel.root.w);
+  assert.ok(thumb && !thumb.culled && thumb.wx >= next.cx1 + 5);
+  assert.ok(next.cx1 - next.wx >= 12);
+  target("place:picnic", 6 / next.w);
+  screen.press("down", false);
+  screen.press("down", false);
+  step();
+  const pace = screen.surface.widgets.get("pace")!.root;
+  const ring = layer.quads.find((q) => q.parent === pace && q.x === -5);
+  assert.ok(ring && !ring.culled && ring.wx + ring.w * ring.wa < thumb.wx);
+  const footer = box("about");
+  screen.point({ ...target("pace"), type: "wheel", dy: 400 });
+  step();
+  assert.ok(thumb.dy > 0);
+  assert.deepEqual(box("about"), footer);
+});
+
+test("Swiping either way leaves photographs at the edges and a name on the whole postcard", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  for (const frame of [
+    frameFor(320, 446, undefined, true),
+    frameFor(390, 655, { top: 48, right: 0, bottom: 34, left: 0 }, true),
+    frameFor(511, 510, undefined, true),
+    frameFor(740, 292, { top: 0, right: 44, bottom: 16, left: 44 }, true),
+  ]) {
+    const { screen, layer, swipe, calls } = setup(frame, full, false, "Transfer fly");
+    swipe("place:lab", -85);
+    assert.equal(screen.focusedId, "place:picnic");
+    for (const id of ["place:lab", "place:picnic", "place:windowsill"]) {
+      const root = screen.surface.widgets.get(id)!.root;
+      const g = blankCanvas();
+      for (const q of layer.quads) if (q.parent === root && q instanceof Card && !q.culled) {
+        if (q.image.name.endsWith(":picture")) {
+          assert.ok(Math.min(q.cx1, q.wx + q.w) - Math.max(q.cx0, q.wx) >= 8, id);
+        } else q.image.paint(g, q.w, q.h, new HitMap());
+      }
+      assert.equal(writtenOn(g).map(({ text }) => text).join(" "), id === "place:picnic" ? "Garden table" : "");
+    }
+    const draws = layer.atlas.draws;
+    swipe("place:picnic", 85);
+    assert.equal(screen.focusedId, "place:lab");
+    assert.equal(layer.atlas.draws, draws);
+    assert.deepEqual(calls, []);
   }
 });
 
@@ -325,6 +408,7 @@ test("Focusing each place reveals the whole 16:9 print and its raised outline on
     TV_FRAME, frameFor(1280, 720), frameFor(834, 1194, undefined, true), frameFor(1194, 834, undefined, true),
     frameFor(758, 320, { left: 47, right: 47, top: 0, bottom: 17 }, true), frameFor(400, 330, undefined, true),
     frameFor(659, 393, undefined, true), frameFor(480, 320, undefined, true), frameFor(320, 480, undefined, true), phone,
+    frameFor(320, 446, undefined, true), frameFor(320, 420, undefined, true),
     frameFor(400, 410, undefined, true), frameFor(740, 292, { left: 44, right: 44, bottom: 16, top: 0 }, true),
   ];
   for (const scale of [1, 1.2]) for (const frame of sizes) for (const places of [web, tv, full, availablePlaces("rooms")]) {
@@ -538,15 +622,7 @@ test("VoiceOver can bring a reading into view without activating or changing it"
 });
 
 test("Swiping the postcard row browses without choosing, and cancellation restores the current card", () => {
-  const { screen, calls, step, target, tap } = setup(phone);
-  const swipe = (id: string, dx: number, type: "cancel" | "up") => {
-    const p = target(id);
-    screen.point(p);
-    screen.point({ ...p, type: "drag", x: p.x + dx, dx });
-    step(1);
-    screen.point({ ...p, type, x: p.x + dx, dx });
-    step();
-  };
+  const { screen, calls, swipe, tap } = setup(phone);
   swipe("place:lab", -85, "cancel");
   assert.equal(screen.focusedId, "place:lab");
   swipe("place:lab", -85, "up");

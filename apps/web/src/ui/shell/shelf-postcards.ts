@@ -11,6 +11,7 @@ const ASPECT = 16 / 9;
 const TURN_SPACE = 41;
 const LIFT_SPACE = 14;
 const PEEK_SPACE = 40;
+const PEEK_EDGE = 10;
 const MIN_PHOTO = 44;
 const SIDE_LABEL = 128;
 /** A photograph plus 5 du of frame above and below. */
@@ -21,6 +22,7 @@ type PrintRow = { visible: number; edge: number; w: number; h: number };
 class Postcard extends PlateKey {
   readonly placeId: PlaceId;
   readonly picture: Card;
+  #caption?: Card;
   #image?: HTMLImageElement;
   #loading = false;
 
@@ -56,6 +58,41 @@ class Postcard extends PlateKey {
 
   protected override describeContents() { return { selected: this.selected }; }
 
+  // Keep names on the cap unless the edge of the row could cut one in half.
+  // A separate caption can disappear during a turn without repainting the cap.
+  arrange(x: number, y: number, w: number, h: number, peek: number) {
+    this.place(x, y, w, h);
+    const side = w > h * ASPECT;
+    if (!this.#caption && peek > 0 && (side || w - 2 * peek < SIDE_LABEL * uiPreferences.textScale)) {
+      this.#caption = this.card("caption", 1, 1, (g, w, h) => this.#letter(g, w, h));
+      this.#caption.hittable = false;
+      this.#caption.motion().opacity.tune(0.18);
+      this.picture.motion().dx.tune(0.24);
+      this.invalidate();
+    }
+    if (this.#caption) {
+      const left = side ? this.picture.w + 5 : 0, top = side ? 0 : this.picture.h + 5;
+      this.resize(this.#caption, w - left, h - top);
+      this.#caption.place(left, top, w - left, h - top);
+    }
+  }
+
+  override invalidate() {
+    super.invalidate();
+    this.#caption?.invalidate();
+  }
+
+  // Fade the name out before sliding the previous photograph to the near edge.
+  preview(distance: number, snap: boolean) {
+    if (!this.#caption) return;
+    const name = Math.max(0, 1 - 2 * Math.abs(distance));
+    const x = Math.min(1, Math.max(0, -2 * distance - 1)) * (this.root.w - this.picture.w - 10);
+    const opacity = this.#caption.motion().opacity;
+    const dx = this.picture.motion().dx;
+    if (snap) { opacity.snap(name); dx.snap(x); }
+    else { opacity.to(name); dx.to(x); }
+  }
+
   protected override layout(w: number, h: number) {
     super.layout(w, h);
     const width = Math.min(w - 10, (h - 10) * ASPECT);
@@ -65,11 +102,15 @@ class Postcard extends PlateKey {
   }
 
   protected override paint(g: CanvasRenderingContext2D, w: number, h: number) {
-    const { night, theme } = this.screen;
-    paintKeycap(g, 0, 0, w, h, night, this.selected);
-    const side = w > h * ASPECT;
-    const left = side ? this.picture.w + 5 : 0;
-    const top = side ? 0 : this.picture.h + 5;
+    paintKeycap(g, 0, 0, w, h, this.screen.night, this.selected);
+    if (!this.#caption) this.#letter(g, w, h);
+  }
+
+  #letter(g: CanvasRenderingContext2D, w: number, h: number) {
+    const { theme } = this.screen;
+    const side = this.root.w > this.root.h * ASPECT;
+    const left = side && !this.#caption ? this.picture.w + 5 : 0;
+    const top = side || this.#caption ? 0 : this.picture.h + 5;
     const size = side ? (w - left < 140 * uiPreferences.textScale ? 16 : 22) : 18;
     lettering(g, this.label, (w + left) / 2, (h + top) / 2, w - left - 14,
       this.selected ? theme.cap : theme.ink, size, 600);
@@ -87,6 +128,7 @@ export class Postcards {
   #index = 0;
   #visible = 1;
   #pitch = 1;
+  #origin = 0;
   #first = 0;
 
   constructor(screen: PlateScreen, parent: Quad, options: ShelfOptions) {
@@ -160,7 +202,9 @@ export class Postcards {
     // When the name no longer fits below the photograph, let the
     // neighbouring print move off the row before shrinking the type.
     const line = Math.ceil(22 * uiPreferences.textScale);
-    const side = (count === 1 && (width >= 440 || limit < 96)) || limit < MIN_PRINT_HEIGHT + line;
+    const single = coarse && count > 1 && width < 440;
+    const side = (count === 1 && (width >= 440 || limit < 96)) || limit < MIN_PRINT_HEIGHT + line ||
+      (single && (limit - line - 10) * ASPECT < SIDE_LABEL);
     const visible = this.#columns(width, pad, side, coarse && side);
     const scrolls = visible < count;
     const peek = coarse && scrolls && (visible === 1 || side);
@@ -174,16 +218,20 @@ export class Postcards {
     const h = photo / ASPECT + caption + 10;
     const w = side ? Math.min(slot, Math.max(photo / 0.64, photo + SIDE_LABEL) + 10) : photo + 10;
     const margin = (width - w * visible - gaps) / 2;
-    const edge = !scrolls ? 0 : peek ? 10 : Math.max(TURN_SPACE, margin - LIFT_SPACE);
+    const edge = !scrolls ? 0 : peek ? PEEK_EDGE : Math.max(TURN_SPACE, margin - LIFT_SPACE);
     return { visible, edge, w, h };
   }
 
   layout(width: number, { visible, edge, w, h }: PrintRow, y: number) {
     this.#visible = visible;
     const clip = this.#window.place(edge, 0, width - 2 * edge, h + y + LIFT_SPACE);
-    this.#pitch = w + GAP;
+    // A narrow phone can borrow from the gap down to the width of a lifted outline.
+    const gap = edge === PEEK_EDGE && (clip.w - w) / 2 < GAP + 14 ? 12 : GAP;
+    this.#pitch = w + gap;
+    this.#origin = (clip.w - visible * this.#pitch + gap) / 2;
     this.#rail.place(0, 0, this.#pitch * this.cards.length, clip.h);
-    this.cards.forEach((card, i) => card.place(i * this.#pitch, y, w, h));
+    const peek = edge === PEEK_EDGE ? this.#origin - gap : 0;
+    this.cards.forEach((card, i) => card.arrange(i * this.#pitch, y, w, h, peek));
     this.#arrows[0].place(0, y + h / 2 - 22, 44, 44);
     this.#arrows[1].place(width - 44, y + h / 2 - 22, 44, 44);
     this.focus(this.#index, true);
@@ -196,8 +244,17 @@ export class Postcards {
     const spring = this.#rail.motion().dx;
     if (snap) this.#rail.dx = spring.snap(dx).value;
     else spring.to(dx);
+    this.#previews(this.#first, snap);
     this.#arrows[0].visible = this.#window.x >= TURN_SPACE && this.#first > 0;
     this.#arrows[1].visible = this.#window.x >= TURN_SPACE && this.#first + this.#visible < this.cards.length;
+  }
+
+  #previews(first: number, snap: boolean) {
+    const last = first + this.#visible - 1;
+    for (let i = 0; i < this.cards.length; i++) {
+      const distance = i < first ? i - first : i > last ? i - last : 0;
+      this.cards[i].preview(this.#window.x === PEEK_EDGE ? distance : 0, snap);
+    }
   }
 
   step(direction: number) { this.focus(this.#index + direction); }
@@ -211,9 +268,9 @@ export class Postcards {
     const spring = this.#rail.motion().dx;
     const end = this.#origin - (this.cards.length - this.#visible) * this.#pitch;
     this.#rail.dx = spring.snap(Math.max(end, Math.min(this.#origin, start + dx))).value;
+    this.#previews((this.#origin - this.#rail.dx) / this.#pitch, true);
   }
 
-  get #origin() { return (this.#window.w - this.#visible * this.#pitch + GAP) / 2; }
   get offset() { return this.#rail.dx; }
   release(dx: number) {
     const distance = Math.abs(dx);

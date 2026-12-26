@@ -246,16 +246,16 @@ export class ShelfScreen extends PlateScreen {
     // Put the readings beneath all three without losing a whole row to the dials.
     const strip = !wide && w >= 294 && frame.coarse && this.#settings.length === 2 && room >= 240 && room < 320;
     const shallow = strip || (wide && room < 226);
-    const rowGap = shallow ? 8 : frame.coarse ? 12 : 14;
-    const controls = this.#settings.length * (key + rowGap) - rowGap;
-    const dial = shallow ? 80 : Math.round(Math.max(88, Math.min(116, (wide ? left : usable) * 0.31)));
     const save = this.#links[1];
     const wrap = save && usable < 252 &&
       this.#links[0].labelWidth(this.kit.g, 14) + save.labelWidth(this.kit.g, 14) > usable - key - 16;
     const footer = wrap ? 44 : key;
+    const rowGap = shallow ? 8 : !frame.coarse ? 14 : short && wrap ? 10 : 12;
+    const controls = this.#settings.length * (key + rowGap) - rowGap;
+    const wheel = shallow ? 80 : Math.round(Math.max(88, Math.min(116, left * 0.31)));
     // A tight shelf borrows space from the margins and places the
     // caption beside the print. Preserve thumb room and the focus ring.
-    const tight = !!this.#back && (lone || strip || w >= 300) && room < (wide ? 330 : 420);
+    const tight = !!this.#back && (lone || frame.coarse || w >= 300) && room < (wide ? 330 : 420);
     // At full lift a print grows 3% on each edge beyond its five-unit outline.
     const printY = (wide || strip) && room < 260 ? 12 : tight ? 15 : short ? 16 : 20;
     const headRoom = printY + (tight ? 8 : short ? 10 : 16);
@@ -270,9 +270,13 @@ export class ShelfScreen extends PlateScreen {
     // before resorting to fewer, horizontal cards.
     const preferred = memories ? Math.ceil(needsLayout(right).text) + 24 : short ? 116 : 128;
     const gaugeRoom = Math.max(shallow ? 80 : 98, available - (lone || memories ? minimum : 96));
-    const gauges = wide ? Math.min(preferred, gaugeRoom) : w < 260 ? 104 : 118;
+    // In portrait, give up the arcs before pushing a setting below the fold.
+    const settingsHeight = controls + Math.min(12, rowGap);
+    const gauges = wide ? Math.min(preferred, gaugeRoom) :
+      Math.min(w < 260 ? 104 : 118, Math.max(88, Math.floor(available) - minimum - settingsHeight));
+    const dial = wide ? wheel : Math.min(wheel, gauges);
     const readingsTop = Math.max(controls, dial) + 2;
-    const rows = strip ? readingsTop + READING_STRIP : gauges + 12 + controls;
+    const rows = strip ? readingsTop + READING_STRIP : gauges + settingsHeight;
     const bottom = wide ? Math.max(Math.max(controls, dial) + underSettings, gauges + (memories ? memories + 8 : 0)) :
       rows + (memories ? 14 + memories : 0);
     // On a scrolling phone, size the photo to end the first view after a
@@ -307,8 +311,10 @@ export class ShelfScreen extends PlateScreen {
     this.#light.place(pad, top + (desk - dial) / 2, dial, dial);
     this.#light.read(this.#options.getLight());
     const inset = strip ? dial + 8 : wide ? dial + (w < 644 ? 14 : 22) : 0;
-    const first = wide || strip ? top + (desk - controls) / 2 : top + gauges + 12;
-    this.#settings.forEach((row, i) => row.row(pad + inset, first + i * (key + rowGap), left - inset, key));
+    const first = wide || strip ? top + (desk - controls) / 2 : top + rows - controls;
+    // A lifted key and its outline need more room than the label above it.
+    const gutter = full > clip && !wide ? Math.max(0, 16 - pad) : 0;
+    this.#settings.forEach((row, i) => row.row(pad + inset, first + i * (key + rowGap), left - inset - gutter, key));
 
     const readX = strip ? pad : wide ? pad + left + gap : pad + dial + 10;
     const needsH = strip ? READING_STRIP : wide ? bottom - (memories ? memories + 8 : 0) : gauges;
@@ -319,7 +325,7 @@ export class ShelfScreen extends PlateScreen {
 
     tint(this.#thumb, this.theme.soft);
     this.#thumb.visible = full > clip;
-    this.#thumb.place(w - 7, 10, 3, (clip - 20) * clip / full).radius = 1.5;
+    this.#thumb.place(w - 5, 10, 2, (clip - 20) * clip / full).radius = 1;
     this.#keepInView(true);
   }
 
