@@ -336,8 +336,15 @@ async function publicGame(page: Page, url: string) {
   await page.goto(`${url}?accessibility=0`);
   await waitFor(page, "screen=play,edition=web", 120_000);
   await voiceOver(page, true);
-  assert.equal(await button("Sugar").count(), 0);
-  assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.accessibilityChanged), null);
+  const assertDisabled = async () => {
+    assert.equal(await button("Sugar").count(), 0);
+    assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.accessibilityChanged), null);
+  };
+  await assertDisabled();
+  // Check again after startup. Navigating during a cache write can report
+  // a stopped WebKit context even when the page handled the rejection.
+  await waitFor(page, "screen=play,edition=web,brain=running", 120_000);
+  await assertDisabled();
   transcript.push("The accessibility=0 override disables semantic controls and the host subscription.");
   await page.goto(url);
   await waitFor(page, "screen=play,edition=web,place=lab,brain=running,table=", 120_000);
