@@ -20,6 +20,20 @@ test("the tool and anatomy lenses stay clear of the fingertip and inside phone a
 });
 
 
+test("in landscape the lens can move sideways to keep the whole circle above the Trace", () => {
+  const frame = frameFor(659, 393, undefined, true);
+  const field = { top: 50, right: 484, bottom: 202.4 };
+  const at = { x: 0, y: 0, size: 0 };
+  for (const [x, y] of [[330, 125], [592, 145], [24, 175], [312, 231]]) {
+    positionLens(frame, x / 659, y / 393, at, 108, field);
+    assert.equal(at.size, 108);
+    assert.ok(at.y - 54 >= field.top * frame.unit);
+    assert.ok(at.y + 54 <= field.bottom * frame.unit);
+    assert.ok(at.x + 54 <= field.right * frame.unit);
+    assert.ok(Math.hypot(x - at.x, y - at.y) >= 84);
+  }
+});
+
 test("clamping a lens sample at screen edges cannot shift the point under its crosshair", () => {
   const at = { x: 0, y: 0, u: 0, v: 0 };
   for (const { width: w, height: h } of [frameFor(393, 852), frameFor(852, 393), frameFor(834, 1194), frameFor(1194, 834)]) {

@@ -2,6 +2,7 @@
 // the sharper anatomy pass, after the nerves but before the labels.
 import * as THREE from "three";
 import type { Frame } from "../display.ts";
+import { BENCH_SPLIT } from "../nerves/panel.ts";
 
 const SAMPLE = 32;
 const SIZE = 92;
@@ -11,6 +12,7 @@ const MAGNIFICATION = 2.6;
 const MARGIN = 8;
 export type LensPosition = { x: number; y: number; size: number };
 export type LensSample = { x: number; y: number; u: number; v: number };
+type Field = { top: number; right: number; bottom: number };
 
 /** Keep the actual contact at the lens's center even where the copied patch meets a screen edge. */
 export function sampleLens(width: number, height: number, x: number, y: number, out: LensSample, sample = SAMPLE) {
@@ -23,14 +25,16 @@ export function sampleLens(width: number, height: number, x: number, y: number, 
 }
 
 /** CSS pixels, clear of the finger and the host's covered edges. Reuses the caller's result. */
-export function positionLens(frame: Frame, x: number, y: number, out: LensPosition, size = SIZE) {
+export function positionLens(frame: Frame, x: number, y: number, out: LensPosition, size = SIZE, field?: Field) {
   const w = frame.design.width * frame.unit;
   const h = frame.design.height * frame.unit;
   const r = size / 2, offset = r + 34;
   const left = frame.safe.left * frame.unit + MARGIN + r;
-  const right = w - frame.safe.right * frame.unit - MARGIN - r;
-  const top = frame.safe.top * frame.unit + MARGIN + r;
-  const bottom = h - frame.safe.bottom * frame.unit - MARGIN - r;
+  const right = (field?.right ?? frame.design.width - frame.safe.right) * frame.unit - MARGIN - r;
+  const bottom = (field?.bottom ?? frame.design.height - frame.safe.bottom) * frame.unit - MARGIN - r;
+  // On a short landscape screen a lens beside the finger can fit below
+  // Back even when there's no room directly above or below the contact.
+  const top = Math.max(frame.safe.top * frame.unit + MARGIN + r, Math.min(bottom, (field?.top ?? 0) * frame.unit + MARGIN + r));
   out.size = left <= right && top <= bottom ? size : 0;
   let px = x * w;
   let py = y * h - offset;
@@ -52,6 +56,8 @@ export class TouchLoupe {
   readonly #contact = new THREE.Vector2(0.5, 0.5);
   readonly #sample: LensSample = { x: 0, y: 0, u: 0.5, v: 0.5 };
   readonly #at: LensPosition = { x: 0, y: 0, size: 0 };
+  readonly #field: Field = { top: 0, right: 0, bottom: 0 };
+  #split = 0;
 
   constructor() {
     // The framebuffer already contains display-encoded pixels: copy them without a second conversion.
@@ -90,13 +96,20 @@ export class TouchLoupe {
     this.mesh.visible = false;
   }
 
+  layout(backBottom: number, faderLeft: number, trayTop: number, bench: boolean) {
+    this.#field.top = backBottom;
+    this.#field.right = faderLeft;
+    this.#field.bottom = trayTop;
+    this.#split = bench ? BENCH_SPLIT : Infinity;
+  }
+
   update(renderer: THREE.WebGLRenderer, frame: Frame, x: number, y: number, held: boolean, focus?: { width: number; height: number }) {
     const { width, height } = focus ?? frame;
     const sample = focus ? FOCUS_SAMPLE : SAMPLE;
     this.mesh.visible = held && x >= 0 && x <= 1 && y >= 0 && y <= 1 && width >= sample && height >= sample;
     if (!this.mesh.visible) return;
     const at = this.#at;
-    positionLens(frame, x, y, at, focus ? FOCUS_SIZE : SIZE);
+    positionLens(frame, x, y, at, focus ? FOCUS_SIZE : SIZE, focus && x < this.#split ? this.#field : undefined);
     if (!at.size) { this.mesh.visible = false; return; }
     const w = frame.design.width * frame.unit;
     const h = frame.design.height * frame.unit;

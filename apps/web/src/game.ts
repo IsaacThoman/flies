@@ -1137,6 +1137,8 @@ export class Game implements Shell {
     this.inspectionStrip.layout(frame, this.tray.bounds, this.tray.keyRect(0).y, this.tray.traceRect, this.hasFocusTime);
     this.trace.layout(this.traceRect);
     this.fader.layout(frame, trayTop, this.#bench);
+    const back = this.inspectionStrip.back;
+    this.touchLoupe?.layout(back.y + back.h, this.fader.leftEdge, trayTop, this.#bench);
     this.landmarks.layout(frame, trayTop, this.fader.leftEdge);
     this.director.layoutDepth(frame, trayTop, this.#bench);
     this.eyesView.layout(frame, trayTop, pixels, this.fader.leftEdge, this.fader.topEdge);
