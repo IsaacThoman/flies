@@ -505,6 +505,12 @@ contact with Sugar or Bitter. A nearby drop can dust the head, back and
 wings. Grooming flicks them off in turn. A takeoff or a strong puff can
 shake them all loose. With Reduce Motion they disappear in place.
 
+As a dropped sugar or Bitter crystal dissolves, a damp spot under it
+dries over eight seconds. On juicy food, small rings spread from the
+mouth. At rest with a crop at least 45% full, the fly can briefly hold
+a drop at its mouth and draw it back in. These animations leave the
+fly's senses, appetite and rate of eating unchanged.
+
 In close-up, dust drifts with puffs and gusts. A takeoff briefly stirs
 the dust around the fly. Reduce Motion leaves only a slow drift. Only
 the player sees the dust, specks and marks. They have no effect on the

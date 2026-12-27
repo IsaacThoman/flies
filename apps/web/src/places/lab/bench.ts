@@ -837,5 +837,6 @@ export function buildBench(): SceneSet {
       shine.uGlow.value = on;
     },
     ripple() {},
+    patchLift: (food) => food.name === "fly food" ? 0.24 : 0,
   };
 }

@@ -85,7 +85,7 @@ export const NO_PRINTS: ReadonlySet<string> = new Set([
   "wipe", "bristles", "greenhouse leaves", "seedling crown",
 ]);
 
-function acceptsPrints(world: World, index: number) {
+export function acceptsPrints(world: World, index: number) {
   if (index < 0) return true;
   const solid = world.solids[index];
   // Keep marks off the rolled lips of the two open tumblers. The Restaurant's are upside down.

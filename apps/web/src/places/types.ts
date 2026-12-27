@@ -32,6 +32,8 @@ export type SceneSet = {
   more?(): boolean;
   /** Sets a ring spreading on a pool (a FoodPatch with `pool`), from a point on it, 0 to 1 strong. */
   ripple(x: number, z: number, strength: number): void;
+  /** Height of a thin patch drawn above its walkable surface, in mm. */
+  patchLift?(food: Food): number;
   /**
    * The place's own goings-on, each frame the fly lives (not while paused):
    * wind, rain, visitors, things to find. Whatever reaches the fly does so
