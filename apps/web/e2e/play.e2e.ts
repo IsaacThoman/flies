@@ -416,7 +416,7 @@ async function play(page: Page) {
   await press("Escape", "screen=play,view=follow,depth=2.00,xray<0.05,slot=feather");
 
   step("Back leaves Eyes for Fly, then Shelf, including a reversal mid-move");
-  await goToDepth(page, 4);
+  await goToDepth(page, 5);
   await waitFor(page, "eyes=brain,view=eyes,slot=feather");
   await press("Escape", "view=follow,depth=2.00,xray<0.05,atRoot=false");
   await press("Escape", "screen=shelf,atRoot=true");

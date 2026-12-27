@@ -24,7 +24,7 @@ function rig(tool: ToolUse = "once") {
     use: () => asked.push("use"),
     hud: (type, _x, _y, hit, tap) => asked.push(`${type} ${hit?.id ?? "-"}${tap ? " tap" : ""}`),
     turn: (yaw, pitch) => asked.push(`turn ${yaw.toFixed(2)} ${pitch.toFixed(2)}`),
-    zoom: (factor) => asked.push(`zoom ${factor.toFixed(3)}`),
+    zoom: (factor, x, y) => asked.push(`zoom ${factor.toFixed(3)} at ${x},${y}`),
     holdCamera: (held) => asked.push(held ? "hold" : "let go"),
     home: () => asked.push("home"),
   };
@@ -37,7 +37,7 @@ function rig(tool: ToolUse = "once") {
 const down = (x: number, y: number, button = 0, touch = false): Gesture => ({ type: "down", x, y, button, touch });
 const drag = (x: number, y: number, far = true): Gesture => ({ type: "drag", x, y, far });
 const up = (x: number, y: number, tap = true, double = false): Gesture => ({ type: "up", x, y, tap, double });
-const wheel = (dy: number, notch: boolean, zoom = false, dx = 0): Gesture => ({ type: "wheel", x: 0.5, y: 0.5, dx, dy, notch, zoom });
+const wheel = (dy: number, notch: boolean, zoom = false, dx = 0): Gesture => ({ type: "wheel", x: 0.25, y: 0.6, dx, dy, notch, zoom });
 
 test("a click on the table uses the tool there when it lifts; a drag from the table turns the camera instead", () => {
   const { asked, send } = rig("once");
@@ -101,8 +101,7 @@ test("a double click resets the camera while two taps are two independent action
 test("a trackpad pinch zooms, scrolling orbits, and both leave the Tray alone", () => {
   const { asked, send } = rig();
   send(true, wheel(-6, false, true), wheel(0, false, false, 30), wheel(-30, false), wheel(20, false));
-  assert.ok(asked[0].startsWith("zoom 0.9"));
-  assert.deepEqual(asked.slice(1), ["turn 0.18 0.00", "turn 0.00 0.10", "turn 0.00 -0.06"]);
+  assert.deepEqual(asked, ["zoom 0.942 at 0.25,0.6", "turn 0.18 0.00", "turn 0.00 0.10", "turn 0.00 -0.06"]);
   asked.length = 0;
   const overHand: Gesture = { type: "wheel", x: 0.5, y: 0.9, dx: 0, dy: 100, notch: true, zoom: false };
   send(true, overHand, { ...overHand, zoom: true }, { ...overHand, notch: false });
@@ -112,7 +111,7 @@ test("a trackpad pinch zooms, scrolling orbits, and both leave the Tray alone", 
 test("each click of a mouse wheel is the same step in or out", () => {
   const { asked, send } = rig();
   send(true, wheel(100, true), wheel(-100, true), wheel(-100, true));
-  assert.deepEqual(asked, ["zoom " + NOTCH_ZOOM.toFixed(3), "zoom " + (1 / NOTCH_ZOOM).toFixed(3), "zoom " + (1 / NOTCH_ZOOM).toFixed(3)]);
+  assert.deepEqual(asked, [NOTCH_ZOOM, 1 / NOTCH_ZOOM, 1 / NOTCH_ZOOM].map((factor) => `zoom ${factor.toFixed(3)} at 0.25,0.6`));
 });
 
 test("one finger can drag a drop across the scene, and lifting over sky or a key cancels it", () => {
@@ -129,10 +128,17 @@ test("a second finger cancels a pending drop or stroke before moving the camera"
   for (const tool of ["once", "hold"] as const) {
     const { asked, send, controls } = rig(tool);
     send(false, down(0.5, 0.6, 0, true), drag(0.6, 0.6), { type: "cancel" },
-      { type: "pinch", scale: 2, dx: 0.1, dy: 0 }, { type: "pinchEnd" }, up(0.6, 0.6));
+      { type: "pinch", x: 0.7, y: 0.6, scale: 2, dx: 0.1, dy: 0 }, { type: "pinchEnd" }, up(0.6, 0.6));
     assert.equal(controls.pressed, false);
-    assert.deepEqual(asked, ["aim", "aim", "unaim", "unaim", "zoom 0.500", "turn -0.30 0.00"]);
+    assert.deepEqual(asked, ["aim", "aim", "unaim", "unaim", "zoom 0.500 at 0.7,0.6", "turn -0.30 0.00"]);
   }
+});
+
+test("a steady spread only orbits and a stationary midpoint only zooms, even with subpixel rounding", () => {
+  const { asked, send } = rig();
+  send(false, { type: "pinch", x: 0.35, y: 0.45, scale: 1.0000004, dx: -0.2, dy: 0.1 },
+    { type: "pinch", x: 0.35, y: 0.45, scale: 0.8, dx: 2e-8, dy: 0 });
+  assert.deepEqual(asked, ["unaim", "turn 0.60 0.16", "unaim", "zoom 1.250 at 0.35,0.45"]);
 });
 
 test("a tap on the Tray presses it; a press the game spent does nothing more until it lifts", () => {

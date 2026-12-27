@@ -14,7 +14,7 @@ import { Display } from "./display.ts";
 import { loadFly } from "./fly-record.ts";
 import { Game } from "./game.ts";
 import { Devices, Remote, initialDevice } from "./input.ts";
-import { IDLE_SECONDS } from "./instrument.ts";
+import { BRAIN, EYES, IDLE_SECONDS } from "./instrument.ts";
 import type { Edition } from "./instrument.ts";
 import { benchMode } from "./nerves/panel.ts";
 import { placeInfo } from "./places/catalog.ts";
@@ -231,11 +231,12 @@ async function capture(shot: StoreShot, safe: SafeArea) {
   if (game.stage.light.hours !== shot.hours) throw new Error("Unexpected light setting");
   if (shot.depth > 0 && (game.screen !== "play" || game.wallpaper)) throw new Error("Left the live instrument");
   if (shot.depth > 0 && game.depth.value !== shot.depth) throw new Error(`Unexpected depth ${game.depth.value}`);
-  if (benchMode(game.shape) && shot.depth > 0 && shot.depth < 4 && !game.replaying && game.eyesView.state !== "bench") {
-    throw new Error("The iPad nervous system panel is hidden");
+  if (shot.depth > 0 && shot.depth <= BRAIN && !game.replaying) {
+    const panel = benchMode(game.shape) ? "bench" : "hidden";
+    if (game.eyesView.state !== panel) throw new Error(`Expected ${panel}, got ${game.eyesView.state}`);
   }
-  if (shot.depth === 3 && game.xray.amount <= 0) throw new Error("The nervous system is hidden");
-  if (shot.depth === 4 && (game.eyesView.state !== "eyes" || game.eyesView.pictureOnly)) throw new Error("No live eye maps");
+  if ((shot.depth === 3 || shot.depth === BRAIN) && game.xray.amount <= 0) throw new Error("The nervous system is hidden");
+  if (shot.depth === EYES && (game.eyesView.state !== "eyes" || game.eyesView.pictureOnly)) throw new Error("No live eye maps");
   if (!brain.state || !eyes.inUse || !eyes.updates || !life.light || !game.recorder.length) throw new Error("Missing live model data");
   if (game.ui.atlas.stats.failed || game.stage.renderer.getContext().isContextLost()) throw new Error("Incomplete game frame");
   const { recorder } = game;

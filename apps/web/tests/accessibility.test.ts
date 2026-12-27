@@ -195,8 +195,11 @@ test("the scale remains available when Play fades, until the lens leaves the mea
   assert.deepEqual(scale(), shown);
   units = 120;
   assert.equal(scale()?.value, "500 micrometres");
+  depth = 4;
+  units = 1250;
+  assert.equal(scale()?.value, "50 micrometres");
   assert.equal(fader.scaleBarLabel, "1 mm", "sampling the live projection leaves the last drawing alone");
-  for ([depth, units] of [[4, 60], [0, 60], [2, 0]]) {
+  for ([depth, units] of [[4.01, 1250], [5, 60], [0, 60], [2, 0]]) {
     assert.equal(scale(), undefined);
   }
 });
@@ -205,13 +208,18 @@ test("Depth reports the intended stop immediately, including a reversal while th
   const { access, depth } = play();
   const fader = () => access.read().items.find((item) => item.id === "fader")!;
   assert.equal(fader().valueText, "Fly");
+  assert.deepEqual([fader().min, fader().max, fader().step], [0, 5, 1]);
   access.send({ id: "fader", action: "value", value: "3" });
   depth.update(0.1);
   assert.ok(depth.value > 2 && depth.value < 2.5);
   assert.deepEqual([fader().value, fader().valueText], [3, "Inside"]);
+  access.send({ id: "fader", action: "value", value: 4 });
+  assert.deepEqual([fader().value, fader().valueText], [4, "Brain"]);
+  access.send({ id: "fader", action: "value", value: "5" });
+  assert.deepEqual([fader().value, fader().valueText], [5, "Eyes"]);
   access.send({ id: "fader", action: "value", value: 1 });
   assert.deepEqual([fader().value, fader().valueText], [1, "Place"]);
-  for (const value of [NaN, -1, 5, "Inside"]) access.send({ id: "fader", action: "value", value });
+  for (const value of [NaN, -1, 6, "Inside"]) access.send({ id: "fader", action: "value", value });
   assert.equal(depth.target, 1);
 });
 

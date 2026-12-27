@@ -231,16 +231,18 @@ async function depth(page: Page) {
   const slider = await tab(page.getByRole("slider", { name: "Depth" }));
   const scale: Record<string, string> = {
     "10 mm": "10 millimetres", "5 mm": "5 millimetres", "1 mm": "1 millimetre",
-    "500 µm": "500 micrometres", "100 µm": "100 micrometres",
+    "500 µm": "500 micrometres", "100 µm": "100 micrometres", "50 µm": "50 micrometres",
   };
   async function stop(value: number, name: string) {
     assert.equal(await slider.inputValue(), String(value));
     assert.equal(await slider.getAttribute("aria-valuetext"), name);
     const state = await waitWithin(page, `depth=${value}.00,screen=play`, 8);
-    if (value === 4) {
+    if (value === 5) {
+      assert.equal(state.view, "eyes");
       assert.equal(state.scale, "");
       assert.equal(await page.getByText(/^Scale\./).count(), 0);
     } else {
+      if (value === 4) assert.equal(state.view, "brain");
       assert.ok(scale[state.scale], state.scale);
       await page.getByText(`Scale. ${scale[state.scale]}`, { exact: true }).waitFor();
     }
@@ -254,7 +256,12 @@ async function depth(page: Page) {
   await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
   await audit("inside");
   await page.keyboard.press("ArrowRight");
-  await stop(4, "Eyes");
+  await stop(4, "Brain");
+  await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
+  assert.equal(await page.getByText(/^Fly’s eyes\./).count(), 0);
+  await audit("brain");
+  await page.keyboard.press("ArrowRight");
+  await stop(5, "Eyes");
   await page.getByText(/^Fly’s eyes\. Light sampled by .* facets/).waitFor();
   await audit("eyes");
   await page.keyboard.press("Escape");

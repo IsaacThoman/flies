@@ -34,7 +34,7 @@ the fly through iCloud. Transfer codes and files are available where the
 host supports them.
 
 `apps/web/src/main.ts` selects an edition. `apps/web/src/instrument.ts`
-defines its Shelf and the five depth stops. The browser offers Lab bench
+defines its Shelf and the six Fader stops. The browser offers Lab bench
 alone. Apple TV adds Garden table and Windowsill. The full app on iPhone
 and iPad also offers Café table. A TV soak can exercise the full roster
 before Café table clears the [hardware check](apple-tv.md#physical-device-soak).
@@ -42,8 +42,8 @@ The [private rooms harness](online.md) keeps the older six-place roster,
 companions and networking. Ordinary launches ignore saved visits, extra
 flies and tours, skip the directory and open no room socket.
 
-The Tray selects a tool. The Fader drives the orbit, transparency and eye
-maps. The Trace and Rewind share a recording of inputs, neural activity,
+The Tray selects a tool. The Fader drives the orbit, transparency, optical
+zoom and eye maps. The Trace and Rewind share a recording of inputs, neural activity,
 commands and actions (`apps/web/src/why/`). Looking back takes a snapshot.
 The life loop and recorder continue. The Shelf is the navigation root,
 with the current place, readings, settings, About and available save

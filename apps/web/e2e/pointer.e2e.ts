@@ -13,6 +13,7 @@ import {
 import type { OpenOptions, Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { FIRST_FACET } from "../src/eyes/map.ts";
+import { BRAIN, EYES } from "../src/instrument.ts";
 import { FLY_MIDDLE, FLY_REACH } from "../src/tools/aim.ts";
 import { dropFood, feedSugar, offerings } from "./feeding.ts";
 import { feedWeather } from "./settings.ts";
@@ -51,17 +52,17 @@ async function run(options: OpenOptions, exercise: (session: Session) => Promise
   }
 }
 
-/** Independently project a millimetre across the fly's plane. A zoom that
- * changes the field of view or shifts the bench must also change the ruler. */
-async function checkScale(game: JSHandle<Game>) {
-  const { label, width, perMm } = await game.evaluate((g, middle) => {
+/** Independently project a millimetre across the plane the ruler measures.
+ * Selecting Brain on the Fader centres on the head instead of the body. */
+async function checkScale(game: JSHandle<Game>, atHead = false) {
+  const { label, width, perMm } = await game.evaluate((g, { middle, atHead }) => {
     const { camera } = g.director, p = g.life.body.position;
-    const centre = camera.position.clone().set(p.x, p.y + middle, p.z);
+    const centre = atHead ? g.fly.model.anchor("head", camera.position.clone()) : camera.position.clone().set(p.x, p.y + middle, p.z);
     const one = centre.clone().add(camera.position.clone().setFromMatrixColumn(camera.matrixWorld, 0));
     const perMm = (one.project(camera).x - centre.project(camera).x) * g.shape.design.width / 2;
     return { label: g.fader.scaleBarLabel, width: g.fader.scaleBarWidthDu, perMm };
-  }, FLY_MIDDLE);
-  const mm = new Map([["10 mm", 10], ["5 mm", 5], ["1 mm", 1], ["500 µm", 0.5], ["100 µm", 0.1]]).get(label);
+  }, { middle: FLY_MIDDLE, atHead });
+  const mm = new Map([["10 mm", 10], ["5 mm", 5], ["1 mm", 1], ["500 µm", 0.5], ["100 µm", 0.1], ["50 µm", 0.05]]).get(label);
   assert.ok(mm && perMm > 0, `expected a visible scale, found "${label}"`);
   assert.ok(Math.abs(width - perMm * mm) < 0.05, `${label}: ${width} design units at ${perMm} per millimetre`);
 }
@@ -203,13 +204,22 @@ async function phone({ page, game }: Session) {
   await tap("depth", 3);
   await waitWithin(page, "view=inside,depth=3.00,xray>0.9", 4);
   await checkScale(game);
-  step("phone: a pinch unfolds the eye maps, leaving Eyes returns to the previous angle");
+  step("phone: a pinch stops at Brain, two fingers still orbit and only tapping Eyes unfolds the maps");
   await withStillFly({ page, game }, async () => {
-    const { yaw, pitch } = await readState(page);
-    await touch.pinch([0.5, 0.35], 0.15, 0.24);
-    await waitWithin(page, "depth>3.55,depth<3.65,eyesView=unfold", 5);
-    await touch.pinch([0.5, 0.35], 0.15, 0.35);
-    await waitWithin(page, "view=eyes,depth=4.00,eyesView=eyes,eyes=brain,pictureOnly=false,scale=", 6);
+    await touch.pinch([0.42, 0.35], 0.15, 0.3);
+    await waitWithin(page, "depth>3.47,depth<3.53,reach=5.0,eyesView=hidden,xray>0.9", 5);
+    await touch.pinch([0.42, 0.35], 0.15, 0.4);
+    const brain = await waitWithin(page, "view=brain,depth=4.00,reach=5.0,eyesView=hidden,scale~.", 5);
+    await touch.pan([0.6, 0.36], [0.44, 0.4]);
+    await waitForGameTime(page, 1);
+    const { yaw, pitch, depth, eyesView } = await readState(page);
+    const turn = Number(yaw) - Number(brain.yaw);
+    assert.ok(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)) - 0.48) < 0.025, `turned by ${turn} at Brain`);
+    assert.ok(Math.abs(Number(pitch) - Number(brain.pitch) - 0.064) < 0.025);
+    assert.deepEqual([depth, eyesView], ["4.00", "hidden"]);
+    assert.deepEqual(await offerings(page), initial);
+    await Promise.all([page.waitForFunction((g) => g.eyesView.state === "unfold", game), tap("depth", EYES)]);
+    await waitWithin(page, "view=eyes,depth=5.00,eyesView=eyes,eyes=brain,pictureOnly=false,scale=", 6);
     await checkFacets(game, false);
     await tap("depth", 2);
     await waitWithin(page, `depth=2.00,eyesView=hidden,yaw=${yaw},pitch=${pitch}`, 5);
@@ -283,26 +293,27 @@ async function tablet({ page, game }: Session) {
   await waitForGameTime(page, 0.4);
   assert.deepEqual(await offerings(page), before, "the bench took the press before it reached the world");
 
-  step("tablet: a finger on the nervous system inspects a region without dropping Sugar");
-  await stop(3);
-  await waitWithin(page, "depth=3.00,view=inside,eyesView=bench,xray>0.9", 6);
-  await checkScale(game);
+  step("tablet: a finger inspects a region at Inside and Brain without dropping Sugar");
   await withStillFly({ page, game }, async () => {
-    const head = await game.evaluate(({ fly, director: { camera } }) => {
-      const v = fly.model.anchor("head", camera.position.clone()).project(camera);
-      return [(1 + v.x) / 2, (1 - v.y) / 2] as Pt;
-    });
-    await touch.hold(head, () => waitWithin(page, "region~.,slot=sugar", 3));
-    await waitWithin(page, "region=,slot=sugar", 3);
-    assert.deepEqual(await offerings(page), before);
+    for (const [depth, view] of [[3, "inside"], [BRAIN, "brain"]] as const) {
+      await stop(depth);
+      await waitWithin(page, `depth=${depth}.00,view=${view},eyesView=bench,xray>0.9`, 6);
+      // The published depth rounds to a stop just before the lens gets there.
+      await page.waitForFunction(({ game, depth }) => game.depth.value === depth, { game, depth });
+      await checkScale(game, depth === BRAIN);
+      const head = await game.evaluate(({ fly, director: { camera } }) => {
+        const v = fly.model.anchor("head", camera.position.clone()).project(camera);
+        return [(1 + v.x) / 2, (1 - v.y) / 2] as Pt;
+      });
+      await touch.hold(head, () => waitWithin(page, "region~.,slot=sugar", 3));
+      await waitWithin(page, "region=,slot=sugar", 3);
+      assert.deepEqual(await offerings(page), before);
+    }
   });
 
-  step("tablet: Eyes takes the bench by a dissolve, rotating back removes the bench only");
-  const inside = await targetOf(page, "depth", 3), eyes = await targetOf(page, "depth", 4);
-  await touch.drag(inside, [inside[0], (inside[1] + eyes[1]) / 2]);
-  await waitWithin(page, "depth>3.45,depth<3.55,eyesView=fade", 5);
-  await stop(4);
-  await waitWithin(page, "depth=4.00,view=eyes,eyesView=eyes,pictureOnly=false", 5);
+  step("tablet: Brain keeps the bench, Eyes takes it by a dissolve, rotating back removes the bench only");
+  await Promise.all([page.waitForFunction((g) => g.eyesView.state === "fade", game), stop(EYES)]);
+  await waitWithin(page, "depth=5.00,view=eyes,eyesView=eyes,pictureOnly=false", 5);
   assert.ok(await game.evaluate((g) => g.director.eyesFallback));
   await checkFacets(game, true);
   await stop(2);
@@ -357,6 +368,14 @@ async function mouse(session: Session) {
     await page.waitForFunction((yaw) => (document.getElementById("game") as HTMLCanvasElement).dataset.yaw !== yaw, yaw);
     await waitForGameTime(page, 0.5);
   };
+  // Playwright's mouse.wheel always sends pixels. Request line units
+  // explicitly for the separate discrete wheel path.
+  const clickWheel = (lines: number) => page.locator("#game").evaluate((canvas, deltaY) => {
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new WheelEvent("wheel", {
+      clientX: left + width / 2, clientY: top + height * 0.3, deltaY, deltaMode: WheelEvent.DOM_DELTA_LINE,
+    }));
+  }, lines);
 
   step("mouse: a hover leaves Shelf focus alone, an arrow shows it and a right click goes Back");
   await move([0.32, 0.33]);
@@ -401,7 +420,7 @@ async function mouse(session: Session) {
   await move([0.5, 0.3]);
   let last = start;
   for (let i = 0; i < 4; i++) {
-    await page.mouse.wheel(0, -100);
+    await clickWheel(-3);
     const now = Number((await waitWithin(page, `reach<${last - 0.1}`, 4)).reach);
     assert.ok(Math.abs(now - last / 1.2) < 0.15, `wheel step: ${last} → ${now} mm`);
     last = now;
@@ -409,7 +428,43 @@ async function mouse(session: Session) {
   await waitWithin(page, "view=inside,xray>0.9", 4);
   await waitForGameTime(page, 1.5);
   assert.equal(Number((await readState(page)).reach), last);
-  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 100);
+  for (let i = 0; i < 4; i++) await clickWheel(3);
+  await waitWithin(page, "view=follow,reach=11.1,depth=2.00", 5);
+
+  step("mouse: the wheel stops at Brain and the Fader opens Eyes only on release");
+  const beforeZoom = await offerings(page);
+  for (let i = 0; i < 15; i++) await clickWheel(-3);
+  await waitWithin(page, "view=brain,depth=4.00,reach=5.0,eyesView=hidden,slot=sugar", 5);
+  // At Brain a change in magnification wouldn't change the camera's distance.
+  const closePitch = Number((await readState(page)).pitch);
+  await page.mouse.wheel(0, -100);
+  await waitWithin(page, `pitch>${closePitch + 0.2}`, 5);
+  await page.mouse.wheel(0, 100);
+  await waitWithin(page, `pitch<${closePitch + 0.05}`, 5);
+  assert.equal(await game.evaluate(g => g.depth.target), BRAIN);
+  await move(await targetOf(page, "depth", BRAIN));
+  await page.mouse.down();
+  try {
+    await move(await targetOf(page, "depth", EYES), 6);
+    await waitForGameTime(page, 0.4);
+    assert.deepEqual(await game.evaluate(({ fader, depth, eyesView }) =>
+      [fader.dragging, depth.target, depth.value, eyesView.state]), [true, BRAIN, BRAIN, "hidden"]);
+  } finally {
+    await page.mouse.up();
+  }
+  await waitWithin(page, "view=eyes,depth=5.00,eyesView=eyes", 5);
+  await move([0.5, 0.3]);
+  await clickWheel(-3);
+  await page.mouse.wheel(0, 100);
+  await waitForGameTime(page, 0.4);
+  assert.deepEqual(await game.evaluate(({ depth, eyesView }) => [depth.target, depth.value, eyesView.state]), [EYES, EYES, "eyes"]);
+  await clickWheel(3);
+  await waitWithin(page, "depth<5,depth>4", 5);
+  await clickWheel(3);
+  await waitWithin(page, "view=brain,depth=4.00,eyesView=hidden", 5);
+  assert.equal(await game.evaluate((g) => g.depth.target), BRAIN, "the first click out of Eyes lands exactly at Brain");
+  assert.deepEqual(await offerings(page), beforeZoom);
+  await page.keyboard.press("r");
   await waitWithin(page, "view=follow,reach=11.1,depth=2.00", 5);
 
   step("mouse: a trackpad pinch and holding + zoom, R keeps the side of the fly");
@@ -420,6 +475,10 @@ async function mouse(session: Session) {
   await page.keyboard.down("Equal");
   try {
     await waitWithin(page, "reach<5.8,view=inside", 5);
+    await waitWithin(page, "view=brain,depth=4.00,eyesView=hidden", 5);
+    await waitForGameTime(page, 0.4);
+    assert.deepEqual(await game.evaluate(({ depth, eyesView }) => [depth.target, eyesView.state]), [BRAIN, "hidden"]);
+    await checkScale(game, true);
   } finally {
     await page.keyboard.up("Equal");
   }
@@ -427,12 +486,13 @@ async function mouse(session: Session) {
   await page.keyboard.press("r");
   await waitWithin(page, `view=follow,depth=2.00,reach=11.1,yaw=${zoomedAt}`, 8);
 
-  step("mouse: two-finger scrolling changes pitch and yaw at the same distance");
+  step("trackpad: fast two-finger scrolling and its momentum only change pitch and yaw");
   await waitForGameTime(page, 0.6);
   const pitch = Number((await readState(page)).pitch);
-  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -8);
-  await waitWithin(page, `pitch>${pitch + 0.1}`, 5);
-  for (let i = 0; i < 6; i++) await page.mouse.wheel(-8, 0);
+  for (const dy of [-4, -18, -52, -98, -34, -5]) await page.mouse.wheel(0, dy);
+  await waitWithin(page, `pitch>${pitch + 0.6}`, 5);
+  assert.equal((await readState(page)).depth, "2.00");
+  for (const [dx, dy] of [[-37, 5], [-40, 3], [-20, 0], [0, 74], [0, 9], [0, 1]]) await page.mouse.wheel(dx, dy);
   await changedYaw(zoomedAt);
   assert.equal((await readState(page)).reach, "11.1");
 
@@ -461,7 +521,9 @@ async function mouse(session: Session) {
   step("mouse: a double click resets distance, a double click on the table also drops exactly one sugar");
   for (const kind of ["air", "table"] as const) {
     await move([0.45, 0.4]);
-    for (let i = 0; i < 2; i++) await page.mouse.wheel(0, 100);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 20);
+    await page.keyboard.up("Control");
     const { yaw } = await waitWithin(page, "reach>13", 5);
     await withCamera(session, kind, async (at) => {
       const p = await move(at);

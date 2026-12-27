@@ -29,7 +29,7 @@ const tools = [
   ["sugar", "feed", "sugar"], ["bitter", "feed", "laced"], ["feather", "feather", "feather"],
   ["air", "blow", "gentle"], ["ball", "swoop", "ball"],
 ] as const;
-const views = ["shelf", "table", "follow", "inside", "eyes"];
+const views = ["shelf", "table", "follow", "inside", "brain", "eyes"];
 const imageGrowthAllowance = 4;
 
 const atlasState = (page: Page, track = false) => page.evaluate(async (track) => {
@@ -159,7 +159,7 @@ async function soak(page: Page, profile: AtlasProfile) {
       else await page.mouse.up();
     }
   };
-  const depth = async (stop: 1 | 2 | 3 | 4) => {
+  const depth = async (stop: 1 | 2 | 3 | 4 | 5) => {
     if (keys) await goToDepth(page, stop);
     else await tap("depth", stop);
     await wait(`screen=play,depth=${stop.toFixed(2)},view=${views[stop]},controls=true`);
@@ -193,7 +193,7 @@ async function soak(page: Page, profile: AtlasProfile) {
       }
       await wait("screen=play,rewind=false,controls=true");
 
-      for (const stop of [1, 2, 3, 4] as const) await depth(stop);
+      for (const stop of [1, 2, 3, 4, 5] as const) await depth(stop);
       if (keys) await openShelf(page);
       else await tap("depth", 0);
       await wait("screen=shelf,atRoot=true");

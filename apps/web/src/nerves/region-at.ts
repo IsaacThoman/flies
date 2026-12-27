@@ -8,6 +8,19 @@ const point = new THREE.Vector4();
 const regions = partRegions();
 let projected = new Float32Array(0);
 
+/** Match the nerve shader, including joint motion at the neck and legs. */
+export function nervePoint(model: FlyModelWithRig, i: number, out: THREE.Vector4) {
+  const { position, aJoint } = model.nerves.geometry.attributes;
+  const joints = model.rig.joints;
+  const j = aJoint.getX(i) * 12;
+  const u = position.getX(i), v = position.getY(i), w = position.getZ(i);
+  return out.set(
+    joints[j] * u + joints[j + 1] * v + joints[j + 2] * w + joints[j + 3],
+    joints[j + 4] * u + joints[j + 5] * v + joints[j + 6] * w + joints[j + 7],
+    joints[j + 8] * u + joints[j + 9] * v + joints[j + 10] * w + joints[j + 11], 1,
+  );
+}
+
 /**
  * A resting finger, 0…1 across and down the canvas, before any tool offset.
  * The X-ray is posed in its vertex shader, so raycasting the unposed mesh
@@ -15,11 +28,17 @@ let projected = new Float32Array(0);
  * while inspecting it. Return a REGIONS index, or -1 off the nervous system.
  */
 export function regionAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Frame, x: number, y: number): number {
-  if (!(model.nerves.xray > 0 && x >= 0 && x <= 1 && y >= 0 && y <= 1)) return -1;
+  if (!(model.nerves.xray > 0)) return -1;
+  const vertex = nerveAt(model, camera, frame, x, y, 7);
+  return vertex < 0 ? -1 : regions[model.nerves.geometry.attributes.aInfo.getX(vertex)];
+}
+
+/** Keep a vertex so a lens can follow the same tissue after the fly turns. */
+export function nerveAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Frame, x: number, y: number, slop: number) {
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return -1;
   const geometry = model.nerves.geometry;
-  const { position, aJoint, aInfo } = geometry.attributes;
+  const { position, aInfo } = geometry.attributes;
   const index = geometry.index!;
-  const joints = model.rig.joints;
   const { width, height } = frame.design;
   model.object.updateWorldMatrix(true, false);
   camera.updateWorldMatrix(true, false);
@@ -27,17 +46,11 @@ export function regionAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Fr
   if (projected.length < position.count * 3) projected = new Float32Array(position.count * 3);
   const p = projected;
   // A little slop beside a hairline nerve, never ahead of an actual hit.
-  let nearest = 7 * 7, picked = -1;
+  let nearest = slop * slop, picked = -1;
   for (let i = 0; i < position.count; i++) {
     const part = aInfo.getX(i);
     if (part < 0 || regions[part] < 0) continue;
-    const j = aJoint.getX(i) * 12;
-    const u = position.getX(i), v = position.getY(i), w = position.getZ(i);
-    point.set(
-      joints[j] * u + joints[j + 1] * v + joints[j + 2] * w + joints[j + 3],
-      joints[j + 4] * u + joints[j + 5] * v + joints[j + 6] * w + joints[j + 7],
-      joints[j + 8] * u + joints[j + 9] * v + joints[j + 10] * w + joints[j + 11], 1,
-    ).applyMatrix4(clip);
+    nervePoint(model, i, point).applyMatrix4(clip);
     const k = i * 3;
     if (point.w <= 0 || Math.abs(point.z) > point.w) {
       p[k + 2] = Infinity;
@@ -49,7 +62,7 @@ export function regionAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Fr
     const d = dx * dx + dy * dy;
     if (d < nearest) {
       nearest = d;
-      picked = regions[part];
+      picked = i;
     }
   }
   let front = Infinity;
@@ -70,7 +83,8 @@ export function regionAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Fr
       + (model.nerves.parts[part].kind === "rind" ? 3 : 0);
     if (depth < front) {
       front = depth;
-      picked = regions[part];
+      // Choose the corner with the largest barycentric weight.
+      picked = bc >= ca && bc >= ab ? vertex : ca >= ab ? b / 3 : c / 3;
     }
   }
   return picked;

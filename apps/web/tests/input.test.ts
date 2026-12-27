@@ -36,9 +36,10 @@ test("a second finger turns the press into a pinch: the first is cancelled, and 
   pointers.down(raw(2, "touch", 600, 250));
   pointers.move(raw(2, "touch", 700, 250));
   pointers.move(raw(1, "touch", 300, 250));
-  assert.deepEqual(types(pointers.gestures), ["down", "cancel", "pinch", "pinch"]);
-  const spread = pointers.gestures.slice(2).reduce((k, g) => k * (g as Extract<Gesture, { type: "pinch" }>).scale, 1);
-  assert.ok(Math.abs(spread - 2) < 1e-9, `the fingers spread to twice as far apart: ${spread}`);
+  assert.deepEqual(types(pointers.gestures), ["down", "cancel", "pinch"]);
+  const pinch = pointers.gestures[2] as Extract<Gesture, { type: "pinch" }>;
+  assert.ok(Math.abs(pinch.scale - 2) < 1e-9, `the fingers spread to twice as far apart: ${pinch.scale}`);
+  assert.deepEqual([pinch.x, pinch.y, pinch.dx, pinch.dy], [0.5, 0.5, 0, 0]);
   pointers.endFrame();
   pointers.up(raw(2, "touch", 700, 250, 0), false);
   // The finger left behind does nothing: no tap, no drag.
@@ -48,6 +49,88 @@ test("a second finger turns the press into a pinch: the first is cancelled, and 
   pointers.endFrame();
   pointers.down(raw(3, "touch", 500, 250));
   assert.deepEqual(types(pointers.gestures), ["down"], "and then a new press is a press again");
+});
+
+test("paired moves deliver one focal point per frame, even when one finger moves first at a zoom limit", () => {
+  const { raw } = rig();
+  const pointers = new Pointers(() => ({ left: 100, top: 40, width: 800, height: 400 }));
+  pointers.down(raw(1, "touch", 200, 140));
+  pointers.down(raw(2, "touch", 400, 140));
+  pointers.endFrame();
+  pointers.move(raw(1, "touch", 200, 190));
+  pointers.move(raw(2, "touch", 600, 190));
+  const spread = pointers.gestures[0] as Extract<Gesture, { type: "pinch" }>;
+  assert.ok(Math.abs(spread.scale - 2) < 1e-9);
+  assert.deepEqual([spread.x, spread.y, spread.dx, spread.dy], [0.375, 0.375, 0.125, 0.125]);
+  pointers.endFrame();
+  // Moving the left finger first briefly increases the distance between them.
+  pointers.move(raw(1, "touch", 100, 240));
+  pointers.move(raw(2, "touch", 500, 240));
+  assert.deepEqual(types(pointers.gestures), ["pinch"]);
+  const pan = pointers.gestures[0] as Extract<Gesture, { type: "pinch" }>;
+  assert.ok(Math.abs(pan.scale - 1) < 1e-9);
+  assert.deepEqual([pan.x, pan.y, pan.dx, pan.dy], [0.25, 0.5, -0.125, 0.125]);
+  pointers.endFrame();
+  pointers.move(raw(1, "touch", 500, 240));
+  pointers.move(raw(2, "touch", 900, 240));
+  const across = pointers.gestures[0] as Extract<Gesture, { type: "pinch" }>;
+  assert.ok(Math.abs(across.scale - 1) < 1e-9, "crossing the other finger's old position is still an orbit");
+});
+
+test("two fingers can drift apart as they scroll, then pinch slowly without lifting", () => {
+  const { pointers, raw } = rig();
+  pointers.down(raw(1, "touch", 300, 250));
+  pointers.down(raw(2, "touch", 400, 250));
+  pointers.endFrame();
+  const move = (x: number, y: number, width: number) => {
+    pointers.move(raw(1, "touch", x - width / 2, y));
+    pointers.move(raw(2, "touch", x + width / 2, y));
+    const g = pointers.gestures[0];
+    assert.ok(g.type === "pinch");
+    pointers.endFrame();
+    return g;
+  };
+  let x = 350, y = 250;
+  for (const span of [102, 100, 104, 107, 108, 103, 99, 98, 100]) {
+    const g = move(x += 8, y -= 10, span);
+    assert.equal(g.scale, 1);
+    assert.ok(Math.abs(g.dx - 0.008) < 1e-9 && Math.abs(g.dy + 0.02) < 1e-9);
+  }
+  let zoom = 1;
+  for (let span = 101; span <= 125; span++) zoom *= move(x, y, span).scale;
+  assert.ok(Math.abs(zoom - 1.25) < 1e-9, "a slow pinch includes its first few pixels");
+  assert.equal(move(x + 18, y + 4, 122).scale, 1, "moving together can resume mid-gesture");
+});
+
+test("a pan split across frames never zooms on the leading finger", () => {
+  const { pointers, raw } = rig();
+  pointers.down(raw(1, "touch", 100, 150));
+  pointers.down(raw(2, "touch", 200, 150));
+  pointers.endFrame();
+  for (const dx of [1, 2, 17, 42, 72, 100, 120, 130, 135, 111, 83, 68, 46, 26, 14, 0]) {
+    for (const id of [1, 2]) {
+      pointers.move(raw(id, "touch", 100 * id + dx, 150 + dx / 3));
+      const g = pointers.gestures[0];
+      assert.ok(g.type === "pinch" && g.scale === 1, `finger ${id} at ${dx}`);
+      pointers.endFrame();
+    }
+  }
+});
+
+test("a pinch with one finger planted keeps every step once it starts", () => {
+  const { pointers, raw } = rig();
+  pointers.down(raw(1, "touch", 100, 150));
+  pointers.down(raw(2, "touch", 200, 150));
+  pointers.endFrame();
+  let zoom = 1;
+  for (const dx of [4, 10, 15, 17, 20, 21, 23]) {
+    pointers.move(raw(2, "touch", 200 + dx, 150));
+    const g = pointers.gestures[0];
+    assert.ok(g.type === "pinch");
+    zoom *= g.scale;
+    if (dx >= 10) assert.ok(Math.abs(zoom - (100 + dx) / 100) < 1e-9);
+    pointers.endFrame();
+  }
 });
 
 test("a mouse hovering moves the hand but only wakes things when moved as if meant, not nudged", () => {
@@ -79,14 +162,28 @@ test("a mouse hovering moves the hand but only wakes things when moved as if mea
   assert.equal(pointers.gestures.filter((g) => g.type === "hover").length, 1, "hovers in a frame come to the latest");
 });
 
-test("the wheel: a mouse's click is a notch; a trackpad's scroll is small steps; with Ctrl it is a pinch", () => {
+test("a fast two-finger scroll never becomes a wheel click, even with vertical momentum", () => {
   const { pointers } = rig();
-  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false });
+  const deltas = [[0, -4], [0, -49], [0, -50], [0, -84], [0, -100], [0, -120], [0, -240],
+    [30, 72], [3, 68], [0, 52], [0, 10.5], [0, 2]];
+  for (const [deltaX, deltaY] of deltas) {
+    pointers.wheel({ clientX: 10, clientY: 10, deltaX, deltaY, deltaMode: 0, ctrlKey: false });
+    const g = pointers.gestures[0];
+    assert.ok(g.type === "wheel" && !g.notch && !g.zoom, `scroll ${deltaX}, ${deltaY}`);
+    assert.deepEqual([g.dx, g.dy], [deltaX, deltaY]);
+    pointers.endFrame();
+  }
+});
+
+test("line wheel clicks stay discrete and trackpad pinches zoom at the pointer", () => {
+  const { pointers } = rig();
+  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false, metaKey: true });
   pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: 3, deltaMode: 1, ctrlKey: false });
-  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 2, deltaY: 4.5, deltaMode: 0, ctrlKey: false });
+  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 2, deltaY: 0, deltaMode: 1, ctrlKey: false });
   pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: -6, deltaMode: 0, ctrlKey: true });
   const wheels = pointers.gestures as Extract<Gesture, { type: "wheel" }>[];
-  assert.deepEqual(wheels.map((w) => [w.notch, w.zoom]), [[true, false], [true, false], [false, false], [false, true]]);
+  assert.deepEqual(wheels.map((w) => [w.notch, w.zoom]), [[false, true], [true, false], [false, false], [false, true]]);
+  assert.ok(wheels.every((w) => w.x === 0.01 && w.y === 0.02));
   assert.equal(wheels[1].dy, 48, "lines, as pixels");
   assert.equal(pointers.deliberate, true);
 });
@@ -101,6 +198,7 @@ test("Safari's trackpad pinch: each change is the step since the last; a touch s
   pointers.trackpadPinch("gesturechange", 0.8);
   const pinches = pointers.gestures as Extract<Gesture, { type: "pinch" }>[];
   assert.deepEqual(pinches.map((g) => [g.type, g.scale.toFixed(3), g.dx, g.dy]), [["pinch", "1.200", 0, 0], ["pinch", "1.250", 0, 0], ["pinch", "0.800", 0, 0]]);
+  assert.ok(pinches.every((g) => g.x === 0.5 && g.y === 0.5), "centred until the pointer is known");
   assert.equal(pointers.deliberate, true);
   pointers.endFrame();
   pointers.down(raw(1, "touch", 100, 100));
@@ -108,6 +206,23 @@ test("Safari's trackpad pinch: each change is the step since the last; a touch s
   pointers.endFrame();
   pointers.trackpadPinch("gesturechange", 2);
   assert.equal(pointers.gestures.length, 0);
+});
+
+test("Safari keeps the gesture point across missing coordinates and otherwise uses the cursor", () => {
+  const { raw } = rig();
+  const pointers = new Pointers(() => ({ left: 100, top: 40, width: 800, height: 400 }));
+  pointers.move(raw(1, "mouse", 500, 140, 0));
+  pointers.endFrame();
+  pointers.trackpadPinch("gesturestart", 1, 300, 340);
+  pointers.trackpadPinch("gesturechange", 1.25);
+  pointers.trackpadPinch("gesturechange", 1.5, 700, 240);
+  pointers.trackpadPinch("gesturechange", 2, NaN, 300);
+  pointers.trackpadPinch("gestureend", 2);
+  pointers.trackpadPinch("gesturestart", 1);
+  pointers.trackpadPinch("gesturechange", 1.1);
+  const pinches = pointers.gestures as Extract<Gesture, { type: "pinch" }>[];
+  assert.deepEqual(pinches.map((g) => [g.x, g.y]), [[0.25, 0.75], [0.75, 0.5], [0.75, 0.5], [0.5, 0.25]]);
+  assert.ok(pinches.every((g) => g.dx === 0 && g.dy === 0));
 });
 
 test("which device is in hand: the remote on the TV, else a finger or a mouse by the screen; then whatever was used last", () => {

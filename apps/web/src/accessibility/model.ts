@@ -3,7 +3,7 @@
 import type { SemanticCommand, Surface, WidgetSemantics } from "@fly/ui";
 import { MAX_FLIES } from "@fly/net";
 import { placeInfo } from "../places/catalog.ts";
-import { STOPS } from "../instrument.ts";
+import { EYES, STOPS } from "../instrument.ts";
 import { TRAY_TOOLS, trayIndex } from "../tools/hands.ts";
 import type { Game } from "../game.ts";
 
@@ -77,7 +77,7 @@ export class MenuAccess {
     else items.push({ id: "use:" + selected.id, kind: "action", name: selected.id === "ball" ? "Send the ball" : "Drop " + selected.name.toLowerCase() });
     // The intended value advances immediately, even midway through a zoom.
     const value = Math.round(g.depth.target);
-    items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: 4, step: 1,
+    items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: EYES, step: 1,
       value, valueText: STOPS[value] });
     const scale = g.accessScale;
     if (scale) items.push(scale);
@@ -148,7 +148,7 @@ export class MenuAccess {
       if (g.replaying) g.why.access(command);
       else if (id === "fader" && action === "value") {
         const value = Number(command.value);
-        if (Number.isFinite(value) && value >= 0 && value <= 4) g.setDepth(Math.round(value));
+        if (Number.isFinite(value) && value >= 0 && value <= EYES) g.setDepth(Math.round(value));
       } else if (activate) {
         if (id === "shelf") g.open("shelf");
         else if (id === "open-rewind") g.openRewind();

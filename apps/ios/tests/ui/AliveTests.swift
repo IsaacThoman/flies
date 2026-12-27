@@ -137,9 +137,14 @@ final class AliveTests: XCTestCase {
     // A transition that merely passed through this depth must not pass the check.
     var state = try app.wait("the lens to stay between stops") { ($0.number("drawnAt") ?? 0) > settledAt }
     XCTAssertEqual(try XCTUnwrap(state.number("depth")), 2.5, accuracy: 0.15)
-    for (stop, view) in [(1, "table"), (2, "follow"), (4, "eyes"), (3, "inside")] {
+    let panel = live.data("bench") == "true" ? "bench" : "hidden"
+    for (stop, view) in [(1, "table"), (2, "follow"), (4, "brain"), (5, "eyes"), (3, "inside")] {
       state = try app.tap("depth:\(stop)", in: state) {
-        $0.number("depth") == Double(stop) && $0.data("view") == view && (stop != 4 || $0.data("eyesView") == "eyes")
+        $0.number("depth") == Double(stop) && $0.data("view") == view && $0.data("eyesView") == (view == "eyes" ? "eyes" : panel)
+      }
+      if view == "brain" {
+        XCTAssertGreaterThan(try XCTUnwrap(state.number("xray")), 0.9)
+        try app.capture("FLY_BRAIN_SCREENSHOT")
       }
       XCTAssertEqual(state.data("slot"), "ball")
     }

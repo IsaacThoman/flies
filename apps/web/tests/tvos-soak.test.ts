@@ -90,8 +90,21 @@ test("the simulator holds through real contact and full air, and samples distinc
   assert.ok(states.some((s) => s.wallpaper === "true" && s.controls === "false"));
   assert.ok(states.some((s) => s.focus === "about"));
   assert.ok(states.some((s) => s.pointer === "free"));
-  assert.ok(states.some((s) => s.view === "eyes" && s.depth === "4.00"));
   assert.deepEqual(states.filter((s) => s.place).map((s) => s.place), ["lab", "lab", "picnic", "lab"]);
+});
+
+test("holding Up stops at Brain through glass before a separate Up opens Eyes", () => {
+  for (const drive of [instrumentDrive(), instrumentDrive("simulator")]) {
+    const i = drive.findIndex(step => step[0] === "wait" && step[1].view === "brain");
+    assert.ok(i > 1);
+    const [inside, brain, eyes] = waits(drive.slice(i - 2, i + 4));
+    assert.deepEqual([inside.view, inside.depth], ["inside", "3.00"]);
+    assert.deepEqual([brain.view, brain.depth, brain.xray, brain.eyesView], ["brain", "4.00", "1.00", "hidden"]);
+    assert.deepEqual([eyes.view, eyes.depth, eyes.eyesView], ["eyes", "5.00", "eyes"]);
+    assert.deepEqual(drive[i - 1], ["press", "ArrowUp", 650]);
+    assert.deepEqual(drive[i + 1], drive.some(([kind]) => kind === "frames") ? ["frames", 3] : ["sleep", 3000]);
+    assert.deepEqual(drive[i + 2], ["press", "ArrowUp"]);
+  }
 });
 
 test("the simulator lifts before idle and checks each wake before the thumb can wake the game itself", () => {
@@ -191,7 +204,7 @@ test("each world gets the full controls in motion and a fixed-view JS comparison
     }
     assert.deepEqual([...uses], TRAY_TOOLS.map((tool) => tool.id));
     const stops = new Set(waits(active).map((s) => s.view).filter(Boolean));
-    assert.deepEqual([...stops].sort(), ["eyes", "follow", "inside", "table"]);
+    assert.deepEqual([...stops].sort(), ["brain", "eyes", "follow", "inside", "table"]);
     assert.ok(waits(active).some((s) => s.rewind === "true"));
     assert.ok(waits(active).some((s) => s.rewind === "false"));
     for (const name of ["hidden", "idle", "tray"]) {

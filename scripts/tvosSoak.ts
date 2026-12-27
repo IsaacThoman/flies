@@ -29,6 +29,8 @@ const slide = (from: number, to: number): Step[] => [
 ];
 const play = { screen: "play", atRoot: "false", rewind: "false", controls: "true", wallpaper: "false" };
 const fly = { ...play, depth: "2.00", view: "follow" };
+const brain = { depth: "4.00", view: "brain" };
+const eyes = { depth: "5.00", view: "eyes" };
 const sugar = { ...fly, slot: "sugar", tool: "feed", variant: "sugar" };
 const rewind = { screen: "play", atRoot: "false", rewind: "true", view: "why" };
 const shelf = (place: string) => wait({ screen: "shelf", atRoot: "true", focus: `place:${place}` });
@@ -119,8 +121,10 @@ export function instrumentDrive(target?: "simulator"): InstrumentStep[] {
   drive.push(
     log("mixed input end"), wait(sugar),
     press("ArrowUp"), wait({ ...play, depth: "3.00", view: "inside" }),
-    press("ArrowUp"), wait({ ...play, depth: "4.00", view: "eyes" }),
-    ...(sim ? [press("ArrowUp"), wait({ depth: "4.00", eyes: "brain", eyesView: "eyes" })] : []),
+    // Repeats must stop at Brain. Eyes needs a fresh press, then one more tests the end cue.
+    press("ArrowUp", 650), wait({ ...play, ...brain, xray: "1.00", eyesView: "hidden" }), observe(3000),
+    press("ArrowUp"), wait({ ...play, ...eyes, eyes: "brain", eyesView: "eyes" }),
+    ...(sim ? [press("ArrowUp"), wait(eyes)] : []),
     press("Escape"), wait(sugar),
     // Supply two distinct onsets inside the recording without requiring a response.
     press("ArrowLeft"), wait({ slot: "ball" }), press("Enter"),
@@ -175,7 +179,9 @@ function exercise(ms: number): Step[] {
     press("ArrowRight"), wait({ slot: "bitter" }), press("Enter"), sample(1200),
     press("ArrowRight"), wait({ slot: "feather" }),
     press("ArrowUp"), wait({ view: "inside" }), press("Enter", 5000),
-    press("ArrowUp"), wait({ view: "eyes" }), sample(3000),
+    press("ArrowUp"), wait(brain), sample(3000),
+    press("ArrowUp"), wait(eyes), sample(3000),
+    press("ArrowDown"), wait(brain),
     press("ArrowDown"), wait({ view: "inside" }),
     press("ArrowRight"), wait({ slot: "air" }), press("Enter", 4300),
     press("ArrowDown"), wait({ view: "follow" }),

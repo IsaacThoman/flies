@@ -15,7 +15,7 @@ import { HANDS, HOLDING, PLAYING } from "@fly/net";
 import type { Browser, CDPSession, Page } from "playwright";
 import type { InstancedMesh, Mesh, Object3D } from "three";
 import type { Game } from "../apps/web/src/game.ts";
-import { availablePlaces } from "../apps/web/src/instrument.ts";
+import { BRAIN, EYES, availablePlaces } from "../apps/web/src/instrument.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
 import { LEVELS } from "../apps/web/src/quality.ts";
 import { TIMES } from "../apps/web/src/scene/light.ts";
@@ -276,11 +276,12 @@ async function visitEyes(page: Page, sample: SampleNow) {
   for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }, original]) {
     await page.setViewportSize(size);
     await page.waitForFunction(({ width, height }) => globalThis.__fly.shape.aspect === width / height, size);
-    await waitWithin(page, `bench=${size === original}`, 8);
+    const bench = size === original;
+    await waitWithin(page, `bench=${bench}`, 8);
     for (const detail of ["off", "high", "low"] as const) for (const time of ["noon", "night"] as const) {
       await setClimate(page, time, "clear");
       await waitWithin(page, `time=${time}`, 8);
-      for (const depth of [1, 2, 3, 4, 3, 2] as const) {
+      for (const depth of [1, 2, 3, BRAIN, EYES, BRAIN, 3, 2] as const) {
         await goToDepth(page, depth);
         // Force the renderer's picture-only path even on hosts with a sighted brain.
         await page.evaluate((detail) => {
@@ -290,8 +291,9 @@ async function visitEyes(page: Page, sample: SampleNow) {
           g.eyes.detail = detail;
         }, detail);
         await waitForGameTime(page, depth === 3 ? 1.5 : 0.5);
-        const eyes = depth === 4 ? `,eyesView=eyes,pictureOnly=${detail === "off"}` : "";
-        await waitWithin(page, `eyesDetail=${detail}${eyes}`, 8);
+        const panel = depth === EYES ? `eyesView=eyes,pictureOnly=${detail === "off"}` :
+          `eyesView=${bench ? "bench" : "hidden"}${depth === BRAIN ? ",xray>0.9" : ""}`;
+        await waitWithin(page, `eyesDetail=${detail},${panel}`, 8);
         await sample(false, true);
       }
       await rewind(page, sample);
@@ -545,7 +547,7 @@ export async function run(args = process.argv.slice(2)) {
       })}`);
       // Upload the persistent, initially hidden tool/eye/blit resources before taking baselines.
       await visitTools(page);
-      await goToDepth(page, 4);
+      await goToDepth(page, EYES);
       await goToDepth(page, 2);
       await rewind(page);
       for (const weather of weatherKinds) {
@@ -633,7 +635,7 @@ export async function run(args = process.argv.slice(2)) {
             }
           }
         } else if (p === "tools") {
-          for (const depth of [2, 3, 4, 1] as const) {
+          for (const depth of [2, 3, BRAIN, EYES, 1] as const) {
             await goToDepth(page, depth);
             await visitTools(page, sample);
           }

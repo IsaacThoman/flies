@@ -2,11 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { REGIONS } from "@fly/brain";
+import { FLY_LENGTH } from "@fly/body";
 import { RESTING_POSE } from "@fly/contracts";
 import { createFly, NERVE_PARTS } from "@fly/fly";
 import type { FlyModelWithRig } from "@fly/fly";
+import { createPicnic } from "@fly/world";
+import { CameraDirector } from "../src/camera.ts";
 import { frameFor } from "../src/display.ts";
 import { regionAt } from "../src/haptics.ts";
+import { BRAIN } from "../src/instrument.ts";
+import { picnic } from "../src/places/picnic/index.ts";
+import { fakeBody } from "./camera-probe.ts";
+import { playRig } from "./shell-rig.ts";
 
 const frame = frameFor(390, 844, undefined, true);
 const gradient = { addColorStop() {} };
@@ -29,6 +36,53 @@ function projectCentre(model: FlyModelWithRig, camera: THREE.Camera, name: strin
   const ndc = model.object.localToWorld(vertices.divideScalar(count).applyMatrix4(pose)).project(camera);
   return [0.5 + ndc.x / 2, 0.5 - ndc.y / 2] as const;
 }
+
+test("zooming over the cord holds that segment through a turn, and tapping Brain returns to the head", (t) => {
+  const world = createPicnic();
+  const body = fakeBody(world, -8, -8, 0);
+  const fly = createFly();
+  t.after(() => fly.dispose());
+  fly.object.scale.setScalar(FLY_LENGTH);
+  fly.object.position.copy(body.position);
+  fly.update(RESTING_POSE, 1);
+  fly.nerves.xray = 1;
+  const { tray } = playRig(frame);
+  const director = new CameraDirector(world, frame.aspect, picnic.camera, fly);
+  director.layoutDepth(frame, tray.bounds.y, false);
+  const { camera } = director, { width, height } = frame.design;
+  const draw = (depth: number) => {
+    director.setDepth(depth);
+    director.update(body, 1 / 60);
+  };
+  director.turnBy(0, 1.4);
+  draw(3);
+  const cord = () => projectCentre(fly, camera, "cord-t3-left");
+  const head = () => {
+    const p = fly.anchor("head", new THREE.Vector3()).project(camera);
+    return [(1 + p.x) / 2, (1 - p.y) / 2] as const;
+  };
+  const dist = ([x, y]: readonly number[]) => Math.hypot(x * width - (width / 2 - 22), y * height - (tray.bounds.y - 2) / 2);
+  const target = cord();
+  assert.equal(REGIONS[regionAt(fly, camera, frame, ...target)].id, "cord-interneurons-left");
+  for (let i = 1; i <= 10; i++) {
+    director.zoomAt(frame, ...target);
+    draw(3 + i / 10);
+  }
+  for (let i = 0; i < 90; i++) {
+    body.yaw += 0.025;
+    fly.object.rotation.y = body.yaw;
+    director.turnBy(-0.015, 0);
+    draw(BRAIN);
+    assert.ok(dist(cord()) < 36 && dist(head()) > 150, "the cord stays in focus");
+  }
+  director.centreBrain();
+  for (let i = 0; i < 45; i++) draw(BRAIN);
+  assert.ok(dist(head()) < 1 && dist(cord()) > 150);
+  draw(3);
+  director.zoomAt(frame, 0.02, 0.02);
+  draw(BRAIN);
+  assert.ok(dist(head()) < 1, "a pinch on empty space finds the brain");
+});
 
 test("Inside uses the live nerve geometry, anatomical sides and the camera's offset on a phone", () => {
   const fly = createFly();
