@@ -16,7 +16,7 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { KIT_HIT, Kit, Navigator, Surface, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap, IconId } from "@fly/ui";
-import { BALL_RADIUS, Pantry, World, forecastHours, hourOfDay, isDropped } from "@fly/world";
+import { BALL_RADIUS, Pantry, World, forecastHours, hourOfDay, isDropped, scatterGrains } from "@fly/world";
 import type { RayHit, Vec3 } from "@fly/world";
 import { Haptics, regionAt } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
@@ -64,17 +64,20 @@ import { Xray, pixelsLong } from "./nerves/xray.ts";
 import { sceneFor } from "./places/edition.ts";
 import type { Around, Felt } from "./places/types.ts";
 import { Bubbles } from "./scene/bubbles.ts";
+import { FeedingFx } from "./scene/feeding-fx.ts";
 import { Fireflies } from "./scene/fireflies.ts";
 import { clockHours, timeAt } from "./scene/light.ts";
+import { DustMotes } from "./scene/motes.ts";
 import { Outside, nativeWeather } from "./scene/outside.ts";
-import { Footprints } from "./scene/prints.ts";
+import { Footprints, WATER } from "./scene/prints.ts";
+import { ClingingSpecks } from "./scene/specks.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
 import { loadDay, loadShelf, loadTableSeat, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
 import type { Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt, FLY_MIDDLE } from "./tools/aim.ts";
-import { Hands, TRAY_TOOLS, selectTrayTool, trayIndex } from "./tools/hands.ts";
+import { Hands, PUFF_RADIUS, TRAY_TOOLS, selectTrayTool, trayIndex } from "./tools/hands.ts";
 import type { ToolId } from "./tools/hands.ts";
 import { HandsView } from "./tools/view.ts";
 import { meanLight, SENSES } from "./why/signals.ts";
@@ -192,6 +195,9 @@ export class Game implements Shell {
   readonly maxFlies: number;
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
   readonly prints: Footprints;
+  readonly specks: ClingingSpecks;
+  readonly feedingFx: FeedingFx;
+  readonly motes: DustMotes;
   meter = new BrainMeter();
   readonly overlay = new Overlay();
   /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
@@ -454,18 +460,25 @@ export class Game implements Shell {
     );
     this.others = rooms ? new OtherFlies(this.stage.scene, world) : null;
     if (this.others) this.others.company = this.#otherLocals;
-    this.prints = new Footprints(this.stage.scene);
+    this.specks = new ClingingSpecks(this.stage.scene);
+    this.prints = new Footprints(this.stage.scene, this.specks);
+    this.feedingFx = new FeedingFx(this.stage.scene, this.prints.prints);
+    this.motes = new DustMotes(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera, this.fly.model);
     // Open from the same three-quarter view as the launch picture. Once the
     // fly moves, the camera holds its bearing until the observer turns it.
     this.director.lookFrom(this.life.body.yaw - 1.21);
     this.bubbles = outdoors ? new Bubbles(this.stage.scene, world) : null;
     this.handsView = new HandsView(this.stage.scene, world);
-    this.stage.firstAction = this.handsView.firstDrop;
+    this.stage.firstAction = [...this.handsView.firstDrop, this.specks.mesh];
     this.eyes = new Eyes(this.stage, this.life);
     this.eyes.firstAction = this.handsView.firstDropForEyes;
     this.eyes.standIns = this.others;
-    this.#around = { fly: this.life.body.position, airborne: false, world, pantry: this.life.pantry, weather: this.stage.weather, quiet: false, felt: this.#felt, company: this.#companyAt, shared: null };
+    this.#around = {
+      fly: this.life.body.position, airborne: false, world, pantry: this.life.pantry, weather: this.stage.weather,
+      quiet: false, felt: this.#felt, company: this.#companyAt, shared: null,
+      dampen: (x, y, z, radius) => this.prints.prints.addSpot(x, y, z, 0, 0, radius, 0.28, WATER, this.time, 16),
+    };
     if (this.bubbles) this.eyes.see(this.bubbles.mesh);
     for (const object of this.handsView.seen) this.eyes.see(object);
     this.eyesView = new EyesView(this.eyes, this.fly.model);
@@ -878,6 +891,9 @@ export class Game implements Shell {
     const chosen = followedFly(roster, this.settings.followedFly ?? 0, this.#followed);
     if (restarted || chosen !== this.#followed) {
       this.#followed = chosen;
+      this.specks.clear();
+      this.prints.feet.clear();
+      this.feedingFx.clear();
       this.meter = new BrainMeter();
       this.recorder = new Recorder();
       this.glow.clear();
@@ -1874,6 +1890,9 @@ export class Game implements Shell {
       c.life.setDown(x, z, yaw, y);
     }
     this.prints.clear();
+    this.specks.clear();
+    this.feedingFx.clear();
+    this.motes.clear();
     this.hands.clear();
     this.director.useScene(scene.camera);
     // Behind the veil: the new place opens on the whole of it.
@@ -2001,7 +2020,7 @@ export class Game implements Shell {
       this.#live(dt);
       this.#feel();
       this.eyes.beforeStep();
-      life.step(dt, now);
+      this.#stepLife(life, dt, now);
       this.#record(dt);
       if (ROOM_BUILD && this.others) this.#liveCompany(dt, now);
       const at = Date.now();
@@ -2045,22 +2064,32 @@ export class Game implements Shell {
       this.#establishing = false;
     }
     // The close-up follows this frame's posed head, even in a bank or a turn.
-    if (living) this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
+    if (living) this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping",
+      life.sensed, life.stimuli.air, life.pantry);
     director.update(life.body, dt);
     this.#xray(dt, inWorld || this.replaying);
     if (living) {
-      this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
-    }
+      this.feedingFx.update(this.fly, life, this.time, stage.set.patchLift);
+      this.prints.update(this.fly.model, life.body.onFeet, dt, life.world, life.pantry, this.time);
+    } else this.feedingFx.clear();
     this.online?.send(this.#playerNow());
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
     this.#clouds();
     // Fireflies shelter from the rain.
     this.fireflies?.update(this.time, stage.light.stars * (1 - stage.weather.rain), director.camera);
+    this.#air.addVectors(hands.air, this.#felt.air);
+    const middle = this.#middle.copy(life.body.position);
+    middle.y += FLY_MIDDLE;
+    const events = life.body.events;
+    const takeoff = living && dt > 0 && (events.jumped || events.tookOff);
+    if (living) {
+      const taste = life.senses.tasting;
+      this.specks.update(dt, this.fly.model, life.world, hands, life.body.onFeet && taste.byMouth ? taste.food : null, takeoff);
+    }
+    this.motes.update(dt, middle, this.#air, takeoff, director.camera.position.distanceTo(middle), stage.light, stage.set.lamp);
     if (this.bubbles) {
-      this.#air.set(this.hands.air.x + this.#felt.air.x, this.hands.air.y + this.#felt.air.y, this.hands.air.z + this.#felt.air.z);
       this.bubbles.rain = stage.weather.rain;
-      const middle = this.#middle.set(life.body.position.x, life.body.position.y + 0.75, life.body.position.z);
       this.bubbles.lightBy(stage.light);
       const company = this.#otherLocals;
       for (let i = 0; i < company.length; i++) {
@@ -2167,6 +2196,10 @@ export class Game implements Shell {
     around.pantry = this.life.pantry;
     around.shared = this.online?.joined ? this.online.shared : null;
     live.call(this.stage.set, dt, around);
+    // Local weather supplies air at the followed fly. Only a gust lifts dry grains.
+    const wind = felt.air;
+    const speed = Math.sqrt(wind.x * wind.x + wind.z * wind.z);
+    if (speed > 300) scatterGrains(around.pantry.foods, around.world, around.fly, wind.x, wind.z, PUFF_RADIUS, (speed - 300) * 0.008 * dt);
   }
 
   /**
@@ -2181,6 +2214,12 @@ export class Game implements Shell {
     others.crowd(this.life.crowd, body, body);
     const company = this.#otherLocals;
     for (let i = 0; i < company.length; i++) others.crowd(company[i].life.crowd, company[i].life.body, body);
+  }
+
+  #stepLife(life: Life, dt: number, now: number) {
+    life.step(dt, now);
+    // A frame with no step still holds the previous bite.
+    if (dt > 0 && life.eating) this.prints.afterBite(life.senses.tasting.food, life.world, life.pantry, this.time);
   }
 
   /**
@@ -2231,7 +2270,7 @@ export class Game implements Shell {
       if (this.bubbles?.enabled) pushAll(stimuli.looming, this.bubbles.looming);
       pushAll(stimuli.looming, felt.looming);
       if (online) pushAll(stimuli.looming, online.looming);
-      life.step(dt, now);
+      this.#stepLife(life, dt, now);
     }
     for (const c of this.#roster) poseCompanyFly(c);
   }

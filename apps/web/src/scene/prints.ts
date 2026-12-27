@@ -8,17 +8,16 @@
 // they are not in the pantry, nothing about them reaches its senses or its
 // brain, and they change nothing it does.
 //
-// One instanced draw for all of them, a ring of PRINTS: a print is written
-// only when a foot is set down (a handful of times a second while walking),
-// and its fading is worked out in the shader from the time, so nothing runs
-// per print per frame. Nothing is drawn while none is left, and the fly's eyes
-// don't see them.
+// Damp spots and the rims left by a finished drop share the footprints'
+// instanced draw. Each mark is written once. Drying and fading happen in
+// the shader, so nothing runs per mark per frame.
 
 import * as THREE from "three";
 import type { FlyModelWithRig } from "@fly/fly";
 import type { Food, FoodKind, Pantry, World } from "@fly/world";
 import { createSurface, isDropped } from "@fly/world";
 import { random } from "./build.ts";
+import type { ClingingSpecks } from "./specks.ts";
 
 /** What a foot carries from something it stood in: the colour it stains a surface (multiplied into it), and whether it is water, which dries. */
 export type Ink = { readonly tint: number; readonly wet: boolean };
@@ -86,8 +85,15 @@ export const NO_PRINTS: ReadonlySet<string> = new Set([
   "wipe", "bristles", "greenhouse leaves", "seedling crown",
 ]);
 
+export function acceptsPrints(world: World, index: number) {
+  if (index < 0) return true;
+  const solid = world.solids[index];
+  // Keep marks off the rolled lips of the two open tumblers. The Restaurant's are upside down.
+  return !NO_PRINTS.has(solid.name) && solid.name !== "lemonade" && !(solid.name === "tumbler" && solid.top.kind === "dish");
+}
+
 /** How many prints there can be at once; a new one takes the oldest's place. */
-export const PRINTS = 128;
+export const PRINTS = 192;
 /** Seconds a sticky print lasts, and a wet one. */
 export const STICKY_LIFE = 100;
 export const WET_LIFE = 35;
@@ -130,6 +136,25 @@ export class InkedFeet {
     return load >= EVERY || roll * EVERY < load ? load : 0;
   }
 
+  clean(front: number, rear: number, dt: number) {
+    this.#cleanPair(0, 1.4 * front * dt);
+    // The supporting pair loses its stain more slowly over a full bout.
+    this.#cleanPair(2, 0.4 * (front + rear) * dt);
+    this.#cleanPair(4, 1.4 * rear * dt);
+  }
+
+  #cleanPair(first: number, amount: number) {
+    if (!amount || (!this.load[first] && !this.load[first + 1])) return;
+    const keep = Math.exp(-amount);
+    for (let leg = first; leg <= first + 1; leg++) {
+      this.load[leg] *= keep;
+      if (this.load[leg] < FAINTEST) {
+        this.load[leg] = 0;
+        this.ink[leg] = null;
+      }
+    }
+  }
+
   clear() {
     this.load.fill(0);
     this.ink.fill(null);
@@ -145,21 +170,32 @@ varying vec2 vUv;
 varying vec3 vInk;
 varying float vAlpha;
 varying float vDry;
+varying float vRound;
 void main() {
   float life = abs(aInk.w);
   float age = uTime - aAt.w;
-  vAlpha = aLie.w * (1.0 - smoothstep(life * 0.2, life, age));
-  // Water dries from its edge in: the wet print shrinks as it fades.
+  // A circle needs no heading. Negative opacity lends that slot to
+  // its radius, and the sign of the lifetime still means drying inward.
+  vRound = aLie.w < 0.0 ? sign(aInk.w) : 0.0;
+  vAlpha = abs(aLie.w) * (1.0 - smoothstep(life * 0.2, life, age));
   vDry = aInk.w < 0.0 ? smoothstep(0.0, life, age) : 0.0;
   vInk = aInk.rgb;
   vUv = position.xy;
   vec3 n = vec3(aLie.x, sqrt(max(0.0, 1.0 - aLie.x * aLie.x - aLie.y * aLie.y)), aLie.y);
-  vec3 across = normalize(cross(n, vec3(sin(aLie.z), 0.0, cos(aLie.z))));
+  vec2 size;
+  vec3 forward;
+  if (vRound == 0.0) {
+    forward = vec3(sin(aLie.z), 0.0, cos(aLie.z));
+    size = vec2(${HALF_WIDTH}, ${HALF_LENGTH}) * (0.85 + 0.3 * fract(sin(aAt.w * 12.9898 + aAt.x * 78.233) * 43758.5453));
+  } else {
+    forward = vec3(0.0, 0.0, 1.0);
+    size = vec2(aLie.z * (1.0 - vDry));
+  }
+  vec3 across = normalize(cross(n, forward));
   vec3 along = cross(across, n);
-  float size = 0.85 + 0.3 * fract(sin(aAt.w * 12.9898 + aAt.x * 78.233) * 43758.5453);
   // Gone, it is a point, and covers no pixels.
   float shown = step(0.004, vAlpha);
-  vec3 p = aAt.xyz + n * 0.004 + (across * position.x * ${HALF_WIDTH} + along * position.y * ${HALF_LENGTH}) * size * shown;
+  vec3 p = aAt.xyz + n * 0.004 + (across * position.x * size.x + along * position.y * size.y) * shown;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 
@@ -168,7 +204,11 @@ varying vec2 vUv;
 varying vec3 vInk;
 varying float vAlpha;
 varying float vDry;
-void main() {
+varying float vRound;
+float coverage() {
+  if (vRound < 0.0) return 1.0 - smoothstep(0.45, 1.0, length(vUv));
+  // As the liquid recedes the residue stays at the original edge.
+  if (vRound > 0.0) return 1.0 - smoothstep(0.012, 0.065, abs(length(vUv) - 0.93));
   // The foot's two pads side by side, the claws' drag faint behind them.
   vec2 a = (vUv - vec2(-0.45, 0.15)) * vec2(1.9, 1.5);
   vec2 b = (vUv - vec2(0.45, 0.15)) * vec2(1.9, 1.5);
@@ -178,7 +218,10 @@ void main() {
   float shape = max(smoothstep(edge, edge + 0.3, pads), drag * (1.0 - vDry));
   // Sticky things dry thickest at the rim.
   float rim = vDry > 0.0 ? 0.0 : smoothstep(0.05, 0.2, pads) * (1.0 - smoothstep(0.2, 0.45, pads)) * 0.35;
-  float k = clamp((shape + rim) * vAlpha, 0.0, 1.0);
+  return shape + rim;
+}
+void main() {
+  float k = clamp(coverage() * vAlpha, 0.0, 1.0);
   if (k < 0.004) discard;
   gl_FragColor = vec4(mix(vec3(1.0), vInk, k), 1.0);
 }`;
@@ -235,17 +278,29 @@ export class Prints {
 
   /** A print at a point on a surface with this upward normal, its foot pointing along `heading` (radians; 0 is +z). */
   add(x: number, y: number, z: number, nx: number, nz: number, heading: number, strength: number, ink: Ink, time: number) {
+    const alpha = (0.3 + 0.7 * Math.min(1, strength)) * (ink.wet ? 0.6 : 0.85);
+    this.#write(x, y, z, nx, nz, heading, alpha, ink, time, ink.wet ? -WET_LIFE : STICKY_LIFE);
+  }
+
+  addSpot(x: number, y: number, z: number, nx: number, nz: number, radius: number, strength: number, ink: Ink, time: number, life = WET_LIFE) {
+    this.#write(x, y, z, nx, nz, radius, -strength, ink, time, -life);
+  }
+
+  addRing(x: number, y: number, z: number, nx: number, nz: number, radius: number, strength: number, ink: Ink, time: number, life = ink.wet ? WET_LIFE : STICKY_LIFE) {
+    this.#write(x, y, z, nx, nz, radius, -strength, ink, time, life);
+  }
+
+  #write(x: number, y: number, z: number, nx: number, nz: number, headingOrRadius: number, alpha: number, ink: Ink, time: number, life: number) {
     const i = this.#next;
     this.#next = (i + 1) % PRINTS;
-    const life = ink.wet ? WET_LIFE : STICKY_LIFE;
     this.#at.setXYZW(i, x, y, z, time);
-    this.#lie.setXYZW(i, nx, nz, heading, (0.3 + 0.7 * Math.min(1, strength)) * (ink.wet ? 0.6 : 0.85));
-    this.#ink.setXYZW(i, ((ink.tint >> 16) & 255) / 255, ((ink.tint >> 8) & 255) / 255, (ink.tint & 255) / 255, ink.wet ? -life : life);
+    this.#lie.setXYZW(i, nx, nz, headingOrRadius, alpha);
+    this.#ink.setXYZW(i, ((ink.tint >> 16) & 255) / 255, ((ink.tint >> 8) & 255) / 255, (ink.tint & 255) / 255, life);
     this.#at.needsUpdate = true;
     this.#lie.needsUpdate = true;
     this.#ink.needsUpdate = true;
     if (this.#written < PRINTS) this.#geometry.instanceCount = ++this.#written;
-    this.#until = Math.max(this.#until, time + life);
+    this.#until = Math.max(this.#until, time + Math.abs(life));
   }
 
   update(time: number) {
@@ -282,24 +337,24 @@ export class Footprints {
   readonly #foot = new THREE.Vector3();
   readonly #surface = createSurface();
   readonly #rnd = random(47);
+  readonly #specks?: ClingingSpecks;
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, specks?: ClingingSpecks) {
     this.prints = new Prints(parent);
+    this.#specks = specks;
   }
 
-  /**
-   * After the model is posed and placed for this frame. `standing`: on its
-   * feet; `grooming`: its front legs are off the ground, at its head.
-   */
-  update(model: FlyModelWithRig, standing: boolean, grooming: boolean, world: World, pantry: Pantry, time: number) {
-    const gait = model.rig.gait;
+  /** After the model is posed and placed for this frame. */
+  update(model: FlyModelWithRig, standing: boolean, dt: number, world: World, pantry: Pantry, time: number) {
+    const { gait, groomFront, groomRear } = model.rig;
+    if (standing && (groomFront || groomRear)) this.feet.clean(groomFront, groomRear, dt);
     let placed = false;
     for (let leg = 0; leg < 6; leg++) {
       const swinging = gait.swinging[leg];
       const landed = this.#swinging[leg] === 1 && swinging === 0;
       this.#swinging[leg] = swinging;
       // Taking off and landing set every foot down at once, in the air: only a step lands a foot.
-      if (!landed || !standing || (grooming && leg < 2)) continue;
+      if (!landed || !standing || (leg < 2 && groomFront) || (leg >= 4 && groomRear)) continue;
       if (!placed) {
         model.object.updateWorldMatrix(true, false);
         placed = true;
@@ -318,6 +373,7 @@ export class Footprints {
     if (!surface.onTable) return;
     const solid = surface.solid >= 0 ? world.solids[surface.solid].name : "";
     const food = pantry.touching(p.x, surface.y, p.z, 0);
+    if (food?.pile && Math.abs(p.y - surface.y) <= TOUCHING) this.#specks?.step(leg, food);
     const wet = WET_SOLIDS.has(solid);
     const inFood = food !== null || wet;
     const last = this.#last;
@@ -327,13 +383,22 @@ export class Footprints {
     last[i + 1] = p.z;
     const ink = food ? inkOf(food) : wet ? WATER : null;
     const strength = this.feet.plant(leg, inFood, ink, this.#rnd.next());
-    if (strength <= 0 || NO_PRINTS.has(solid) || Math.abs(p.y - surface.y) > TOUCHING) return;
-    // Keep marks off the rolled lips of the two open tumblers. The Restaurant's are upside down.
-    if (solid === "lemonade" || (solid === "tumbler" && world.solids[surface.solid].top.kind === "dish")) return;
+    if (strength <= 0 || !acceptsPrints(world, surface.solid) || Math.abs(p.y - surface.y) > TOUCHING) return;
     // The foot points out from the middle of the body, as its last segments do.
     const e = matrix.elements;
     const heading = Math.atan2(p.x - e[12], p.z - e[14]) + (this.#rnd.next() - 0.5) * 0.4;
     this.prints.add(p.x, surface.y, p.z, surface.normal.x, surface.normal.z, heading, strength, this.feet.ink[leg]!, time);
+  }
+
+  /** Only the last bite leaves a rim. Bitter sugar stains feet but is a pile of crystals. */
+  afterBite(food: Food | null, world: World, pantry: Pantry, time: number) {
+    if (!food || !isDropped(food) || food.kind === "laced" || pantry.foods.includes(food)) return;
+    const ink = inkOf(food);
+    if (!ink) return;
+    const { x, y, z, r } = food;
+    const surface = world.surface(x, z, this.#surface, y);
+    if (!surface.onTable || !acceptsPrints(world, surface.solid)) return;
+    this.prints.addRing(x, surface.y, z, surface.normal.x, surface.normal.z, r, 0.26, ink, time);
   }
 
   /** The fly has been carried somewhere else: its old prints and what was on its feet are left behind. */

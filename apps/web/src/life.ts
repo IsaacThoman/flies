@@ -4,9 +4,9 @@
 
 import type { BrainSenses } from "@fly/brain";
 import type { BrainDriver } from "@fly/contracts";
-import { Behavior, Contacts, Crowd, FlyBody, Hunger, SenseTracker, TOUCH_PARTS, Thirst } from "@fly/body";
+import { Behavior, Contacts, Crowd, FOOT_SPREAD, FlyBody, GRAIN_SLOP, Hunger, MOUTH_AHEAD, MOUTH_UP, SenseTracker, TOUCH_PARTS, Thirst } from "@fly/body";
 import type { Forces, Intent, Looming, Rhythm } from "@fly/body";
-import { Pantry } from "@fly/world";
+import { Pantry, scatterGrains, touchesGrain } from "@fly/world";
 import type { Food, OdorEncounter, Place, Vec3, World } from "@fly/world";
 import { handed, unmirrored } from "./brain/mirror.ts";
 
@@ -97,6 +97,7 @@ export class Life {
    */
   tendsPantry = true;
   #forces: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
+  readonly #mouth = { x: 0, y: 0, z: 0 };
   #wasEating = false;
   #supportPlace: Place;
   #sugar = 0;
@@ -275,6 +276,11 @@ export class Life {
     const moved = grounded ? Math.hypot(body.position.x - x, body.position.y - y, body.position.z - z) : 0;
     this.walkedStep = Math.abs(body.groundSpeed) > 0.2 ? moved : 0;
     this.walkedOnto = sameSupports && this.walkedStep > 0 && body.surface.solid !== solid ? body.surface.solid : -1;
+    // Model the sweep of the feet by the same footprint that tastes food.
+    // Scale by distance walked so a slow crossing gives the same small nudge.
+    if (this.walkedStep && !intent.feeding && body.surface.solid === solid) {
+      scatterGrains(this.pantry.foods, this.world, body.position, body.position.x - x, body.position.z - z, FOOT_SPREAD, 3 * moved);
+    }
     this.crowd.resolve(body, dt);
     if (body.events.jumped) this.takeOffs++;
     // A courting male extends the wing nearer the one he courts.
@@ -286,14 +292,16 @@ export class Life {
     this.eating = false;
     this.sweetBite = null;
     let water = 0;
-    if (intent.feeding && food && (food.sweet > 0 || food.water > 0) && body.onFeet && this.senses.tasting.byMouth) {
-      const before = food.amount;
-      const bite = this.pantry.eat(food, intent.feed, dt);
-      this.feed(bite, bite * food.sweet);
+    const meal = body.onFeet && this.senses.tasting.byMouth ? forces.meal : null;
+    const mouth = meal && body.point(MOUTH_AHEAD, MOUTH_UP, 0, this.#mouth);
+    if (meal && mouth && (!meal.pile || touchesGrain(meal.pile, mouth.x - meal.x, mouth.z - meal.z, GRAIN_SLOP))) {
+      const before = meal.amount;
+      const bite = this.pantry.eat(meal, intent.feed, dt, mouth.x, mouth.z);
+      this.feed(bite, bite * meal.sweet);
       // What it drank is what its bite took, here and now: a table's account of it (feed) carries sugar alone.
-      water = (before - food.amount) * food.water;
-      if (bite > 0 && food.sweet > 0) {
-        this.sweetBite = food;
+      water = (before - meal.amount) * meal.water;
+      if (bite > 0 && meal.sweet > 0) {
+        this.sweetBite = meal;
         this.onSweetBite?.();
       }
       this.eating = true;
@@ -302,7 +310,8 @@ export class Life {
     this.#sugar = 0;
     this.thirst.step(dt, water);
     if (this.eating && !this.#wasEating) this.meals++;
-    this.#wasEating = this.eating;
+    // A shuffle between grains of the same meal doesn't start a new one.
+    this.#wasEating = this.eating || (this.#wasEating && body.onFeet && !!forces.meal?.pile);
     this.#proboscis += ((intent.feeding ? 1 : 0) - this.#proboscis) * Math.min(1, dt * 6);
     if (this.tendsPantry) this.pantry.update(dt);
     this.activity = this.#describe(intent, felt.sweet);

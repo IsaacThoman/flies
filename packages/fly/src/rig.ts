@@ -4,10 +4,9 @@
 // here after construction: each frame is a few hundred multiplies and some
 // trigonometry, which matters on a JavaScript engine with no JIT.
 //
-// What the rig adds that the pose does not ask for, the small movements of a
-// live fly at rest (head and antennae turning, the abdomen breathing, a foot
-// shifting now and then), is animation, not behaviour: it never moves the
-// fly, and it stops whenever the pose asks for anything else.
+// The small movements at rest and the way the cuticle yields to air and
+// touch are animation stand-ins. They never change the brain's commands,
+// the fly's travel or the points where its body samples the world.
 
 import { copy, identity, multiply, rotateX, rotateY, rotateZ, scale, setFrame, transformPoint, translate } from "./affine.ts";
 import {
@@ -23,6 +22,10 @@ import type { LegInput } from "./leg.ts";
 const EYE_C = Math.cos(EYE.yaw), EYE_S = Math.sin(EYE.yaw);
 const EYE_SWEEP_R = 0.65, EYE_SWEEP_X = Math.sqrt(1 - EYE_SWEEP_R * EYE_SWEEP_R);
 const TAU = Math.PI * 2;
+/** The ripples at the mouth follow the same clock as the spreading lobes. */
+export const LABELLAR_HZ = 5.3;
+const WIPE_DURATION = 0.62;
+const RIGHT_DELAY = 0.14;
 const smooth = (e0: number, e1: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -45,6 +48,9 @@ const toward = (x: number, target: number, rate: number, dt: number) => (target 
 /** Smoothstep on 0..1: eases a linear blend in and out. */
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, finite(x)));
+const signed = (x: number) => Math.max(-1, Math.min(1, finite(x)));
+// End the lag once the last fraction is invisible so a released load costs nothing.
+const yieldToward = (x: number, target: number, k: number) => Math.abs(x - target) < 0.0001 ? target : x + k * (target - x);
 
 /**
  * How much a full crop swells the abdomen: wider and deeper by this fraction,
@@ -93,6 +99,9 @@ export class FlyRig {
   private roll = 0;
   private dip = 0;
   private dipVelocity = 0;
+  private landingTime = 1;
+  private momentum = 0;
+  private rightOpen = 0;
   private speed = 0;
   private travelSpeed = 0;
   private travelTurn = 0;
@@ -105,12 +114,36 @@ export class FlyRig {
   private groomPhase = 0;
   private boutPhase = 0;
   private groomTime = 0;
+  private frontOn = 0;
+  private rearOn = 0;
+  /** The pairs actually cleaning, after feeding, walking and flight have had their say. */
+  get groomFront() { return this.frontOn; }
+  get groomRear() { return this.rearOn; }
   private readonly seed = new Uint32Array([0x2545f491]);
   private readonly idle = new Float64Array(8); // head yaw, pitch; antenna L yaw, pitch; R yaw, pitch; spare
   private readonly idleTarget = new Float64Array(8);
   private nextHead = 0.5;
   private nextAntenna = 0.3;
   private nextFidget = 3;
+  private nextFlick = 6 + 8 * this.random();
+  private asleep = false;
+  private wakeTime = 1.2;
+  private breathPhase = 0;
+  private breaths = 2;
+  private recovery = 0;
+  private windAhead = 0;
+  private windLeft = 0;
+  private headYaw = 0;
+  private headPitch = 0;
+  private back = 0;
+  private rear = 0;
+  private bitterContact = false;
+  private bitterPending = 0;
+  private wipeTime = WIPE_DURATION;
+  private wipe = 0;
+  private probeTime = 0;
+  private readonly footHeight = new Float64Array(LEG_COUNT);
+  private uneven = false;
   private readonly fidget = new Float64Array(LEG_COUNT * 3);
   /** Each knee's bend direction from the last frame. */
   private readonly bends = new Float64Array(LEG_COUNT * 3);
@@ -156,17 +189,37 @@ export class FlyRig {
     this.travelSpeed = speed;
     this.travelTurn = turn;
     this.speed += (speed - this.speed) * lag(dt, 0.08);
-    this.turn += (turn - this.turn) * lag(dt, 0.08);
+    this.turn += (turn - this.turn) * lag(dt, 0.045);
     this.crouch += (clamp01(pose.crouch) - this.crouch) * lag(dt, 0.07);
     // It settles into sleep over a few seconds and is up at once when it wakes.
     const sleep = clamp01(pose.sleep ?? 0);
     this.sleep += (sleep - this.sleep) * lag(dt, sleep > this.sleep ? 2.5 : 0.15);
-    this.feed += (smooth(0.05, 0.3, clamp01(pose.feed)) - this.feed) * lag(dt, 0.16);
+    const airborne = pose.airborne === true;
+    // Match the body's standing thresholds (0.2 mm/s on a 2.5 mm fly).
+    // Its smoothed yaw command can stay just above zero at rest.
+    const standing = !airborne && Math.abs(speed) <= 0.08 && Math.abs(turn) <= 0.2;
+    const feed = smooth(0.05, 0.3, clamp01(pose.feed));
+    const free = standing && !pose.groom && !pose.wings && !pose.sing && !feed && pose.crouch < 0.02 && sleep <= 0.5;
+    if (pose.bitter || this.bitterContact || this.bitterPending || this.wipeTime < WIPE_DURATION || this.wipe) {
+      this.updateWipe(pose, free, feed, dt);
+    }
+    this.feed += (feed - this.feed) * lag(dt, this.wipeTime < WIPE_DURATION ? 0.055 : 0.16);
     this.groom += (clamp01(pose.groom) - this.groom) * lag(dt, 0.12);
     this.beat += (clamp01(pose.wings) - this.beat) * lag(dt, 0.05);
-    const airborne = pose.airborne === true;
+    if (airborne) {
+      // The body has already stopped on the touchdown frame. Keep the
+      // previous approach speed here so foot transport stays exact.
+      this.momentum = clamp01((pose.flightSpeed ?? 0) / 300);
+      this.landingTime = 1;
+    } else if (this.airborne) {
+      this.landingTime = 0;
+      this.dipVelocity -= 0.6 * this.flight;
+    }
+    if (this.landingTime < 1) this.landingTime += dt;
     const wantOpen = airborne || pose.wings > 0 ? 1 : 0;
-    this.open += (wantOpen - this.open) * lag(dt, wantOpen > this.open ? 0.045 : 0.12);
+    const fold = lag(dt, wantOpen > this.open ? 0.045 : 0.12);
+    this.open += (wantOpen - this.open) * fold;
+    if (wantOpen || this.landingTime > RIGHT_DELAY) this.rightOpen += (wantOpen - this.rightOpen) * fold;
     this.flight += ((airborne ? 1 : 0) - this.flight) * lag(dt, airborne ? 0.06 : 0.12);
     this.pitch += (Math.max(-1.6, Math.min(1.6, finite(pose.pitch))) - this.pitch) * lag(dt, 0.06);
     this.roll += (Math.max(-1.6, Math.min(1.6, finite(pose.roll))) - this.roll) * lag(dt, 0.06);
@@ -181,22 +234,51 @@ export class FlyRig {
     // Take-off: the legs stay extended against the ground for a moment as the
     // body leaves it, then fold. Landing: they reach back out to their homes.
     if (airborne && !this.airborne) this.airTime = 0;
-    if (!airborne && this.airborne) this.dipVelocity -= 0.6 * this.flight;
     this.airborne = airborne;
     if (airborne) this.airTime += dt;
     const tuckTarget = airborne ? smooth(0.05, 0.22, this.airTime) * (1 - clamp01(pose.landing ?? 0)) : 0;
-    // Legs fold up fast after take-off and reach out again a little more slowly to land.
-    this.tuck = toward(this.tuck, tuckTarget, airborne ? 6 : 5, dt);
+    // A fast approach leaves less time to finish extending the legs.
+    this.tuck = toward(this.tuck, tuckTarget, airborne ? 6 : 5 + 2 * this.momentum, dt);
     const push = airborne ? 1 - smooth(0.0, 0.12, this.airTime) : 0;
-    // A damped spring for the dip as the legs take the weight on landing.
-    this.dipVelocity += (-180 * this.dip - 20 * this.dipVelocity) * dt;
-    this.dip += this.dipVelocity * dt;
-    this.dip = Math.max(-0.05, Math.min(0.02, this.dip));
+    // Keep the landing spring stable even when a frame takes 100 ms.
+    if (this.dipVelocity || this.dip) {
+      const steps = Math.max(1, Math.ceil(dt * 60)), h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        this.dipVelocity += (-180 * this.dip - 20 * this.dipVelocity) * h;
+        this.dip += this.dipVelocity * h;
+      }
+      if (Math.abs(this.dip) + Math.abs(this.dipVelocity) < 0.00001) this.dip = this.dipVelocity = 0;
+      this.dip = Math.max(-0.05, Math.min(0.02, this.dip));
+    }
 
     const ground = 1 - ease(this.tuck);
     const walking = Math.min(1, Math.sqrt(this.speed * this.speed + 0.12 * this.turn * this.turn) * 2);
-    const busy = Math.max(walking, this.groom, this.feed, this.crouch, this.flight, this.open, this.sing);
-    this.updateIdle(dt, Math.max(busy, this.sleep));
+    const busy = Math.max(walking, this.groom, this.feed, this.crouch, this.flight, this.open, this.sing, this.wipe);
+    // The wall pause is a visual cue only. Yield on the command frame,
+    // but wait for the legs and mouth to be free before reaching again.
+    const probing = pose.probing && free && !sleep && !pose.feed && !this.groomBlend && !this.tuck &&
+      !this.wipe && this.wipeTime >= WIPE_DURATION && this.feed < 0.02 && this.sing < 0.02 ? clamp01(pose.probing) : 0;
+    const scan = probing ? probing * Math.sin(TAU * 1.8 * t) : 0;
+    this.updateIdle(dt, Math.max(busy, this.sleep, probing), pose);
+
+    if (this.asleep && sleep <= 0.5) this.wakeTime = 0;
+    this.asleep = sleep > 0.5;
+    if (!free) this.wakeTime = 1.2;
+    let stretch = 0, perk = 0, rustle = 0, flick = 0;
+    if (this.wakeTime < 1.2) {
+      const w = this.wakeTime += dt;
+      stretch = smooth(0, 0.36, w) * (1 - smooth(0.48, 1.2, w));
+      perk = smooth(0, 0.09, w) * (1 - smooth(0.18, 0.52, w));
+      if (w > 0.28 && w < 0.68) rustle = Math.sin(Math.PI * (w - 0.28) / 0.4) * (0.65 + 0.35 * Math.sin(TAU * 9 * w));
+    } else if (free && busy < 0.02 && this.sleep < 0.02 && !this.bitterContact && !this.back && !this.headPitch &&
+        Math.abs(this.windAhead) + Math.abs(this.windLeft) < 0.35) {
+      this.nextFlick -= dt;
+      if (this.nextFlick < 0) {
+        const u = -this.nextFlick;
+        flick = u < 0.06 ? smooth(0, 0.06, u) : 1 - smooth(0.06, 0.11, u);
+        if (u >= 0.11) this.nextFlick = 6 + 8 * this.random();
+      }
+    } else if (this.nextFlick < 0) this.nextFlick = 6 + 8 * this.random();
 
     // Grooming rhythm: sweeps over the eyes alternate with bouts of rubbing the legs together.
     const vigour = this.groom;
@@ -227,36 +309,52 @@ export class FlyRig {
       stroke = sweepS < 0.62 ? smooth(0, 0.62, sweepS) : 1 - smooth(0.62, 1, sweepS);
     }
 
-    // Thorax.
+    this.frontOn = frontOn;
+    this.rearOn = rearOn;
+
+    // Wind acts on the feelers downwind, but the body braces upwind. All
+    // the yield happens above the planted claws, even in a strong gust.
+    if (this.windAhead || this.windLeft || this.headYaw || this.headPitch || this.back || this.rear ||
+        (standing && (pose.windAhead || pose.windLeft || pose.touchHeadYaw || pose.touchHeadPitch || pose.touchBack || pose.touchRear))) {
+      this.yieldToLoad(standing, pose, dt);
+    }
+    const ahead = this.windAhead, left = this.windLeft;
+    const wind = ahead || left ? Math.min(1, Math.sqrt(ahead * ahead + left * left)) : 0;
+    const flutterLift = wind > 0.35 ? (wind - 0.35) * (0.06 + 0.023 * Math.sin(TAU * 11 * t)) : 0;
+    const shudder = wind > 0.75 ? (wind - 0.75) * 0.008 * Math.sin(TAU * 17 * t) : 0;
+    const impact = this.landingTime < 0.27 ? this.momentum * smooth(0, 0.06, this.landingTime) * (1 - smooth(0.06, 0.27, this.landingTime)) : 0;
     const gaitPhase = this.gait.phase;
-    const bob = walking * 0.004 * Math.cos(TAU * 2 * gaitPhase);
-    const sway = walking * 0.025 * Math.sin(TAU * gaitPhase);
-    const breathe = Math.sin(TAU * 0.45 * t);
+    const bob = walking ? walking * 0.004 * Math.cos(TAU * 2 * gaitPhase) : 0;
+    const sway = walking ? walking * 0.025 * Math.sin(TAU * gaitPhase) : 0;
+    const breathe = this.breathe(dt, airborne || feed > 0);
     // Asleep it sits lower, body nearer the ground, head a little bowed: drawn to read as rest, its stillness is what is real.
-    const height = PIVOT.thorax[1] - 0.075 * this.crouch - 0.04 * this.sleep - 0.075 * this.feed - 0.012 * groomOn + bob + this.dip + 0.002 * breathe * (1 - walking);
-    const noseDown = 0.07 * this.feed - 0.045 * groomOn + 0.03 * this.crouch + 0.02 * this.sleep;
+    const height = PIVOT.thorax[1] - 0.075 * this.crouch - 0.04 * this.sleep - 0.075 * this.feed - 0.012 * groomOn
+      + bob + this.dip + 0.002 * breathe * (1 - walking) + 0.014 * stretch - 0.018 * wind - 0.021 * this.back + shudder;
+    const noseDown = 0.07 * this.feed - 0.045 * groomOn + 0.03 * this.crouch + 0.02 * this.sleep - 0.035 * ahead + 0.055 * impact;
     const jt = this.joints;
     identity(jt, 0);
     // Transfer visible weight toward the supporting pairs as the other pair lifts.
     translate(jt, 0, PIVOT.thorax[0], height, PIVOT.thorax[2] - 0.018 * frontOn + 0.035 * rearOn);
     rotateY(jt, 0, sway * 0.4 + 0.02 * this.turn * walking);
     rotateX(jt, 0, noseDown - this.pitch * this.flight);
-    rotateZ(jt, 0, this.roll * this.flight + sway * ground);
+    rotateZ(jt, 0, this.roll * this.flight + sway * ground + 0.045 * left);
 
     // Head: idle glances, leading the turn, bowing to feed and into the grooming sweeps.
     const head = J.head * 12;
     const groomPitch = frontOn * sweep * (0.08 + 0.22 * stroke) * (0.6 + 0.4 * vigour);
     const groomRoll = frontOn > 0 ? frontOn * sweep * 0.14 * Math.sin(TAU * 2 * this.boutPhase) : 0;
     this.child(head, 0, PIVOT.neck, PIVOT.thorax, 1);
-    rotateY(jt, head, this.idle[0] + 0.06 * this.turn * walking);
-    rotateX(jt, head, this.idle[1] + 0.26 * this.feed + groomPitch - 0.1 * this.flight + 0.06 * this.crouch + 0.1 * this.sleep);
-    rotateZ(jt, head, groomRoll);
+    // Partial counter-rotation stands in for gaze stabilization in flight.
+    rotateY(jt, head, this.idle[0] + 0.07 * this.turn * walking - 0.085 * this.headYaw + 0.04 * scan);
+    rotateX(jt, head, this.idle[1] + 0.26 * this.feed + groomPitch + (0.45 * this.pitch - 0.1) * this.flight
+      + 0.06 * this.crouch + 0.1 * this.sleep + 0.045 * this.headPitch + 0.065 * probing);
+    rotateZ(jt, head, groomRoll - 0.6 * this.roll * this.flight);
 
     for (let side = 0; side < 2; side++) {
       const o = (J.antenna + side) * 12, sign = side === 0 ? 1 : -1;
       this.child(o, head, PIVOT.antenna, PIVOT.neck, sign);
-      rotateY(jt, o, sign * this.idle[2 + side * 2]);
-      rotateX(jt, o, this.idle[3 + side * 2] - 0.25 * this.flight + 0.15 * frontOn * rub);
+      rotateY(jt, o, sign * (this.idle[2 + side * 2] - 0.09 * ahead) + 0.23 * left + 0.28 * scan);
+      rotateX(jt, o, this.idle[3 + side * 2] - 0.25 * this.flight + 0.15 * frontOn * rub - 0.17 * ahead - 0.16 * perk - 0.38 * probing);
     }
 
     this.proboscis(t);
@@ -264,7 +362,7 @@ export class FlyRig {
     // Abdomen: breathing, held up in flight, bowed a little when feeding.
     const abd = J.abdomen * 12, tip = J.abdomenTip * 12;
     this.child(abd, 0, PIVOT.abdomen, PIVOT.thorax, 1);
-    rotateX(jt, abd, 0.012 * breathe - 0.08 * this.flight + 0.03 * this.feed + 0.04 * this.crouch + 0.05 * this.sleep);
+    rotateX(jt, abd, 0.012 * breathe - 0.08 * this.flight + 0.03 * this.feed + 0.04 * this.crouch + 0.05 * this.sleep - 0.055 * this.rear);
     rotateY(jt, abd, -sway * 0.5);
     const swell = this.fullness;
     scale(jt, abd, 1 + SWELL.wide * swell, 1 + SWELL.wide * swell, 1 + SWELL.long * swell);
@@ -279,8 +377,8 @@ export class FlyRig {
       rotateX(jt, o, flutter * 0.7 * (this.random() * 2 - 1) + 0.04 * breathe);
     }
 
-    this.wingFrames();
-    this.legs(t, dt, push, frontOn, rearOn, antenna, wingClean, rearRub, sweep, rub, sweepS, vigour);
+    this.wingFrames(0.33 * flick + 0.09 * rustle, flutterLift + 0.05 * flick + 0.035 * rustle - 0.022 * this.back);
+    this.legs(t, dt, push, frontOn, rearOn, antenna, wingClean, rearRub, sweep, rub, sweepS, vigour, pose.footHeight, probing);
   }
 
   /** Where an anchor is in the model's space. */
@@ -318,7 +416,53 @@ export class FlyRig {
     return this.seed[0] / 4294967296;
   }
 
-  private updateIdle(dt: number, busy: number): void {
+  private yieldToLoad(standing: boolean, pose: FlyPose, dt: number): void {
+    const k = lag(dt, 0.035);
+    this.windAhead = yieldToward(this.windAhead, standing ? signed(pose.windAhead ?? 0) : 0, k);
+    this.windLeft = yieldToward(this.windLeft, standing ? signed(pose.windLeft ?? 0) : 0, k);
+    this.headYaw = yieldToward(this.headYaw, standing ? signed(pose.touchHeadYaw ?? 0) : 0, k);
+    this.headPitch = yieldToward(this.headPitch, standing ? signed(pose.touchHeadPitch ?? 0) : 0, k);
+    this.back = yieldToward(this.back, standing ? clamp01(pose.touchBack ?? 0) : 0, k);
+    this.rear = yieldToward(this.rear, standing ? clamp01(pose.touchRear ?? 0) : 0, k);
+  }
+
+  private updateWipe(pose: FlyPose, free: boolean, feed: number, dt: number): void {
+    // A bitter contact can end the frame before the feeding command falls.
+    // Only animate the withdrawal the brain allows, once per taste or meal.
+    const bitter = clamp01(pose.bitter ?? 0);
+    if (bitter > 0.15 && (!this.bitterContact || feed)) this.bitterPending = 0.25;
+    else if (bitter <= 0.15) this.bitterPending = Math.max(0, this.bitterPending - dt);
+    this.bitterContact = bitter > (this.bitterContact ? 0.1 : 0.15);
+    if (free && this.bitterPending && this.groomBlend === 0 && this.tuck === 0) {
+      if (!this.wipe) this.wipeTime = 0;
+      this.bitterPending = 0;
+    }
+    if (!free || this.wipeTime >= WIPE_DURATION) {
+      this.wipeTime = WIPE_DURATION;
+      this.wipe = toward(this.wipe, 0, 10, dt);
+    } else {
+      const t = this.wipeTime += dt;
+      this.wipe = smooth(0.07, 0.22, t) * (1 - smooth(0.46, WIPE_DURATION, t));
+    }
+  }
+
+  private breathe(dt: number, active: boolean): number {
+    // Pump in small bouts at rest. A negative phase is the pause between
+    // bouts, skipped while the abdomen is recovering from exertion.
+    this.recovery = active ? 1 : Math.max(0, this.recovery - dt / 8);
+    if (active && this.breathPhase < 0) this.breathPhase = 0;
+    this.breathPhase += dt * ((0.65 + 0.9 * this.recovery) * (1 - this.sleep) + 0.23 * this.sleep);
+    if (this.breathPhase >= 1) {
+      this.breathPhase--;
+      if (--this.breaths === 0) {
+        this.breaths = this.random() < 0.5 ? 2 : 3;
+        if (this.recovery < 0.2) this.breathPhase -= (0.4 + this.random()) * (1 - this.sleep);
+      }
+    }
+    return this.breathPhase <= 0 ? 0 : Math.sin(TAU * this.breathPhase) * (0.85 + this.recovery) * (1 - 0.72 * this.sleep);
+  }
+
+  private updateIdle(dt: number, busy: number, pose: FlyPose): void {
     const calm = 1 - Math.min(1, busy * 1.5);
     this.nextHead -= dt;
     if (this.nextHead <= 0) {
@@ -326,7 +470,9 @@ export class FlyRig {
       this.idleTarget[0] = (this.random() - 0.5) * 0.3 * calm;
       this.idleTarget[1] = (this.random() - 0.5) * 0.14 * calm;
     }
-    this.nextAntenna -= dt;
+    const left = clamp01(pose.odorLeft ?? 0), right = clamp01(pose.odorRight ?? 0);
+    const scent = Math.max(left, right), bias = 0.15 * (left - right);
+    this.nextAntenna -= dt * (1 + 3 * scent);
     if (this.nextAntenna <= 0) {
       this.nextAntenna = 0.25 + this.random() * 1.8;
       const both = this.random() < 0.6;
@@ -337,10 +483,14 @@ export class FlyRig {
         this.idleTarget[3 + side * 2] = pitch;
       }
     }
-    // Head turns are quick glances, antennae quicker twitches.
-    const kh = 1 - Math.exp(-dt / 0.07), ka = 1 - Math.exp(-dt / 0.04);
+    // Finish a glance in a few frames, then hold until the next saccade.
+    const kh = Math.min(1, dt * 42), ka = lag(dt, 0.04);
     for (let i = 0; i < 2; i++) this.idle[i] += (this.idleTarget[i] * calm - this.idle[i]) * kh;
-    for (let i = 2; i < 6; i++) this.idle[i] += (this.idleTarget[i] * (1 - this.sleep) - this.idle[i]) * ka;
+    for (let i = 2; i < 6; i += 2) {
+      const yaw = this.idleTarget[i] + (i === 2 ? bias : -bias);
+      this.idle[i] += (yaw * (1 - this.sleep) - this.idle[i]) * ka;
+      this.idle[i + 1] += ((this.idleTarget[i + 1] - 0.11 * scent) * (1 - this.sleep) - this.idle[i + 1]) * ka;
+    }
 
     // Now and then a resting fly shifts a foot.
     this.nextFidget -= dt;
@@ -402,9 +552,10 @@ export class FlyRig {
     const ll = Math.sqrt(lx * lx + ly * ly + lz * lz);
     lx /= ll; ly /= ll; lz /= ll;
     const lab = J.labellum * 12;
-    this.alongLateral(lab, head, s[6], s[7], s[8], lx, ly, lz);
+    // Both pads seat on the same plane even when a gust rolls the head.
+    this.alongLateral(lab, head, s[6], s[7], s[8], lx, ly, lz, l);
     // Its two lobes spread open on the food and work in quick pulses.
-    const spread = 1 + pad * (0.3 + 0.025 * Math.sin(TAU * 5.3 * t));
+    const spread = 1 + pad * (0.3 + 0.025 * Math.sin(TAU * LABELLAR_HZ * t));
     jt[lab + 2] *= spread; jt[lab + 6] *= spread; jt[lab + 10] *= spread;
   }
 
@@ -417,16 +568,27 @@ export class FlyRig {
   }
 
   /** A frame at (x, y, z) with x along (ax, ay, az) and z toward the head's left. */
-  private alongLateral(o: number, head: number, x: number, y: number, z: number, ax: number, ay: number, az: number): void {
+  private alongLateral(o: number, head: number, x: number, y: number, z: number, ax: number, ay: number, az: number, level = 0): void {
     const jt = this.joints;
-    const nx = jt[head], ny = jt[head + 4], nz = jt[head + 8];
+    const nx = jt[head], ny = jt[head + 4] * (1 - level), nz = jt[head + 8];
     let yx = ny * az - nz * ay, yy = nz * ax - nx * az, yz = nx * ay - ny * ax;
     const yl = Math.sqrt(yx * yx + yy * yy + yz * yz) || 1;
     yx /= yl; yy /= yl; yz /= yl;
     setFrame(jt, o, ax, ay, az, yx, yy, yz, ay * yz - az * yy, az * yx - ax * yz, ax * yy - ay * yx, x, y, z);
   }
 
-  private legs(t: number, dt: number, push: number, groomOn: number, rearOn: number, antenna: number, wingClean: number, rearRub: number, sweep: number, rub: number, sweepS: number, vigour: number): void {
+  private settleFeet(target: ArrayLike<number> | undefined, dt: number) {
+    if (!this.uneven && !(target && (target[0] || target[1] || target[2] || target[3] || target[4] || target[5]))) return;
+    const k = lag(dt, 0.022);
+    this.uneven = false;
+    for (let leg = 0; leg < LEG_COUNT; leg++) {
+      const h = Math.max(-0.12, Math.min(0.12, finite(target?.[leg] ?? 0)));
+      const offset = this.footHeight[leg] = yieldToward(this.footHeight[leg], h, k);
+      if (offset) this.uneven = true;
+    }
+  }
+
+  private legs(t: number, dt: number, push: number, groomOn: number, rearOn: number, antenna: number, wingClean: number, rearRub: number, sweep: number, rub: number, sweepS: number, vigour: number, footHeight: ArrayLike<number> | undefined, probing: number): void {
     const jt = this.joints, s = this.scratch, L = this.leg;
     const ground = 1 - ease(this.tuck);
 
@@ -439,6 +601,12 @@ export class FlyRig {
     }
     if (this.airborne && (this.flight > 0.5 || this.tuck > 0.5)) this.gait.reset(this.home);
     else this.gait.update(this.travelSpeed, this.travelTurn, dt, this.home);
+    // Push off the old support before releasing its height into the tuck.
+    if (this.airborne) {
+      if (this.uneven && this.airTime >= 0.05) this.settleFeet(undefined, dt);
+    } else if (footHeight || this.uneven) this.settleFeet(footHeight, dt);
+    // Let the last walking steps settle before borrowing a support leg.
+    this.probeTime = probing && !this.gait.swinging.includes(1) ? this.probeTime + dt : 0;
 
     const thorax = 0;
     for (let leg = 0; leg < LEG_COUNT; leg++) {
@@ -449,21 +617,59 @@ export class FlyRig {
       // On the ground: the gait's foot, the tarsus lying along the ground pointing away from the hip.
       const feet = this.gait.feet, lifted = this.gait.lifted[leg];
       let fx = feet[i], fy = feet[i + 1] + FOOT_CLEARANCE - 0.1 * push, fz = feet[i + 2];
+      if (probing && pair === 0) {
+        const u = this.probeTime - 0.16 - leg * 0.52;
+        const tap = probing * smooth(0, 0.18, u) * (1 - smooth(0.22, 0.44, u));
+        fx -= side * 0.016 * tap;
+        fy += 0.055 * tap;
+        fz += 0.062 * tap;
+      }
       let hx = fx - L.hip[0], hz = fz - L.hip[2];
       const hl = Math.sqrt(hx * hx + hz * hz) || 1;
       hx /= hl; hz /= hl;
+      // The cleaning and flight blends below take the foot off this support.
+      if (this.uneven) {
+        let h = this.footHeight[leg] * (1 - lifted);
+        if (h < 0) {
+          // At full stride a deep step down would pull the claw sideways.
+          // Reserve a little reach for the bends at the coxa and ankle.
+          const span = spec.coxa + spec.femur + spec.tibia + spec.basitarsus + spec.tarsus - 0.018;
+          const drop = Math.sqrt(Math.max(0, span * span - hl * hl));
+          h = Math.max(h, Math.min(0, L.hip[1] - fy - drop));
+        } else if (h > 0 && pair === 0 && hl < 0.32) {
+          // Splay a high forefoot under the head so its ankle clears the coxa.
+          const angle = side * 0.55 * smooth(0.32, 0.25, hl) * smooth(0, 0.06, h);
+          const c = Math.cos(angle), s = Math.sin(angle), x = hx;
+          hx = c * x + s * hz;
+          hz = c * hz - s * x;
+        }
+        fy += h;
+      }
       const g = 0.14 + 0.9 * lifted + 0.4 * push, b = 0.62 + 0.45 * lifted + 0.3 * push;
       const cg = Math.cos(g), cb = Math.cos(b);
       let dx = hx * cg, dy = -Math.sin(g), dz = hz * cg;
       let bx = hx * cb, by = -Math.sin(b), bz = hz * cb;
       let px = side * spec.knee[0], py = spec.knee[1], pz = spec.knee[2];
 
-      // Grooming: the front legs leave the ground for the head.
-      const w = pair === 0 ? groomOn : 0;
+      // Use the same reach and support as front grooming. On interruption
+      // the tarsi come down briefly while the new command takes over.
+      const w = pair === 0 ? Math.max(groomOn, this.wipe) : 0;
       if (w > 0) {
-        this.groomTarget(side, sweep, rub, sweepS, vigour, s);
         const head = J.head * 12;
-        transformPoint(jt, head, s[0], s[1], s[2], s, 9);
+        if (this.wipe > groomOn) {
+          // Wipe across each folded pad twice, then flick clear of the
+          // face. Attach the stroke to the posed labellum through recoil.
+          const phase = Math.min(2, Math.max(0, (this.wipeTime - 0.19) / 0.13));
+          const reach = 0.5 - 0.5 * Math.cos(TAU * phase);
+          const flick = smooth(0.44, 0.52, this.wipeTime);
+          transformPoint(jt, J.labellum * 12, 0.02, PROBOSCIS.padDepth + 0.003 + 0.03 * flick,
+            side * (0.042 - 0.036 * reach + 0.04 * flick), s, 9);
+          s[3] = -side * 0.85; s[4] = 0.35; s[5] = 0.4;
+          s[6] = -side * 0.35; s[7] = 0.7; s[8] = 0.65;
+        } else {
+          this.groomTarget(side, sweep, rub, sweepS, vigour, s);
+          transformPoint(jt, head, s[0], s[1], s[2], s, 9);
+        }
         rotateVector(jt, head, s[3], s[4], s[5], s, 12);
         rotateVector(jt, head, s[6], s[7], s[8], s, 15);
         if (antenna > 0) {
@@ -587,7 +793,7 @@ export class FlyRig {
     s[6] = side * (bx0 * w + rbx * v); s[7] = by0 * w + rby * v; s[8] = bz0 * w + rbz * v;
   }
 
-  private wingFrames(): void {
+  private wingFrames(spread: number, liftTip: number): void {
     const wf = this.wings, f = this.frame, jt = this.joints;
     const fly = this.flight;
     const strength = Math.max(this.beat, fly);
@@ -602,7 +808,11 @@ export class FlyRig {
     // The left wing (w 0) and the right (w 1, its mirror image); the singing one held out on its own.
     for (let w = 0; w < 2; w++) {
       const song = (w === 0) === (this.singSide > 0) ? this.sing : 0;
-      const open = Math.max(this.open, song);
+      const open = Math.max(w === 0 ? this.open : this.rightOpen, song);
+      // A folded wing can lift or scissor without producing a beat or haze.
+      const settle = this.landingTime - w * RIGHT_DELAY;
+      const tuck = settle > 0.26 && settle < 0.42 ? 0.035 * Math.sin(Math.PI * (settle - 0.26) / 0.16) : 0;
+      const folded = Math.PI / 2 + 0.13 - spread + tuck;
       const blur = open * smooth(0, 0.08, Math.max(strength, song));
       haze = Math.max(haze, blur);
       const arc = amplitude * (1 - song) + SONG_ARC * song;
@@ -620,11 +830,11 @@ export class FlyRig {
           continue;
         }
         const phase = jitter + blur * (c / WING_COPIES) * 0.5;
-        const sweepAngle = centre + 0.5 * arc * Math.cos(TAU * phase);
-        const elevation = raise + 0.07 * Math.sin(2 * TAU * phase) * blur * elevationStrength;
-        const rotation = 0.7 * Math.sin(TAU * phase) * blur * rotationStrength;
-        const strokeAngle = (Math.PI / 2 + 0.13) * (1 - open) + sweepAngle * open;
-        const elev = -0.1 * (1 - open) + elevation * open;
+        const sweepAngle = open ? centre + 0.5 * arc * Math.cos(TAU * phase) : 0;
+        const elevation = blur ? raise + 0.07 * Math.sin(2 * TAU * phase) * blur * elevationStrength : raise;
+        const rotation = blur ? 0.7 * Math.sin(TAU * phase) * blur * rotationStrength : 0;
+        const strokeAngle = folded * (1 - open) + sweepAngle * open;
+        const elev = (liftTip - 0.1) * (1 - open) + elevation * open;
         const alpha = (c === 0 ? 1 : 0) * (1 - blur) + blur * (0.16 + (c === bright ? 0.2 : 0));
 
         // A left wing relative to the thorax: hinge, stroke plane, sweep, elevation, rotation.

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { REGIONS } from "@fly/brain";
 import type { BrainCommand, BrainSenses, BrainState } from "@fly/brain";
 import type { BrainDriver } from "@fly/contracts";
-import { RHYTHM, Rhythm, SUMMER } from "@fly/body";
+import { FLY_LENGTH, MOUTH_AHEAD, RHYTHM, Rhythm, SUMMER } from "@fly/body";
 import { World } from "@fly/world";
 import { Life } from "../src/life.ts";
 import { DEFAULT_CONNECTOME_PATH } from "../../../packages/brain/src/node.ts";
@@ -85,6 +85,64 @@ test("eating in the new place starts a new meal even when carried mid-meal", () 
   life.pantry.drop("honey", life.body.position.x, life.body.position.z, life.body.position.y);
   life.step(1 / 60, performance.now());
   assert.equal(life.meals, 2);
+});
+
+function onTable(brain: Commands) {
+  return new Life(new World({ floor: { kind: "circle", r: 100 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 100 }), brain);
+}
+
+test("the first bite comes from the speck at the mouth even when it is at the edge", () => {
+  const brain = new Commands();
+  const life = onTable(brain);
+  const food = life.pantry.drop("sugar", 0, MOUTH_AHEAD * FLY_LENGTH);
+  const grains = food.pile!.grains;
+  const outer = grains[19];
+  life.setDown(outer.dx, outer.dz, 0);
+  life.step(1 / 60, performance.now());
+  assert.equal(food.amount, 1);
+  assert.ok(life.sensed.sweet > 0);
+  brain.state.command.feed = 1;
+  life.step(1 / 60, performance.now());
+  assert.ok(outer.amount < 1 && outer.wet > 0);
+  assert.ok(grains.slice(0, 19).every(g => g.amount === 1));
+  assert.ok(life.eating && life.sweetBite === food);
+});
+
+test("a continuous feeding command can finish twenty crystals in one meal", () => {
+  const brain = new Commands();
+  brain.state.command.feed = 1;
+  const life = onTable(brain);
+  const food = life.pantry.drop("sugar", 0, MOUTH_AHEAD * FLY_LENGTH);
+  const grains = food.pile!.grains;
+  let finished = 0;
+  for (let i = 0; i < 360 && food.amount; i++) {
+    life.step(1 / 60, performance.now());
+    const gone = grains.filter(g => !g.amount).length;
+    assert.ok(gone === finished || gone === finished + 1);
+    finished = gone;
+    assert.ok(Math.abs(life.eaten + food.amount - 1) < 1e-12);
+  }
+  assert.equal(finished, 20);
+  assert.equal(life.pantry.foods.length, 0);
+  assert.equal(life.meals, 1);
+  assert.ok(life.walked > 1, "the mouth moved across the pile");
+});
+
+test("walking through dry sugar nudges the grains without taking a bite", () => {
+  for (const hz of [30, 60, 120]) {
+    const brain = new Commands();
+    brain.state.command.walk = 1;
+    const life = onTable(brain);
+    const food = life.pantry.drop("laced", 0, 3);
+    const [centre, side] = food.pile!.grains;
+    const before = Math.abs(side.dx);
+    for (let i = 0; i < hz; i++) life.step(1 / hz, performance.now());
+    assert.ok(centre.dz > 0.2 && centre.dz < 0.5, `${centre.dz} mm at ${hz} Hz`);
+    assert.ok(Math.abs(side.dx) > before, "a grain beside the path moves outwards");
+    assert.equal(centre.wet, 0);
+    assert.equal(food.amount, 1);
+    assert.equal(life.eaten, 0);
+  }
 });
 
 test("what it eats feeds its hunger, which goes to the brain, and fills its crop", () => {
