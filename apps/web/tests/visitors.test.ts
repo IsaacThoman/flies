@@ -25,6 +25,31 @@ function around(fly: Vec3, company: Vec3[], others: Vec3[] | null): Around {
   return { fly, airborne: false, world, pantry: new Pantry(world), weather, quiet: false, felt: felt(), company, shared: others && { others, anchor: fly, ownSky: false } };
 }
 
+test("a storm leaves damp spots sparingly and only on the bare table near the fly", (t) => {
+  const fly = { x: 0, y: 0, z: 0 };
+  const a = around(fly, [], null);
+  const goings = new Goings(() => {});
+  // Close splashes land 9 mm away, the others well outside the close-up.
+  t.mock.method(Math, "random", () => 0.4);
+  Object.assign(a.weather, { rain: 1, heavy: 1 });
+  let spots = 0;
+  a.dampen = (x, y, z, radius) => {
+    assert.ok(Math.abs(Math.hypot(x, z) - 9) < 1e-6);
+    assert.equal(y, 0);
+    assert.ok(radius > 0);
+    spots++;
+  };
+  for (let i = 0; i < 40; i++) goings.live(0.1, a);
+  assert.equal(spots, 3);
+  const lid = a.world.solids.find(s => s.name === "jam")!.footprint;
+  fly.x = lid.x;
+  fly.z = lid.z;
+  fly.y = a.world.heightAt(fly.x, fly.z);
+  for (let i = 0; i < 40; i++) goings.live(0.1, a);
+  assert.equal(spots, 3, "the lid already has its own beads");
+  assert.equal(a.pantry.foods.length, 0);
+});
+
 test("alone, the butterfly and the ladybird keep clear of whichever of this device's flies is nearest them, as of another player's at a table", (t) => {
   const butterfly = t.mock.method(Butterfly.prototype, "step");
   const ladybird = t.mock.method(Ladybird.prototype, "step");

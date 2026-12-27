@@ -819,6 +819,7 @@ export function buildBench(): SceneSet {
   let lit = -1;
   return {
     group,
+    lamp: spot,
     materials: [surface, clear, liquid, bench, paper, dropMesh.material as THREE.MeshStandardMaterial],
     seen,
     update(_time, light) {

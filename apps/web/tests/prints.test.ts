@@ -157,6 +157,68 @@ test("prints are a ring: the newest takes the oldest's place, they fade in time 
   assert.equal(prints.mesh.visible, false);
 });
 
+test("pads, damp spots and glaze rings share a draw and dry on their own clocks", () => {
+  const group = new THREE.Group();
+  const prints = new Prints(group);
+  prints.add(0, 0, 0, 0, 0, 0, 1, WATER, 10);
+  prints.addSpot(1, 0, 2, 0, 0, 0.75, 0.25, WATER, 10, 12);
+  prints.addRing(2, 0, 3, 0, 0, 1.5, 0.25, INKS.honey, 10, 60);
+  prints.update(10);
+  assert.equal(group.children.length, 1);
+  const geometry = prints.mesh.geometry as THREE.InstancedBufferGeometry;
+  assert.equal(geometry.instanceCount, 3);
+  const lie = geometry.getAttribute("aLie"), ink = geometry.getAttribute("aInk");
+  assert.ok(lie.getW(0) > 0 && lie.getW(1) < 0 && lie.getW(2) < 0);
+  assert.equal(lie.getZ(1), 0.75);
+  assert.equal(lie.getZ(2), 1.5);
+  assert.equal(ink.getW(1), -12, "the wet edge retreats");
+  assert.equal(ink.getW(2), 60, "the rim stays put");
+  assert.equal(prints.count(21), 3);
+  assert.equal(prints.count(22), 2);
+  assert.equal(prints.count(10 + WET_LIFE), 1);
+  prints.update(70);
+  assert.equal(prints.count(70), 0);
+  assert.equal(prints.mesh.visible, false);
+  prints.addSpot(1, 0, 2, 0, 0, 1, 0.3, WATER, 80);
+  prints.addRing(2, 0, 3, 0, 0, 1, 0.3, INKS.jam, 80);
+  assert.equal(prints.count(80), 2);
+  prints.clear();
+  assert.equal(prints.count(80), 0);
+  assert.equal(geometry.instanceCount, 0);
+});
+
+test("only finishing a liquid drop leaves its tint on a printable surface", () => {
+  const world = new World(PICNIC);
+  const pantry = new Pantry(world);
+  const trail = new Footprints(new THREE.Group());
+  const geometry = trail.prints.mesh.geometry;
+  for (const kind of ["honey", "jam", "berry", "coffee", "water", "banana", "sugar", "laced"] as const) {
+    trail.clear();
+    const food = pantry.drop(kind, 1, 2);
+    pantry.eat(food, 1, 1);
+    trail.afterBite(food, world, pantry, 1);
+    assert.equal(trail.prints.count(1), 0);
+    pantry.eat(food, 1, 4);
+    trail.afterBite(food, world, pantry, 5);
+    assert.equal(pantry.foods.length, 0);
+    if (kind === "sugar" || kind === "laced") {
+      assert.equal(trail.prints.count(5), 0);
+      continue;
+    }
+    assert.equal(trail.prints.count(5), 1);
+    const ink = inkOf(food)!;
+    assert.deepEqual([...geometry.attributes.aAt.array.slice(0, 4)], [1, 0, 2, 5]);
+    assert.deepEqual([...geometry.attributes.aInk.array.slice(0, 3)], rgb(ink.tint).map(c => Math.fround(c / 255)));
+    assert.equal(geometry.attributes.aLie.getZ(0), Math.fround(food.r));
+    assert.equal(trail.prints.count(5 + (ink.wet ? WET_LIFE : STICKY_LIFE)), 0);
+  }
+  const dew = world.solids.find(s => s.name === "dew")!.footprint;
+  const food = pantry.drop("honey", dew.x, dew.z);
+  pantry.eat(food, 1, 4);
+  trail.afterBite(food, world, pantry, 10);
+  assert.equal(trail.prints.count(10), 0, "no glaze floating on a dewdrop");
+});
+
 test("a fly walking out of the honey leaves a trail of honey prints on the table where its feet were set down, and only drawn", () => {
   const world = new World(PICNIC);
   const pantry = new Pantry(world, PICNIC.patches);

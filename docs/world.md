@@ -485,10 +485,15 @@ prints that fade over 100 seconds. The Tray's Bitter, the Café's plain
 espresso and the private Restaurant's sugared dregs all leave sticky
 brown prints.
 
-The renderer skips prints on some uneven surfaces, including the wipe
-and brush tip, and keeps up to 128 prints in one draw. Changing places
-clears the prints and cleans the feet. Only the player sees them. They
-have no taste, smell or effect on the fly.
+Some raindrops landing on the bare Garden table leave a damp spot that
+shrinks and fades over 16 seconds. Finishing a dropped liquid leaves a
+thin ring tinted like the drop. These marks share a draw with footprints,
+up to 192 marks in all. The renderer skips uneven surfaces such as the
+wipe and brush tip. Changing places clears the marks and cleans the feet.
+
+In close-up, dust drifts with puffs and gusts. A takeoff briefly stirs
+the dust around the fly. Reduce Motion leaves only a slow drift. Only
+the player sees the dust and marks. They have no effect on the fly.
 
 ## Private room fixtures
 

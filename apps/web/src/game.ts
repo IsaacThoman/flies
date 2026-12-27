@@ -66,8 +66,9 @@ import type { Around, Felt } from "./places/types.ts";
 import { Bubbles } from "./scene/bubbles.ts";
 import { Fireflies } from "./scene/fireflies.ts";
 import { clockHours, timeAt } from "./scene/light.ts";
+import { DustMotes } from "./scene/motes.ts";
 import { Outside, nativeWeather } from "./scene/outside.ts";
-import { Footprints } from "./scene/prints.ts";
+import { Footprints, WATER } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
 import { loadDay, loadShelf, loadTableSeat, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
@@ -192,6 +193,7 @@ export class Game implements Shell {
   readonly maxFlies: number;
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
   readonly prints: Footprints;
+  readonly motes: DustMotes;
   meter = new BrainMeter();
   readonly overlay = new Overlay();
   /** The retained UI: cards, icons and effects over the world, the legacy overlay first among them (packages/ui/src/cards). */
@@ -455,6 +457,7 @@ export class Game implements Shell {
     this.others = rooms ? new OtherFlies(this.stage.scene, world) : null;
     if (this.others) this.others.company = this.#otherLocals;
     this.prints = new Footprints(this.stage.scene);
+    this.motes = new DustMotes(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     // Open from the same three-quarter view as the launch picture. Once the
     // fly moves, the camera holds its bearing until the observer turns it.
@@ -465,7 +468,11 @@ export class Game implements Shell {
     this.eyes = new Eyes(this.stage, this.life);
     this.eyes.firstAction = this.handsView.firstDropForEyes;
     this.eyes.standIns = this.others;
-    this.#around = { fly: this.life.body.position, airborne: false, world, pantry: this.life.pantry, weather: this.stage.weather, quiet: false, felt: this.#felt, company: this.#companyAt, shared: null };
+    this.#around = {
+      fly: this.life.body.position, airborne: false, world, pantry: this.life.pantry, weather: this.stage.weather,
+      quiet: false, felt: this.#felt, company: this.#companyAt, shared: null,
+      dampen: (x, y, z, radius) => this.prints.prints.addSpot(x, y, z, 0, 0, radius, 0.28, WATER, this.time, 16),
+    };
     if (this.bubbles) this.eyes.see(this.bubbles.mesh);
     for (const object of this.handsView.seen) this.eyes.see(object);
     this.eyesView = new EyesView(this.eyes, this.fly.model);
@@ -1874,6 +1881,7 @@ export class Game implements Shell {
       c.life.setDown(x, z, yaw, y);
     }
     this.prints.clear();
+    this.motes.clear();
     this.hands.clear();
     this.director.useScene(scene.camera);
     // Behind the veil: the new place opens on the whole of it.
@@ -2001,7 +2009,7 @@ export class Game implements Shell {
       this.#live(dt);
       this.#feel();
       this.eyes.beforeStep();
-      life.step(dt, now);
+      this.#stepLife(life, dt, now);
       this.#record(dt);
       if (ROOM_BUILD && this.others) this.#liveCompany(dt, now);
       const at = Date.now();
@@ -2056,10 +2064,14 @@ export class Game implements Shell {
     this.#clouds();
     // Fireflies shelter from the rain.
     this.fireflies?.update(this.time, stage.light.stars * (1 - stage.weather.rain), director.camera);
+    this.#air.addVectors(hands.air, this.#felt.air);
+    const middle = this.#middle.copy(life.body.position);
+    middle.y += FLY_MIDDLE;
+    const events = life.body.events;
+    const takeoff = living && dt > 0 && (events.jumped || events.tookOff);
+    this.motes.update(dt, middle, this.#air, takeoff, director.camera.position.distanceTo(middle), stage.light, stage.set.lamp);
     if (this.bubbles) {
-      this.#air.set(this.hands.air.x + this.#felt.air.x, this.hands.air.y + this.#felt.air.y, this.hands.air.z + this.#felt.air.z);
       this.bubbles.rain = stage.weather.rain;
-      const middle = this.#middle.set(life.body.position.x, life.body.position.y + 0.75, life.body.position.z);
       this.bubbles.lightBy(stage.light);
       const company = this.#otherLocals;
       for (let i = 0; i < company.length; i++) {
@@ -2182,6 +2194,12 @@ export class Game implements Shell {
     for (let i = 0; i < company.length; i++) others.crowd(company[i].life.crowd, company[i].life.body, body);
   }
 
+  #stepLife(life: Life, dt: number, now: number) {
+    life.step(dt, now);
+    // A frame with no step still holds the previous bite.
+    if (dt > 0 && life.eating) this.prints.afterBite(life.senses.tasting.food, life.world, life.pantry, this.time);
+  }
+
   /**
    * The other flies this device lives, each its frame: what the hands (this
    * player's and, at a table, the others'), the bubbles and the place do to
@@ -2230,7 +2248,7 @@ export class Game implements Shell {
       if (this.bubbles?.enabled) pushAll(stimuli.looming, this.bubbles.looming);
       pushAll(stimuli.looming, felt.looming);
       if (online) pushAll(stimuli.looming, online.looming);
-      life.step(dt, now);
+      this.#stepLife(life, dt, now);
     }
     for (const c of this.#roster) poseCompanyFly(c);
   }
