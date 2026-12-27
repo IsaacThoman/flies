@@ -5,7 +5,7 @@
 // so every device that puts it there names it alike; every bite is counted
 // for the room; and nothing is cleared away here, since the room says what goes.
 
-import { FOODS, Pantry, otherTastes } from "@fly/world";
+import { Pantry, droppedFood, otherTastes } from "@fly/world";
 import type { Food, FoodKind, World } from "@fly/world";
 import type { Falling } from "../tools/hands.ts";
 import type { FoodWire } from "@fly/net";
@@ -21,14 +21,12 @@ export class TablePantry extends Pantry {
   /** Requests a clear from the room, which decides what this player owns. */
   onClear: () => void = () => {};
   onFound: (food: Food, lasts?: number) => void = () => {};
-  readonly #world: World;
   #dropped = 0;
   /** Names given at the moment of dropping, waiting for the food to land: by kind, oldest first. */
   readonly #named: { kind: FoodKind; id: number; falling?: Falling }[] = [];
 
   constructor(world: World) {
     super(world, world.place.patches);
-    this.#world = world;
     this.mirror = new FoodMirror(world, this);
   }
 
@@ -77,22 +75,21 @@ export class TablePantry extends Pantry {
 
   /** Food landed, on the surface at or below `y`: this player's, or another's under the name they gave it. */
   landed(id: number, kind: FoodKind, x: number, z: number, y?: number) {
-    const spec = FOODS[kind];
-    this.mirror.add({ id, kind, name: spec.name, x, y: this.#world.heightAt(x, z, y), z, r: spec.r, sweet: spec.sweet, water: spec.water, bitter: spec.bitter, amount: 1, pool: false, odor: spec.odor });
+    this.mirror.add(droppedFood(this.world, id, kind, x, z, y));
   }
 
   add(name: string, x: number, z: number, r: number, sweet: number, y?: number, lasts?: number): Food {
     const id = foundId(name, x, z);
     const known = this.foods.find((f) => f.id === id);
     if (known) return known;
-    const food: Food = { id, kind: "found", name, x, y: this.#world.heightAt(x, z, y), z, r, sweet, ...otherTastes([], 0, "found", name), amount: 1, pool: false };
+    const food: Food = { id, kind: "found", name, x, y: this.world.heightAt(x, z, y), z, r, sweet, ...otherTastes([], 0, "found", name), amount: 1, pool: false };
     this.foods.push(food);
     this.onFound(food, lasts);
     return food;
   }
 
-  eat(food: Food, appetite: number, dt: number): number {
-    const bite = super.eat(food, appetite, dt);
+  eat(food: Food, appetite: number, dt: number, mouthX?: number, mouthZ?: number): number {
+    const bite = super.eat(food, appetite, dt, mouthX, mouthZ);
     this.mirror.ate(food, bite);
     return this.confirmed ? 0 : bite;
   }

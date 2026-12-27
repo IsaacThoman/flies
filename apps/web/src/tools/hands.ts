@@ -6,7 +6,7 @@
 
 import type { Contacts, Looming } from "@fly/body";
 import { FLY_HEIGHT, FLY_LENGTH, MOUTH_AHEAD, STEP_UP } from "@fly/body";
-import { BALL_RADIUS, FOODS, SWOOP_SECONDS, createSurface, swoopAt } from "@fly/world";
+import { BALL_RADIUS, FOODS, SWOOP_SECONDS, createSurface, scatterGrains, swoopAt } from "@fly/world";
 import type { FoodKind, Pantry, Vec3, World } from "@fly/world";
 import type { View } from "../camera.ts";
 import { FINGER_HALF_WIDTH } from "./finger.ts";
@@ -233,6 +233,8 @@ export class Hands {
   /** Select was held at the last update. */
   #holding = false;
   #lifted = false;
+  #brushX = NaN;
+  #brushZ = NaN;
   #world: World;
 
   /** Restore the saved dials by id, skipping any unknown kinds. */
@@ -384,6 +386,7 @@ export class Hands {
     this.puffSpeed = 0;
     this.air.x = this.air.y = this.air.z = 0;
     this.stroking = false;
+    this.#brushX = this.#brushZ = NaN;
     this.#holding = false;
   }
 
@@ -483,7 +486,17 @@ export class Hands {
       this.puffDirection.x = dx / d;
       this.puffDirection.y = dy / d;
       this.puffDirection.z = dz / d;
+      scatterGrains(pantry.foods, world, this.pointer, dx, dz, PUFF_RADIUS, this.puffSpeed * 0.024 * dt);
     } else this.puffSpeed = 0;
+    // The tip can sweep sugar even when it touches no fly. On first contact
+    // its pressure parts the grains. Then they follow the stroke.
+    if (tool === "feather" && this.#holding) {
+      const dx = this.pointer.x - this.#brushX || 0;
+      const dz = this.pointer.z - this.#brushZ || 0;
+      scatterGrains(pantry.foods, world, this.pointer, dx, dz, FEATHER_TIP + FEATHER_BRUSH, 24 * dt);
+      this.#brushX = this.pointer.x;
+      this.#brushZ = this.pointer.z;
+    } else this.#brushX = this.#brushZ = NaN;
     this.air.x = 0;
     this.air.y = 0;
     this.air.z = 0;

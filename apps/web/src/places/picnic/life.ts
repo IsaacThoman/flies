@@ -131,6 +131,7 @@ export class Goings {
   #fly: Readonly<Vec3> = { x: 0, y: 0, z: 0 };
   #wind = { x: 0, z: 0 };
   #rainSurface = createSurface();
+  #nextDamp = 0;
   #splashes = { near: 0, close: 0, far: 0, pool: 0 };
   #time = 0;
   #last = -1;
@@ -519,18 +520,18 @@ export class Goings {
     for (; s.near >= 1; s.near--) {
       const r = Math.sqrt(Math.random()) * 70;
       const a = Math.random() * TAU;
-      this.#land(world, fly.x + Math.cos(a) * r, fly.z + Math.sin(a) * r);
+      this.#land(around, fly.x + Math.cos(a) * r, fly.z + Math.sin(a) * r);
     }
     // Close by (but not on it: a drop on the fly is felt, below).
     for (; s.close >= 1; s.close--) {
       const r = 3 + Math.random() * 15;
       const a = Math.random() * TAU;
-      this.#land(world, fly.x + Math.cos(a) * r, fly.z + Math.sin(a) * r);
+      this.#land(around, fly.x + Math.cos(a) * r, fly.z + Math.sin(a) * r);
     }
     for (; s.far >= 1; s.far--) {
       const r = Math.sqrt(Math.random()) * TABLE_RADIUS;
       const a = Math.random() * TAU;
-      this.#land(world, Math.cos(a) * r, Math.sin(a) * r);
+      this.#land(around, Math.cos(a) * r, Math.sin(a) * r);
     }
     for (; s.pool >= 1; s.pool--) {
       const pool = POOLS[Math.floor(Math.random() * POOLS.length)];
@@ -555,11 +556,20 @@ export class Goings {
     this.rain.splash(x, at.y + 0.9, z, 0.9, ring);
   }
 
-  #land(world: Around["world"], x: number, z: number) {
+  #land(around: Around, x: number, z: number) {
+    const { world, fly } = around;
     if (!world.onTable(x, z)) return;
     const surface = world.surface(x, z, this.#rainSurface);
-    this.rain.splash(x, surface.y, z, range(0.9, 1.5), surface.solid < 0);
-    if (surface.solid < 0) return;
+    const size = range(0.9, 1.5);
+    this.rain.splash(x, surface.y, z, size, surface.solid < 0);
+    if (surface.solid < 0) {
+      // Even in a storm use at most 64 slots in the life of a sticky print.
+      if (this.#time >= this.#nextDamp && (x - fly.x) ** 2 + (z - fly.z) ** 2 + (surface.y - fly.y) ** 2 < 12 ** 2) {
+        around.dampen?.(x, surface.y, z, size);
+        this.#nextDamp = this.#time + 1.6;
+      }
+      return;
+    }
     for (let i = 0; i < POOLS.length; i++) {
       const p = POOLS[i];
       if ((p.x - x) ** 2 + (p.z - z) ** 2 < p.r ** 2 && surface.y === world.heightAt(p.x, p.z)) {

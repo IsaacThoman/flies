@@ -3,13 +3,13 @@
 // draw, and nothing is drawn that isn't there.
 
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Placed } from "@fly/body";
 import { uiPreferences } from "@fly/ui";
-import { BALL_RADIUS, FOODS, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
+import { BALL_RADIUS, FOODS, GRAIN_COUNT, MAX_DROPPED, createSurface, isDropped, isScentDrop } from "@fly/world";
 import type { Food, FoodKind, Pantry, ScentDropKind, World } from "@fly/world";
 import { canvas2d, canvasTexture, paint, random } from "../scene/build.ts";
 import { ContactMarks, bouncingCrystals, crystalMaterial } from "./contact.ts";
+import { BANANA_TILT, DROP_SHAPE, dropScale, dropSpin } from "./drop-shape.ts";
 import { Feather, featherTexture } from "./feather.ts";
 import { PUFF_SPEED } from "./hands.ts";
 import type { Hands } from "./hands.ts";
@@ -92,31 +92,9 @@ function sharedTextures() {
   return (textures ??= { target: targetTexture(), feather: featherTexture(), shadow: shadowTexture(), puff: puffTexture() });
 }
 
-/** Loose crystals on the same circular patch the tarsi and labellum taste. */
-function sugarCrystals(r: number, soaked: boolean) {
-  const rnd = random(53);
-  const parts: THREE.BufferGeometry[] = [];
-  const count = 20;
-  for (let i = 0; i < count; i++) {
-    const a = i * 2.399963;
-    const size = r * rnd.range(0.09, 0.22);
-    const d = Math.sqrt(i / (count - 1)) * (r - size);
-    const lift = size * rnd.range(0.62, 0.88);
-    const crystal = new THREE.DodecahedronGeometry(1, 0)
-      .rotateY(rnd.range(0, Math.PI))
-      .scale(size, lift, size)
-      .translate(d * Math.cos(a), lift * 0.44, d * Math.sin(a));
-    const shade = rnd.range(0.85, 1);
-    const grain = paint(crystal, (p, n) => {
-      const colour = soaked && p.y < 0.08 ? "#9d633b" : soaked ? "#efd0a4" : "#f7eddb";
-      return new THREE.Color(colour).multiplyScalar(shade * (0.82 + Math.max(0, n.y) * 0.18));
-    });
-    grain.setAttribute("aGrain", new THREE.BufferAttribute(new Float32Array(grain.attributes.position.count).fill((0.22 - size / r) / 0.13), 1));
-    parts.push(grain);
-  }
-  const geometry = mergeGeometries(parts)!;
-  for (const part of parts) part.dispose();
-  return geometry;
+function dome(kind: "honey" | "water" | "coffee" | "jam") {
+  const { x, y, z } = DROP_SHAPE[kind];
+  return new THREE.SphereGeometry(FOODS[kind].r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(x, y, z);
 }
 
 function foodGeometry(kind: FoodMesh) {
@@ -128,33 +106,39 @@ function foodGeometry(kind: FoodMesh) {
   switch (kind) {
     case "sugar":
     case "laced":
-      return sugarCrystals(r, kind === "laced");
+      return paint(new THREE.DodecahedronGeometry(1).translate(0, 0.44, 0), (p, n) => {
+        const colour = kind === "sugar" ? "#f7eddb" : p.y < 0.72 ? "#9d633b" : "#efd0a4";
+        return new THREE.Color(colour).multiplyScalar(0.82 + Math.max(0, n.y) * 0.18);
+      });
     case "honey":
-      return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.38, 1), (p) => (p.y > r * 0.3 ? "#ffc23a" : "#f08a00"));
+      return paint(dome(kind), (p) => (p.y > r * 0.3 ? "#ffc23a" : "#f08a00"));
     case "berry": {
-      const geometry = new THREE.IcosahedronGeometry(r * 0.7, 2);
+      const { x, y, lift } = DROP_SHAPE.berry;
+      const geometry = new THREE.IcosahedronGeometry(r * x, 2);
       const pos = geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const k = 1 + 0.12 * Math.sin(pos.getX(i) * 9) * Math.sin(pos.getY(i) * 9) * Math.sin(pos.getZ(i) * 9);
-        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * 0.7 + r * 0.45, pos.getZ(i) * k);
+        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * (y / x) + r * lift, pos.getZ(i) * k);
       }
       return paint(geometry, (p) => (Math.sin(p.x * 14) * Math.sin(p.z * 14) > 0.3 ? "#ff5f8f" : "#e0144e"));
     }
     case "water":
-      return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.5, 1), "#e8f8ff");
+      return paint(dome(kind), "#e8f8ff");
     case "coffee":
       // A drop of black coffee: dark, with a little crema-brown where it is thin at its edge.
-      return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 1), (p) => (p.y > r * 0.12 ? "#2a1408" : "#6b3c1c"));
+      return paint(dome(kind), (p) => (p.y > r * 0.12 ? "#2a1408" : "#6b3c1c"));
     case "jam":
-      return paint(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.46, 0.8), (p) => {
+      return paint(dome(kind), (p) => {
         if (Math.sin(p.x * 12) * Math.sin(p.z * 9) > 0.55) return "#dc5379";
         return p.y > r * 0.18 ? "#982447" : "#65112d";
       });
-    case "banana":
-      return paint(new THREE.SphereGeometry(r * 0.9, 16, 10).scale(1, 0.34, 0.79).rotateZ(-0.16).translate(0, r * 0.35, 0), (p) => {
+    case "banana": {
+      const { x, y, z, lift } = DROP_SHAPE.banana;
+      return paint(new THREE.SphereGeometry(r * x, 16, 10).scale(1, y / x, z / x).rotateZ(BANANA_TILT).translate(0, r * lift, 0), (p) => {
         if (p.y < r * 0.28) return "#d49b44";
         return Math.hypot(p.x, p.z) < r * 0.31 ? "#d7b97d" : "#fff1b7";
       });
+    }
   }
 }
 
@@ -183,7 +167,6 @@ export class HandsView {
   #n = new THREE.Vector3();
   #world?: World;
   #surface = createSurface();
-  #sugarUp = new WeakMap<Food, THREE.Quaternion>();
   #right = new THREE.Vector3();
   #rnd = random(9);
   #counts = Object.fromEntries(KINDS.map((kind) => [kind, 0])) as Record<FoodMesh, number>;
@@ -220,8 +203,9 @@ export class HandsView {
     const clear = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.02, transparent: true, opacity: 0.6, envMapIntensity: 2, depthWrite: false });
     for (const kind of KINDS) {
       // All scent colours share space for a full table and another batch in the air.
-      const capacity = kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;
-      const material = kind === "water" ? clear : kind === "sugar" || kind === "laced" ? crystals : glossy;
+      const loose = kind === "sugar" || kind === "laced";
+      const capacity = loose ? MAX_FOOD * GRAIN_COUNT : kind === "scent" ? 2 * MAX_DROPPED : MAX_FOOD;
+      const material = kind === "water" ? clear : loose ? crystals : glossy;
       const mesh = new THREE.InstancedMesh(foodGeometry(kind), material, capacity);
       mesh.frustumCulled = false;
       mesh.count = 0;
@@ -233,8 +217,8 @@ export class HandsView {
       }
       this.#foods.set(kind, mesh);
       this.group.add(mesh);
-      if (kind === "sugar" || kind === "laced") {
-        const batch = bouncingCrystals(mesh, moving);
+      if (loose) {
+        const batch = bouncingCrystals(mesh, moving, FOODS[kind].r);
         this.#crystals[kind] = batch;
         this.group.add(batch.moving);
       }
@@ -286,33 +270,17 @@ export class HandsView {
   #place(kind: FoodKind, x: number, y: number, z: number, scale: number, spin: number, settled?: Food) {
     const scent = isScentDrop(kind);
     const batch = scent ? "scent" : kind;
+    const crystals = this.#crystals[batch];
+    if (crystals) {
+      crystals.place(x, y, z, spin, this.#marks.bounce(settled), settled?.pile);
+      return;
+    }
     const i = this.#counts[batch];
     const mesh = this.#foods.get(batch)!;
     if (i >= mesh.instanceMatrix.count) return;
     this.#counts[batch] = i + 1;
     this.#q.setFromAxisAngle(UP, spin);
-    // Sugar dissolves across the tasted patch: keeping the grains spread leaves
-    // them at the tarsi and mouth as the layer gets thinner.
     this.#s.setScalar(scale);
-    if (kind === "sugar" || kind === "laced") {
-      this.#s.set(1, scale, 1);
-      const phase = this.#crystals[kind]!.phase;
-      const bounce = this.#marks.bounce(settled);
-      if (phase.getX(i) !== bounce) {
-        phase.setX(i, bounce);
-        phase.needsUpdate = true;
-      }
-      if (settled && this.#world) {
-        let up = this.#sugarUp.get(settled);
-        if (!up) {
-          // A shallow layer hugs its support instead of hanging off the side of a ramp.
-          const n = this.#world.surface(x, z, this.#surface, y).normal;
-          up = new THREE.Quaternion().setFromUnitVectors(UP, this.#n.set(n.x, n.y, n.z));
-          this.#sugarUp.set(settled, up);
-        }
-        this.#q.premultiply(up);
-      }
-    }
     mesh.setMatrixAt(i, this.#m.compose(this.#p.set(x, y, z), this.#q, this.#s));
     if (scent) mesh.setColorAt(i, SCENT_TINTS[kind]);
   }
@@ -367,19 +335,19 @@ export class HandsView {
     }
     for (let i = 0; i < pantry.foods.length; i++) {
       const food = pantry.foods[i];
-      if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, 0.35 + 0.65 * Math.cbrt(food.amount), food.id * 1.7, food);
+      if (isDropped(food)) this.#place(food.kind, food.x, food.y, food.z, dropScale(food.amount), dropSpin(food.id), food);
     }
     for (let i = 0; i < KINDS.length; i++) {
       const kind = KINDS[i];
+      const crystals = this.#crystals[kind];
+      if (crystals) {
+        crystals.end();
+        continue;
+      }
       const mesh = this.#foods.get(kind)!;
       const n = counts[kind];
       mesh.count = n;
       mesh.visible = n > 0;
-      const crystals = this.#crystals[kind];
-      if (crystals) {
-        crystals.moving.count = n;
-        crystals.moving.visible = n > 0;
-      }
       if (n > 0) {
         mesh.instanceMatrix.needsUpdate = true;
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

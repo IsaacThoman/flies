@@ -3,6 +3,8 @@
 // player drops; and now and then something new the place puts out to be
 // found (a drop of juice, a crumb). Those last two are eaten up and gone.
 
+import { setFoodAmount, settleGrains, stepGrains, touchesGrain } from "./grains.ts";
+import type { GrainPile } from "./grains.ts";
 import type { World } from "./world.ts";
 import { TOUCH, createSurface } from "./world.ts";
 import { FOUND_TASTES, NO_ODOR, TASTES } from "./tastes.ts";
@@ -72,13 +74,15 @@ export type Food = {
   x: number;
   y: number;
   z: number;
-  /** It can be tasted within this distance of (x, z), mm. */
+  /** Original taste radius, mm. Loose sugar follows its surviving crystals. */
   r: number;
   sweet: number;
   water: number;
   bitter: number;
   /** 1 when whole, 0 when eaten up. */
   amount: number;
+  /** Loose crystals only for dropped sugar and bitter sugar. */
+  pile?: GrainPile;
   /** A pool of liquid (see FoodPatch). */
   pool: boolean;
   /** What it gives off (FoodPatch); left out, nothing. */
@@ -114,15 +118,21 @@ export const MAX_DROPPED = 6;
 /** Food the player dropped. */
 export const isDropped = (food: Food): food is Food & { kind: FoodKind } => food.kind !== "patch" && food.kind !== "found";
 
+/** A landing, whether the pantry or the room assigned its id. */
+export function droppedFood(world: World, id: number, kind: FoodKind, x: number, z: number, y?: number): Food {
+  const spec = FOODS[kind];
+  return settleGrains(world, { id, kind, name: spec.name, x, y: world.heightAt(x, z, y), z, r: spec.r, sweet: spec.sweet, water: spec.water, bitter: spec.bitter, amount: 1, pool: false, odor: spec.odor });
+}
+
 export class Pantry {
   readonly foods: Food[] = [];
   #next = 1;
-  #world: World;
+  readonly world: World;
   #contact = createSurface();
   #support = createSurface();
 
   constructor(world: World, patches: readonly FoodPatch[] = []) {
-    this.#world = world;
+    this.world = world;
     this.reset(patches);
   }
 
@@ -130,7 +140,7 @@ export class Pantry {
   reset(patches: readonly FoodPatch[]) {
     this.foods.length = 0;
     for (const p of patches) {
-      this.foods.push({ id: this.#next++, kind: "patch", name: p.name, x: p.x, y: this.#world.heightAt(p.x, p.z, p.y), z: p.z, r: p.r, sweet: p.sweet, water: p.water ?? 0, bitter: p.bitter ?? 0, amount: 1, pool: p.pool ?? false, odor: p.odor ?? NO_ODOR });
+      this.foods.push({ id: this.#next++, kind: "patch", name: p.name, x: p.x, y: this.world.heightAt(p.x, p.z, p.y), z: p.z, r: p.r, sweet: p.sweet, water: p.water ?? 0, bitter: p.bitter ?? 0, amount: 1, pool: p.pool ?? false, odor: p.odor ?? NO_ODOR });
     }
   }
 
@@ -138,15 +148,14 @@ export class Pantry {
   drop(kind: FoodKind, x: number, z: number, y?: number): Food {
     const dropped = this.foods.filter(isDropped);
     if (dropped.length >= MAX_DROPPED) this.remove(dropped[0]);
-    const spec = FOODS[kind];
-    const food: Food = { id: this.#next++, kind, name: spec.name, x, y: this.#world.heightAt(x, z, y), z, r: spec.r, sweet: spec.sweet, water: spec.water, bitter: spec.bitter, amount: 1, pool: false, odor: spec.odor };
+    const food = droppedFood(this.world, this.#next++, kind, x, z, y);
     this.foods.push(food);
     return food;
   }
 
   /** Puts out something new to be found at a point on the world's surface, the one at or below `y` (it is the place's, not the player's), tasting as its name says (FOUND_TASTES). Returns it. */
   add(name: string, x: number, z: number, r: number, sweet: number, y?: number): Food {
-    const food: Food = { id: this.#next++, kind: "found", name, x, y: this.#world.heightAt(x, z, y), z, r, sweet, ...otherTastes([], 0, "found", name), amount: 1, pool: false };
+    const food: Food = { id: this.#next++, kind: "found", name, x, y: this.world.heightAt(x, z, y), z, r, sweet, ...otherTastes([], 0, "found", name), amount: 1, pool: false };
     this.foods.push(food);
     return food;
   }
@@ -174,34 +183,39 @@ export class Pantry {
     for (let i = 0; i < this.foods.length; i++) {
       const food = this.foods[i];
       if (food.amount <= 0 || isScentDrop(food.kind)) continue;
-      const d = food.r + reach;
+      const d = (food.pile?.reach ?? food.r) + reach;
       const dx = x - food.x;
       const dz = z - food.z;
       if (dx * dx + dz * dz > d * d) continue;
+      if (food.pile && !touchesGrain(food.pile, dx, dz, reach)) continue;
       if (!contact) {
-        this.#world.surface(x, z, this.#contact, y);
+        this.world.surface(x, z, this.#contact, y);
         if (y < this.#contact.y - TOUCH || y - this.#contact.y > TASTE_HEIGHT + reach || this.#contact.underside <= y + TOUCH) return null;
         contact = true;
       }
       // Follow the food's supporting surface, not its centre's height or a different layer.
-      this.#world.surface(food.x, food.z, this.#support, food.y);
-      if (this.#support.solid !== this.#contact.solid) continue;
+      const solid = food.pile?.solid ?? this.world.surface(food.x, food.z, this.#support, food.y).solid;
+      if (solid !== this.#contact.solid) continue;
       if (!best || tasteIntensity(food) > tasteIntensity(best)) best = food;
     }
     return best;
   }
 
   /** Eats from a food for `dt` seconds at this appetite (the brain's `feed`, 0 to 1). Returns how much was eaten. */
-  eat(food: Food, appetite: number, dt: number): number {
+  eat(food: Food, appetite: number, dt: number, mouthX?: number, mouthZ?: number): number {
     if (isScentDrop(food.kind)) return 0;
     const bite = Math.min(food.amount, EAT_RATE * Math.max(0, Math.min(1, appetite)) * Math.max(0, dt));
-    food.amount -= bite;
-    if (food.amount <= 1e-6 && food.kind !== "patch") this.remove(food);
+    if (bite > 0) setFoodAmount(food, food.amount - bite, mouthX, mouthZ);
+    if (food.amount <= (food.pile ? 0 : 1e-6) && food.kind !== "patch") this.remove(food);
     return bite;
   }
 
-  /** Patches come back; nothing else changes with time. */
+  /** Only the pantry owner advances sliding grains, even with several flies. */
   update(dt: number) {
-    for (const food of this.foods) if (food.kind === "patch" && food.amount < 1) food.amount = Math.min(1, food.amount + dt / PATCH_RECOVERY);
+    for (let i = 0; i < this.foods.length; i++) {
+      const food = this.foods[i];
+      if (food.pile?.moving) stepGrains(this.world, food, food.pile, dt);
+      if (food.kind === "patch" && food.amount < 1) food.amount = Math.min(1, food.amount + dt / PATCH_RECOVERY);
+    }
   }
 }

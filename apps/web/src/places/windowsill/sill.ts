@@ -677,5 +677,9 @@ export function buildSill(): SceneSet {
       }
     },
     ripple,
+    patchLift(food) {
+      if (food.name === "water") return 0.06;
+      return food.name === "honey" || food.name === "orange juice" || food.name === "plum juice" ? 0.04 : 0;
+    },
   };
 }

@@ -20,6 +20,8 @@ import { FlyRig } from "./rig.ts";
 import { buildWingGeometry, buildWingTexture } from "./wing.ts";
 
 export type { FlyRig } from "./rig.ts";
+export { J, LEG_SEGMENTS, WING_COPIES } from "./anatomy.ts";
+export { LABELLAR_HZ } from "./rig.ts";
 export { NERVE_PARTS, LEG_NAMES, SIDES } from "./nerves/parts.ts";
 export { SOMA_GROUPS } from "./nerves/somata.ts";
 export { buildNerves, somaPlaces } from "./nerves/build.ts";

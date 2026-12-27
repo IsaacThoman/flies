@@ -49,6 +49,7 @@ export function buildSet(): SceneSet {
       u.uRipples.value[ripple].set(x, z, u.uTime.value, strength);
       ripple = 1 - ripple;
     },
+    patchLift: (food) => food.pool ? 0 : Math.min(0.38, food.r * 0.45) * Math.min(1, 2 * food.amount),
     live(dt, around) {
       const food = around.pantry.foods;
       const portions = u.uFood.value;

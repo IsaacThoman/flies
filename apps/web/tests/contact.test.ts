@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { uiPreferences } from "@fly/ui";
-import { BALL_RADIUS, Pantry, World } from "@fly/world";
+import { BALL_RADIUS, EAT_RATE, GRAIN_COUNT, Pantry, World, scatterGrains } from "@fly/world";
 import { EYE_LAYER, Eyes } from "../src/eyes/eyes.ts";
 import type { Life } from "../src/life.ts";
 import type { Stage } from "../src/stage.ts";
@@ -111,7 +111,7 @@ test("a drop on the first frame shows just that food and its shadow", async () =
   const { view, player, sample, marks } = setup({ aimed: false, useAtLaunch: true });
   const seen = await sample();
   assert.equal(seen.length, 1);
-  assert.ok(seen[0] instanceof THREE.InstancedMesh && seen[0].count === 1);
+  assert.ok(seen[0] instanceof THREE.InstancedMesh && seen[0].count === GRAIN_COUNT);
   assert.deepEqual(new Set(player()), new Set(view.firstDrop));
   assert.equal(marks.geometry.drawRange.count, 6);
   view.dispose();
@@ -179,11 +179,57 @@ test("overlapping drops have their own phases and share a single draw for the ma
   const [patch] = await sample() as THREE.InstancedMesh[];
   const shown = player().find((o) => o.name === "bouncing-crystals") as THREE.InstancedMesh;
   const phase = shown.geometry.attributes.aBounce;
-  assert.equal(patch.count, 2);
-  assert.equal(shown.count, 2);
-  assert.ok(phase.getX(0) > phase.getX(1) && phase.getX(1) > 0);
+  assert.equal(patch.count, 2 * GRAIN_COUNT);
+  assert.equal(shown.count, 2 * GRAIN_COUNT);
+  assert.ok(phase.getX(0) > phase.getX(GRAIN_COUNT) && phase.getX(GRAIN_COUNT) > 0);
+  assert.equal(phase.getX(0), phase.getX(GRAIN_COUNT - 1));
   assert.equal(marks.geometry.drawRange.count, 24);
   assert.equal(player().length, 3, "pointer, both patches, all four ground marks");
+  view.dispose();
+});
+
+test("one draw per kind shares shrinking, sliding and disappearing crystals with the eyes", async () => {
+  const { view, frame, player, sample, pantry } = setup({ aimed: false });
+  const sugar = pantry.drop("sugar", 0, 0);
+  const other = pantry.drop("sugar", 10, 0);
+  pantry.drop("laced", 20, 0);
+  frame(0);
+  assert.equal((await sample()).length, 2);
+  assert.equal(player().length, 2);
+  const eye = view.firstDropForEyes;
+  const playerSugar = view.firstDrop[0] as THREE.InstancedMesh;
+  assert.equal(eye.count, 2 * GRAIN_COUNT);
+  assert.equal(eye.instanceMatrix, playerSugar.instanceMatrix);
+  assert.equal(eye.instanceColor, playerSugar.instanceColor);
+  const before = new THREE.Matrix4();
+  const after = new THREE.Matrix4();
+  eye.getMatrixAt(0, before);
+  const dry = eye.instanceColor!.getZ(0);
+  const version = eye.instanceMatrix.version;
+  frame(1 / 60);
+  assert.equal(eye.instanceMatrix.version, version, "a stationary pile needs no new upload");
+
+  const half = 0.5 / GRAIN_COUNT / EAT_RATE;
+  pantry.eat(sugar, 1, half, 0, 0);
+  frame(1 / 60);
+  eye.getMatrixAt(0, after);
+  const size = new THREE.Vector3().setFromMatrixScale(before);
+  const wet = new THREE.Vector3().setFromMatrixScale(after);
+  assert.ok(wet.x < size.x && wet.z < size.z && wet.y / size.y < wet.x / size.x);
+  assert.ok(eye.instanceColor!.getZ(0) > dry);
+  pantry.eat(sugar, 1, half, 0, 0);
+  frame(1 / 60);
+  assert.equal(eye.count, 2 * GRAIN_COUNT - 1);
+  assert.equal(playerSugar.count, eye.count);
+  eye.getMatrixAt(GRAIN_COUNT - 1, after);
+  assert.equal(after.elements[12], other.x, "the second pile followed the gap");
+
+  scatterGrains(pantry.foods, pantry.world, other, 1, 0, 1, 5);
+  pantry.update(0.1);
+  frame(1 / 60);
+  eye.getMatrixAt(GRAIN_COUNT - 1, after);
+  assert.ok(after.elements[12] > other.x);
+  assert.equal(after.elements[12], Math.fround(other.x + other.pile!.grains[0].dx));
   view.dispose();
 });
 

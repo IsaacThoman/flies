@@ -819,6 +819,7 @@ export function buildBench(): SceneSet {
   let lit = -1;
   return {
     group,
+    lamp: spot,
     materials: [surface, clear, liquid, bench, paper, dropMesh.material as THREE.MeshStandardMaterial],
     seen,
     update(_time, light) {
@@ -836,5 +837,6 @@ export function buildBench(): SceneSet {
       shine.uGlow.value = on;
     },
     ripple() {},
+    patchLift: (food) => food.name === "fly food" ? 0.24 : 0,
   };
 }
