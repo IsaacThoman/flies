@@ -33,7 +33,7 @@ test("the store set covers the shipping layouts, depths, tools and worlds", () =
     assert.deepEqual([...new Set(set.map(({ shot }) => shot.place))], worlds);
     assert.deepEqual(new Set(set.map(({ shot }) => shot.tool).filter(Boolean)), new Set(TRAY_TOOLS.map(key => key.id)));
     assert.deepEqual(new Set(set.map(({ shot }) => Math.floor(shot.depth))), new Set(STOPS.keys()));
-    for (const stop of ["Inside", "Brain", "Eyes"]) {
+    for (const stop of ["Inside", "Focus", "Eyes"]) {
       const story = set.find(({ shot }) => shot.story.endsWith("-" + stop.toLowerCase()));
       assert.ok(story);
       assert.equal(STOPS[story.shot.depth], stop);
@@ -69,7 +69,7 @@ test("the listing separates paid storefront settings from copy and describes the
   assert.doesNotMatch(listing, /picnic|greenhouse|kitchen|restaurant/i);
   assert.ok(Buffer.byteLength(field("Keywords")) <= 100);
   assert.ok(Buffer.byteLength(field("App Review notes")) <= 4000);
-  for (const term of ["silent", "simulated", "FlyEM", "CC BY 4.0", "166,700", "Inside", "Brain", "Eyes", "Trace", "Rewind"]) {
+  for (const term of ["silent", "simulated", "FlyEM", "CC BY 4.0", "166,700", "Inside", "Focus", "Eyes", "Trace", "Rewind"]) {
     assert.ok(field("Description").includes(term), term);
   }
 });

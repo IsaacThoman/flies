@@ -69,7 +69,8 @@ export class NervesBench {
     u.uPicture.value.set(left, y * sy, left + w * sx, (y + h) * sy);
   }
 
-  show(alpha: number) {
+  show(alpha: number, part = -1) {
+    this.mesh.material.uniforms.uPart.value = part;
     this.mesh.visible = alpha > 0;
     this.#uniforms.uAlpha.value = alpha;
   }

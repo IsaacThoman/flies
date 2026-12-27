@@ -1,6 +1,5 @@
-// A single finger always carries the tool, even over empty sky. A second
-// finger gives the gesture to the camera, cancelling the pending drop.
-// A mouse can also orbit with the right button or drag an empty spot.
+// Drag to orbit. Tap to use a tool in place or rest a finger first to
+// carry it. A second finger always takes the camera.
 
 import { sameTarget } from "@fly/ui";
 import type { Hit } from "@fly/ui";
@@ -48,17 +47,22 @@ const SCROLL_ROUND = 0.006;
 const SCROLL_UP = (SCROLL_ROUND * DRAG_UP) / DRAG_ROUND;
 type Grip =
   | { kind: "hud"; hit: Hit; valid: boolean }
-  | { kind: "press"; x: number; y: number; touch: boolean; dragged: boolean }
-  | { kind: "tool"; touch: boolean }
+  | { kind: "press"; x: number; y: number; touch: boolean }
+  | { kind: "tool"; touch: boolean; use: ToolUse }
   | { kind: "turn"; x: number; y: number }
   | { kind: "spent" };
 
 export class PlayControls {
   #grip: Grip | null = null;
 
-  /** A held tool is being held on the table. */
+  /** Feather or Air is pressed. The game checks whether the tip is on the world. */
   get holding() {
-    return this.#grip?.kind === "tool";
+    return this.#grip?.kind === "tool" && this.#grip.use === "hold";
+  }
+
+  /** A finger has picked up the tool for precise aiming. */
+  get touchAiming() {
+    return this.#grip?.kind === "tool" && this.#grip.touch;
   }
 
   /** The camera is being turned by a drag. */
@@ -110,21 +114,23 @@ export class PlayControls {
           this.#turn(g.x, g.y, target);
           return;
         }
-        const onWorld = target.aim(g.x, g.y, true);
-        if (!onWorld && !g.touch) this.#turn(g.x, g.y, target);
-        else if (target.tool() === "hold") this.#grip = { kind: "tool", touch: g.touch };
-        else this.#grip = { kind: "press", x: g.x, y: g.y, touch: g.touch, dragged: false };
+        // A finger may be about to turn the camera. Keep the hand still
+        // until the finger lifts or commits to aiming.
+        if (!g.touch && !target.aim(g.x, g.y, true)) this.#turn(g.x, g.y, target);
+        else if (!g.touch && target.tool() === "hold") this.#grip = { kind: "tool", touch: false, use: "hold" };
+        else this.#grip = { kind: "press", x: g.x, y: g.y, touch: g.touch };
         return;
       }
+      case "hold":
+        if (grip?.kind === "press" && grip.touch) {
+          this.#grip = { kind: "tool", touch: true, use: target.tool() };
+          target.aim(g.x, g.y, true);
+        }
+        return;
       case "drag":
         if (!grip) return;
         if (grip.kind === "tool") target.aim(g.x, g.y, true);
         else if (grip.kind === "press") {
-          if (grip.touch) {
-            grip.dragged ||= g.far;
-            target.aim(g.x, g.y, true);
-            return;
-          }
           if (!g.far) return;
           // Moved past a tap: it is turning the camera, from where it went down.
           this.#turn(grip.x, grip.y, target);
@@ -144,14 +150,11 @@ export class PlayControls {
         if (grip.kind === "hud") {
           const hit = target.hudAt(g.x, g.y);
           target.hud("up", g.x, g.y, hit, g.tap && grip.valid && sameTarget(grip.hit, hit));
-        } else if (grip.kind === "press") {
+        } else if (grip.kind === "press" || grip.kind === "tool") {
           // A missed final move must not turn a stray release into a drop.
+          const drop = grip.kind === "tool" ? grip.use === "once" : g.tap && target.tool() === "once";
           if (!grip.touch && g.double) target.home();
-          else if ((g.tap || grip.dragged) && target.tool() === "once" &&
-            !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
-          if (grip.touch) target.unaim();
-        } else if (grip.kind === "tool") {
-          if (!grip.touch && g.double) target.home();
+          else if (drop && !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
           if (grip.touch) target.unaim();
         } else if (grip.kind === "turn") {
           target.holdCamera(false);

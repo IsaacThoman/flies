@@ -75,7 +75,7 @@ test("the full range of a pinch is reversible, with each place's own outer stop 
   }
 });
 
-test("zooming the camera itself past Inside changes its projection and caps at Brain", () => {
+test("zooming the camera itself past Inside changes its projection and caps at Focus", () => {
   const { director, body, draw } = rig();
   draw(3);
   const zoom = director.camera.zoom;
@@ -89,7 +89,7 @@ test("zooming the camera itself past Inside changes its projection and caps at B
 });
 
 test("all six stops share their coordinates with taps and the accessible slider, including on a 320 pt phone", () => {
-  assert.deepEqual(STOPS, ["Shelf", "Place", "Fly", "Inside", "Brain", "Eyes"]);
+  assert.deepEqual(STOPS, ["Shelf", "Place", "Fly", "Inside", "Focus", "Eyes"]);
   for (const frame of frames) {
     const { fader, surface, layer, draw, bench, trayTop } = rig(frame);
     const root = fader.root, end = bench ? frame.design.width * 0.6 : frame.design.width - frame.safe.right;
@@ -131,7 +131,7 @@ test("all six stops share their coordinates with taps and the accessible slider,
   }
 });
 
-test("a drag stops zooming at Brain and can preview Eyes until release", () => {
+test("a drag stops zooming at Focus and can preview Eyes until release", () => {
   for (const frame of [TV_FRAME, frames[1], frames[2]]) {
     const { fader, panel, draw } = playRig(frame);
     const x = fader.leftEdge + 18;
@@ -148,7 +148,7 @@ test("a drag stops zooming at Brain and can preview Eyes until release", () => {
       draw({ depth });
       assert.equal(fader.scaleBarLabel, "1 mm");
       assert.equal(fader.scaleReading(depth, 60)?.value, "1 millimetre");
-      assert.equal(panel.describe().find(item => item.id === "fader")?.valueText, "Brain");
+      assert.equal(panel.describe().find(item => item.id === "fader")?.valueText, "Focus");
       fader.release(y);
       const [target, instant] = changes.shift()!;
       assert.ok(!instant && Math.abs(target - released) < 1e-9);
@@ -162,7 +162,7 @@ test("a drag stops zooming at Brain and can preview Eyes until release", () => {
     assert.deepEqual(changes.splice(0), [[BRAIN, true]]);
     assert.ok(fader.press(x, fader.stopY(BRAIN)));
     fader.release(fader.stopY(BRAIN));
-    assert.deepEqual(changes.splice(0), [[BRAIN, false]], "tapping Brain again can recenter the lens");
+    assert.deepEqual(changes.splice(0), [[BRAIN, false]], "tapping Focus again can recenter the lens");
     draw({ depth: 4.1, target: EYES });
     assert.ok(fader.press(x, fader.stopY(4.1)));
     fader.drag(fader.stopY(EYES));

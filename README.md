@@ -35,9 +35,9 @@ the remote’s centre to drop it near the fly’s mouth. Left and Right choose
 among Sugar, Bitter, Feather, Air and Ball on the **Tray**. You can also
 point with a mouse or finger. The fly decides how to respond.
 
-Press Up for **Inside** and again for a 4× close-up at **Brain**.
-Pinch or Ctrl-scroll over the nerve cord to follow it instead. Zoom
-stops at Brain. Press Up once more to open **Eyes**, or Down to move back
+Press Up for **Inside**. Tap a structure to follow it, or press Up
+again for **Focus** and use Left and Right to explore. Pinch or
+Ctrl-scroll to magnify it. Press Up once more to open **Eyes**, or Down to move back
 out along the **Fader**. The **Trace** shows inputs above the line and actions
 below it. Press Space or Play/Pause to rewind the recording while the world
 keeps going. From the starting view, Escape or Back opens the **Shelf**.

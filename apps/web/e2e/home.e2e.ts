@@ -27,7 +27,7 @@ try {
   const first = await waitFor(page, `brain=running,${solo}`, 120_000);
   assert.match(first.kept, /^0:[a-f0-9]{32}:\d+$/);
 
-  console.log("Holding Up stops at Brain. A fresh press opens Eyes.");
+  console.log("Holding Up stops at Focus. A fresh press opens Eyes.");
   await pickTool(page, "feather");
   await goToDepth(page, 3);
   await page.keyboard.down("ArrowUp");

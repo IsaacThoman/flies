@@ -252,7 +252,7 @@ test("a double click in the air, R or the pad's stick pressed in goes back to Fo
   assert.equal(director.yaw, yaw, "the same way round");
 });
 
-test("mouse, trackpad and two fingers control the same camera and a single finger leaves it alone", () => {
+test("one finger orbits like a mouse drag unless it rests to aim, two fingers can also zoom", () => {
   const body = fakeBody(world, -8, -8, 0.6);
   const run = (gestures: Gesture[], mouse: boolean) => {
     const director = new CameraDirector(world, 16 / 9, picnic.camera);
@@ -268,10 +268,13 @@ test("mouse, trackpad and two fingers control the same camera and a single finge
     const mouse = run(dragGestures([0.5, button === 0 ? 0.2 : 0.6], [0.6, button === 0 ? 0.3 : 0.7], 5, false, button), true);
     assert.ok(close(mouse.yaw, -0.1 * DRAG_ROUND) && close(mouse.pitch, 0.1 * DRAG_UP), `button ${button}: ${JSON.stringify(mouse)}`);
   }
-  const finger = run(dragGestures([0.5, 0.2], [0.6, 0.3], 5, true), false);
-  assert.ok(close(finger.yaw, 0) && close(finger.pitch, 0), `a finger: ${JSON.stringify(finger)}`);
-  const fromTable = run(dragGestures([0.5, 0.6], [0.6, 0.6], 5, true), false);
-  assert.ok(close(fromTable.yaw, 0) && close(fromTable.pitch, 0), `a finger from the table: ${JSON.stringify(fromTable)}`);
+  for (const y of [0.2, 0.6]) {
+    const drag = dragGestures([0.5, y], [0.6, y + 0.1], 5, true);
+    const finger = run(drag, false);
+    assert.ok(close(finger.yaw, -0.1 * DRAG_ROUND) && close(finger.pitch, 0.1 * DRAG_UP) && finger.zoom === 1);
+    drag.splice(1, 0, { type: "hold", x: 0.5, y });
+    assert.deepEqual(run(drag, false), { yaw: 0, pitch: 0, zoom: 1 });
+  }
   const pinch = run([{ type: "pinch", x: 0.5, y: 0.5, scale: 2, dx: 0.05, dy: 0 }, { type: "pinchEnd" }], false);
   assert.ok(close(pinch.zoom, 0.5) && close(pinch.yaw, -0.05 * DRAG_ROUND), `two fingers: ${JSON.stringify(pinch)}`);
   const scroll = run([{ type: "wheel", x: 0.5, y: 0.5, dx: 30, dy: 0, notch: false, zoom: false }], true);

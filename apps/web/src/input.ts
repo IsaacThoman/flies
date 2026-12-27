@@ -7,7 +7,7 @@
 // The remote reaches the game as DOM events (packages/contracts/src/remote.ts),
 // and the keyboard sends the same keys. A pointer is not a stand-in for the
 // remote's touch surface: it points at the screen itself, and Pointers turns
-// what it does into a few gestures (a press, a drag, a tap, a pinch, the
+// what it does into a few gestures (a press, a hold, a drag, a tap, a pinch, the
 // wheel). A pad's buttons arrive as the remote's buttons.
 
 import { REMOTE_KEYS, REMOTE_SWIPE_CODE, REMOTE_TOUCH_EVENT } from "@fly/contracts";
@@ -204,6 +204,8 @@ export class Remote {
 export type Gesture =
   /** The first finger, or a mouse button, went down. */
   | { type: "down"; x: number; y: number; touch: boolean; button: number }
+  /** A single finger rested in place long enough to aim a tool. */
+  | { type: "hold"; x: number; y: number }
   /** It moved while down; `far` once it has gone further than a tap may wander. */
   | { type: "drag"; x: number; y: number; far: boolean }
   /** It lifted; `tap` if it barely moved, `double` if that tap was the second of two in quick succession in one place. */
@@ -222,6 +224,7 @@ export type Gesture =
 
 /** Fingers wander: one that moves less than this (CSS pixels) from where it went down is tapping. A mouse, less. */
 export const TAP_SLOP = { touch: 12, mouse: 5 } as const;
+export const TOUCH_HOLD_MS = 300;
 // Two fingers rarely keep exactly the same spacing as they slide.
 const PINCH_SLOP = 6; // CSS pixels
 /** A mouse moving this far (a share of the screen's diagonal) within MOVE_WINDOW ms means it, rather than a nudge of the desk. */
@@ -262,6 +265,7 @@ export class Pointers {
   readonly #devices: Devices | null;
   #primary = -1;
   #touch = false;
+  #holdAt = Infinity;
   #button = 0;
   #start = { x: 0, y: 0 };
   #moved = 0;
@@ -380,11 +384,22 @@ export class Pointers {
     }
     this.#primary = e.pointerId;
     this.#touch = touch;
+    // Measure the hold on the frame clock. Some WebKit events have a
+    // timeStamp from a different origin than performance.now().
+    this.#holdAt = touch ? this.lastAt + TOUCH_HOLD_MS : Infinity;
     this.#button = e.button;
     this.#start = p;
     this.#moved = 0;
     this.gestures.push({ type: "down", x: p.x, y: p.y, touch, button: e.button });
     this.onDown?.(p.x, p.y);
+  }
+
+  /** Resolve a hold once, after taking in every movement and cancellation this frame. */
+  pollHold(now: number) {
+    if (this.#primary < 0 || this.#moved >= TAP_SLOP.touch || now < this.#holdAt) return;
+    this.#holdAt = Infinity;
+    const p = this.#fingers.get(this.#primary);
+    if (p) this.gestures.push({ type: "hold", x: p.x, y: p.y });
   }
 
   move(e: RawPointer) {

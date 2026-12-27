@@ -121,7 +121,7 @@ export function instrumentDrive(target?: "simulator"): InstrumentStep[] {
   drive.push(
     log("mixed input end"), wait(sugar),
     press("ArrowUp"), wait({ ...play, depth: "3.00", view: "inside" }),
-    // Repeats must stop at Brain. Eyes needs a fresh press, then one more tests the end cue.
+    // Repeats must stop at Focus. Eyes needs a fresh press, then one more tests the end cue.
     press("ArrowUp", 650), wait({ ...play, ...brain, xray: "1.00", eyesView: "hidden" }), observe(3000),
     press("ArrowUp"), wait({ ...play, ...eyes, eyes: "brain", eyesView: "eyes" }),
     ...(sim ? [press("ArrowUp"), wait(eyes)] : []),

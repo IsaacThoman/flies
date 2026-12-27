@@ -26,7 +26,7 @@
 //   twofingerdrag:<x0>,<y0>:<x1>,<y1> two fingers move together, without changing spread
 //   pinch:<x>,<y>:<from>:<to> two fingers about a point, from one spread to another (shares of the width)
 //   tapon:tray:<0-4>          tap a tool, Sugar through Ball
-//   tapon:depth:<0-5>         tap a Fader stop, Shelf through Brain to Eyes
+//   tapon:depth:<0-5>         tap a Fader stop, Shelf through Focus to Eyes
 //   tapon:trace               tap the Trace
 //   tapon:kit:<widget id>[:<index>]  tap a kit target (e.g. place:lab, light, about)
 //   clickon:<target>          click any of the same targets

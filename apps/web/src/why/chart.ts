@@ -45,7 +45,7 @@ function anatomy(g: Context, layout: ReplayLayout, readings: Readings) {
   // Only ring a group with a measured readout. A stand-in can report the
   // command and omit its neural data altogether.
   for (const row of readings.rows) {
-    if (row.kind !== "rate") continue;
+    if (row.kind !== "rate" || readings.part >= 0) continue;
     const points = somata[row.field - AT.rates].points;
     const margin = Math.max(1.5, Math.min(5, p.w * 0.04));
     // The 26 DNg12 somata project onto two tiny clusters. Individual
@@ -137,7 +137,7 @@ export function chartBox(layout: ReplayLayout, readings: Readings) {
   const rateSize = Math.min(compact ? 16 : 20, (levelH - 1) / scale);
   // A short landscape phone has only one line per row. Name the first
   // measured group in the space beside the heading instead.
-  const group = !stacked && levelH < 30 * scale ? rows.find((row) => row.kind === "rate") : undefined;
+  const group = readings.part < 0 && !stacked && levelH < 30 * scale ? rows.find((row) => row.kind === "rate") : undefined;
   const rateStep = Math.min(22 * scale, field.y / 4);
   const titleY = stacked && rates ? (field.y - rates * rateStep - 6) / 2 : field.y / 2;
   const rateLeft = stacked ? titleX + (field.x + field.w - titleX) / 2 : track.x + track.w;

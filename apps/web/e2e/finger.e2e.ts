@@ -16,6 +16,7 @@ import {
 import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { EYE_LAYER } from "../src/eyes/eyes.ts";
+import { POINTER_RETURN } from "../src/tools/hands.ts";
 import { AT } from "../src/why/recorder.ts";
 import { TOOL } from "../src/why/signals.ts";
 import { dropFood, offerings } from "./feeding.ts";
@@ -62,6 +63,11 @@ async function exercise(page: Page) {
   });
   await waitForGameTime(page, 0.4);
   const fingers = await Fingers.on(page), contact = await contacts(page);
+  const holdToAim = async (at: Pt) => {
+    await waitWithin(page, "touchAim=false", 3);
+    await contact.down(at);
+    await waitWithin(page, "touchAim=true", 3);
+  };
   const left: Pt = [0.18, 0.34], right: Pt = [0.69, 0.66];
   const offset = await game.evaluate((g) => 28 / g.shape.design.height);
   const aim = async ([x, y]: Pt, raised: boolean) => {
@@ -95,11 +101,14 @@ async function exercise(page: Page) {
 
   try {
     step("Sugar aims above a moving contact and lands once on lift, a tap lands at its own point");
-    const initial = await offerings(page), local = await patches(), view = await camera(), first = await mark();
+    const initial = await offerings(page), local = await patches(), view = await camera();
     assert.ok(local.length > 0, "the lab has its own food");
-    await contact.down(left);
+    await holdToAim(left);
     await waitWithin(page, "pointer=free", 3);
     await aim(left, true);
+    await waitForGameTime(page, POINTER_RETURN + 0.5);
+    await aim(left, true);
+    const first = await mark();
     await contact.move(right);
     await waitForGameTime(page, 0.3);
     const destination = await aim(right, true);
@@ -119,13 +128,15 @@ async function exercise(page: Page) {
 
     step("system cancellation, release over a key and a second finger all abandon an aim");
     const before = await offerings(page), start = await mark();
-    await contact.down(left);
+    await holdToAim(left);
     await contact.move(right);
     await waitForGameTime(page, 0.15);
     await aim(right, true);
     await contact.cancel();
-    await fingers.drag(left, await targetOf(page, "tray", 4));
-    await contact.down(left);
+    await holdToAim(left);
+    await contact.move(await targetOf(page, "tray", 4));
+    await contact.lift();
+    await holdToAim(left);
     await contact.move([0.35, 0.4]);
     await contact.down([0.35, 0.4], [0.55, 0.4]);
     await contact.move([0.45, 0.45], [0.65, 0.45]);
@@ -163,7 +174,7 @@ async function exercise(page: Page) {
     step("a Ball can be aimed and cancelled, or thrown at the final target");
     await pick(4, "ball");
     const throwing = await mark();
-    await contact.down(left);
+    await holdToAim(left);
     await contact.move(right);
     await waitForGameTime(page, 0.25);
     await aim(right, true);
@@ -171,7 +182,7 @@ async function exercise(page: Page) {
     await waitForGameTime(page, 0.25);
     assert.deepEqual(await toolsSince(throwing), []);
     assert.equal(await game.evaluate((g) => g.hands.ball.active), false);
-    await contact.down(right);
+    await holdToAim(right);
     await contact.move(left);
     await waitForGameTime(page, 0.25);
     const target = await aim(left, true);
@@ -186,7 +197,7 @@ async function exercise(page: Page) {
     step("Feather travels from empty table to back and face, the loupe and full pressure end on lift");
     await pick(2, "feather");
     const feather = await mark();
-    await contact.down(left);
+    await holdToAim(left);
     await waitWithin(page, "touch=0.000,stroking=false,pointer=free", 4);
     await contact.move(await above(-0.45));
     const back = await waitWithin(page, "stroking=true,touch>0.9,touched~Notum 1.00", 4);
@@ -214,7 +225,7 @@ async function exercise(page: Page) {
     });
     await waitForGameTime(page, 0.25);
     await fingers.hold([0.5, 0.5 + offset], async () => {
-      await waitWithin(page, "touch=0.000,pointer=free", 4);
+      await waitWithin(page, "touchAim=true,touch=0.000,pointer=free", 4);
       const layers = await game.evaluate(({ handsView }, layer) => {
         const effects = handsView.group.children.filter((o) => ["contact-marks", "bouncing-crystals", "feather-barbs"].includes(o.name));
         return {

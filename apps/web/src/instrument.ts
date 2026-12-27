@@ -5,7 +5,7 @@ import { acceptsPress } from "./input.ts";
 import type { Press } from "./input.ts";
 import type { PlaceId } from "./places/catalog.ts";
 
-export const STOPS = ["Shelf", "Place", "Fly", "Inside", "Brain", "Eyes"] as const;
+export const STOPS = ["Shelf", "Place", "Fly", "Inside", "Focus", "Eyes"] as const;
 export const BRAIN = 4;
 export const EYES = 5;
 export const IDLE_SECONDS = 8;
@@ -50,7 +50,7 @@ export class Depth {
   #toLens = 0;
   opacity = 1;
 
-  /** A direct move to Eyes passes the Brain tick without zooming in.
+  /** A direct move to Eyes passes the Focus tick without zooming in.
    * On a reversal ease from the actual lens, wherever the thumb got to. */
   get lens() {
     if (this.value === this.target || this.#fromLens === this.#toLens) return this.#toLens;

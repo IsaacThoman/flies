@@ -48,8 +48,12 @@ export class NerveBuilder {
   readonly #localN = [0, 0, 0];
   readonly #axis = [0, 0, 0];
 
+  /** A single part to build for a close-up, or -1 for the complete anatomy. */
+  readonly detail: number;
+
   /** `rest` holds the rest pose's joint frames, as the rig writes them (12 floats each). */
-  constructor(rest: Float32Array) {
+  constructor(rest: Float32Array, detail = -1) {
+    this.detail = detail;
     this.#rest = rest;
   }
 
@@ -129,6 +133,14 @@ export class NerveBuilder {
    */
   surface(id: string, joint: number, nu: number, nv: number, point: (u: number, v: number, out: number[]) => void, options: { opacity?: number; dot?: { centre: V3; radius: number } } = {}) {
     const part = partIndex(id);
+    if (this.detail >= 0) {
+      if (part !== this.detail) return;
+      // Sample the same surface more closely for inspection. Distributed
+      // bristles and soma glyphs stay tiny even when their group fills the view.
+      const factor = options.dot ? 2 : 3;
+      nu *= factor;
+      nv *= factor;
+    }
     const look = this.#look(part, options.opacity);
     const base = this.vertexCount;
     const p = [0, 0, 0], a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0], d = [0, 0, 0];
@@ -192,8 +204,9 @@ export class NerveBuilder {
   tube(id: string, rings: readonly Ring[], options: { sides?: number; opacity?: number; caps?: boolean } = {}) {
     if (rings.length < 2) throw new Error(`${id}: a tube needs two rings`);
     const part = partIndex(id);
+    if (this.detail >= 0 && part !== this.detail) return;
     const look = this.#look(part, options.opacity);
-    const sides = options.sides ?? 4;
+    const sides = this.detail >= 0 ? 16 : options.sides ?? 4;
     const all: Ring[] = [...rings];
     if (options.caps !== false) {
       // A ring shrunk nearly to the axis just past each end rounds it off.
@@ -218,6 +231,14 @@ export class NerveBuilder {
         const a = (i / sides) * Math.PI * 2;
         const dir = add(scale(normal, Math.cos(a)), scale(binormal, Math.sin(a)));
         this.#vertex(part, ring.joint, add(ring.p, scale(dir, r)), dir, ring.p, r, look);
+      }
+    }
+    // Close the small end rings. Their interiors become visible at macro scale.
+    if (this.detail >= 0 && options.caps !== false) {
+      const end = base + (n - 1) * sides;
+      for (let i = 1; i < sides - 1; i++) {
+        this.#triangle(base, base + i + 1, base + i, false);
+        this.#triangle(end, end + i, end + i + 1, false);
       }
     }
     for (let k = 0; k < n - 1; k++) {

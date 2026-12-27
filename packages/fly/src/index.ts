@@ -24,9 +24,9 @@ export { J, LEG_SEGMENTS, WING_COPIES } from "./anatomy.ts";
 export { LABELLAR_HZ } from "./rig.ts";
 export { NERVE_PARTS, LEG_NAMES, SIDES } from "./nerves/parts.ts";
 export { SOMA_GROUPS } from "./nerves/somata.ts";
-export { somaPlaces } from "./nerves/build.ts";
+export { buildNerves, somaPlaces } from "./nerves/build.ts";
 export type { NervePart, NerveRole, NerveKind, NerveSide } from "./nerves/parts.ts";
-export { createNervesPanelMaterial, ROLE_COLORS } from "./nerves/materials.ts";
+export { createNervesFocusMaterial, createNervesPanelMaterial, ROLE_COLORS } from "./nerves/materials.ts";
 export type { NervesPanelUniforms } from "./nerves/materials.ts";
 
 /** The nervous system as the corner panel needs it too: the same geometry and glow, and the rest pose to draw it in. */

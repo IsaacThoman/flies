@@ -114,9 +114,11 @@ export function browserAccessibility(game: Game) {
     const changed = key !== state.key || previousSurface !== state.surface;
     previousSurface = state.surface;
     const ownedFocus = root.contains(document.activeElement);
-    const focusMoved = previousFocus !== state.focus;
-    previousFocus = state.focus;
     const focusedId = [...nodes].find(([, entry]) => entry.node === document.activeElement)?.[0];
+    // The row below the Trace changes when crossing Focus. The slider
+    // still owns the next keystroke, including a deliberate step to Eyes.
+    const focusMoved = previousFocus !== state.focus && focusedId !== "fader";
+    previousFocus = state.focus;
     if (focusedId && !state.items.some((item) => item.id === focusedId && !item.disabled)) restoreFocus = true;
     if (changed) { controls.replaceChildren(); nodes.clear(); groups.clear(); key = state.key; }
     const modal = state.surface?.semanticModal === true;
@@ -132,7 +134,7 @@ export function browserAccessibility(game: Game) {
     if (event && event.id !== announced) {
       announced = event.id;
       const now = performance.now();
-      if (!changed && now - lastAnnouncement >= 3000) {
+      if (!changed && (event.selection || now - lastAnnouncement >= 3000)) {
         lastAnnouncement = now;
         live.replaceChildren(document.createTextNode(event.text));
       }

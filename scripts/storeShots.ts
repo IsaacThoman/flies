@@ -28,7 +28,7 @@ const stories: readonly Omit<StoreShot, "edition">[] = [
   { story: "03-eyes", place: "windowsill", depth: EYES, hours: 8, tool: "bitter" },
   { story: "04-rewind", place: "lab", depth: 2, hours: 12, tool: "ball" },
   { story: "05-feather", place: "picnic", depth: 2.25, hours: 18, tool: "feather" },
-  { story: "06-brain", place: "lab", depth: BRAIN, hours: 12, tool: "sugar", orbit: { yaw: -0.73 } },
+  { story: "06-focus", place: "lab", depth: BRAIN, hours: 12, tool: "sugar", orbit: { yaw: -0.73 } },
   { story: "07-shelf", place: "picnic", depth: 0, hours: 11, tool: null },
   { story: "08-dusk", place: "restaurant", depth: 1, hours: 19, tool: null },
 ];

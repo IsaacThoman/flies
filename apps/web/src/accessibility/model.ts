@@ -4,6 +4,7 @@ import type { SemanticCommand, Surface, WidgetSemantics } from "@fly/ui";
 import { MAX_FLIES } from "@fly/net";
 import { placeInfo } from "../places/catalog.ts";
 import { EYES, STOPS } from "../instrument.ts";
+import { STRUCTURES } from "../nerves/structures.ts";
 import { TRAY_TOOLS, trayIndex } from "../tools/hands.ts";
 import type { Game } from "../game.ts";
 
@@ -15,7 +16,7 @@ type AccessibleScreen = {
   focus: string;
   items: WidgetSemantics[];
   body?: string;
-  announcement?: { id: number; text: string };
+  announcement?: Game["announcement"];
 };
 
 export class MenuAccess {
@@ -59,7 +60,25 @@ export class MenuAccess {
     return { key: id, surface, name, status: "", focus: surface.semanticFocusId ?? "back", items, body };
   }
 
-  #play(): AccessibleScreen {
+  #structures(): WidgetSemantics[] {
+    const g = this.game, strip = g.inspectionStrip, part = g.focusPart;
+    const s = STRUCTURES[part];
+    const hz = s ? g.partHz(part) : -1;
+    const description = hz < 0 ? "Anatomy only" : (s.pool ? s.pool + " average" : "Average") + " " + hz.toFixed(1) + " hertz";
+    const items: WidgetSemantics[] = [
+      { id: "previous-structure", kind: "action", name: "Previous structure", bounds: strip.previous },
+      { id: "structure", kind: "text", name: s?.label ?? "Choose a structure", description: s ? description : undefined, bounds: strip.label },
+      { id: "next-structure", kind: "action", name: "Next structure", bounds: strip.next },
+      { id: "overview", kind: "action", name: s ? "Overview" : "Back to Inside", bounds: strip.back },
+    ];
+    for (const { stem, label, parts, side } of g.landmarks.items) if (!s && label.visible) {
+      const { x, y, w, h } = label;
+      items.push({ id: "inspect:" + stem, kind: "action", name: "Inspect " + STRUCTURES[parts[side]].label, bounds: { x, y, w, h } });
+    }
+    return items;
+  }
+
+  #tools(): WidgetSemantics[] {
     const g = this.game;
     const index = trayIndex(g.hands);
     const selected = TRAY_TOOLS[index];
@@ -75,6 +94,13 @@ export class MenuAccess {
     );
     else if (selected.id === "air") items.push({ id: "air", kind: "action", name: "Blow air" });
     else items.push({ id: "use:" + selected.id, kind: "action", name: selected.id === "ball" ? "Send the ball" : "Drop " + selected.name.toLowerCase() });
+    return items;
+  }
+
+  #play(): AccessibleScreen {
+    const g = this.game;
+    const items = g.inspecting ? this.#structures() : this.#tools();
+    const focus = g.inspecting ? "next-structure" : g.accessTarget ? "stop:" + g.accessTarget : "tool:" + TRAY_TOOLS[trayIndex(g.hands)].id;
     // The intended value advances immediately, even midway through a zoom.
     const value = Math.round(g.depth.target);
     items.push({ id: "fader", kind: "slider", name: "Depth", min: 0, max: EYES, step: 1,
@@ -92,7 +118,7 @@ export class MenuAccess {
     }
     items.push({ id: "shelf", kind: "action", name: "Shelf" });
     return { key: "play", name: placeInfo(g.here).name, status: "", surface: g.panel, items,
-      focus: stop ?? "tool:" + selected.id, announcement: g.announcement };
+      focus, announcement: g.announcement };
   }
 
   #online(): AccessibleScreen {
@@ -152,7 +178,11 @@ export class MenuAccess {
       } else if (activate) {
         if (id === "shelf") g.open("shelf");
         else if (id === "open-rewind") g.openRewind();
-        else if (id.startsWith("tool:")) g.chooseTool(TRAY_TOOLS.findIndex((tool) => tool.id === id.slice(5)));
+        else if (g.inspecting) {
+          if (id === "overview") g.leaveStructure();
+          else if (id.startsWith("inspect:")) g.selectLandmark(id.slice(8));
+          else if (id === "next-structure" || id === "previous-structure") g.stepStructure(id === "next-structure" ? 1 : -1);
+        } else if (id.startsWith("tool:")) g.chooseTool(TRAY_TOOLS.findIndex((tool) => tool.id === id.slice(5)));
         // A queued press can arrive after the hand changes, before its buttons refresh.
         else if (g.accessTarget) {
           if (id === "stop:" + g.accessTarget) g.useAccessible("stop");

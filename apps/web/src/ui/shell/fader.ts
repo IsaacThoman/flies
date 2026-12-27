@@ -20,6 +20,10 @@ const STEPS = [
   { mm: 0.5, label: "500 µm", spoken: "500 micrometres" },
   { mm: 0.1, label: "100 µm", spoken: "100 micrometres" },
   { mm: 0.05, label: "50 µm", spoken: "50 micrometres" },
+  { mm: 0.02, label: "20 µm", spoken: "20 micrometres" },
+  { mm: 0.01, label: "10 µm", spoken: "10 micrometres" },
+  { mm: 0.005, label: "5 µm", spoken: "5 micrometres" },
+  { mm: 0.002, label: "2 µm", spoken: "2 micrometres" },
 ] as const;
 
 function onRail(value: number) {
@@ -380,7 +384,7 @@ export class Fader {
     const stop = Math.round(raw);
     const target = !this.#moved || raw <= 1 || raw >= BRAIN || Math.abs(raw - stop) * interval <= CATCH ? stop : raw;
     // A released thumb has already travelled to Eyes. Let the camera
-    // catch up without sending the thumb down to Brain and back.
+    // catch up without sending the thumb down to Focus and back.
     this.#parkedOnEye = this.#moved && target === EYES;
     this.cancel();
     this.onDepth?.(target, false);

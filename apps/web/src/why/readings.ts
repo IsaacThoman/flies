@@ -1,5 +1,6 @@
 import { REGIONS } from "@fly/brain";
-import { SOMA_GROUPS } from "@fly/fly";
+import { STRUCTURES } from "../nerves/structures.ts";
+import { NERVE_PARTS, SOMA_GROUPS } from "@fly/fly";
 import { ACTION_NAME, bodyWings, inputName } from "./marks.ts";
 import { REGION_ROSE } from "./pick.ts";
 import type { Why } from "./pick.ts";
@@ -61,7 +62,8 @@ export function outputAt(clip: Clip, i: number, mask: number) {
   return (mask & FLIGHT) && bodyWings(bits, clip.at(i, AT.reflex), clip.at(i, AT.wingDrive)) ? 2 : 1;
 }
 
-export function readings(clip: Clip, why: Why) {
+export function readings(clip: Clip, why: Why, part = -1) {
+  const structure = STRUCTURES[part];
   const rows: Row[] = [];
   const { action, input, from, to } = why;
   const title = action ? ACTION_NAME[action] : "Rewind";
@@ -77,11 +79,22 @@ export function readings(clip: Clip, why: Why) {
     summary.push("Tool, " + inputName(input, face, back));
   }
   const incomingRow = incoming(why.signal);
-  if (incomingRow) {
+  if (incomingRow && incomingRow.field !== structure?.region) {
     rows.push(incomingRow);
     summary.push(incomingRow.role + ", " + incomingRow.label);
   }
-  for (const group of why.groups) {
+  if (structure) {
+    const { region, group, pool, label } = structure;
+    if (region >= 0 || group >= 0) {
+      const field = region >= 0 ? AT.regions + region : AT.rates + group;
+      const full = (region >= 0 ? REGIONS[region] : SOMA_GROUPS[group]).fullHz;
+      const role = NERVE_PARTS[part].role;
+      const name = pool ? label + ", average for " + pool.toLowerCase() : label;
+      rows.push({ kind: "rate", name, label: pool || "Average", role: "Focus", field, full,
+        ink: role === "sensory" ? "input" : role === "motor" ? "output" : "between" });
+      summary.push(name);
+    } else summary.push(label + ", anatomy only");
+  } else for (const group of why.groups) {
     const { role, rate, fullHz, neurons } = SOMA_GROUPS[group];
     const field = AT.rates + group;
     let peak = -1;
@@ -103,7 +116,7 @@ export function readings(clip: Clip, why: Why) {
     if (hatched) summary.push("Wings held by the body");
   }
   if (!summary.length) summary.push(clip.length ? "No recent events" : "No recording yet");
-  return { rows, title, hatched, cue: cueSample(clip, why, incomingRow), summary: summary.join(". ") + "." };
+  return { rows, title: structure?.label ?? title, part, hatched, cue: cueSample(clip, why, incomingRow), summary: summary.join(". ") + "." };
 }
 
 export type Readings = ReturnType<typeof readings>;
