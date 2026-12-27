@@ -76,9 +76,9 @@ test("a wet or sticky foot marks dry saucers, paper and upturned tumblers, leavi
     function plant(x: number, z: number) {
       model.object.position.set(x - feet[0], world.heightAt(x, z, topPeak(top)), z - feet[2]);
       swinging[0] = 1;
-      trail.update(model, true, false, world, pantry, 0);
+      trail.update(model, true, 0, world, pantry, 0);
       swinging[0] = 0;
-      trail.update(model, true, false, world, pantry, 0);
+      trail.update(model, true, 0, world, pantry, 0);
     }
     trail.clear();
     if (ink) {
@@ -127,6 +127,56 @@ test("a foot loaded in food prints clearly at first, then fainter and fewer, abo
   assert.equal(feet.load[1], 1);
   feet.clear();
   assert.ok(feet.load.every((v) => v === 0) && feet.ink.every((v) => v === null));
+});
+
+test("rubbing cleans the active pair in about two seconds, even at different frame rates", () => {
+  for (const hz of [30, 60]) {
+    const feet = new InkedFeet();
+    for (let leg = 0; leg < 6; leg++) feet.plant(leg, true, leg < 2 ? INKS.honey : INKS.espresso, 0);
+    for (const first of [0, 4]) {
+      for (let i = 0; i < 2 * hz; i++) {
+        if (i === 1.5 * hz) assert.ok(feet.load[first] >= FAINTEST && feet.load[first] < EVERY);
+        feet.clean(first === 0 ? 1 : 0, first === 4 ? 1 : 0, 1 / hz);
+      }
+      for (let leg = first; leg < first + 2; leg++) {
+        assert.equal(feet.load[leg], 0);
+        assert.equal(feet.ink[leg], null);
+        assert.equal(feet.plant(leg, false, null, 0), 0, "even the luckiest step leaves nothing");
+      }
+      if (first === 0) {
+        assert.ok(feet.load[2] > FAINTEST && feet.load[2] < 1);
+        assert.equal(feet.load[4], 1);
+        assert.equal(feet.load[5], 1);
+      }
+    }
+  }
+});
+
+test("only the posed cleaning strokes on the ground clean the feet before the next walk", () => {
+  const world = new World(PICNIC), pantry = new Pantry(world);
+  const trail = new Footprints(new THREE.Group());
+  const fly = walker(world, 0, 0, 0);
+  const { feet } = trail;
+  const run = (seconds: number, standing = true) => {
+    for (let i = 0; i < seconds * 60; i++) {
+      fly.step(1 / 60);
+      trail.update(fly.model, standing, 1 / 60, world, pantry, fly.model.rig.time);
+    }
+  };
+  for (let leg = 0; leg < 6; leg++) feet.plant(leg, true, INKS.jam, 0);
+  fly.pose.groom = 1;
+  run(0.5, false);
+  assert.ok(feet.load.every(v => v === 1));
+  run(2);
+  assert.equal(feet.ink[0], null);
+  assert.equal(feet.ink[5], INKS.jam);
+  run(5);
+  assert.ok(feet.ink.every(v => v === null));
+  const before = trail.prints.count(fly.model.rig.time);
+  fly.pose.groom = 0;
+  fly.pose.speed = 2;
+  run(2);
+  assert.equal(trail.prints.count(fly.model.rig.time), before);
 });
 
 test("prints are a ring: the newest takes the oldest's place, they fade in time (water sooner), and none draws nothing", () => {
@@ -233,7 +283,7 @@ test("a fly walking out of the honey leaves a trail of honey prints on the table
     for (let i = 0; i < seconds * 60; i++) {
       time += 1 / 60;
       fly.step(1 / 60);
-      footprints.update(fly.model, standing, false, world, pantry, time);
+      footprints.update(fly.model, standing, 1 / 60, world, pantry, time);
     }
   };
   run(0.5);
@@ -281,7 +331,7 @@ test("feet set down in the air, or by a fly standing in water, print nothing; wa
     for (let i = 0; i < seconds * 60; i++) {
       time += 1 / 60;
       fly.step(1 / 60);
-      footprints.update(fly.model, standing, false, world, pantry, time);
+      footprints.update(fly.model, standing, 1 / 60, world, pantry, time);
     }
   };
   run(3, false);
@@ -292,7 +342,7 @@ test("feet set down in the air, or by a fly standing in water, print nothing; wa
   for (let i = 0; i < 4 * 60; i++) {
     time += 1 / 60;
     back.step(1 / 60);
-    footprints.update(back.model, true, false, world, pantry, time);
+    footprints.update(back.model, true, 1 / 60, world, pantry, time);
   }
   assert.ok(geometry.instanceCount > 10);
   assert.ok(footprints.prints.count(time) > 10);
@@ -301,7 +351,7 @@ test("feet set down in the air, or by a fly standing in water, print nothing; wa
 
 // As the nervous system's probe does: the footprints are looked at every frame
 // on the TV's JavaScript, so they must allocate nothing, even setting prints down.
-test("the footprints' per-frame work allocates nothing but boxed numbers, even without a JIT", () => {
+test("footprints and clinging specks allocate nothing but boxed numbers per frame, even without a JIT", () => {
   const probe = fileURLToPath(new URL("prints-probe.ts", import.meta.url));
   const result = spawnSync(process.execPath, ["--no-opt", "--no-maglev", "--no-sparkplug", probe], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);

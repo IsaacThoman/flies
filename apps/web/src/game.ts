@@ -69,6 +69,7 @@ import { clockHours, timeAt } from "./scene/light.ts";
 import { DustMotes } from "./scene/motes.ts";
 import { Outside, nativeWeather } from "./scene/outside.ts";
 import { Footprints, WATER } from "./scene/prints.ts";
+import { ClingingSpecks } from "./scene/specks.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
 import { loadDay, loadShelf, loadTableSeat, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
@@ -193,6 +194,7 @@ export class Game implements Shell {
   readonly maxFlies: number;
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
   readonly prints: Footprints;
+  readonly specks: ClingingSpecks;
   readonly motes: DustMotes;
   meter = new BrainMeter();
   readonly overlay = new Overlay();
@@ -456,7 +458,8 @@ export class Game implements Shell {
     );
     this.others = rooms ? new OtherFlies(this.stage.scene, world) : null;
     if (this.others) this.others.company = this.#otherLocals;
-    this.prints = new Footprints(this.stage.scene);
+    this.specks = new ClingingSpecks(this.stage.scene);
+    this.prints = new Footprints(this.stage.scene, this.specks);
     this.motes = new DustMotes(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     // Open from the same three-quarter view as the launch picture. Once the
@@ -464,7 +467,7 @@ export class Game implements Shell {
     this.director.lookFrom(this.life.body.yaw - 1.21);
     this.bubbles = outdoors ? new Bubbles(this.stage.scene, world) : null;
     this.handsView = new HandsView(this.stage.scene, world);
-    this.stage.firstAction = this.handsView.firstDrop;
+    this.stage.firstAction = [...this.handsView.firstDrop, this.specks.mesh];
     this.eyes = new Eyes(this.stage, this.life);
     this.eyes.firstAction = this.handsView.firstDropForEyes;
     this.eyes.standIns = this.others;
@@ -885,6 +888,8 @@ export class Game implements Shell {
     const chosen = followedFly(roster, this.settings.followedFly ?? 0, this.#followed);
     if (restarted || chosen !== this.#followed) {
       this.#followed = chosen;
+      this.specks.clear();
+      this.prints.feet.clear();
       this.meter = new BrainMeter();
       this.recorder = new Recorder();
       this.glow.clear();
@@ -1881,6 +1886,7 @@ export class Game implements Shell {
       c.life.setDown(x, z, yaw, y);
     }
     this.prints.clear();
+    this.specks.clear();
     this.motes.clear();
     this.hands.clear();
     this.director.useScene(scene.camera);
@@ -2057,7 +2063,7 @@ export class Game implements Shell {
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping",
         life.sensed, life.stimuli.air);
-      this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
+      this.prints.update(this.fly.model, life.body.onFeet, dt, life.world, life.pantry, this.time);
     }
     this.online?.send(this.#playerNow());
     if (this.time > this.#clockAt) this.#followLight();
@@ -2070,6 +2076,10 @@ export class Game implements Shell {
     middle.y += FLY_MIDDLE;
     const events = life.body.events;
     const takeoff = living && dt > 0 && (events.jumped || events.tookOff);
+    if (living) {
+      const taste = life.senses.tasting;
+      this.specks.update(dt, this.fly.model, life.world, hands, life.body.onFeet && taste.byMouth ? taste.food : null, takeoff);
+    }
     this.motes.update(dt, middle, this.#air, takeoff, director.camera.position.distanceTo(middle), stage.light, stage.set.lamp);
     if (this.bubbles) {
       this.bubbles.rain = stage.weather.rain;

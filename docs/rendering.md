@@ -289,6 +289,10 @@ instanced draw while any marks remain (up to 192 marks, two triangles
 each). Each mark is written once. The shader multiplies it into the
 surface and handles shrinking and fading.
 
+Up to five sugar specks follow the fly's posed joints. They share one
+instanced draw with any specks still falling, hidden when empty. Like
+the surface marks, they stay out of the fly's eye pictures.
+
 At Fly and Inside, 28 camera-facing dust motes share one instanced draw.
 They fade as the camera pulls back or the light goes. After dark the Lab
 bench's lamp can still catch them in its beam. Neither the marks nor the

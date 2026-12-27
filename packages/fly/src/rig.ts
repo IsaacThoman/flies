@@ -112,6 +112,11 @@ export class FlyRig {
   private groomPhase = 0;
   private boutPhase = 0;
   private groomTime = 0;
+  private frontOn = 0;
+  private rearOn = 0;
+  /** The pairs actually cleaning, after feeding, walking and flight have had their say. */
+  get groomFront() { return this.frontOn; }
+  get groomRear() { return this.rearOn; }
   private readonly seed = new Uint32Array([0x2545f491]);
   private readonly idle = new Float64Array(8); // head yaw, pitch; antenna L yaw, pitch; R yaw, pitch; spare
   private readonly idleTarget = new Float64Array(8);
@@ -293,6 +298,9 @@ export class FlyRig {
       sweep = 1 - rub; sweepS = this.groomPhase - Math.floor(this.groomPhase);
       stroke = sweepS < 0.62 ? smooth(0, 0.62, sweepS) : 1 - smooth(0.62, 1, sweepS);
     }
+
+    this.frontOn = frontOn;
+    this.rearOn = rearOn;
 
     // Wind acts on the feelers downwind, but the body braces upwind. All
     // the yield happens above the planted claws, even in a strong gust.
