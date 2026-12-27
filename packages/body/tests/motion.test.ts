@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LAB, SOLIDS, WINDOWSILL, World, createPicnic } from "@fly/world";
+import { EAT_RATE, GRAIN_COUNT, LAB, Pantry, SOLIDS, WINDOWSILL, World, createGrainPoint, createPicnic, nearestGrain } from "@fly/world";
 import type { Food } from "@fly/world";
-import { FlyBody, MOUTH_AHEAD, WALL_PATIENCE, createIntent, standingHeight } from "../src/index.ts";
+import { FlyBody, GRAIN_SLOP, MOUTH_AHEAD, WALL_PATIENCE, createIntent, standingHeight } from "../src/index.ts";
 import type { Forces, Intent } from "../src/index.ts";
 
 /** A bare round table this wide, with nothing on it. */
@@ -178,6 +178,31 @@ test("with food to eat, the body brings its mouth to it", () => {
   run(body, intent({ feeding: true, feed: 0.5 }), 2, { ...still, meal });
   const mouth = body.point(MOUTH_AHEAD, 0, 0, { x: 0, y: 0, z: 0 });
   assert.ok(Math.hypot(mouth.x - meal.x, mouth.z - meal.z) < meal.r, `mouth ${JSON.stringify(mouth)}`);
+});
+
+test("the feeding shuffle stops over a crystal and turns to the nearest survivor after a bite", () => {
+  const world = openTable(300);
+  const body = new FlyBody(world, world.place.start);
+  const pantry = new Pantry(world);
+  const mouth = body.point(MOUTH_AHEAD, 0, 0, { x: 0, y: 0, z: 0 });
+  const meal = pantry.drop("sugar", mouth.x, mouth.z);
+  const forces = { ...still, meal };
+  const feeding = intent({ feeding: true, feed: 1 });
+  run(body, feeding, 0.25, forces);
+  assert.deepEqual(body.position, { x: 0, y: 0, z: 0 });
+  pantry.eat(meal, 1, 1 / GRAIN_COUNT / EAT_RATE, mouth.x, mouth.z);
+  const target = createGrainPoint();
+  assert.ok(nearestGrain(meal, mouth.x, mouth.z, target));
+  assert.notEqual(target.index, 0);
+  run(body, intent(), 0.25, forces);
+  assert.equal(body.yaw, 0, "an offering alone gives no command");
+  run(body, feeding, 0.5, forces);
+  body.point(MOUTH_AHEAD, 0, 0, mouth);
+  assert.ok(Math.hypot(mouth.x - target.x, mouth.z - target.z) <= GRAIN_SLOP);
+  assert.ok(Math.abs(body.yaw) > 0);
+  const settled = { ...mouth };
+  run(body, feeding, 0.5, forces);
+  assert.deepEqual(body.point(MOUTH_AHEAD, 0, 0, mouth), settled, "no oscillation about the speck");
 });
 
 test("walking, it climbs into the lemonade's saucer, over the rim and down to the pool", () => {

@@ -199,9 +199,15 @@ also keeps up to six landed drops, replacing the oldest when a seventh
 lands. Drops and Garden finds disappear when eaten. Changing places
 resets the pantry (`packages/world/src/pantry.ts`).
 
-The Tray offers **Sugar** and **Bitter**, both loose crystals the fly can
-reach from the ground. Each patch keeps a taste radius of 0.9 mm as the
-crystals dwindle. The fly sees the shrinking pile. The tightening shadow,
+The Tray offers **Sugar** and **Bitter**. Each drop starts with 20 crystals
+spread over a radius of 0.9 mm. The fly tastes the surviving grains where
+they lie. A puff, a gust, the feather or a walking fly can slide them a
+short way on the same surface. Once the brain commands feeding, the body
+shuffles to bring the mouth to the nearest grain. That grain wets and
+shrinks as the fly eats. Each grain holds one twentieth of the drop.
+The motion and dissolving are approximations (`packages/world/src/grains.ts`).
+In a shared room the amount left is shared and each device tracks the
+individual grains locally. The fly sees the grains. The tightening shadow,
 brief hop and landing ring are for the player (`apps/web/src/tools/contact.ts`).
 
 While the fly stands, the body samples taste underfoot and at the

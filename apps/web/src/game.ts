@@ -16,7 +16,7 @@ import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
 import { KIT_HIT, Kit, Navigator, Surface, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
 import type { GlyphSet, Hit, HitMap, IconId } from "@fly/ui";
-import { BALL_RADIUS, Pantry, World, forecastHours, hourOfDay, isDropped } from "@fly/world";
+import { BALL_RADIUS, Pantry, World, forecastHours, hourOfDay, isDropped, scatterGrains } from "@fly/world";
 import type { RayHit, Vec3 } from "@fly/world";
 import { Haptics, regionAt } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
@@ -75,7 +75,7 @@ import { loadDay, loadShelf, loadTableSeat, read, saveDay, saveShelf, saveTableS
 import type { Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
 import { aimAt, FLY_MIDDLE } from "./tools/aim.ts";
-import { Hands, TRAY_TOOLS, selectTrayTool, trayIndex } from "./tools/hands.ts";
+import { Hands, PUFF_RADIUS, TRAY_TOOLS, selectTrayTool, trayIndex } from "./tools/hands.ts";
 import type { ToolId } from "./tools/hands.ts";
 import { HandsView } from "./tools/view.ts";
 import { meanLight, SENSES } from "./why/signals.ts";
@@ -2178,6 +2178,10 @@ export class Game implements Shell {
     around.pantry = this.life.pantry;
     around.shared = this.online?.joined ? this.online.shared : null;
     live.call(this.stage.set, dt, around);
+    // Local weather supplies air at the followed fly. Only a gust lifts dry grains.
+    const wind = felt.air;
+    const speed = Math.sqrt(wind.x * wind.x + wind.z * wind.z);
+    if (speed > 300) scatterGrains(around.pantry.foods, around.world, around.fly, wind.x, wind.z, PUFF_RADIUS, (speed - 300) * 0.008 * dt);
   }
 
   /**

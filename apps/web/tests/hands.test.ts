@@ -79,6 +79,35 @@ test("Air reaches the fly at 450 to 1300 mm/s over 1.2 seconds, at any frame rat
   }
 });
 
+for (const key of [2, 3]) test(`${key === 2 ? "Feather" : "Air"} moves loose sugar near the pointer even away from the fly`, () => {
+  const { hands, pantry, fly, eye } = setup();
+  selectTrayTool(hands, key);
+  const food = pantry.drop("sugar", 10, 0);
+  const far = pantry.drop("laced", 60, 0);
+  const first = food.pile!.grains[0];
+  const before = structuredClone(food.pile);
+  const distant = structuredClone(far.pile);
+  hands.movePointer({ x: 9.8, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+  const input = { eye, use: false, holding: false, liftOnRelease: true };
+  hands.update(1 / 60, input, fly, pantry);
+  pantry.update(1 / 60);
+  assert.deepEqual(food.pile, before);
+  input.holding = true;
+  for (let i = 0; i < 12; i++) {
+    hands.update(1 / 60, input, fly, pantry);
+    pantry.update(1 / 60);
+  }
+  assert.ok(first.dx > 0);
+  assert.ok(food.pile!.moving);
+  assert.deepEqual(far.pile, distant);
+  assert.equal(food.amount, 1);
+  assert.equal(hands.stroke, 0);
+  input.holding = false;
+  hands.update(1 / 60, input, fly, pantry);
+  pantry.update(1);
+  assert.equal(food.pile!.moving, false);
+});
+
 test("Air resets on another press, a tool change or a move to another place", () => {
   const { hands, update } = setup();
   selectTrayTool(hands, 3);
