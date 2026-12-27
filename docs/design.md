@@ -60,21 +60,24 @@ reasons to try the same tool again.
 | Place | The whole table, framed for that place |
 | Fly | Follow the fly at 11.1 mm, the starting view |
 | Inside | See the live nervous system through the body at 5 mm |
-| Brain | Follow the head at 4×, or zoom in on a nerve |
+| Focus | Choose a structure in the 4× overview and follow it in motion |
 | Eyes | Two maps of the facets, with the fly still visible below |
 
 The first view briefly points to Inside. The label is itself a target.
-Zoom continuously between Place and Brain. Use camera distance to fade
+Zoom continuously between Place and Focus. Use camera distance to fade
 the cuticle to glass from 8.5 to 5.5 mm. Beyond Inside, stay at 5 mm and
-magnify the part under the pinch or pointer. The Brain tick centres the
-head. The controls stay opaque.
+magnify the part under the pinch or pointer. The Focus tick centres the
+head. A short tap follows one structure. A long press previews its
+reading until the finger lifts. In Focus, replace the tool row with the
+structure's name, reading and a pair of arrows to reach hidden layers.
+Keep the Trace in place. Back restores the framing from before the tap.
 
 The scale bar measures distance in the plane of the part in focus. Choose
-a legible step among 10, 5 or 1 mm and 500, 100 or 50 µm. Update its length
+a legible step from 10 mm down to 2 µm. Update its length
 with the camera and change the label only at a step. Hide it on Shelf and
 Eyes.
 
-Reserve Eyes for a tap or release on the eye, or a fresh Up press at Brain.
+Reserve Eyes for a tap or release on the eye, or a fresh Up press at Focus.
 On the way to Eyes, line the camera up behind the head and stop it before
 the facets spread into maps. Each point carries the real facet brightness.
 Keep left and right stable even as the fly turns. Hold the view through
@@ -127,10 +130,12 @@ connections. They don't change what this model does.”
 ## Controls by platform
 
 - **On Apple TV**, slide a thumb to aim and press the centre to use the tool.
-  A swipe moves the hand. Physical left and right presses change tools.
+  A swipe moves the hand. Physical left and right presses change tools,
+  or step through structures in Focus.
   Up goes deeper and down comes back out. In rewind, slide to scrub, step
   between events with left and right, and press to pause or play. Back or
-  Play/Pause returns to now. Back from Inside, Brain or Eyes returns to Fly, and
+  Play/Pause returns to now. Back leaves the selected structure first.
+  Back from Inside, Focus or Eyes returns to Fly, and
   Back from Fly or Place opens the Shelf. Only Back on the Shelf leaves
   the app.
 - **On iPhone**, one finger is the hand. Two fingers move the camera. Keep the

@@ -18,7 +18,7 @@ import { playRig } from "./shell-rig.ts";
 
 const world = createPicnic();
 
-test("Brain magnifies the head in place across orbits, pitches, layouts and a moving pose", (t) => {
+test("Focus magnifies the head in place across orbits, pitches, layouts and a moving pose", (t) => {
   const fly = createFly();
   t.after(() => fly.dispose());
   fly.object.scale.setScalar(FLY_LENGTH);

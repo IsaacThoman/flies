@@ -1,6 +1,6 @@
 // The hand's five keys and the seat for the Trace. Only the faces move.
 // The same cut-outs stamp a tool on the keys and on events in the Trace.
-import { Scrim, Spring, instrumentFont, instrumentTheme, paintKeycap, uiPreferences } from "@fly/ui";
+import { Group, Scrim, Spring, instrumentFont, instrumentTheme, paintKeycap, uiPreferences } from "@fly/ui";
 import type { AtlasImage, Kit, Rgb, Sprite, Surface } from "@fly/ui";
 import { SCALE_WIDTH, depthLayout } from "../../depth.ts";
 import { TV_FRAME } from "../../display.ts";
@@ -194,6 +194,7 @@ type Finish = { housing: AtlasImage; up: AtlasImage; down: AtlasImage; ink: Rgb;
 type Key = { rect: Rect; face: Sprite; glyph: Sprite; shadow: Scrim; seat: Spring; press: Spring };
 
 export class Tray {
+  readonly root: Group;
   readonly bounds: Rect = { x: 0, y: 0, w: 0, h: 0 };
   readonly traceRect: Rect = { x: 0, y: 0, w: 0, h: TRACE_HEIGHT };
   readonly #kit: Kit;
@@ -210,8 +211,9 @@ export class Tray {
   #textScale = uiPreferences.textScale;
 
   constructor(surface: Surface) {
-    const { kit, content } = surface;
+    const { kit } = surface;
     const { layer } = kit;
+    const content = this.root = layer.add(new Group(), surface.content);
     this.#kit = kit;
     this.#day = this.#finish(false);
     this.#night = this.#finish(true);

@@ -52,7 +52,7 @@ held weather observation is refreshed before it goes stale.
 | --- | --- |
 | places | Select each place through the Shelf, wait for arrival and take a matched checkpoint. |
 | climate | Feed each weather observation in every full-edition place. Set five light-wheel hours and Now, hold each for 12 game seconds, then leave and return for a checkpoint after each weather. |
-| tools | Use all five Tray keys at Fly, Inside, Brain, Eyes and Place. Hold Feather for contact and Air to full strength. |
+| tools | Use all five Tray keys at Fly, Inside, Eyes and Place. Step through structures in Focus. Hold Feather for contact and Air to full strength. |
 | menus | Visit the Shelf, change Light, Pace and Idle camera, open About, return to the focused row and choose a postcard. |
 | eyes | Rotate a touch viewport through portrait, short landscape and the tablet split view. At noon and night step through the Fader, Rewind and Watch. Force Off, High and Low directly to include Picture only. |
 | tables | Open the directory, join the private table with a fresh browser connection, check the peer's held puff and scene attachment, then leave. Repeat at least four times. |

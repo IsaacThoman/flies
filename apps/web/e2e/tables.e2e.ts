@@ -624,7 +624,7 @@ try {
   assert.ok(soloCost.calls < MAX_CALLS && soloCost.triangles < MAX_TRIANGLES, "the frame's budget alone");
   await solo.page.context().close();
 
-  step(`a full table on every screen: one tab and ${MAX_FLIES - 1} fake flies walking round its fly, in Fly, Inside and Brain, the frame in its budget`);
+  step(`a full table on every screen: one tab and ${MAX_FLIES - 1} fake flies walking round its fly, in Fly, Inside and Focus, the frame in its budget`);
   // A fake starts it, at midday in clear weather, so that each tab can take and give back a seat.
   const code = tableCode((bytes) => crypto.getRandomValues(bytes));
   const start = { place: "picnic", light: "noon", weather: "clear", zone: "UTC", offset: 0 };

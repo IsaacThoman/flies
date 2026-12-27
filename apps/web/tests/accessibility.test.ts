@@ -214,7 +214,7 @@ test("Depth reports the intended stop immediately, including a reversal while th
   assert.ok(depth.value > 2 && depth.value < 2.5);
   assert.deepEqual([fader().value, fader().valueText], [3, "Inside"]);
   access.send({ id: "fader", action: "value", value: 4 });
-  assert.deepEqual([fader().value, fader().valueText], [4, "Brain"]);
+  assert.deepEqual([fader().value, fader().valueText], [4, "Focus"]);
   access.send({ id: "fader", action: "value", value: "5" });
   assert.deepEqual([fader().value, fader().valueText], [5, "Eyes"]);
   access.send({ id: "fader", action: "value", value: 1 });

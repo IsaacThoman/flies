@@ -227,7 +227,7 @@ async function rewind(page: Page) {
 }
 
 async function depth(page: Page) {
-  const { heading, tab, audit } = controls(page);
+  const { heading, tab, activate, button, focused, audit } = controls(page);
   const slider = await tab(page.getByRole("slider", { name: "Depth" }));
   const scale: Record<string, string> = {
     "10 mm": "10 millimetres", "5 mm": "5 millimetres", "1 mm": "1 millimetre",
@@ -256,10 +256,21 @@ async function depth(page: Page) {
   await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
   await audit("inside");
   await page.keyboard.press("ArrowRight");
-  await stop(4, "Brain");
+  await stop(4, "Focus");
+  assert.ok(await focused(slider), "the row change leaves the slider under the keyboard");
   await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
   assert.equal(await page.getByText(/^Fly’s eyes\./).count(), 0);
-  await audit("brain");
+  assert.equal(await button("Sugar").count(), 0);
+  await activate("Next structure");
+  await page.getByText(/^Medulla, left\. Average .* hertz/).waitFor();
+  assert.equal(await page.getByRole("status").textContent(), "Medulla, left");
+  await activate("Previous structure");
+  await page.getByText(/^Lamina, left\. Average .* hertz/).waitFor();
+  assert.equal(await page.getByRole("status").textContent(), "Lamina, left");
+  await audit("focus");
+  await activate("Overview");
+  await page.getByText("Choose a structure", { exact: true }).waitFor();
+  await tab(slider);
   await page.keyboard.press("ArrowRight");
   await stop(5, "Eyes");
   await page.getByText(/^Fly’s eyes\. Light sampled by .* facets/).waitFor();

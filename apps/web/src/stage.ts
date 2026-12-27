@@ -494,13 +494,23 @@ export class Stage {
   }
 
   /** Resolve to the full frame for readback, or directly to the UI's pixels if nothing will read it. */
-  render(camera: THREE.PerspectiveCamera, dt: number, readFrame = true) {
+  render(camera: THREE.PerspectiveCamera, dt: number, readFrame = true, covered = false) {
     const r = this.renderer;
     this.#refreshEnvironment(dt, camera);
     const frame = this.frame;
     const world = this.#world;
     const tv = frame === TV_FRAME;
     if (!tv) world.advance(frame);
+    // The opaque anatomy field fills the whole display. Skip the hidden
+    // world, but keep warming a new place and honour any frame readback.
+    if (covered && !readFrame && this.veil === 0) {
+      const pixels = this.#composite ? frame : this.#ui;
+      this.#enlargeForUi = false;
+      r.setRenderTarget(null);
+      r.setViewport(0, 0, pixels.width, pixels.height);
+      r.clear(true, true, false);
+      return;
+    }
     const to = tv || readFrame ? frame : this.#ui;
     this.#enlargeForUi = !this.#composite && (to.width !== this.#ui.width || to.height !== this.#ui.height);
     if (tv && this.#enlargeForUi) r.setViewport(0, 0, frame.width, frame.height);

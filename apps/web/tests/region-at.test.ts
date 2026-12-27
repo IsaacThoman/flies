@@ -11,6 +11,7 @@ import { CameraDirector } from "../src/camera.ts";
 import { frameFor } from "../src/display.ts";
 import { regionAt } from "../src/haptics.ts";
 import { BRAIN } from "../src/instrument.ts";
+import { partAt } from "../src/nerves/region-at.ts";
 import { picnic } from "../src/places/picnic/index.ts";
 import { fakeBody } from "./camera-probe.ts";
 import { playRig } from "./shell-rig.ts";
@@ -37,7 +38,7 @@ function projectCentre(model: FlyModelWithRig, camera: THREE.Camera, name: strin
   return [0.5 + ndc.x / 2, 0.5 - ndc.y / 2] as const;
 }
 
-test("zooming over the cord holds that segment through a turn, and tapping Brain returns to the head", (t) => {
+test("zooming over the cord holds that segment through a turn, and tapping Focus returns to the head", (t) => {
   const world = createPicnic();
   const body = fakeBody(world, -8, -8, 0);
   const fly = createFly();
@@ -139,6 +140,10 @@ test("a fingertip picks the nearest drawn tissue, skipping context, readout soma
   camera.position.z = 10;
   const hit = () => regionAt(fly, camera, frame, 0.5, 0.5);
   assert.equal(REGIONS[hit()].id, "medulla-right");
+  const top = partAt(fly, camera, frame, 0.5, 0.5);
+  assert.equal(NERVE_PARTS[top].id, "somata-dnp01");
+  const behind = partAt(fly, camera, frame, 0.5, 0.5, top);
+  assert.equal(NERVE_PARTS[behind].id, "pharyngeal-nerves", "a second press reaches behind the selection");
   joints[3] = 5;
   assert.equal(hit(), -1, "the same finger is now outside the posed tissue");
   joints[3] = 0;
@@ -147,4 +152,50 @@ test("a fingertip picks the nearest drawn tissue, skipping context, readout soma
   camera.position.z = -20;
   assert.equal(hit(), -1, "no tissue behind the camera");
   geometry.dispose();
+});
+
+test("a pinned structure stays under the lens while walking, turning and magnifying, then restores the free anchor", t => {
+  const world = createPicnic(), body = fakeBody(world, -8, -8, 0);
+  const fly = createFly();
+  t.after(() => fly.dispose());
+  fly.object.scale.setScalar(FLY_LENGTH);
+  fly.object.position.copy(body.position);
+  fly.update(RESTING_POSE, 1);
+  fly.nerves.xray = 1;
+  const { tray } = playRig(frame);
+  const director = new CameraDirector(world, frame.aspect, picnic.camera, fly);
+  director.layoutDepth(frame, tray.bounds.y, false);
+  director.turnBy(0, 1.4);
+  director.setDepth(3);
+  director.update(body, 1 / 60);
+  const { camera } = director, { width, height } = frame.design;
+  const cord = () => projectCentre(fly, camera, "cord-t3-left");
+  director.zoomAt(frame, ...cord());
+  director.setDepth(BRAIN);
+  director.update(body, 1 / 60);
+  const step = () => director.update(body, 1 / 60);
+  for (const name of ["medulla-left", "mushroom-body-right", "leg-motor-front-left"]) {
+    director.focusPart(NERVE_PARTS.findIndex(p => p.id === name));
+    for (let i = 0; i < 30; i++) step();
+    for (let i = 0; i < 40; i++) {
+      body.position.x += 0.01;
+      fly.object.position.copy(body.position);
+      fly.object.rotation.y = body.yaw += 0.035;
+      fly.update({ ...RESTING_POSE, crouch: 0.3 + 0.3 * Math.cos(i / 7) }, 1 / 60);
+      director.turnBy(-0.008, -0.004);
+      step();
+      const centre = director.structure!.centre(fly.rig.joints, new THREE.Vector3());
+      const p = fly.object.localToWorld(centre).project(camera);
+      assert.ok(Math.abs(p.x * width / 2 + 22) < 1 && Math.abs((1 - p.y) * height - (tray.bounds.y - 2)) < 1, name);
+    }
+    const scale = director.duPerMm;
+    assert.equal(director.zoomPart(0.75), 1);
+    step();
+    assert.ok(Math.abs(director.duPerMm / scale - 4 / 3) < 0.01);
+  }
+  assert.ok(director.zoomPart(100) > 1, "unused outward motion leaves the macro lens");
+  director.focusPart(-1);
+  for (let i = 0; i < 50; i++) step();
+  const [x, y] = cord();
+  assert.ok(Math.hypot(x * width - (width / 2 - 22), y * height - (tray.bounds.y - 2) / 2) < 36);
 });

@@ -14,7 +14,7 @@ test("quick depth changes count from the intended stop and reverse from the curr
   const leaving = depth.value;
   assert.ok(leaving > 2 && leaving < 2.5);
   move(1);
-  assert.equal(STOPS[depth.target], "Brain");
+  assert.equal(STOPS[depth.target], "Focus");
   move(1);
   assert.equal(STOPS[depth.target], "Eyes");
   assert.equal(depth.value, leaving);
@@ -23,7 +23,7 @@ test("quick depth changes count from the intended stop and reverse from the curr
   const turning = depth.value;
   assert.ok(turning > leaving && turning < 3);
   move(-1);
-  assert.equal(STOPS[depth.target], "Brain");
+  assert.equal(STOPS[depth.target], "Focus");
   move(-1);
   move(-1);
   assert.equal(STOPS[depth.target], "Fly");
@@ -135,7 +135,7 @@ test("going straight to Eyes and back never adds a detour to full magnification"
   }
 });
 
-test("reversing a direct move to Eyes as the thumb passes Brain cannot introduce a zoom", () => {
+test("reversing a direct move to Eyes as the thumb passes Focus cannot introduce a zoom", () => {
   for (const [start, elapsed] of [[2, 0.45], [3, 0.4]]) {
     const depth = new Depth();
     depth.set(start, true, false, false);

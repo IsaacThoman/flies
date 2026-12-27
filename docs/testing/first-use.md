@@ -39,7 +39,7 @@ they are uncomfortable.
 
 Record the answers above before offering a separate Eyes check. If they
 want to continue, let them explore past Inside with their usual motion
-settings. Record whether they find Brain and how they open Eyes.
+settings. Record whether they find Focus and how they open Eyes.
 Ask “Which of these shows what the fly's left eye sees?” and “How did
 that movement feel?” Accept a spoken answer or a gesture. Give no
 directional hints. Stop at any sign of discomfort.

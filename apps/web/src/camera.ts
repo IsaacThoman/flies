@@ -15,7 +15,7 @@ import type { Shot, WallpaperStyle } from "./cameraman.ts";
 import { NEAREST, OrbitRig } from "./orbit.ts";
 import type { View } from "./orbit.ts";
 import type { Frame } from "./display.ts";
-import { BRAIN_ZOOM, FLY_DISTANCE, INSIDE_DISTANCE, depthLayout } from "./depth.ts";
+import { FLY_DISTANCE, INSIDE_DISTANCE, depthLayout } from "./depth.ts";
 import { BRAIN } from "./instrument.ts";
 import { NerveFocus } from "./nerves/focus.ts";
 import { FLY_MIDDLE } from "./tools/aim.ts";
@@ -110,7 +110,7 @@ export class CameraDirector {
 
   setDepth(depth: number, lens = Math.max(0, Math.min(1, depth - 3))) {
     if (!Number.isFinite(depth)) return;
-    if (depth <= 3) this.#focus.reset();
+    if (depth <= 3 && this.#focus.part < 0) this.#focus.reset();
     this.#lens = lens;
     this.#rig.setDepth(depth);
   }
@@ -121,6 +121,16 @@ export class CameraDirector {
 
   centreBrain() {
     this.#focus.centre();
+  }
+
+  get structure() { return this.#focus.bounds; }
+
+  focusPart(part: number) {
+    if (this.#model) this.#focus.select(this.#model, part);
+  }
+
+  zoomPart(factor: number) {
+    return this.#focus.magnify(factor);
   }
 
   depthAfterZoom(depth: number, factor: number) {
@@ -334,12 +344,13 @@ export class CameraDirector {
       this.#projection(2 * x / width - 1, 1 - 2 * y / height, zoom, dt);
       return;
     }
-    const at = this.#model ? this.#focus.inCamera(this.#model, cam, dt) : this.#flyEye;
-    const magnify = BRAIN_ZOOM ** lens;
-    // At 1× leave Inside untouched. At 4× the chosen tissue lands in the
-    // centre of the usable picture. In between it glides there in a line.
-    const pan = (magnify - 1) / (BRAIN_ZOOM - 1);
-    const shift = pan * BRAIN_ZOOM * size * distance / Math.max(cam.near, -at.z);
+    const at = this.#model ? this.#focus.inCamera(this.#model, cam, dt, Math.min(2 * halfWidth, h), size, distance) : this.#flyEye;
+    const limit = this.#focus.zoom;
+    const magnify = limit ** lens;
+    // At Inside leave the whole fly in place. At Focus the chosen tissue
+    // lands in the centre. In between it glides there in a line.
+    const pan = Math.abs(limit - 1) < 1e-5 ? lens : (magnify - 1) / (limit - 1);
+    const shift = pan * limit * size * distance / Math.max(cam.near, -at.z);
     const cx = x - at.x * shift;
     const cy = y + (top + h / 2 - y) * pan + at.y * shift;
     if (this.#model) this.#rulerDepth += (this.#focus.depth - this.#rulerDepth) * pan;

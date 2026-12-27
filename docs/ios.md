@@ -24,11 +24,12 @@ and [Design](design.md) for the shared game.
   the world to drop food or send the ball. Drag to aim and lift to use it.
   Hold and move to stroke with Feather or blow with Air. A held tool aims
   28 design units above the finger. A tap lands at the point touched.
-- **Fader.** Drag or pinch from Place through Fly and Inside to Brain.
-  Pinch over a nerve at Inside to magnify it, or tap Brain to centre the
+- **Fader.** Drag or pinch from Place through Fly and Inside to Focus.
+  Pinch over a nerve at Inside to magnify it, or tap Focus to centre the
   head. Tap the eye or release the slider there to open Eyes. Two fingers
-  turn the camera. At Inside or Brain, hold a finger on a region to read
-  its average firing rate. In a wide landscape iPad window the fly stays
+  turn the camera. At Inside or Focus, hold a finger on a region to read
+  its average firing rate. Tap it to follow it, use the arrows to reach
+  hidden structures and tap empty space to restore the previous view. In a wide landscape iPad window the fly stays
   on the left and the nervous system or eye maps appear on the right.
   Smaller windows and portrait layouts use the single view.
 - **Trace.** The top lane shows inputs and the lower lane shows actions.
@@ -152,7 +153,7 @@ The **Haptics** switch in the app's system Settings defaults to on.
 | Food landing or take-off | A soft tap on landing or a sharper knock on take-off |
 | Feather contact | Ticks limited by both this hand's stroke and the fly's sensed touch |
 | Air | A continuous vibration that rises with the puff speed |
-| Finger on a region at Inside or Brain | Ticks up to 20 Hz, then a stronger hum as the region's mean rate rises |
+| Finger on a region at Inside or Focus | Ticks up to 20 Hz, then a stronger hum as the region's mean rate rises |
 
 The region reading represents an average over the region. It cannot
 identify individual spikes. Continuous effects receive updates during
@@ -283,7 +284,7 @@ and XCUITest touches. It checks the following journey.
 2. Select and use all five tools. Check each use on the Trace without
    requiring any particular response from the fly.
 3. Drag between Fly and Inside and check that the lens stays there after
-   release. Tap Place, Fly, Brain, Eyes and Inside. Open Rewind, scrub back,
+   release. Tap Place, Fly, Focus, Eyes and Inside. Open Rewind, scrub back,
    check that the brain advances while playback is paused, scrub forward,
    play and return to the same tool and view.
 4. Open the Shelf from the Fader, verify its four pictures, set noon,
@@ -384,7 +385,7 @@ measurements.
 
 - Run the current native journey on both phone and tablet. Check portrait,
   landscape, a narrow iPad window and rotation during gestures. Exercise
-  two-finger camera moves, touch cancellation, region readings at Inside and Brain,
+  two-finger camera moves, touch cancellation, region readings at Inside and Focus,
   all four worlds, Watch and the return to Play.
 - Complete a session with VoiceOver on each device, including named tool
   actions, Depth, Trace and Rewind, the light wheel, off-screen postcards,

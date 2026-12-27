@@ -35,7 +35,7 @@ test("moving the lens dismisses the invitation early, including after a return t
   assert.ok(!fader.hit(x, y));
 });
 
-test("the name follows the thumb through Brain and the Eyes preview, then the eye moves to the cap", (t) => {
+test("the name follows the thumb through Focus and the Eyes preview, then the eye moves to the cap", (t) => {
   const previous = uiPreferences.reduceMotion;
   t.after(() => { uiPreferences.reduceMotion = previous; });
   for (const reduce of [false, true]) {
@@ -43,11 +43,11 @@ test("the name follows the thumb through Brain and the Eyes preview, then the ey
     const { fader, layer, draw } = playRig(frameFor(320, 568, undefined, true));
     const visible = (name: string) => layer.quads.some(q => q instanceof Sprite && !q.culled && q.image.name.endsWith(name));
     draw({ depth: 4 });
-    assert.ok(visible("Brain") && !visible("Eyes"));
+    assert.ok(visible("Focus") && !visible("Eyes"));
     assert.ok(fader.press(fader.leftEdge + 18, fader.stopY(4)));
     fader.drag(fader.stopY(5));
     draw({ depth: 4, night: true });
-    assert.ok(!visible("Brain") && visible("Eyes") && visible("fader:eye"));
+    assert.ok(!visible("Focus") && visible("Eyes") && visible("fader:eye"));
     assert.ok(fader.scaleBarLabel);
     fader.release(fader.stopY(5));
     draw({ depth: 5, night: true });

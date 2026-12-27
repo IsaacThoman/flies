@@ -1,4 +1,5 @@
-import { REGIONS } from "@fly/brain";
+import { STRUCTURES } from "../nerves/structures.ts";
+import type { Rect } from "./layout.ts";
 import { Scrim, instrumentFont, instrumentTheme, uiPreferences } from "@fly/ui";
 import type { AtlasImage, Sprite, Surface } from "@fly/ui";
 import type { Frame } from "../display.ts";
@@ -7,8 +8,6 @@ import { rgb, tint } from "../why/ink.ts";
 import { lettering, wrapLines } from "./shell/plate.ts";
 
 const PAD = 8;
-const NAMES = REGIONS.map(({ name, side }) => side === "left" || side === "right" ? name + ", " + side : name);
-
 function palette(night: boolean) {
   const theme = instrumentTheme(night);
   return { housing: rgb(theme.housing), ink: rgb(theme.ink) };
@@ -26,7 +25,12 @@ export class RegionReadout {
   #lines: string[] = [];
   #row = 0;
   #cell = 0;
-  #region = -1;
+  #part = -1;
+  #dock: Rect | undefined;
+  #corner = { x: 0, y: 0, w: 0, scale: 1 };
+  #source = "";
+  #inset = 0;
+  #measured = false;
   #wait = 0;
   #palette: ReturnType<typeof palette> | null = null;
 
@@ -40,10 +44,17 @@ export class RegionReadout {
     const words = layer.icon("region:label", 1, 1, (g, w) => {
       const lines = this.#lines;
       if (!lines.length) return;
-      for (let i = 0; i < lines.length; i++) lettering(g, lines[i], 0, (i + 0.5) * this.#row, w, "#fff", 18, 600, "left");
+      const dock = this.#dock;
+      for (let i = 0; i < lines.length; i++) {
+        lettering(g, lines[i], dock ? w / 2 : 0, (i + 0.5) * this.#row, w, "#fff", 18, 600, dock ? "center" : "left");
+      }
       const y = lines.length * this.#row + this.#glyphs[0].h / 2;
-      lettering(g, "Average", 0, y, w - 7 * this.#cell, "#fff", 18, 500, "left");
-      lettering(g, "Hz", w, y, 2 * this.#cell, "#fff", 20, 500, "right", true);
+      if (dock) g.globalAlpha = 0.77;
+      if (this.#measured) {
+        lettering(g, this.#source, this.#inset, y, w - 2 * this.#inset - 7 * this.#cell, "#fff", 16, 500, "left");
+        lettering(g, "Hz", w - this.#inset, y, 2 * this.#cell, "#fff", 17, 500, "right", true);
+      } else lettering(g, "Anatomy only", w / 2, y, w, "#fff", 16);
+      if (dock) g.globalAlpha = 1;
     });
     this.#words = layer.sprite(words, back);
     this.#words.silhouette = true;
@@ -69,21 +80,28 @@ export class RegionReadout {
     const right = Math.min(faderLeft, design.width - safe.right, bench ? design.width * BENCH_SPLIT : Infinity);
     const room = Math.max(0, right - PAD - x);
     const scale = uiPreferences.textScale;
-    const w = Math.max(156 * scale, Math.min(176 * scale, room - 2 * PAD));
-    this.#back.place(x, safe.top + PAD, w + 2 * PAD, 0);
-    this.#back.scale = Math.min(1, room / this.#back.w);
+    const w = Math.max(188 * scale, Math.min(216 * scale, room - 2 * PAD));
+    Object.assign(this.#corner, { x, y: safe.top + PAD, w: w + 2 * PAD, scale: Math.min(1, room / (w + 2 * PAD)) });
     this.#row = Math.ceil(22 * scale);
     this.#cell = 12 * scale;
     const { atlas } = this.#surface.kit.layer;
     for (const glyph of this.#glyphs) atlas.resize(glyph, Math.ceil(this.#cell), Math.ceil(26 * scale));
-    if (this.#region >= 0) this.#label(this.#region);
+    if (this.#part >= 0) this.#label(this.#part);
   }
 
-  #label(region: number) {
-    this.#region = region;
+  #label(part: number) {
+    this.#part = part;
     const { g, layer } = this.#surface.kit;
-    const w = this.#back.w - 2 * PAD;
-    const lines = this.#lines = wrapLines(g, NAMES[region], w, 18, 600);
+    const s = STRUCTURES[part], dock = this.#dock, corner = this.#corner;
+    this.#source = s.pool || (dock ? "" : "Average");
+    const scale = this.#back.scale = dock ? Math.min(1, dock.h / (this.#row + this.#glyphs[0].h)) : corner.scale;
+    const pad = dock ? 0 : PAD;
+    const w = dock ? dock.w / scale : corner.w - 2 * pad;
+    g.font = instrumentFont(16, 500);
+    const span = this.#source ? g.measureText(this.#source).width + 7 * this.#cell : 5.5 * this.#cell;
+    this.#inset = dock ? Math.max(0, (w - span) / 2) : 0;
+    this.#back.place(dock ? dock.x : corner.x, dock ? dock.y : corner.y, w + 2 * pad, 0);
+    const lines = this.#lines = dock ? [s.label] : wrapLines(g, s.label, w, 18, 600);
     const y = lines.length * this.#row;
     const glyph = this.#glyphs[0];
     const image = this.#words.image;
@@ -91,18 +109,21 @@ export class RegionReadout {
     // shorter names after a long one. The digits never dirty this tile.
     layer.atlas.resize(image, w, Math.max(image.h, y + glyph.h));
     image.dirty = true;
-    this.#words.place(PAD, PAD, w, image.h);
-    this.#back.h = y + glyph.h + 2 * PAD;
+    this.#words.place(pad, pad, w, image.h);
+    this.#back.h = y + glyph.h + 2 * pad;
     for (let i = 0; i < this.#digits.length; i++) {
-      this.#digits[i].place(PAD + w - (6.5 - i) * this.#cell, PAD + y, glyph.w, glyph.h);
+      this.#digits[i].place(pad + w - this.#inset - (6.5 - i) * this.#cell, pad + y, glyph.w, glyph.h);
+      this.#digits[i].opacity = dock ? 0.77 : 1;
     }
   }
 
-  update(dt: number, region: number, hz: number, night: boolean) {
+  update(dt: number, part: number, hz: number, night: boolean, dock?: Rect) {
     this.#wait = Math.max(0, this.#wait - dt);
     // Never lend a new region the previous one's rate between samples.
-    const sample = this.#wait < 1e-8;
-    this.#back.visible = !!NAMES[region] && hz >= 0 && hz < 9999.5 && (sample || region === this.#region);
+    const measured = hz >= 0 && hz < 9999.5;
+    const changed = part !== this.#part || this.#dock !== dock || this.#measured !== measured;
+    const sample = this.#wait < 1e-8 || (!!dock && changed);
+    this.#back.visible = !!STRUCTURES[part] && (measured || hz === -1) && (sample || !changed);
     if (!this.#back.visible) return;
     const theme = night ? NIGHT : DAY;
     if (theme !== this.#palette) {
@@ -113,9 +134,17 @@ export class RegionReadout {
     }
     if (!sample) return;
     this.#wait = 0.25;
-    if (region !== this.#region) this.#label(region);
+    if (changed) {
+      this.#dock = dock;
+      this.#measured = measured;
+      this.#label(part);
+    }
 
     // Keep sub-Hz activity legible and the units fixed as the rate changes.
+    if (!measured) {
+      for (const digit of this.#digits) digit.visible = false;
+      return;
+    }
     const decimal = Math.round(hz * 10) < 1000;
     let value = Math.round(hz * (decimal ? 10 : 1));
     for (let i = 3; i >= 0; i--) {

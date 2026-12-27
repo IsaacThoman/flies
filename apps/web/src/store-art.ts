@@ -160,7 +160,10 @@ async function capture(shot: StoreShot, safe: SafeArea) {
   // bitter drop so the same live sample reaches the maps.
   const eyesAt = shot.eyesAt ?? 325;
   if (shot.tool === "bitter") await advance(eyesAt);
-  game.setDepth(shot.depth, true);
+  // At Focus, Select inspects anatomy. Offer the sugar at Inside first,
+  // then follow the response into Focus with the same live recording.
+  const focusAfterDrop = shot.depth === BRAIN && shot.tool === "sugar";
+  game.setDepth(focusAfterDrop ? 3 : shot.depth, true);
   if (shot.orbit) {
     game.director.lookFrom(life.body.yaw + shot.orbit.yaw);
     if (shot.orbit.pitch) game.director.turnBy(0, shot.orbit.pitch);
@@ -176,6 +179,7 @@ async function capture(shot: StoreShot, safe: SafeArea) {
       await use(1);
       const kind = shot.tool === "sugar" ? "sugar" : "laced";
       await until(() => life.pantry.foods.some(food => food.kind === kind), HZ, "food did not land");
+      if (focusAfterDrop) game.setDepth(BRAIN, true);
       await advance(22);
       if (shot.tool === "sugar" && !(life.eaten > 0 && life.activity === "feeding")) throw new Error("No feeding at the sugar");
       break;

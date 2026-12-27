@@ -45,7 +45,8 @@ particular reaction.
 | Open or close Rewind | Play/Pause | Space | Y or Start |
 | Go back | Back or Menu | Escape | B |
 
-**Back** closes Rewind first. From Inside, Brain or Eyes it returns to Fly.
+**Back** closes Rewind first, then leaves a selected structure.
+From Inside, Focus or Eyes it returns to Fly.
 From Fly or Place it opens the Shelf. Back on the Shelf leaves the app on
 Apple TV and returns to play in a browser or on iPhone and iPad. On the
 Shelf, Play/Pause returns to the fly.
@@ -67,9 +68,9 @@ Shelf, Play/Pause returns to the fly.
 
 Tap or drag the slider on the right, or use Up and Down. The stops run
 from the bottom to the top. Dragging can leave the view between stops.
-Pinch, Ctrl-scroll, zoom keys and triggers take you from Place to Brain.
+Pinch, Ctrl-scroll, zoom keys and triggers take you from Place to Focus.
 To open Eyes, tap the eye, release the slider there or press Up once
-more from Brain. Holding Up stops at Brain. Open the Shelf with the
+more from Focus. Holding Up stops at Focus. Open the Shelf with the
 bottom stop or one more Down press from Place.
 
 | Stop | What you see |
@@ -78,12 +79,23 @@ bottom stop or one more Down press from Place.
 | Place | The whole place |
 | Fly | The starting view, 11.1 mm from the fly |
 | Inside | The live nervous system through the body, at 5 mm |
-| Brain | A 4× close-up of the living nervous system |
+| Focus | A 4× overview, then a close-up of the structure you choose |
 | Eyes | Left and right maps of the light sampled by the eye facets |
 
-At Inside, pinch over the nerve cord or point at it and Ctrl-scroll
-to follow it as the fly moves. Tap the Brain tick just below the eye to
-centre the head again. You can still orbit the fly.
+At Inside or Focus, point at a structure or rest a finger on it to see
+its name. Tap it to follow it as the fly moves. Drag or scroll with two
+fingers to orbit, and pinch or Ctrl-scroll to zoom. Without a selection,
+pinching over a point on the nerve cord follows that point.
+
+In Focus, Left and Right step through the structures, including layers
+hidden behind others. Tap another part to switch directly. Use **Overview**,
+tap empty space or press Back to restore your previous framing. Tap the
+Focus tick below the eye to centre the head again. The Trace opens Rewind
+with the selected structure and its recorded activity.
+
+The rate in hertz is an average. When several structures share a reading,
+the second line identifies the group being measured. **Anatomy only**
+means there is no separate reading for that structure.
 
 The scale bar measures distance at the part of the fly in focus.
 It disappears on the Shelf and as the eye maps open.
@@ -94,8 +106,8 @@ See [The eyes](simulation.md#the-eyes).
 
 On a large landscape touch screen the fly occupies the left side and
 the live nervous system the right. Eyes replaces the right-hand view
-with the maps. At Inside or Brain, rest a finger on a region to read
-its average firing rate. On a supported iPhone the haptics represent that
+with the maps. Tap either view at Inside or Focus to select a structure.
+On a supported iPhone the haptics represent the region’s
 average. Individual ticks are not recordings of single spikes.
 
 ## The Trace

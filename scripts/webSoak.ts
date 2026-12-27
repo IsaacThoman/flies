@@ -637,7 +637,19 @@ export async function run(args = process.argv.slice(2)) {
         } else if (p === "tools") {
           for (const depth of [2, 3, BRAIN, EYES, 1] as const) {
             await goToDepth(page, depth);
-            await visitTools(page, sample);
+            if (depth !== BRAIN) {
+              await visitTools(page, sample);
+              continue;
+            }
+            // At Focus the same controls step through the anatomy.
+            for (const part of ["medulla-left", "lobula-left"]) {
+              await page.keyboard.press("ArrowRight");
+              await waitWithin(page, `focusPart=${part}`, 8);
+              await waitForGameTime(page, 0.5);
+              await sample(false, true);
+            }
+            await page.keyboard.press("Escape");
+            await waitWithin(page, "focusPart=,depth=4.00", 8);
           }
         } else if (p === "menus") {
           await visitShelf(page, sample);

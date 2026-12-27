@@ -93,7 +93,7 @@ test("the simulator holds through real contact and full air, and samples distinc
   assert.deepEqual(states.filter((s) => s.place).map((s) => s.place), ["lab", "lab", "picnic", "lab"]);
 });
 
-test("holding Up stops at Brain through glass before a separate Up opens Eyes", () => {
+test("holding Up stops at Focus through glass before a separate Up opens Eyes", () => {
   for (const drive of [instrumentDrive(), instrumentDrive("simulator")]) {
     const i = drive.findIndex(step => step[0] === "wait" && step[1].view === "brain");
     assert.ok(i > 1);
