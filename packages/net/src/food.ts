@@ -6,10 +6,11 @@
 // room last heard from it. So two flies at the same sugar eat it down
 // together, and between them never eat more than there was.
 
-import { EAT_RATE, FOODS, MAX_DROPPED, NO_ODOR, PATCH_RECOVERY, TASTE_HEIGHT, isFoodKind, isScentDrop, otherTastes } from "@fly/world";
+import { EAT_RATE, FOODS, MAX_DROPPED, NO_ODOR, PATCH_RECOVERY, TASTE_HEIGHT, createSurface, isFoodKind, isScentDrop, otherTastes } from "@fly/world";
 import type { Food, FoodPatch, Pantry, World } from "@fly/world";
 import type { FoodWire } from "./protocol.ts";
 import { FOUND_ID, dropOwner, seqAtOrAfter } from "./protocol.ts";
+import { WIRE_FOODS_MAX } from "./wire.ts";
 
 /** A fly's mouth and feet reach this far past a food's edge, mm, measured from where it stands: its length, and some slack for being seen late. */
 export const BITE_REACH = 4;
@@ -71,12 +72,27 @@ export class TableFood {
 
   /** The food as it was kept (a restarted room). */
   restore(foods: readonly FoodWire[], expires: readonly [number, number][] = []) {
-    this.foods.length = 0;
+    // Patches always come first. The place may have moved or added some
+    // since the save, so only their remaining amounts come from the file.
+    this.foods.length = this.foods.findLastIndex((f) => f.kind === "patch") + 1;
+    for (const patch of this.foods) patch.amount = 1;
     this.#expires.clear();
     const now = this.#wall();
+    const surface = createSurface();
     for (const w of foods) {
-      if (w[1] === "found") this.#expires.set(w[0], Math.min(expires.find(([id]) => id === w[0])?.[1] ?? Infinity, now + FOUND_LASTS * 1000));
-      this.foods.push(fromWire(this.#world, w));
+      const [id, kind, name, x, z] = w;
+      if (kind === "patch") {
+        const patch = this.foods[id - 1];
+        if (patch?.kind === "patch" && patch.name === name) patch.amount = w[7];
+        continue;
+      }
+      // A drop can settle lower if its support moved. Don't bury it inside a new solid.
+      this.#world.surface(x, z, surface, w[9]);
+      if (!surface.onTable || surface.underside <= surface.y || this.foods.length >= WIRE_FOODS_MAX || this.find(id)) continue;
+      if (kind === "found") this.#expires.set(id, Math.min(expires.find(([key]) => key === id)?.[1] ?? Infinity, now + FOUND_LASTS * 1000));
+      const food = fromWire(this.#world, w);
+      food.y = surface.y;
+      this.foods.push(food);
     }
     this.update(0);
   }

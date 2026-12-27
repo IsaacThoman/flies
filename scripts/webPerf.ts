@@ -11,16 +11,18 @@ import { chromium } from "playwright";
 import type { Browser, CDPSession, Page } from "playwright";
 import { build } from "vite";
 import type { Plugin } from "vite";
-import type { BrainFiles } from "../apps/web/src/brain/download.ts";
-import type { WorkerBrainDriver } from "../apps/web/src/brain/worker-driver.ts";
+import { BRAIN_CACHE, BRAIN_MODULE_CACHE } from "../apps/web/src/brain/download.ts";
 import type { Game } from "../apps/web/src/game.ts";
-import { PLACES } from "../apps/web/src/places/catalog.ts";
+import { availablePlaces } from "../apps/web/src/instrument.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
-import { framing, homeTile, pickKind, pickSlot, pickWeather } from "../apps/web/e2e/shell.ts";
-import { chromiumPath, contextFor, gpuFlags, readState, waitFor, waitForGameTime } from "./play.ts";
+import { pickTool, useEdition } from "../apps/web/e2e/shell.ts";
+import { checkEdition, chromiumPath, contextFor, gpuFlags, readState, waitFor, waitForGameTime } from "./play.ts";
+import { setClimate, watch } from "./webPerfControls.ts";
 import { serveSite } from "./serve.ts";
 import { WorkerHeap } from "./webSoak.ts";
 import { withHeavySlot } from "./heavySlot.ts";
+
+const PLACES = availablePlaces("full");
 
 export function distribution(xs: number[]) {
   assert.ok(xs.length > 0 && xs.every(Number.isFinite), "measurements must be finite and nonempty");
@@ -71,7 +73,7 @@ function artifact(dir: string) {
 }
 
 const root = path.join(import.meta.dirname, "..");
-async function bundle(out: string, dir: string) {
+async function bundle(out: string, dir: string, mode: string) {
   return withHeavySlot(async () => {
     const modules: { file: string; modules: { id: string; renderedBytes: number }[] }[] = [];
     const accounting: Plugin = {
@@ -80,7 +82,7 @@ async function bundle(out: string, dir: string) {
         for (const c of Object.values(chunks)) if (c.type === "chunk") modules.push({ file: c.fileName, modules: Object.entries(c.modules).map(([id, info]) => ({ id: path.relative(root, id), renderedBytes: info.renderedLength })).sort((a, b) => b.renderedBytes - a.renderedBytes) });
       },
     };
-    await build({ configFile: path.join(root, "vite.config.ts"), logLevel: "warn", build: { outDir: dir, emptyOutDir: true }, plugins: [accounting], worker: { plugins: () => [accounting] } });
+    await build({ configFile: path.join(root, "vite.config.ts"), mode, logLevel: "warn", build: { outDir: dir, emptyOutDir: true }, plugins: [accounting], worker: { plugins: () => [accounting] } });
     writeFileSync(path.join(out, "modules.json"), JSON.stringify(modules, null, 2));
     const walk = (folder: string): string[] => readdirSync(folder).flatMap(name => {
       const file = path.join(folder, name);
@@ -97,34 +99,32 @@ async function ready(page: Page, url: string) {
   await page.waitForFunction(() => globalThis.__webPerf.play > 0);
 }
 
+// Runs in the page, including older comparison builds. Check the actual cache
+// entries without reaching through a mirrored brain or the download queue.
+export async function brainCacheReady(parts: { url: string; cacheName: string }[]) {
+  return parts.length > 0 && (await Promise.all(parts.map(({ url, cacheName }) => caches.match(url, { cacheName })))).every(Boolean);
+}
+
 async function metrics(cdp: CDPSession) {
   const data = await cdp.send("Performance.getMetrics");
   return Object.fromEntries(data.metrics.map(m => [m.name, m.value]));
 }
 
-async function move(page: Page, place: PlaceId, watch = false) {
+async function move(page: Page, place: PlaceId, wallpaper = false) {
   if ((await readState(page)).wallpaper === "true") { await page.keyboard.press("Enter"); await waitFor(page, "wallpaper=false"); }
-  // Keep the benchmark's place change free of a Settings tour.
+  // Choose the same world as the Shelf without measuring the time to browse it.
   await page.evaluate((place) => {
     const g = globalThis.__fly;
-    g.settings.place = place;
     g.settings.wallpaperAfter = 0;
-    g.settings.realWeather = false;
     g.quality?.reset();
     g.applySettings(false);
-    g.moveTo(place);
+    g.choosePlace(place);
   }, place);
-  await waitFor(page, `place=${place},moving=,brain=running`);
-  await pickSlot(page, "sky");
-  await pickKind(page, "noon");
-  await pickWeather(page, "clear");
-  await framing(page, "follow");
-  if (watch) {
-    await homeTile(page, "watch", "play");
-    await waitFor(page, "wallpaper=true");
-  }
+  await waitFor(page, `screen=play,place=${place},moving=,brain=running,depth=2.00,view=follow`);
+  await setClimate(page, "noon", "clear");
+  if (wallpaper) await watch(page);
   await waitForGameTime(page, 3);
-  await waitFor(page, "time=noon,weather=clear");
+  await waitFor(page, `time=noon,hours=12.00,weather=clear,weatherFrom=outside,wallpaper=${wallpaper}`);
 }
 
 async function frameSample(page: Page, cdp: CDPSession, seconds: number, play: boolean) {
@@ -138,6 +138,9 @@ async function frameSample(page: Page, cdp: CDPSession, seconds: number, play: b
   const end = await metrics(cdp);
   const frames = await page.evaluate(() => globalThis.__webPerf.frames.splice(0));
   const state = await readState(page);
+  assert.equal(state.screen, "play");
+  assert.equal(state.wallpaper, String(!play));
+  if (play) assert.equal(state.slot, "ball");
   return { jsMs: distribution(frames.map(f => f.ms)), intervalMs: distribution(frames.slice(1).map(f => f.interval)), longFrames50ms: frames.slice(1).filter(f => f.interval > 50).length,
     longJs50ms: frames.filter(f => f.ms > 50).length, calls: distribution(frames.map(f => f.calls)), triangles: distribution(frames.map(f => f.triangles)), taskMsPerFrame: (end.TaskDuration - start.TaskDuration) * 1000 / frames.length,
     qualities: [...new Set(frames.map(f => f.quality))], state };
@@ -165,9 +168,12 @@ async function main() {
   assert.ok(phases.every(p => ["loads", "frames", "memory", "brain", "bundle"].includes(p)));
   assert.ok(!values["compare-dir"] || (!values.build && phases.every(p => ["loads", "frames"].includes(p))), "--compare-dir uses prebuilt sites and loads/frames phases");
   const batches = Array.from({ length: runs }, (_, i) => [i]);
-  const builtArtifact = values.build ? await bundle(out, dir) : null;
+  // Only multi-world runs need an edition override. Load probes always boot the public web edition.
+  const buildMode = phases.includes("frames") || phases.includes("memory") ? "instrument-test" : "production";
+  const builtArtifact = values.build ? await bundle(out, dir, buildMode) : null;
   const report: Record<string, unknown> = { complete: false, runnerRevision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), dirty: execFileSync("git", ["diff", "--stat"], { encoding: "utf8" }), node: process.version, host: os.cpus()[0].model, options: values, notes: "Timings include instrumentation; play uses the canvas state, published about every 200 ms; frame submission is not GPU/display time. Phone CPU throttling affects page only. Memory includes worker Wasm separately; memory checkpoints n=1; active batches separated by a paused two-minute cooldown; GC queries hold frames briefly." };
   const artifacts: Record<string, ReturnType<typeof artifact>> = {};
+  report.buildMode = values.build ? buildMode : "prebuilt";
   if (builtArtifact) artifacts["0"] = builtArtifact;
   report.artifacts = artifacts;
   const registerArtifact = (directory: string) => { artifacts[String(directories.indexOf(directory))] ??= artifact(directory); };
@@ -180,8 +186,8 @@ async function main() {
       if (rows.length) summary[`${variant}/${profile}/${cache}`] = Object.fromEntries((["play", "firstFrame", "playBytes"] as const).map(k => [k, distribution(rows.map(r => r[k]))]));
     }
     for (let variant = 0; variant < directories.length; variant++) for (const place of PLACES) for (const mode of ["play", "watch"]) {
-      const rows = frames.filter(r => (r.variant ?? 0) === variant && r.place === place.id && r.mode === mode);
-      if (rows.length) summary[`${variant}/${place.id}/${mode}`] = { jsMs: distribution(rows.map(r => r.jsMs.median)), taskMsPerFrame: distribution(rows.map(r => r.taskMsPerFrame)), longFrames50ms: distribution(rows.map(r => r.longFrames50ms)) };
+      const rows = frames.filter(r => (r.variant ?? 0) === variant && r.place === place && r.mode === mode);
+      if (rows.length) summary[`${variant}/${place}/${mode}`] = { jsMs: distribution(rows.map(r => r.jsMs.median)), taskMsPerFrame: distribution(rows.map(r => r.taskMsPerFrame)), longFrames50ms: distribution(rows.map(r => r.longFrames50ms)) };
     }
     report.summary = summary;
     writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
@@ -222,7 +228,12 @@ async function main() {
           assert.equal(state.from, cache === "cold" ? "network" : "cache");
           // Let installation and cache writes finish: warm means the offline shell and brain are complete.
           await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-          await page.waitForFunction(() => { const source = (globalThis.__fly.brain as WorkerBrainDriver).source as BrainFiles; return source.connectome.kept === true && (!source.module || source.module.kept === true); });
+          // The same server records the cold requests for both visits. A
+          // TypeScript brain has no WebAssembly module to wait for.
+          const parts = site.requests.filter(hit => hit.path.startsWith("/fly/brain/")).map(({ path: url }) =>
+            ({ url, cacheName: url.endsWith(".wasm") ? BRAIN_MODULE_CACHE : BRAIN_CACHE }));
+          assert.ok(parts.length, "the cold visit requested brain data");
+          await page.waitForFunction(brainCacheReady, parts);
           loads.push({ run, variant: directories.indexOf(directory), profile, cache, ...probe, playBytes, playServerBodyBytes, settledServerBodyBytes: serverBytes, settledBytes: bytes, state, errors, loadAverage: os.loadavg() });
           assert.deepEqual(errors, []);
           page.off("pageerror", onError);
@@ -241,6 +252,7 @@ async function main() {
         report.browser = browser.version();
         report.gpuFlags = gpuFlags();
       const context = await browser.newContext(contextFor({ url: site.url }));
+      await useEdition(context, "full");
       const page = await context.newPage();
       const errors: string[] = [];
       page.on("pageerror", e => errors.push(e.message));
@@ -250,6 +262,7 @@ async function main() {
       const workers = new WorkerHeap(cdp);
       await workers.start();
       await ready(page, site.url);
+      await checkEdition(page, "full");
       return { page, cdp, workers, errors, close: async () => { await browser!.close(); await site.close(); } };
     } catch (error) { await browser?.close(); await site.close(); throw error; }
   }
@@ -261,9 +274,9 @@ async function main() {
         const l = await lane(directory);
         try {
           for (const place of (run % 2 ? [...PLACES].reverse() : PLACES)) for (const mode of ["play", "watch"]) {
-            await move(l.page, place.id, mode === "watch");
-            if (mode === "play") await pickSlot(l.page, "ball");
-            frames.push({ run, variant: directories.indexOf(directory), place: place.id, mode, ...await frameSample(l.page, l.cdp, seconds, mode === "play"), loadAverage: os.loadavg() });
+            await move(l.page, place, mode === "watch");
+            if (mode === "play") await pickTool(l.page, "ball");
+            frames.push({ run, variant: directories.indexOf(directory), place, mode, ...await frameSample(l.page, l.cdp, seconds, mode === "play"), loadAverage: os.loadavg() });
             save();
           }
           assert.deepEqual(l.errors, []);
@@ -302,7 +315,7 @@ async function main() {
     try {
       do {
         await withHeavySlot(async () => {
-          if (!l) { l = await lane(); await move(l.page, "picnic", true); started = Date.now(); await sample("start"); }
+          if (!l) { l = await lane(); await move(l.page, PLACES[0], true); started = Date.now(); await sample("start"); }
           await hold(false);
           const from = Date.now(), initial = activeMs;
           const target = Math.min(memorySeconds * 1000, initial + 300_000);
@@ -313,7 +326,7 @@ async function main() {
           }
           if (activeMs >= memorySeconds * 1000) {
             await sample("duration-checkpoint");
-            for (let i = 0; i < 10; i++) await move(l.page, PLACES[(i + 1) % PLACES.length].id, true);
+            for (let i = 0; i < 10; i++) await move(l.page, PLACES[(i + 1) % PLACES.length], true);
             await sample("ten-place-changes");
           }
           await hold(true);

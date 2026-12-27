@@ -2,12 +2,13 @@
 // looking at it and for scripted checks. Starts its own Vite server unless
 // --url is given.
 //
-//   node scripts/play.ts [--url http://localhost:5173/] [--query ui=gallery] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
+//   node scripts/play.ts [--url http://localhost:5173/] [--edition full|rooms] [--query ui=gallery] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
 //
 // --device takes one of Playwright's device descriptors (a phone or a tablet,
 // with its screen, touch and pixel ratio); --landscape turns it on its side.
 // --size sets the window's size (with a device, its screen's). --query adds to
 // the page's query (`ui=gallery` shows the UI layer's gallery).
+// --edition selects a test edition on Vite or an instrument-test build.
 //
 // Steps run in order. Points on the screen (x,y) run from 0 to 1 across and
 // down the canvas.
@@ -24,10 +25,11 @@
 //   touchdrag:<x0>,<y0>:<x1>,<y1>[:<ms>]  a finger drags between points
 //   twofingerdrag:<x0>,<y0>:<x1>,<y1> two fingers move together, without changing spread
 //   pinch:<x>,<y>:<from>:<to> two fingers about a point, from one spread to another (shares of the width)
-//   tapon:<kind>[:<index>[:<dial>]]  a finger taps an overlay target (e.g. row, submit, back)
-//                             the optional dial disambiguates legacy kind or label targets
-//   tapon:kit:<widget id>[:<index>]  tap a kit target (e.g. slot-finger, in-hand:2, home)
-//   clickon:<kind>[:<index>[:<dial>]] or clickon:kit:<widget id>[:<index>]  click a target
+//   tapon:tray:<0-4>          tap a tool, Sugar through Ball
+//   tapon:depth:<0-4>         tap a Fader stop, Shelf through Eyes
+//   tapon:trace               tap the Trace
+//   tapon:kit:<widget id>[:<index>]  tap a kit target (e.g. place:lab, light, about)
+//   clickon:<target>          click any of the same targets
 //   resize:<w>x<h>            the window (or the device's screen) changes shape
 //   sleep:<ms>                wait
 //   shot:<file.png>           screenshot the game as shown
@@ -321,16 +323,27 @@ export class Fingers {
 }
 
 /** The centre of a drawn target, normalized to the canvas. Use `kit:<id>` for a widget. */
-export async function targetOf(page: Page, kind: string, index?: number, dial?: number): Promise<Pt> {
+export async function targetOf(page: Page, kind: string, index?: number): Promise<Pt> {
+  if ((kind === "tray" || kind === "depth") && (index === undefined || !Number.isInteger(index) || index < 0 || index > 4)) {
+    throw new Error(`${kind} needs an index from 0 through 4`);
+  }
   const result = await page.waitForFunction(
-    ([kind, index, dial]) => {
+    ([kind, index]) => {
       const game = (globalThis as unknown as { __fly?: import("../apps/web/src/game.ts").Game }).__fly;
       if (!game) return null;
       const { width, height } = game.shape.design;
+      if (kind === "tray" || kind === "depth" || kind === "trace") {
+        if (game.screen !== "play" || !game.controlsVisible || game.replaying || !game.panel.root.visible) return null;
+        if (kind === "depth") {
+          const { root } = game.fader;
+          return [(root.x + root.w / 2) / width, game.fader.stopY(index!) / height] as Pt;
+        }
+        const r = kind === "trace" ? game.tray.traceRect : game.tray.keyRect(index!);
+        return [(r.x + r.w / 2) / width, (r.y + r.h / 2) / height] as Pt;
+      }
       if (kind.startsWith("kit:")) {
         const id = kind.slice(4);
-        const wanted = id === "in-hand" && index === null ? game.hud.inHand.index : index;
-        const owner = game.nav.current === "play" ? game.playHitOwner : game.nav.current;
+        const owner = game.screen;
         const { ui } = game;
         // Run the hit test where the tap will land after the widget moves.
         function settled(card: import("@fly/ui").Quad) {
@@ -345,7 +358,7 @@ export async function targetOf(page: Page, kind: string, index?: number, dial?: 
           if (!("hits" in q) || q.owner !== owner || q.culled || q.wOpacity < 0.05) continue;
           for (let n = q.hits.count - 1; n >= 0; n--) {
             const h = q.hits.get(n)!;
-            if (h.kind !== "kit" || h.id !== id || (wanted !== null && h.index !== wanted) || !settled(q)) continue;
+            if (h.kind !== "kit" || h.id !== id || (index !== null && h.index !== index) || !settled(q)) continue;
             // A row's steppers can cover its centre. Check the middle first,
             // then the rest of its face, with the same clipping and z order as a tap.
             for (const u of [0.5, 0.25, 0.75, 0.125, 0.875]) {
@@ -365,14 +378,13 @@ export async function targetOf(page: Page, kind: string, index?: number, dial?: 
       const hits = game.overlay.hits;
       for (let i = hits.count - 1; i >= 0; i--) {
         const h = hits.get(i)!;
-        if (dial !== null && (kind === "kind" || kind === "label") && h.index !== dial) continue;
-        if (h.kind === kind && (index === null || ((kind === "kind" || kind === "tab") ? h.value === index : h.index === index))) {
+        if (h.kind === kind && (index === null || h.index === index)) {
           return [(h.x + h.w / 2) / width, (h.y + h.h / 2) / height] as Pt;
         }
       }
       return null;
     },
-    [kind, index ?? null, dial ?? null] as const,
+    [kind, index ?? null] as const,
     { timeout: 60_000 },
   ).catch((error: unknown) => {
     throw new Error(`Could not find drawn target ${kind}${index === undefined ? "" : `:${index}`}`, { cause: error });
@@ -384,9 +396,9 @@ export async function targetOf(page: Page, kind: string, index?: number, dial?: 
   }
 }
 
-function targetArgs(parts: string[]): [kind: string, index?: number, dial?: number] {
-  const [kind, index, dial] = parts;
-  if (kind !== "kit") return [kind, index === undefined ? undefined : Number(index), dial === undefined ? undefined : Number(dial)];
+function targetArgs(parts: string[]): [kind: string, index?: number] {
+  const [kind, index] = parts;
+  if (kind !== "kit") return [kind, index === undefined ? undefined : Number(index)];
   const last = parts.at(-1) ?? "";
   const hasIndex = parts.length > 2 && /^-?\d+$/.test(last);
   return [parts.slice(0, hasIndex ? -1 : undefined).join(":"), hasIndex ? Number(last) : undefined];
@@ -404,7 +416,14 @@ export async function screenOf(page: Page, what: "fly" | "hand"): Promise<Pt> {
   }, what)) as Pt;
 }
 
-export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean };
+export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean; edition?: "full" | "rooms" };
+
+/** A public build ignores test editions. Fail here instead of timing out on a missing world or room. */
+export async function checkEdition(page: Page, edition: NonNullable<OpenOptions["edition"]>) {
+  const actual = await page.evaluate(() => (globalThis as unknown as { __fly?: import("../apps/web/src/game.ts").Game }).__fly?.edition);
+  if (!actual) throw new Error(`The game could not start (${(await readState(page)).failure || "edition unavailable"})`);
+  if (actual !== edition) throw new Error(`Expected the ${edition} edition, got ${actual}. Use Vite or build with --mode instrument-test.`);
+}
 
 /**
  * The local hour every page's clock reads when the run starts: just after sunrise, when a fly is up and about
@@ -480,6 +499,9 @@ export async function openGame(options: OpenOptions, own: (stop: () => Promise<v
     };
     const context = await browser.newContext(contextFor(options));
     if (options.steady) await holdSteady(context);
+    if (options.edition) await context.addInitScript((edition) => {
+      (globalThis as { __flyEdition?: string }).__flyEdition = edition;
+    }, options.edition);
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -487,6 +509,7 @@ export async function openGame(options: OpenOptions, own: (stop: () => Promise<v
     });
     await page.goto(url);
     await gameUp(page);
+    if (options.edition) await checkEdition(page, options.edition);
     return { browser, page, errors };
   } catch (error) {
     await stop().catch((cleanupError: unknown) => console.error("Stopping browser:", cleanupError));
@@ -501,10 +524,16 @@ async function main() {
   let size = "";
   let headed = false;
   let device: string | undefined;
+  let edition: OpenOptions["edition"];
   let landscape = false;
   const steps: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--url") url = args[++i];
+    else if (args[i] === "--edition") {
+      const value = args[++i];
+      if (value !== "full" && value !== "rooms") throw new Error("--edition needs full or rooms");
+      edition = value;
+    }
     else if (args[i] === "--query") query = args[++i].replace(/^\?/, "");
     else if (args[i] === "--size") size = args[++i];
     else if (args[i] === "--device") device = args[++i];
@@ -537,7 +566,7 @@ async function main() {
     }
     if (query) url += (url.includes("?") ? "&" : "?") + query;
     const [width, height] = (size || "1280x720").split("x").map(Number);
-    const { page } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape }, (owned) => { stopBrowser = owned; }, errors);
+    const { page } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape, edition }, (owned) => { stopBrowser = owned; }, errors);
     if (device && size) await page.setViewportSize({ width, height });
     const fingers = await Fingers.on(page);
     const pt = (spec: string) => spec.split(",").map(Number) as Pt;

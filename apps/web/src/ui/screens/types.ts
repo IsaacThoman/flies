@@ -14,10 +14,8 @@ import type { PlaceId } from "../../places/catalog.ts";
 import type { Settings } from "../../settings.ts";
 import type { SmellMemoryReading } from "../../smell-memory.ts";
 
-/** The settings' groups. */
-export type SettingsPage = "screensaver" | "display" | "controls" | "about";
-/** Play, Home (the tiles over the world), and what Home opens. */
-export type ScreenId = "play" | "home" | "settings" | "about" | "online" | "places" | "sync";
+/** The Shelf is the root. The room test harness also hosts the directory. */
+export type ScreenId = "play" | "shelf" | "about" | "online" | "sync";
 
 /** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {

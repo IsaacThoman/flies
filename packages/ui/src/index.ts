@@ -9,6 +9,7 @@ export * from "./menu.ts";
 export * from "./nav.ts";
 export * from "./hits.ts";
 export * from "./draw.ts";
+export * from "./instrument.ts";
 export * from "./glyphs.ts";
 export * from "./qr.ts";
 export * from "./preferences.ts";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
+import { FLY_LENGTH } from "@fly/body";
 import { KITCHEN, World } from "@fly/world";
 import { buildSet } from "../src/places/kitchen/set.ts";
 import { buildBackdrop } from "../src/places/kitchen/backdrop.ts";
@@ -22,6 +23,25 @@ test("the bowl's drawn inner slope meets its felt surface beside the banana", ()
     const drawn = ray.intersectObject(set.group, true)[0];
     assert.ok(drawn);
     assert.ok(Math.abs(drawn.point.y - world.heightAt(x, z, 40.5)) < 0.1);
+  }
+  disposeAll(set.group);
+  for (const object of set.seen) disposeAll(object);
+});
+
+test("the fly can fit between the two banana skins all the way down to the bowl", () => {
+  const set = buildSet();
+  const world = new World(KITCHEN);
+  const ray = new THREE.Raycaster();
+  set.group.updateMatrixWorld(true);
+  // Across the fattest part of the fruit, both skins used to close over the bowl.
+  for (const x of [-164, -154, -144]) {
+    for (const z of [-83.5 - FLY_LENGTH / 2, -83.5, -83.5 + FLY_LENGTH / 2]) {
+      const floor = world.heightAt(x, z, 80);
+      assert.ok(floor < 15, `no landing at ${x}, ${z}`);
+      ray.set(new THREE.Vector3(x, 80, z), new THREE.Vector3(0, -1, 0));
+      const drawn = ray.intersectObject(set.group, true)[0];
+      assert.ok(drawn && Math.abs(drawn.point.y - floor) < 0.1);
+    }
   }
   disposeAll(set.group);
   for (const object of set.seen) disposeAll(object);

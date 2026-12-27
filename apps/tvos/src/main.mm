@@ -9,6 +9,7 @@
 #import "JSHost.h"
 #import "Remote.h"
 #import "SocketBridge.h"
+#import "VoiceOverBridge.h"
 
 // The launch config: --config <json> on the command line, else www/config.json (written by
 // scripts/tvos.ts build), which is what runs from the home screen.
@@ -21,10 +22,11 @@ static NSDictionary *LaunchConfig() {
   return [config isKindOfClass:NSDictionary.class] ? config : @{ @"script": @"game.js" };
 }
 
-@interface GameViewController : UIViewController
+@interface GameViewController : UIViewController <UIGestureRecognizerDelegate>
 @property(nonatomic, strong) JSHost *host;
 @property(nonatomic, strong) Remote *remote;
 @property(nonatomic, strong) DisplayTarget *display;
+@property(nonatomic) BOOL instrumentSoak;
 - (void)tellUiPreferences;
 @end
 
@@ -43,6 +45,14 @@ static NSDictionary *LaunchConfig() {
     NSString *dir = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
     NSString *file = [dir stringByAppendingPathComponent:@"performance.log"];
     if (freopen(file.fileSystemRepresentation, "w", stderr)) setvbuf(stderr, nullptr, _IOLBF, 0);
+  }
+  self.instrumentSoak = [config[@"instrumentSoak"] boolValue];
+  if (self.instrumentSoak && UIAccessibilityIsVoiceOverRunning()) {
+    // VoiceOver owns the remote. Leave navigation with the user.
+    HostLog(2, @"The automated soak cannot drive the remote while VoiceOver is active.");
+    [config removeObjectForKey:@"drive"];
+    [config removeObjectForKey:@"stats"];
+    self.instrumentSoak = NO;
   }
   CAEAGLLayer *layer = [CAEAGLLayer layer];
   layer.opaque = YES;
@@ -69,6 +79,7 @@ static NSDictionary *LaunchConfig() {
   self.host = [[JSHost alloc] initWithConfig:config display:self.display];
   self.remote = [[Remote alloc] initWithHost:self.host];
   self.host.remote = self.remote;
+  self.host.voiceOver = [[VoiceOverBridge alloc] initWithHost:self.host controller:self display:self.display];
   self.host.onReady = hideSplash;
   [self.host start];
   [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(uiPreferencesChanged:)
@@ -82,11 +93,12 @@ static NSDictionary *LaunchConfig() {
     if (onReady) onReady();
   });
 
-  // Swipes on the touch surface are arrow taps too. They leave the touches alone, so the
-  // finger's position keeps arriving while one is recognised.
+  // Swipes on the touch surface are sent with code "Swipe" so Play ignores them while menus still
+  // step focus. They leave the touches alone, so the finger's position keeps arriving continuously.
   for (NSNumber *dir in @[ @(UISwipeGestureRecognizerDirectionUp), @(UISwipeGestureRecognizerDirectionDown),
                            @(UISwipeGestureRecognizerDirectionLeft), @(UISwipeGestureRecognizerDirectionRight) ]) {
     UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swiped:)];
+    swipe.delegate = self;
     swipe.direction = dir.unsignedIntegerValue;
     swipe.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:swipe];
@@ -108,16 +120,29 @@ static NSDictionary *LaunchConfig() {
 
 - (void)viewDidAppear:(BOOL)animated {
   [super viewDidAppear:animated];
+  [self.host.voiceOver refresh];
   // The fly is something to watch: no screen saver while the app is open.
   UIApplication.sharedApplication.idleTimerDisabled = YES;
 }
 
+- (BOOL)accessibilityPerformEscape { return [self.host.voiceOver escape]; }
+
+- (NSArray<id<UIFocusEnvironment>> *)preferredFocusEnvironments {
+  id<UIFocusEnvironment> control = self.host.voiceOver.preferredFocus;
+  return control ? @[control] : super.preferredFocusEnvironments;
+}
+
+// Leave the recognizers out of the gesture entirely when tvOS is navigating.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+  return !self.remote.voiceOver && !self.remote.muted;
+}
+
 - (void)swiped:(UISwipeGestureRecognizer *)swipe {
   switch (swipe.direction) {
-    case UISwipeGestureRecognizerDirectionUp: [self.remote tap:@"ArrowUp"]; break;
-    case UISwipeGestureRecognizerDirectionDown: [self.remote tap:@"ArrowDown"]; break;
-    case UISwipeGestureRecognizerDirectionLeft: [self.remote tap:@"ArrowLeft"]; break;
-    default: [self.remote tap:@"ArrowRight"]; break;
+    case UISwipeGestureRecognizerDirectionUp: [self.remote swipe:@"ArrowUp"]; break;
+    case UISwipeGestureRecognizerDirectionDown: [self.remote swipe:@"ArrowDown"]; break;
+    case UISwipeGestureRecognizerDirectionLeft: [self.remote swipe:@"ArrowLeft"]; break;
+    default: [self.remote swipe:@"ArrowRight"]; break;
   }
 }
 
@@ -151,11 +176,14 @@ static NSDictionary *LaunchConfig() {
   [self.window makeKeyAndVisible];
 }
 - (void)sceneWillResignActive:(UIScene *)scene {
-  [((GameViewController *)self.window.rootViewController).host setActive:NO];
+  GameViewController *game = (GameViewController *)self.window.rootViewController;
+  if (game.instrumentSoak) HostLog(0, @"soak interrupted: scene resigned active");
+  [game.host setActive:NO];
 }
 - (void)sceneDidBecomeActive:(UIScene *)scene {
   GameViewController *game = (GameViewController *)self.window.rootViewController;
   [game tellUiPreferences];
+  [game.host.voiceOver refresh];
   [game.host setActive:YES];
 }
 - (void)sceneDidEnterBackground:(UIScene *)scene {

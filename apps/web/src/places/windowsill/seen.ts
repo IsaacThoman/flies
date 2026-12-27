@@ -5,7 +5,7 @@
 // and the things on the sill are all there, lit as the scene is.
 
 import * as THREE from "three";
-import { ALARM_CLOCK, BANANA, BASIL_CROWN, HONEY_JAR, POSTCARD, JUICE_BOTTLE, FRUIT_BOWL, PEACH_PLATE, BASIL_POT, SILL, SILL_SOLIDS, WINDOW, bananaAt } from "@fly/world";
+import { ALARM_CLOCK, BANANA_SLICE, PEACH_PLATE, ROSETTE, SILL, SILL_PEACH, SUCCULENT_POT, WINDOW } from "@fly/world";
 import { EYE_LAYER } from "../../eyes/eyes.ts";
 import { Batch, paint } from "../../scene/build.ts";
 import { FRAME_HEAD, sunlit } from "./light.ts";
@@ -46,30 +46,28 @@ export function buildSeen(sunlight: Sunlight, colors: { sill: string; frame: str
   add(box(ROOM.side, ROOM.side + 10, ROOM.floor, ROOM.ceiling, wall, ROOM.far), "#f1e2c4");
   add(box(-ROOM.side, ROOM.side, ROOM.floor, ROOM.ceiling, ROOM.far, ROOM.far + 10), "#e8d9bc");
 
-  // What stands on the sill.
-  add(new THREE.CylinderGeometry(BASIL_POT.r, BASIL_POT.r - 1, BASIL_POT.rim, 12).translate(BASIL_POT.x, BASIL_POT.rim / 2, BASIL_POT.z), "#c8714a");
-  add(new THREE.CylinderGeometry(BASIL_POT.saucer, BASIL_POT.saucer - 2, 6, 12).translate(BASIL_POT.x, 3, BASIL_POT.z), "#c8714a");
-  for (const c of BASIL_CROWN) add(new THREE.IcosahedronGeometry(1, 1).scale(c.r, c.top - BASIL_POT.rim, c.r).translate(BASIL_POT.x + c.x, BASIL_POT.rim, BASIL_POT.z + c.z), "#3f9a2c");
-  add(new THREE.CylinderGeometry(ALARM_CLOCK.r, ALARM_CLOCK.r, ALARM_CLOCK.depth + ALARM_CLOCK.bezel, 12).rotateX(Math.PI / 2).translate(ALARM_CLOCK.x, ALARM_CLOCK.y, ALARM_CLOCK.z + ALARM_CLOCK.bezel / 2), "#c53a2c");
-  add(new THREE.CylinderGeometry(HONEY_JAR.r, HONEY_JAR.r, HONEY_JAR.top, 10).translate(HONEY_JAR.x, HONEY_JAR.top / 2, HONEY_JAR.z), "#d8901c");
-  add(box(SILL.hx - POSTCARD.foot, SILL.hx, 0, POSTCARD.length, POSTCARD.z - POSTCARD.width / 2, POSTCARD.z + POSTCARD.width / 2), "#5a8ac0");
-  for (const side of [-1, 1]) add(new THREE.IcosahedronGeometry(ALARM_CLOCK.bells.r, 0).translate(ALARM_CLOCK.x + side * ALARM_CLOCK.bells.x, ALARM_CLOCK.bells.base, ALARM_CLOCK.z), "#d8dce2");
-  add(new THREE.CylinderGeometry(FRUIT_BOWL.r * 0.85, FRUIT_BOWL.r * 0.7, 28, 14).translate(FRUIT_BOWL.x, 14, FRUIT_BOWL.z), "#ece0c6");
-  for (const s of SILL_SOLIDS) {
-    if (s.name !== "peach" && s.name !== "plum") continue;
-    const f = s.footprint as { x: number; z: number; r: number };
-    add(new THREE.IcosahedronGeometry(f.r, 1).translate(f.x, (s.top as { base: number }).base, f.z), s.name === "peach" ? "#f0903a" : "#4a1a48");
+  const pot = SUCCULENT_POT;
+  const clay = "#c97754";
+  add(new THREE.CylinderGeometry(pot.r, pot.r, pot.shoulder, 14).translate(pot.x, pot.shoulder / 2, pot.z), clay);
+  add(new THREE.CylinderGeometry(pot.lip, pot.lip, pot.rim - pot.shoulder, 14).translate(pot.x, (pot.shoulder + pot.rim) / 2, pot.z), clay);
+  add(new THREE.CylinderGeometry(pot.saucer, pot.saucer - 2, 6, 14).translate(pot.x, 3, pot.z), clay);
+  for (const { layers, angle, lift, width, length } of ROSETTE) {
+    const { footprint: f, bottom } = layers[Math.floor(layers.length / 2)];
+    add(new THREE.IcosahedronGeometry(1, 0).scale(0.5 * Math.hypot(length, lift), width * 0.65, width).rotateZ(Math.atan2(lift, length)).rotateY(angle).translate(f.x, bottom, f.z), "#649784");
   }
-  const p = { x: 0, z: 0 };
-  for (const t of [0.15, 0.35, 0.55, 0.75]) {
-    bananaAt(t, p);
-    const r = BANANA.radius(t);
-    add(new THREE.IcosahedronGeometry(r, 1).scale(1.4, 0.8, 1.4).translate(p.x, 0, p.z), "#e8bb3a");
+  const { x, y, z, r, depth, bezel, bells, feet } = ALARM_CLOCK;
+  add(new THREE.CylinderGeometry(r, r, depth + bezel, 18).rotateX(Math.PI / 2).translate(x, y, z + bezel / 2), "#bd392d");
+  add(new THREE.CircleGeometry(r - 8, 18).translate(x, y, z + depth / 2 + bezel + 0.1), "#f5eedb");
+  for (const side of [-1, 1]) {
+    add(new THREE.SphereGeometry(bells.r, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).translate(x + side * bells.x, bells.base, z), "#bd392d");
+    add(new THREE.CylinderGeometry(feet.r, feet.r, y * 0.5, 6).translate(x + side * feet.x, y * 0.25, z), "#ae8853");
   }
-  add(new THREE.CylinderGeometry(JUICE_BOTTLE.r, JUICE_BOTTLE.r, JUICE_BOTTLE.shoulder + 20, 12).translate(JUICE_BOTTLE.x, (JUICE_BOTTLE.shoulder + 20) / 2, JUICE_BOTTLE.z), "#e88a2a");
-  add(new THREE.CylinderGeometry(JUICE_BOTTLE.neck, JUICE_BOTTLE.neck, JUICE_BOTTLE.top, 8).translate(JUICE_BOTTLE.x, JUICE_BOTTLE.top / 2, JUICE_BOTTLE.z), "#c9d2cc");
-  add(new THREE.CylinderGeometry(PEACH_PLATE.r, PEACH_PLATE.r - 4, 5, 14).translate(PEACH_PLATE.x, 2.5, PEACH_PLATE.z), "#f4f0e8");
-  add(new THREE.CylinderGeometry(25, 27, 16, 12).translate(PEACH_PLATE.x - 5, 8, PEACH_PLATE.z - 3), "#e88a34");
+  const p = SILL_PEACH;
+  add(new THREE.CylinderGeometry(PEACH_PLATE.r, PEACH_PLATE.r - 4, PEACH_PLATE.rim, 18).translate(PEACH_PLATE.x, PEACH_PLATE.rim / 2, PEACH_PLATE.z), "#f4f0e8");
+  add(new THREE.SphereGeometry(1, 14, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(p.rx, p.cut - PEACH_PLATE.well, p.rz).rotateY(p.angle).translate(p.x, p.cut, p.z), "#ed7740");
+  add(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2).scale(p.rx, 1, p.rz).rotateY(p.angle).translate(p.x, p.cut, p.z), "#ffbb53");
+  add(new THREE.IcosahedronGeometry(1, 0).scale(8, 6, 12).rotateY(p.angle).translate(p.x, p.cut, p.z), "#9d4c26");
+  add(new THREE.IcosahedronGeometry(1, 0).scale(BANANA_SLICE.rx, 4, BANANA_SLICE.rz).translate(BANANA_SLICE.x, PEACH_PLATE.well, BANANA_SLICE.z), "#f4d48a");
 
   const holder = new THREE.Group();
   const [mesh] = batch.build(holder);

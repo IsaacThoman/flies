@@ -1,4 +1,3 @@
-import { Snow, snowDust } from "../../scene/snow.ts";
 // The picnic's table and everything on it, built from the world's description
 // (packages/world/src/picnic.ts) so that what the fly stands on is exactly
 // what is drawn. Merged by material into a few meshes. Everything on it gets
@@ -7,80 +6,91 @@ import { Snow, snowDust } from "../../scene/snow.ts";
 
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { DECOR, HAPPENINGS, PATCHES, SOLIDS, TABLE_RADIUS, topHeight, topNormal } from "@fly/world";
+import { DECOR, HAPPENINGS, PATCHES, PICNIC_OBJECTS, TABLE_RADIUS, picnicFruitCurve, topHeight, topNormal, topPeak } from "@fly/world";
 import type { Happening, Solid } from "@fly/world";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Batch, canvas2d, canvasTexture, freeze, mat4, paint, random } from "../../scene/build.ts";
+import { Snow, snowDust } from "../../scene/snow.ts";
 import { shaded } from "../../scene/shade.ts";
 import type { SceneSet } from "../types.ts";
 import { LAWN_Y } from "./backdrop.ts";
+import { achenes } from "./strawberry.ts";
+import { LIP, tableware } from "./tableware.ts";
 import { Goings } from "./life.ts";
+import { BEAD_FRAGMENT } from "./rain.ts";
 import { outside } from "./outside.ts";
-import { TABLE_SHADOWS } from "./shadows.ts";
+import { TABLE_SHADOWS, gardenLight } from "./shadows.ts";
 import { LEAF_FRAGMENT, leafGeometry } from "./visitors.ts";
-import { BUMP, ENAMEL, GINGHAM, NOISE, SKIN, fruitSkins, skin } from "./surfaces.ts";
+import { BUMP, ENAMEL, LINEN, NOISE, SKIN, fruitSkins, skin } from "./surfaces.ts";
 
-const byName = (name: string) => SOLIDS.filter((s) => s.name === name);
+const byName = (name: string) => PICNIC_OBJECTS.filter((s) => s.name === name);
 const one = (name: string) => byName(name)[0];
 
-/** How many rings can spread on the pool at once. */
-const RIPPLES = 4;
 /** Where a wet jar of lemonade once stood, out toward the lake, and left a ring. */
 export const JAR_RING = { x: -40, z: -150, r: 34 };
 
-/**
- * The lemonade's lid as pressed: its radius (mm) and how far above or below
- * the lid's top in the world, from the rolled rim (over the jar's edge) in to
- * the button in the middle, by way of a channel and a raised ring. All within
- * half a millimetre of flat, for the fly walking on it.
- */
-export const LID_PRESS = (() => {
-  const R = (one("lemonade").footprint as { r: number }).r;
-  return [[R, -0.6], [R - 0.4, 0], [R - 1.2, 0.25], [R - 2, 0], [R - 2.8, -0.3], [R - 4, -0.3], [R - 4.8, 0], [24, 0], [23, 0.28], [21.5, 0.28], [20.5, 0], [6, 0], [5, 0.18], [0, 0.22]].map(([r, y]) => [r, y - 0.19] as const);
-})();
-/** The grommet round the straw where it goes through the lid: its tube's radius and how high its middle sits, mm. */
-export const GROMMET = { tube: 0.38, lift: 0.08 };
-
-/** The uv of a table point, for painting the table's texture. */
-const tableUV = (x: number, z: number, size: number) => ({ px: (0.5 + x / (TABLE_RADIUS * 2)) * size, py: (0.5 + z / (TABLE_RADIUS * 2)) * size });
-
+// Ambient contact belongs to the footprint, even under overcast skies. The
+// shadows cast across the table by the moving sun are separate (shadows.ts).
 function tableTexture() {
   const S = 1024;
   const { canvas, g } = canvas2d(S, S);
-  // Glossy white enamel, a touch warmer at the middle.
   const base = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  base.addColorStop(0, "#ffffff");
-  base.addColorStop(0.8, "#f4f8fb");
-  base.addColorStop(1, "#dfe9f2");
+  base.addColorStop(0, "#e2d6be");
+  base.addColorStop(0.78, "#d9ccb2");
+  base.addColorStop(1, "#c8bba1");
   g.fillStyle = base;
   g.fillRect(0, 0, S, S);
-  // The napkin is woven in the shader (clothShader), so it stays crisp however close the camera comes.
-  // Soft contact shadows under everything standing on the table.
-  const shadow = (x: number, z: number, r: number, strength: number) => {
-    const c = tableUV(x + r * 0.15, z + r * 0.2, S);
-    const rr = (r / (TABLE_RADIUS * 2)) * S * 1.35;
-    const grad = g.createRadialGradient(c.px, c.py, rr * 0.2, c.px, c.py, rr);
-    grad.addColorStop(0, `rgba(40, 70, 110, ${strength})`);
-    grad.addColorStop(1, "rgba(40, 70, 110, 0)");
-    g.fillStyle = grad;
-    g.fillRect(c.px - rr, c.py - rr, rr * 2, rr * 2);
-  };
-  for (const solid of SOLIDS) {
+  g.translate(S / 2, S / 2);
+  g.scale(S / (TABLE_RADIUS * 2), S / (TABLE_RADIUS * 2));
+  for (const solid of PICNIC_OBJECTS) {
+    if ((solid.bottom && solid.top.kind === "flat") || ["lemonade", "dew", "crumb", "pip"].includes(solid.name)) continue;
     const f = solid.footprint;
-    const r = f.kind === "circle" ? f.r : f.kind === "ellipse" ? Math.max(f.rx, f.rz) : Math.max(f.hx, f.hz) * 1.3;
-    if (solid.name === "straw" || solid.name === "dew" || solid.name === "crumb" || solid.name === "pip") continue;
-    shadow(f.x, f.z, r, solid.name === "lemonade" || solid.name === "jam" ? 0.32 : 0.26);
+    const rx = f.kind === "circle" ? f.r : f.kind === "ellipse" ? f.rx : f.hx * 1.23;
+    const rz = f.kind === "circle" ? f.r : f.kind === "ellipse" ? f.rz : f.hz * 1.23;
+    g.save();
+    g.translate(f.x, f.z);
+    if (f.kind !== "circle") g.rotate(-f.angle);
+    g.scale(rx, rz);
+    const shade = g.createRadialGradient(0, 0, 0, 0, 0, 1.5);
+    shade.addColorStop(0, "rgba(36,29,29,0.81)");
+    shade.addColorStop(0.61, "rgba(46,31,25,0.56)");
+    shade.addColorStop(0.691, "rgba(69,52,42,0.32)");
+    shade.addColorStop(0.82, "rgba(69,52,42,0.06)");
+    shade.addColorStop(1, "rgba(69,52,42,0)");
+    g.fillStyle = shade;
+    g.fillRect(-1.5, -1.5, 3, 3);
+    g.restore();
   }
-  const texture = canvasTexture(canvas);
-  return texture;
+  return canvasTexture(canvas);
 }
 
-/**
- * The blue gingham napkin, woven thread by thread on the table's material
- * (GINGHAM, surfaces.ts), with a stitched hem, the creases where it was
- * folded in four, and a hairline of shadow round its edge; and round it the
- * enamel, worn by use (ENAMEL).
- */
+/** Blurred leaves in the tree above the table. Only their shadow falls in
+ * the frame. Store its coverage once, so a breeze can move the whole bough. */
+function canopy() {
+  const { canvas, g } = canvas2d(256, 256);
+  const rnd = random(303);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, 256, 256);
+  const leaf = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  leaf.addColorStop(0, "rgba(255,255,255,0.98)");
+  leaf.addColorStop(0.66, "rgba(255,255,255,0.91)");
+  leaf.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = leaf;
+  for (const [x, z, size] of [[38, 60, 56], [40, 145, 36], [72, 214, 38], [192, 41, 42], [229, 123, 34], [212, 199, 24]]) {
+    for (let i = 0; i < 67; i++) {
+      const a = rnd.range(0, Math.PI * 2);
+      const r = Math.sqrt(rnd.next()) * size;
+      g.save();
+      g.translate(x + r * Math.cos(a), z + r * Math.sin(a));
+      g.rotate(a + rnd.range(-0.8, 0.8));
+      g.scale(rnd.range(6, 14), rnd.range(2, 5.6));
+      g.fillRect(-1, -1, 2, 2);
+      g.restore();
+    }
+  }
+  return canvasTexture(canvas, { srgb: false });
+}
+
 /**
  * In the rain the napkin darkens as the cloth soaks it up, and the enamel
  * takes a film of water, pooling here and there, that mirrors the sky, and
@@ -89,12 +99,13 @@ function tableTexture() {
  * the table without a vertex between them. In a gust ripples run across the
  * cloth.
  */
-type TableUniforms = { uWet: { value: number }; uGust: { value: THREE.Vector3 }; uTime: { value: number }; uPicnicSun: { value: THREE.Vector3 } };
+type TableUniforms = { uWet: { value: number }; uGust: { value: THREE.Vector3 }; uTime: { value: number }; uPicnicSun: { value: THREE.Vector3 }; uOpenness: { value: number } };
 
 function clothShader(material: THREE.MeshStandardMaterial, uniforms: TableUniforms) {
   const { napkin } = DECOR;
+  material.userData.uniforms = { uCanopy: { value: canopy() } };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, material.userData.uniforms);
     shader.uniforms.uNapkin = { value: new THREE.Vector4(napkin.x, napkin.z, napkin.size / 2, napkin.angle) };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vTable;")
@@ -104,6 +115,8 @@ function clothShader(material: THREE.MeshStandardMaterial, uniforms: TableUnifor
         "#include <common>",
         /* glsl */ `#include <common>
 uniform vec4 uNapkin;
+uniform sampler2D uCanopy;
+uniform float uOpenness;
 uniform float uWet;
 uniform vec3 uGust;
 uniform float uTime;
@@ -113,9 +126,9 @@ ${ENAMEL(TABLE_RADIUS, JAR_RING)}
 ${TABLE_SHADOWS}
 float enamelRough;
 vec2 enamelPeel;
-${GINGHAM}
+${LINEN}
 ${BUMP}
-const float CHECK = ${(napkin.size / 12).toFixed(3)};
+
 // Where the water lies thickest on the enamel: soft blobs a few centimetres across, spreading as it gets wetter.
 float puddles(vec2 p) {
   float n = sin(p.x * 0.043 + sin(p.y * 0.031) * 2.1) + sin(p.y * 0.052 + sin(p.x * 0.027) * 2.4) + 0.5 * sin((p.x + p.y) * 0.091);
@@ -139,7 +152,9 @@ vec3 napkinUV() {
   vec2 d = vTable - uNapkin.xy;
   float c = cos(uNapkin.w), s = sin(uNapkin.w);
   vec2 uv = vec2(d.x * c - d.y * s, d.x * s + d.y * c);
-  return vec3(uv, max(abs(uv.x), abs(uv.y)) - uNapkin.z);
+  vec2 hem = abs(uv) - uNapkin.z;
+  hem += 0.38 * sin(uv.yx * 0.18) + 0.47 * sin(uv.yx * 0.047 + 1.3);
+  return vec3(uv, length(max(hem + 2.0, 0.0)) + min(max(hem.x, hem.y) + 2.0, 0.0) - 2.0);
 }`,
       )
       .replace(
@@ -150,22 +165,24 @@ vec2 uv = nap.xy;
 float edge = nap.z;
 float aa = fwidth(edge) + 0.02;
 float inside = 1.0 - smoothstep(-aa, aa, edge);
-vec3 cloth = gingham(uv, CHECK, vec3(0.29, 0.43, 0.66));
+float threadHeight;
+vec3 cloth = linen(uv, uNapkin.z, threadHeight);
 // The hem: folded under (a touch darker) and stitched in blue.
-float hem = smoothstep(-2.6, -2.4, edge);
+float hem = smoothstep(-3.4 - aa, -3.4 + aa, edge);
 cloth *= 1.0 - hem * 0.06;
 float fold = exp(-uv.x * uv.x / 5.0) + exp(-uv.y * uv.y / 5.0);
-cloth *= 1.0 - fold * 0.035;
+cloth *= 1.0 - fold * 0.06;
+cloth *= 1.0 + 0.032 * sin(uv.x * 0.22 + 0.75 * sin(uv.y * 0.07)) + 0.02 * sin(uv.y * 0.38 - uv.x * 0.08);
 float stitchLine = 1.0 - smoothstep(0.07, 0.07 + fwidth(edge) + 0.03, abs(edge + 1.7));
 float along = (abs(uv.x) > abs(uv.y) ? uv.y : uv.x) / 1.7;
 float stepWidth = fwidth(along);
 float dash = mix(smoothstep(0.35 - stepWidth, 0.35 + stepWidth, fract(along)), 0.65, smoothstep(0.15, 0.5, stepWidth));
-cloth = mix(cloth, vec3(0.03, 0.16, 0.5), stitchLine * dash * 0.85);
-// Wet cotton goes darker and greyer, the table showing through it.
+cloth = mix(cloth, vec3(0.34, 0.45, 0.46), stitchLine * dash * 0.74 * resolved(aa, 1.2));
+// Wet linen goes darker and greyer, the table showing through it.
 cloth = mix(cloth, cloth * vec3(0.64, 0.68, 0.76), uWet * 0.85);
 diffuseColor.rgb *= mix(vec3(1.0), cloth, inside);
 // A hairline of shadow where the cloth's edge stands off the table.
-diffuseColor.rgb *= 1.0 - (1.0 - inside) * (1.0 - smoothstep(0.0, 0.6, edge)) * 0.25;
+diffuseColor.rgb *= 1.0 - (1.0 - inside) * (1.0 - smoothstep(0.0, 1.5, edge)) * 0.42;
 // The enamel round it, worn by use.
 float tablePx = length(fwidth(vTable));
 vec4 worn = enamel(vTable, tablePx);
@@ -185,53 +202,45 @@ if (uWet > 0.02 && inside < 0.5) {
   diffuseColor.rgb *= 1.0 - beading * pow(1.0 - drop.z, 3.0) * 0.35;
 }`,
       )
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nfloat tableShade = picnicShadow(vTable);\nreflectedLight.directDiffuse *= 1.0 - tableShade;\nreflectedLight.directSpecular *= 1.0 - tableShade;")
+      .replace(
+        "#include <lights_fragment_end>",
+        /* glsl */ `#include <lights_fragment_end>
+vec2 sway = uGust.xy * (sin(uTime * 0.82) * 2.0 + 7.0 * uGust.z);
+vec2 leaves = (vTable + sway + vec2(0.0, 32.0) * uPicnicSun.x) / 720.0;
+float bough = texture2D(uCanopy, vec2(0.5) + vec2(leaves.x, -leaves.y)).r;
+float tableShade = max(picnicShadow(vTable), bough * uOpenness * 0.72);
+reflectedLight.directDiffuse *= 1.0 - tableShade;
+reflectedLight.directSpecular *= 1.0 - tableShade;
+reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.79, 0.87, 0.96), tableShade);`,
+      )
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor + enamelRough, 0.92, inside);\nroughnessFactor = mix(roughnessFactor, mix(mix(0.13, 0.025, puddle), 0.6, inside), uWet);\nroughnessFactor = mix(roughnessFactor, 0.02, beading);")
       .replace(
         "#include <normal_fragment_maps>",
         /* glsl */ `#include <normal_fragment_maps>
 {
   // Where it was folded in four: two soft ridges across the middle.
-  vec3 nap2 = napkinUV();
-  float inside2 = 1.0 - step(0.0, nap2.z);
-  vec2 slope = vec2(-nap2.x * exp(-nap2.x * nap2.x / 3.0), -nap2.y * exp(-nap2.y * nap2.y / 3.0)) * 0.10 * inside2;
+  vec2 slope = vec2(-uv.x * exp(-uv.x * uv.x / 3.0), -uv.y * exp(-uv.y * uv.y / 3.0)) * 0.10 * inside;
+  slope += 0.065 * inside * vec2(cos(uv.x * 0.22 + sin(uv.y * 0.07)), 0.68 * cos(uv.y * 0.38 - uv.x * 0.08));
   vec3 tilted = normalize(vec3(-slope.x, 1.0, -slope.y));
   float c = cos(uNapkin.w), s = sin(uNapkin.w);
   tilted = vec3(tilted.x * c + tilted.z * s, tilted.y, -tilted.x * s + tilted.z * c);
   tilted = normalize(tilted - vec3(enamelPeel.x, 0.0, enamelPeel.y));
   // A gust sends ripples running across the cloth.
-  tilted = normalize(tilted - vec3(uGust.x, 0.0, uGust.y) * cos(dot(vTable, uGust.xy) * 0.35 - uTime * 7.0) * 0.06 * uGust.z * inside2);
+  tilted = normalize(tilted - vec3(uGust.x, 0.0, uGust.y) * cos(dot(vTable, uGust.xy) * 0.35 - uTime * 7.0) * 0.06 * uGust.z * inside);
   tilted = normalize(mix(tilted, normalize(vec3(-drop.x, 1.0, -drop.y)), beading));
   normal = normalize((viewMatrix * vec4(tilted, 0.0)).xyz);
-  normal = bumped(normal, wovenHeight(nap2.xy) * inside2);
+  normal = bumped(normal, threadHeight * inside);
 }`,
       );
   };
-  material.customProgramCacheKey = () => "napkin";
-}
-
-/** How many sides the jam jar's cloth cover is drawn with, and how far round its skirt is, mm, at its middle. */
-const COVER_AROUND = 48;
-const COVER_ROUND = 2 * Math.PI * ((one("jam").footprint as { r: number }).r + 6);
-
-/** The jam jar's cover: red gingham, woven like the napkin, its checks fitting round the skirt a whole number of times. */
-function coverShader(material: THREE.MeshStandardMaterial) {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 weave;\nvarying vec2 vWeave;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWeave = weave;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nvarying vec2 vWeave;\n${GINGHAM}`)
-      .replace("#include <map_fragment>", `#include <map_fragment>\ndiffuseColor.rgb *= gingham(vWeave, ${(COVER_ROUND / Math.round(COVER_ROUND / 5.3)).toFixed(4)}, vec3(0.8, 0.04, 0.08));`);
-  };
-  material.customProgramCacheKey = () => "cover";
+  material.customProgramCacheKey = () => "picnic-linen";
 }
 
 /** A soft ellipse on the table: a shadow, or with `light` the bright spot a drop of water focuses the sun into. */
 type Spot = { x: number; z: number; rx: number; rz: number; angle: number; strength: number; light?: boolean };
 
 /** Soft shadows under the small things on the table, where things touch it, and the light focused under drops: one merged mesh of blurred ellipses. */
-function contactShadows(spots: readonly Spot[]) {
+function contactShadows(spots: readonly Spot[], sun: { value: number }) {
   const { canvas, g } = canvas2d(64, 64);
   const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grad.addColorStop(0, "rgba(255,255,255,1)");
@@ -242,7 +251,7 @@ function contactShadows(spots: readonly Spot[]) {
   const pieces = spots.map((spot) => {
     const quad = new THREE.PlaneGeometry(spot.rx * 2, spot.rz * 2).rotateX(-Math.PI / 2).rotateY(spot.angle).translate(spot.x + spot.rx * 0.12, 0.015, spot.z + spot.rz * 0.15);
     const tone = new Float32Array(quad.attributes.position.count * 4);
-    const [r, g, b] = spot.light ? [1, 0.99, 0.92] : [0.12, 0.2, 0.32];
+    const [r, g, b] = spot.light ? [1, 0.96, 0.77] : [0.04, 0.03, 0.026];
     for (let i = 0; i < tone.length; i += 4) tone.set([r, g, b, spot.strength], i);
     quad.setAttribute("tone", new THREE.BufferAttribute(tone, 4));
     return quad;
@@ -250,9 +259,11 @@ function contactShadows(spots: readonly Spot[]) {
   const geometry = mergeGeometries(pieces);
   for (const piece of pieces) piece.dispose();
   const material = new THREE.ShaderMaterial({
-    uniforms: { map: { value: canvasTexture(canvas, { srgb: false }) } },
+    uniforms: { map: { value: canvasTexture(canvas, { srgb: false }) }, sun },
     vertexShader: "attribute vec4 tone; varying vec2 vUv; varying vec4 vTone; void main() { vUv = uv; vTone = tone; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform sampler2D map; varying vec2 vUv; varying vec4 vTone; void main() { gl_FragColor = vec4(vTone.rgb, texture2D(map, vUv).r * vTone.a); }",
+    fragmentShader: `uniform sampler2D map; uniform float sun;
+      varying vec2 vUv; varying vec4 vTone;
+      void main() { gl_FragColor = vec4(vTone.rgb * sun, texture2D(map, vUv).a * vTone.a); }`,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -281,14 +292,14 @@ function domeGeometry(solid: Solid, rings: number, segments: number) {
   const indices: number[] = [];
   const n = { x: 0, y: 1, z: 0 };
   for (let i = 0; i <= rings; i++) {
-    const sv = Math.min(0.9999, i / rings);
+    const sv = i / rings;
     for (let j = 0; j <= segments; j++) {
       const th = (j / segments) * Math.PI * 2;
       const u = Math.cos(th) * rx * sv;
       const v = Math.sin(th) * rz * sv;
       const x = f.x + u * c + v * s;
       const z = f.z - u * s + v * c;
-      const y = topHeight(solid, x, z);
+      const y = i === rings && solid.top.kind === "dome" ? solid.top.base : topHeight(solid, x, z);
       topNormal(solid, x, z, n);
       const k = (i * (segments + 1) + j) * 3;
       positions[k] = x;
@@ -312,6 +323,25 @@ function domeGeometry(solid: Solid, rings: number, segments: number) {
   geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geometry.setIndex(indices);
   return geometry;
+}
+
+/** Draw the underside from the contact curve. Between the foot and
+ * the steep turn at the equator, one ring spans several shallow steps. */
+export function roundFruit(solid: Solid) {
+  const segments = solid.name === "apple" ? 40 : 26;
+  const f = solid.footprint, top = solid.top;
+  if (f.kind !== "circle" || top.kind !== "dome") throw new Error("Round fruit needs a round dome");
+  const profile: THREE.Vector2[] = [];
+  const curve = picnicFruitCurve(solid);
+  for (let i = 0; i < curve.length - 1; i++) {
+    if (i <= 2 || i % 3 === 0 || i >= curve.length - 3) profile.push(new THREE.Vector2(curve[i].r, curve[i].y));
+  }
+  const rings = Math.ceil(segments / 4);
+  for (let i = 0; i <= rings; i++) {
+    const a = i * Math.PI / (2 * rings);
+    profile.push(new THREE.Vector2(f.r * Math.cos(a), top.base + top.height * Math.sin(a)));
+  }
+  return new THREE.LatheGeometry(profile, segments).translate(f.x, 0, f.z);
 }
 
 /** A stalk along a curve, round and tapering from one radius to the other. */
@@ -340,8 +370,11 @@ function stalk(curve: THREE.Curve<THREE.Vector3>, segments: number, from: number
  * has `aAlong` -1, and sugar has `aAcross` 1 (notLeaf).
  */
 function veined(material: THREE.MeshStandardMaterial) {
+  const cube = byName("sugar").find(s => s.bottom)!;
+  const f = cube.footprint;
+  if (f.kind !== "box") throw new Error("Sugar is pressed into cubes");
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uVein = { value: new THREE.Color("#c6ef7a") };
+    shader.uniforms.uVein = { value: new THREE.Color("#a6ae69") };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float aAlong;\nattribute float aAcross;\nvarying vec2 vLeaf;\nvarying vec3 vWorld;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLeaf = vec2(aAlong, aAcross);\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
@@ -354,7 +387,15 @@ grainRough = 0.0;
 grainHeight = 0.0;
 if (vLeaf.x >= 0.0) {${LEAF_FRAGMENT}
 } else if (vLeaf.y > 0.5) {
-  float sharp = resolved(length(fwidth(vWorld)), 0.3);
+  // The upper cube occludes the light on the two it rests on.
+  vec2 offset = vWorld.xz - vec2(${f.x.toFixed(2)}, ${f.z.toFixed(2)});
+  float ca = cos(${f.angle.toFixed(3)}), sa = sin(${f.angle.toFixed(3)});
+  vec2 box = abs(mat2(ca, sa, -sa, ca) * offset) - vec2(${f.hx.toFixed(2)}, ${f.hz.toFixed(2)});
+  float distanceBelow = ${cube.bottom!.toFixed(2)} - vWorld.y;
+  float near = 1.0 - smoothstep(0.0, 4.8, max(box.x, box.y) + max(0.0, distanceBelow));
+  float surface = 1.0 - smoothstep(0.0, 3.0, vWorld.y);
+  diffuseColor.rgb *= 1.0 - 0.46 * surface - 0.44 * near * step(-0.02, distanceBelow);
+  float sharp = resolved(length(fwidth(vWorld)), 0.38);
   // Crystals packed every which way: a turned grid, warped, so no two faces line up.
   vec3 q = mat3(0.8, 0.36, -0.48, -0.6, 0.48, -0.64, 0.0, 0.8, 0.6) * vWorld / 0.3;
   q += vec3(vnoise3(vWorld * 3.0), vnoise3(vWorld * 3.0 + 7.0), vnoise3(vWorld * 3.0 + 13.0)) * 0.8;
@@ -381,13 +422,14 @@ function notLeaf(geometry: THREE.BufferGeometry, sugar = false) {
 
 /** A leaf still on its fruit, along z: cupped, its tip drooping, seen from either side. */
 function growingLeaf(length: number, dark: string, edge: string) {
-  const top = leafGeometry(length, dark, edge).rotateY(Math.PI / 2);
+  const top = leafGeometry(length, dark, edge).translate(length * 0.5, 0, 0).rotateY(Math.PI / 2);
   const pos = top.attributes.position;
   const along = top.attributes.aAlong;
   const across = top.attributes.aAcross;
   for (let i = 0; i < pos.count; i++) {
-    const droop = Math.max(0, along.getX(i) - 0.45);
-    pos.setY(i, across.getX(i) ** 2 * length * 0.04 - droop * droop * length * 0.15);
+    const t = along.getX(i);
+    const width = Math.sin(t * Math.PI);
+    pos.setY(i, (width * (0.124 + across.getX(i) ** 2 * 0.068) - t * t * 0.17) * length);
   }
   top.computeVertexNormals();
   const upper = top.toNonIndexed();
@@ -415,300 +457,60 @@ function growingLeaf(length: number, dark: string, edge: string) {
 export function buildTable(): SceneSet {
   const group = new THREE.Group();
   const rnd = random(11);
-  const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0, envMapIntensity: 0.6 });
-  const juicy = fruitSkins(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0, envMapIntensity: 0.55 }));
-  const matte = veined(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.5 }));
-  const tableMaterial = new THREE.MeshStandardMaterial({ map: tableTexture(), roughness: 0.24, metalness: 0, envMapIntensity: 0.5 });
-  const tableUniforms: TableUniforms = { uWet: { value: 0 }, uGust: { value: new THREE.Vector3() }, uTime: { value: 0 }, uPicnicSun: { value: new THREE.Vector3(0, 1, 0) } };
+  const glossy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0, envMapIntensity: 0.32 });
+  const { seeds, leaves, dimples } = achenes(glossy);
+  const juicy = fruitSkins(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.19, metalness: 0, envMapIntensity: 0.3 }), dimples);
+  const matte = veined(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, envMapIntensity: 0.28 }));
+  const tableMaterial = new THREE.MeshStandardMaterial({ map: tableTexture(), roughness: 0.42, envMapIntensity: 0.27 });
+  const tableUniforms: TableUniforms = { uWet: { value: 0 }, uGust: { value: new THREE.Vector3() }, uTime: { value: 0 }, uPicnicSun: { value: new THREE.Vector3(0, 1, 0) }, uOpenness: { value: 1 } };
   clothShader(tableMaterial, tableUniforms);
-  const cloth = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide });
-  coverShader(cloth);
-  const glass = new THREE.MeshStandardMaterial({ color: "#e6f6ff", roughness: 0.04, metalness: 0, transparent: true, opacity: 0.14, depthWrite: false, envMapIntensity: 1.4 });
-  // Glass: clear where you look straight through it, thickening to a bright edge where you look along it.
-  glass.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      /* glsl */ `float along = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-diffuseColor.a = clamp(diffuseColor.a + pow(along, 3.0) * 0.6, 0.0, 1.0);
-outgoingLight += vec3(0.05, 0.06, 0.07) * pow(along, 2.0);
-#include <opaque_fragment>`,
-    );
-  };
-  glass.customProgramCacheKey = () => "glass";
-  const liquid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, transparent: true, opacity: 0.72, depthWrite: false });
   const batch = new Batch();
   const dry = (geometry: THREE.BufferGeometry, matrix?: THREE.Matrix4) => batch.add(matte, notLeaf(geometry), matrix);
   const fruit = (kind: number, geometry: THREE.BufferGeometry, matrix?: THREE.Matrix4) => batch.add(juicy, skin(geometry, kind), matrix);
   const seen: THREE.Object3D[] = [];
-  const materials: THREE.MeshStandardMaterial[] = [];
 
-  // The table: a glossy white disc with a rounded rim on a white pedestal.
-  const top = new THREE.Mesh(new THREE.CircleGeometry(TABLE_RADIUS, 96).rotateX(-Math.PI / 2), tableMaterial);
+  // Roll the rim down from the walkable edge so it never covers a fly's feet.
+  const top = new THREE.Mesh(new THREE.CircleGeometry(TABLE_RADIUS, 128).rotateX(-Math.PI / 2), tableMaterial);
   freeze(top);
   group.add(top);
   seen.push(top);
-  batch.add(glossy, paint(new THREE.CylinderGeometry(TABLE_RADIUS + 4, TABLE_RADIUS + 1, 10, 96, 1, true).translate(0, -7, 0), "#f2f7fb"));
-  batch.add(glossy, paint(new THREE.TorusGeometry(TABLE_RADIUS + 1.5, 4, 8, 96).rotateX(Math.PI / 2).translate(0, -1.5, 0), "#ffffff"));
+  const rim = new THREE.LatheGeometry(
+    [[-TABLE_RADIUS, -13], [-2, -13], [1.5, -10.4], [1.6, -5.1], [2.8, -3.8], [2.8, -2.4], [0, 0]]
+      .map(([r, y]) => new THREE.Vector2(TABLE_RADIUS + r, y)), 128);
+  batch.add(glossy, paint(rim, p => p.y < -11 ? "#364b46" : p.y < -4.9 ? "#4c6560" : p.y < -2 ? "#829184" : "#c9bca2"));
   const pedestal = new THREE.LatheGeometry(
     [[0, LAWN_Y], [150, LAWN_Y], [150, LAWN_Y + 14], [40, LAWN_Y + 50], [28, LAWN_Y + 200], [24, -60], [60, -18], [0, -12]].map(([r, y]) => new THREE.Vector2(r, y)),
     32,
   );
-  batch.add(glossy, paint(pedestal, "#eef4f8"));
+  batch.add(glossy, paint(pedestal, "#506460"));
 
-  // The lemonade: a tall jar with a blue lid and a striped straw.
-  const lemonade = one("lemonade");
-  const lf = lemonade.footprint as { x: number; z: number; r: number };
-  const lidTop = (lemonade.top as { y: number }).y;
-  const jar = new THREE.Mesh(new THREE.CylinderGeometry(lf.r, lf.r, lidTop - 9, 48, 1, true).translate(lf.x, (lidTop - 9) / 2, lf.z), glass);
-  jar.renderOrder = 3;
-  freeze(jar);
-  group.add(jar);
-  for (const [r, y, tube] of [[lf.r - 1, 2.0, 0.8], [lf.r - 0.2, lidTop - 10, 0.65]]) {
-    batch.add(glossy, paint(new THREE.TorusGeometry(r, tube, 3, 32).rotateX(Math.PI / 2).translate(lf.x, y, lf.z), "#dce9df"));
-  }
-  const drink = new THREE.Mesh(paint(new THREE.CylinderGeometry(lf.r - 1.5, lf.r - 1.5, lidTop - 26, 40).translate(lf.x, (lidTop - 26) / 2 + 1, lf.z), (p) => (p.y > lidTop - 30 ? "#fff6b8" : "#ffe14f")), liquid);
-  drink.renderOrder = 2;
-  freeze(drink);
-  group.add(drink);
-  batch.add(glossy, paint(new THREE.TorusGeometry(lf.r - 1.7, 0.38, 3, 32).rotateX(Math.PI / 2).translate(lf.x, lidTop - 25, lf.z), "#fff0a1"));
-  seen.push(drink);
-  // The lid: knurled round its side, and pressed on top (LID_PRESS).
-  {
-    const R = LID_PRESS[0][0];
-    const knurls = 96;
-    const side = new THREE.CylinderGeometry(R, R, 8.4, knurls, 1, true).translate(lf.x, lidTop - 4.8, lf.z);
-    batch.add(glossy, paint(side, (p) => (Math.round(((Math.atan2(p.z - lf.z, p.x - lf.x) / (Math.PI * 2)) * knurls) % 2) === 0 ? "#4fb6f2" : "#a6e3ff")));
-    const tone = (r: number) => (r > R - 2.1 ? "#9fe0ff" : r > R - 4.4 ? "#3ea6e6" : r < 24.2 && r > 20.3 ? "#a8e6ff" : r < 5.5 ? "#92dbff" : "#7fd4ff");
-    batch.add(glossy, paint(new THREE.LatheGeometry(LID_PRESS.map(([r, y]) => new THREE.Vector2(r, lidTop + y)), 64).translate(lf.x, 0, lf.z), (p) => tone(Math.hypot(p.x - lf.x, p.z - lf.z))));
-  }
-  // A lemon slice standing in the drink, against the glass.
-  fruit(SKIN.plain, paint(new THREE.CylinderGeometry(20, 20, 3, 32).rotateX(Math.PI / 2).rotateY(0.6).translate(lf.x + 12, 44, lf.z + 22), (p) => {
-    const d = Math.hypot(p.x - (lf.x + 12), p.y - 44);
-    return d > 18 ? "#f5d000" : d > 16.5 ? "#fffbe0" : Math.sin(Math.atan2(p.y - 44, p.x - lf.x - 12) * 5) > 0.85 ? "#fffbe0" : "#ffe66b";
-  }));
-  const straw = one("straw");
-  const sf = straw.footprint as { x: number; z: number; r: number };
-  const strawTop = (straw.top as { y: number }).y;
-  batch.add(glossy, paint(new THREE.CylinderGeometry(sf.r, sf.r, strawTop - 50, 12, 24).translate(sf.x, (strawTop + 50) / 2, sf.z), (p) => (Math.floor((p.y - 50) / 7) % 2 === 0 ? "#ff5f9e" : "#ffffff")));
-  // The grommet the straw goes through the lid by.
-  batch.add(glossy, paint(new THREE.TorusGeometry(sf.r + 0.5, GROMMET.tube, 6, 20).rotateX(Math.PI / 2).translate(sf.x, lidTop + GROMMET.lift, sf.z), "#eef3f6"));
+  const { glass, liquid, drink, lemonade } = tableware(group, batch, glossy, juicy);
+  seen.push(drink, lemonade.mesh);
 
-  // The saucer under the jar, its glaze following its shape in the world exactly, and the lemonade pooled in its moat.
-  const saucer = one("saucer");
-  const pool = PATCHES.find((p) => p.name === "lemonade")!;
-  const ripples = new Float32Array(RIPPLES * 4).fill(-100);
-  const poolUniforms = { uTime: { value: 0 }, uRipples: { value: ripples } };
-  {
-    const f = saucer.footprint as { x: number; z: number; r: number };
-    const top = saucer.top as { inner: number; lip: number };
-    const profile: THREE.Vector2[] = [];
-    for (let i = 0; i <= 26; i++) {
-      const r = lf.r - 2 + ((f.r - lf.r + 2) * i) / 26;
-      profile.push(new THREE.Vector2(r, topHeight(saucer, f.x + Math.min(r, f.r * 0.9999), f.z)));
-    }
-    // Outside in, so its faces point up.
-    profile.reverse();
-    fruit(SKIN.plain, paint(new THREE.LatheGeometry(profile, 56).translate(f.x, 0, f.z), (p) => {
-      const s = Math.hypot(p.x - f.x, p.z - f.z) / f.r;
-      if (Math.abs(s - top.lip) < 0.025) return "#ffffff";
-      if (Math.abs(s - (top.lip + 0.065)) < 0.01) return "#1f8fd0";
-      return s < top.inner + 0.02 ? "#86d3f0" : "#45b4e6";
-    }));
-    // The pool: a blob round the patch, kept to the moat's flat floor.
-    const pc = { x: pool.x - f.x, z: pool.z - f.z };
-    const shape = new THREE.Shape();
-    for (let i = 0; i <= 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
-      const rr = pool.r * (0.95 + Math.sin(a * 3 + 1) * 0.08 + Math.sin(a * 5) * 0.04);
-      let x = pc.x + Math.cos(a) * rr;
-      let z = pc.z + Math.sin(a) * rr;
-      const d = Math.hypot(x, z);
-      const k = Math.min(top.inner * f.r - 0.4, Math.max(lf.r + 0.6, d)) / d;
-      x *= k;
-      z *= k;
-      if (i === 0) shape.moveTo(x, -z);
-      else shape.lineTo(x, -z);
-    }
-    const well = (saucer.top as { well: number }).well;
-    const poolMaterial = new THREE.MeshStandardMaterial({ color: "#ffd84a", roughness: 0.03, transparent: true, opacity: 0.78, envMapIntensity: 2, depthWrite: false });
-    poolMaterial.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, poolUniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec2 vTable;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTable = (modelMatrix * vec4(transformed, 1.0)).xz;");
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec2 vTable;\nuniform float uTime;\nuniform vec4 uRipples[${RIPPLES}];`)
-        .replace(
-          "#include <normal_fragment_maps>",
-          /* glsl */ `#include <normal_fragment_maps>
-{
-  // Rings spreading from each disturbance at 6 mm/s, a millimetre apart, dying away; they bend the reflection and catch the light.
-  vec2 slope = vec2(0.0);
-  float shade = 0.0;
-  for (int i = 0; i < ${RIPPLES}; i++) {
-    vec4 r = uRipples[i];
-    float age = uTime - r.z;
-    if (age < 0.0 || age > 4.0) continue;
-    vec2 d = vTable - r.xy;
-    float dist = length(d) + 1e-4;
-    float front = age * 6.0;
-    float behind = front - dist;
-    if (behind < 0.0) continue;
-    float fade = exp(-behind * 0.5) * exp(-age * 0.8) * r.w * smoothstep(0.0, 0.5, behind);
-    slope += d / dist * sin(behind * 6.0) * fade * 0.6;
-    shade += cos(behind * 6.0) * fade;
-  }
-  diffuseColor.rgb *= 1.0 + shade * 0.22;
-  vec3 tilted = normalize(vec3(-slope.x, 1.0, -slope.y));
-  normal = normalize((viewMatrix * vec4(tilted, 0.0)).xyz);
-}`,
-        );
-    };
-    poolMaterial.customProgramCacheKey = () => "pool";
-    const poolMesh = new THREE.Mesh(new THREE.ShapeGeometry(shape, 1).rotateX(-Math.PI / 2).translate(f.x, well + 0.05, f.z), poolMaterial);
-    poolMesh.renderOrder = 2;
-    freeze(poolMesh);
-    group.add(poolMesh);
-    seen.push(poolMesh);
-    materials.push(poolMaterial);
-  }
-  let nextRipple = 0;
-  let nextDrip = 2;
-  const ripple = (x: number, z: number, strength: number) => {
-    ripples.set([x, z, poolUniforms.uTime.value, strength], nextRipple * 4);
-    nextRipple = (nextRipple + 1) % RIPPLES;
-  };
-
-  // The jam jar, with a gingham cover tied with a ribbon.
-  const jam = one("jam");
-  const jf = jam.footprint as { x: number; z: number; r: number };
-  const jamTop = (jam.top as { y: number }).y;
-  const jamGlass = new THREE.Mesh(new THREE.CylinderGeometry(jf.r, jf.r, jamTop - 8, 48, 1, true).translate(jf.x, (jamTop - 8) / 2, jf.z), glass);
-  jamGlass.renderOrder = 3;
-  freeze(jamGlass);
-  group.add(jamGlass);
-  fruit(SKIN.jam, paint(new THREE.CylinderGeometry(jf.r - 1.2, jf.r - 1.2, jamTop - 16, 40).translate(jf.x, (jamTop - 16) / 2 + 1, jf.z), "#d4123e"));
-  // Its cloth, laid out flat in millimetres for the weave: across the top, and round and down the skirt.
-  const skirt = new THREE.CylinderGeometry(jf.r, jf.r, 13, COVER_AROUND, 3, true);
-  {
-    const pos = skirt.attributes.position;
-    const weave = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      weave[i * 2] = ((i % (COVER_AROUND + 1)) / COVER_AROUND) * COVER_ROUND;
-      weave[i * 2 + 1] = -y;
-      if (y < -6) {
-        const a = Math.atan2(pos.getZ(i), pos.getX(i));
-        pos.setY(i, y + Math.sin(a * 9) * 2.2);
-      }
-    }
-    skirt.setAttribute("weave", new THREE.BufferAttribute(weave, 2));
-  }
-  const lid = new THREE.CircleGeometry(jf.r, COVER_AROUND).rotateX(-Math.PI / 2);
-  {
-    const pos = lid.attributes.position;
-    const weave = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) weave.set([pos.getX(i), pos.getZ(i)], i * 2);
-    lid.setAttribute("weave", new THREE.BufferAttribute(weave, 2));
-  }
-  const cover = new THREE.Mesh(mergeGeometries([skirt.translate(jf.x, jamTop - 7.5, jf.z), lid.translate(jf.x, jamTop, jf.z)]), cloth);
-  skirt.dispose();
-  lid.dispose();
-  freeze(cover);
-  group.add(cover);
-  seen.push(cover);
-  batch.add(glossy, paint(new THREE.TorusGeometry(jf.r - 1.6, 1.6, 6, 48).rotateX(Math.PI / 2).translate(jf.x, jamTop - 6, jf.z), "#ff7eb6"));
-
-  // Strawberries: a whole one with seeds and leaves, and a half one, cut face up.
-  const berry = one("strawberry");
-  fruit(SKIN.strawberry, paint(domeGeometry(berry, 14, 40), (p) => {
-    const k = Math.min(1, p.y / 20);
-    return new THREE.Color("#c3001f").lerp(new THREE.Color("#ff3048"), k);
-  }));
-  const half = one("strawberry half");
-  fruit(SKIN.cutBerry, paint(domeGeometry(half, 10, 40), (p) => {
-    const hf = half.footprint as { x: number; z: number; rx: number; rz: number; angle: number };
-    const s = Math.min(1, Math.hypot((p.x - hf.x) / hf.rx, (p.z - hf.z) / hf.rz));
-    return s > 0.86 ? "#e0102c" : s > 0.7 ? "#ff6b7c" : s > 0.25 ? "#ffb3bd" : "#fff0f0";
-  }));
-  {
-    const bf = berry.footprint as { x: number; z: number; rx: number; rz: number; angle: number };
-    // The green sepals, a star lying over one end of its long axis.
-    const ex = bf.x + Math.sin(bf.angle) * bf.rz * 0.78;
-    const ez = bf.z + Math.cos(bf.angle) * bf.rz * 0.78;
-    const ey = topHeight(berry, ex, ez);
-    const sepal = new THREE.Shape();
-    sepal.moveTo(0, -2.2);
-    sepal.quadraticCurveTo(5, -1.2, 11, 0);
-    sepal.quadraticCurveTo(5, 1.2, 0, 2.2);
-    sepal.closePath();
-    for (let i = 0; i < 7; i++) {
-      const leaf = new THREE.ShapeGeometry(sepal, 4).rotateX(-Math.PI / 2);
-      const m = mat4({ x: ex, y: ey + 0.6, z: ez }, new THREE.Euler(0.25 * Math.sin(i * 1.7), (i / 7) * Math.PI * 2 + bf.angle, -0.35, "YXZ"));
-      // A leaf bridging the falling berry surface leaves a fly under the sepal.
-      leaf.applyMatrix4(m);
-      const pos = leaf.attributes.position;
-      for (let j = 0; j < pos.count; j++) {
-        const x = pos.getX(j), z = pos.getZ(j);
-        const dx = x - bf.x, dz = z - bf.z;
-        const u = dx * Math.cos(bf.angle) - dz * Math.sin(bf.angle);
-        const v = dx * Math.sin(bf.angle) + dz * Math.cos(bf.angle);
-        const inset = Math.max(1, Math.hypot(u / bf.rx, v / bf.rz) / 0.98);
-        const px = bf.x + dx / inset, pz = bf.z + dz / inset;
-        pos.setXYZ(j, px, topHeight(berry, px, pz) - 0.45, pz);
-      }
-      leaf.computeVertexNormals();
-      dry(paint(leaf, "#2fa83a"));
-    }
-    dry(paint(new THREE.CylinderGeometry(0.9, 1.2, 7, 6).rotateZ(0.5).translate(ex + 1, ey - 3.5, ez), "#3c9a2e"));
-  }
-  // Seeds on the whole strawberry, following its surface.
-  const seeds: THREE.Matrix4[] = [];
-  {
-    const bf = berry.footprint as { x: number; z: number; rx: number; rz: number; angle: number };
-    const n = { x: 0, y: 1, z: 0 };
-    for (let i = 0; i < 90; i++) {
-      const th = rnd.range(0, Math.PI * 2);
-      const sv = Math.sqrt(rnd.range(0.02, 0.85));
-      const u = Math.cos(th) * bf.rx * sv;
-      const v = Math.sin(th) * bf.rz * sv;
-      const x = bf.x + u * Math.cos(bf.angle) + v * Math.sin(bf.angle);
-      const z = bf.z - u * Math.sin(bf.angle) + v * Math.cos(bf.angle);
-      const y = topHeight(berry, x, z);
-      topNormal(berry, x, z, n);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(n.x, n.y, n.z)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 2.4));
-      seeds.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.1, z), q, new THREE.Vector3(1, 1, 1)));
-    }
-  }
-  // Each seed sits in a dark pit of its own.
-  const seed = mergeGeometries([
-    paint(new THREE.CircleGeometry(0.85, 12).rotateX(-Math.PI / 2).translate(0, -0.08, 0), (p) => new THREE.Color("#5e0012").lerp(new THREE.Color("#a8001e"), Math.hypot(p.x, p.z) / 0.85)),
-    paint(new THREE.SphereGeometry(1, 8, 5).scale(0.4, 0.24, 0.6), (p) => (p.z > 0.2 ? "#ffe680" : p.z < -0.3 ? "#d8b44a" : "#f4d462")),
-  ]);
-  const seedMesh = new THREE.InstancedMesh(seed, glossy, seeds.length);
-  seeds.forEach((m, i) => seedMesh.setMatrixAt(i, m));
-  seedMesh.computeBoundingSphere();
-  freeze(seedMesh);
-  group.add(seedMesh);
+  // Keep the juice, the calyx and the seeds on the same walkable fruit.
+  fruit(SKIN.strawberry, paint(domeGeometry(one("strawberry"), 20, 56), "#c5262a"));
+  fruit(SKIN.cutBerry, paint(domeGeometry(one("strawberry half"), 12, 44), "#d64037"));
+  batch.add(matte, leaves);
+  group.add(seeds);
 
   // Cherries on their stems.
   const cherries = byName("cherry");
-  const cherryDark = new THREE.Color("#4a000e");
-  const cherryRed = new THREE.Color("#a3001f");
-  const cherryLit = new THREE.Color("#ff2d50");
+  const cherryDark = new THREE.Color("#280d16");
+  const cherryRed = new THREE.Color("#631224");
+  const cherryLit = new THREE.Color("#ac2632");
   const cherryColor = new THREE.Color();
   for (const cherry of cherries) {
     const f = cherry.footprint as { x: number; z: number; r: number };
-    fruit(SKIN.cherry, paint(new THREE.SphereGeometry(f.r, 28, 18).translate(f.x, f.r, f.z), (_p, n) => (n.y < 0 ? cherryColor.copy(cherryDark).lerp(cherryRed, 1 + n.y) : cherryColor.copy(cherryRed).lerp(cherryLit, n.y ** 3))));
+    fruit(SKIN.cherry, paint(roundFruit(cherry), (p, n) => cherryColor.copy(cherryDark).lerp(cherryRed, Math.min(1, p.y / f.r)).lerp(cherryLit, Math.max(0, n.y) ** 3)));
   }
   {
     const [a, b] = cherries.map((c) => c.footprint as { x: number; z: number; r: number });
     const join = new THREE.Vector3((a.x + b.x) / 2 + 8, 42, (a.z + b.z) / 2 - 10);
     for (const c of [a, b]) {
       const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(c.x, c.r * 2 - 1, c.z), new THREE.Vector3(c.x + 2, c.r * 2 + 18, c.z - 4), join);
-      dry(paint(stalk(curve, 10, 0.9, 0.7), (p) => (p.y > 38 ? "#4f7524" : "#5d8a2b")));
+      dry(paint(stalk(curve, 10, 0.9, 0.7), (p) => (p.y > 38 ? "#73623a" : "#67713a")));
     }
-    batch.add(matte, growingLeaf(30, "#4aa832", "#6cc444"), mat4(join.clone().add(new THREE.Vector3(4, 1, -10)), new THREE.Euler(0.4, 0.5, 0.3)));
+    batch.add(matte, growingLeaf(23, "#4e6132", "#829452"), mat4(join, new THREE.Euler(-0.23, 1.18, -0.51)));
   }
 
   // A slice of orange: its segments, pith and peel are drawn in its skin (surfaces.ts).
@@ -723,30 +525,31 @@ outgoingLight += vec3(0.05, 0.06, 0.07) * pow(along, 2.0);
   {
     const apple = one("apple");
     const f = apple.footprint as { x: number; z: number; r: number };
-    const base = (apple.top as { base: number }).base;
-    const green = new THREE.Color("#79d33f");
-    const yellow = new THREE.Color("#ffd23a");
-    const red = new THREE.Color("#ff6b3a");
+    const peak = topPeak(apple.top);
+    const green = new THREE.Color("#889147");
+    const yellow = new THREE.Color("#e8b84a");
+    const red = new THREE.Color("#c84821");
     const skinColor = new THREE.Color();
-    fruit(SKIN.apple, paint(new THREE.SphereGeometry(f.r, 40, 26).translate(f.x, base, f.z), (p) => {
-      const up = Math.max(0, (p.y - base) / f.r);
+    fruit(SKIN.apple, paint(roundFruit(apple), (p) => {
+      const up = p.y / peak;
       const blush = Math.max(0, Math.sin((p.x - f.x) * 0.05 + 1) * Math.cos((p.z - f.z) * 0.04)) * up;
-      return skinColor.copy(green).lerp(yellow, up * 0.25).lerp(red, blush * 0.5);
+      return skinColor.copy(green).lerp(yellow, up * 0.38).lerp(red, blush * 0.8).multiplyScalar(0.46 + up * 0.74);
     }));
     // The stalk, thinning to a cut end paler than the rest.
-    const stem = new THREE.QuadraticBezierCurve3(new THREE.Vector3(f.x, base + f.r - 2, f.z), new THREE.Vector3(f.x + 1, base + f.r + 6, f.z), new THREE.Vector3(f.x + 4, base + f.r + 10, f.z + 1));
+    const stem = new THREE.QuadraticBezierCurve3(new THREE.Vector3(f.x, peak - 2, f.z), new THREE.Vector3(f.x + 1, peak + 6, f.z), new THREE.Vector3(f.x + 4, peak + 10, f.z + 1));
     const tip = stem.getPoint(1);
-    dry(paint(stalk(stem, 8, 1.3, 0.85), (p) => (p.distanceTo(tip) < 0.3 ? "#b98e5a" : p.y < base + f.r + 1 ? "#5c4a1c" : "#6e4421")));
+    dry(paint(stalk(stem, 8, 1.3, 0.85), (p) => (p.distanceTo(tip) < 0.3 ? "#b98e5a" : p.y < peak + 1 ? "#5c4a1c" : "#6e4421")));
     dry(paint(new THREE.CircleGeometry(0.85, 8), "#c9a46c"), new THREE.Matrix4().lookAt(tip.clone().add(stem.getTangent(1)), tip, new THREE.Vector3(0, 1, 0)).setPosition(tip));
-    batch.add(matte, growingLeaf(32, "#4fae32", "#74cc46"), mat4({ x: f.x + 9, y: base + f.r + 8, z: f.z + 5 }, new THREE.Euler(0.5, 0.9, -0.4)));
+    batch.add(matte, growingLeaf(29, "#40572c", "#819053"), mat4(stem.getPoint(0.75), new THREE.Euler(0.12, -1.18, -0.38)));
   }
 
   // Sugar cubes, and grains of sugar spilt beside them.
   for (const cube of byName("sugar")) {
     const f = cube.footprint as { x: number; z: number; hx: number; hz: number; angle: number };
     const y = (cube.top as { y: number }).y;
-    const geometry = new RoundedBoxGeometry(f.hx * 2, 16, f.hz * 2, 2, 1.2);
-    batch.add(matte, notLeaf(paint(geometry, (p) => (Math.sin(p.x * 3.1) * Math.cos(p.z * 2.7 + p.y) > 0.92 ? "#e8f6ff" : "#fcfeff")), true), mat4({ x: f.x, y: y - 8, z: f.z }, new THREE.Euler(0, f.angle, 0)));
+    const bottom = cube.bottom ?? 0;
+    const geometry = new RoundedBoxGeometry(f.hx * 2, y - bottom, f.hz * 2, 1, 0.66);
+    batch.add(matte, notLeaf(paint(geometry, (p) => (Math.sin(p.x * 3.1) * Math.cos(p.z * 2.7 + p.y) > 0.92 ? "#c8b297" : "#eee4e1")), true), mat4({ x: f.x, y: (y + bottom) / 2, z: f.z }, new THREE.Euler(0, f.angle, 0)));
   }
   const grains: THREE.Matrix4[] = [];
   for (const p of PATCHES.filter((p) => p.name === "spilt sugar")) {
@@ -756,7 +559,7 @@ outgoingLight += vec3(0.05, 0.06, 0.07) * pow(along, 2.0);
       grains.push(mat4({ x: p.x + Math.cos(a) * r, y: 0.175, z: p.z + Math.sin(a) * r }, new THREE.Euler(rnd.range(0, 3), rnd.range(0, 3), rnd.range(0, 3)), { x: 1, y: 1, z: 1 }));
     }
   }
-  const grainMesh = new THREE.InstancedMesh(paint(new THREE.BoxGeometry(0.35, 0.35, 0.35), "#ffffff"), glossy, grains.length);
+  const grainMesh = new THREE.InstancedMesh(paint(new THREE.BoxGeometry(0.35, 0.35, 0.35), "#f3e6cd"), glossy, grains.length);
   grains.forEach((m, i) => grainMesh.setMatrixAt(i, m));
   grainMesh.computeBoundingSphere();
   freeze(grainMesh);
@@ -800,24 +603,27 @@ outgoingLight += vec3(0.05, 0.06, 0.07) * pow(along, 2.0);
   // A drip of honey and a smear of jam: flat, glossy puddles.
   // Smooth-edged even at the fly's scale, deep in the middle and lighter at the rim where it thins.
   const puddle = (x: number, z: number, r: number, color: string, wobble: number, rim: string) => {
-    const shape = new THREE.Shape();
-    for (let i = 0; i <= 72; i++) {
-      const a = (i / 72) * Math.PI * 2;
-      const rr = r * (1 + Math.sin(a * 3 + wobble) * 0.12 + Math.sin(a * 5 + wobble * 2) * 0.06);
-      if (i === 0) shape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else shape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    // Low rounded shoulders over a broad, level centre. Nothing under
+    // the tabletop is visible, including from the six eye cameras.
+    const profile = [[0, 0.32], [0.84, 0.32], [0.957, 0.27], [1.014, 0]];
+    const mesh = new THREE.LatheGeometry(profile.map(([u, h]) => new THREE.Vector2(u * r, h)).reverse(), 40);
+    const pos = mesh.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i), v = pos.getZ(i);
+      const a = Math.atan2(v, u);
+      const k = 1 + Math.sin(a * 3 + wobble) * 0.09 + Math.sin(a * 5 + wobble * 2) * 0.04;
+      pos.setXYZ(i, u * k, pos.getY(i), v * k);
     }
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.15, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.7, bevelSegments: 4, curveSegments: 1 });
-    const deep = new THREE.Color(color);
-    const thin = new THREE.Color(rim);
-    fruit(SKIN.plain, paint(geometry.rotateX(-Math.PI / 2).translate(x, 0.05, z), (p) => thin.clone().lerp(deep, Math.min(1, Math.max(0, (p.y - 0.1) / 0.45)))));
+    const deep = new THREE.Color(color), thin = new THREE.Color(rim);
+    const tone = new THREE.Color();
+    fruit(SKIN.plain, paint(mesh, p => tone.copy(thin).lerp(deep, p.y / 0.32)).translate(x, 0, z));
   };
   const honey = PATCHES.find((p) => p.name === "honey")!;
   const jamPatch = PATCHES.find((p) => p.name === "jam")!;
   puddle(honey.x, honey.z, honey.r, "#f29200", 1, "#ffd25e");
   puddle(jamPatch.x, jamPatch.z, jamPatch.r, "#a3002a", 3, "#ff4a6a");
 
-  // Dew: clear drops on the table and on the lemonade jar.
+  // Dew on the table and condensation on the tumbler.
   const dew: THREE.Matrix4[] = [];
   for (const drop of byName("dew")) {
     const f = drop.footprint as { x: number; z: number; r: number };
@@ -827,47 +633,44 @@ outgoingLight += vec3(0.05, 0.06, 0.07) * pow(along, 2.0);
     shadows.push({ x: f.x, z: f.z, rx: f.r * 1.5, rz: f.r * 1.5, angle: 0, strength: 0.28 });
     shadows.push({ x: f.x - f.r * 0.25, z: f.z - f.r * 0.3, rx: f.r * 0.7, rz: f.r * 0.7, angle: 0, strength: 0.75, light: true });
   }
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 26; i++) {
     const a = rnd.range(-0.4, 2.2) + Math.PI * 0.4;
-    const y = rnd.range(8, lidTop - 16);
+    const y = rnd.range(8, LIP.y - 13);
     const r = rnd.range(0.8, 2.2);
-    const q = new THREE.Euler(0, 0, 0);
-    const m = new THREE.Matrix4().makeRotationFromEuler(q);
+    const m = new THREE.Matrix4();
     const n = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    m.compose(new THREE.Vector3(lf.x + n.x * (lf.r + 0.1), y, lf.z + n.z * (lf.r + 0.1)), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n), new THREE.Vector3(r, r * 0.6, r * 1.2));
+    m.compose(new THREE.Vector3(LIP.x + n.x * (LIP.r + 0.1), y, LIP.z + n.z * (LIP.r + 0.1)), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n), new THREE.Vector3(r, r * 0.6, r * 1.2));
     dew.push(m);
   }
   const dewMaterial = new THREE.MeshStandardMaterial({ color: "#cfe6f5", roughness: 0.04, transparent: true, envMapIntensity: 2.4, depthWrite: false });
-  // Water: clear where you look straight through it, mirror-bright at its edge, with the dark band a lens makes of what's behind it.
   dewMaterial.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      /* glsl */ `float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-float edge = pow(1.0 - facing, 2.0);
-float lens = smoothstep(0.25, 0.55, 1.0 - facing) * (1.0 - smoothstep(0.75, 0.97, 1.0 - facing));
-outgoingLight *= 1.0 - lens * 0.45;
-outgoingLight += vec3(0.08, 0.1, 0.12) * (1.0 - edge);
-diffuseColor.a = clamp(0.18 + edge * 0.85 + lens * 0.25 + dot(outgoingLight, vec3(0.3)) * 0.15, 0.0, 1.0);
-#include <opaque_fragment>`,
-    );
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", BEAD_FRAGMENT);
   };
   dewMaterial.customProgramCacheKey = () => "dew";
-  const dewMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), dewMaterial, dew.length);
+  const dewMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), dewMaterial, dew.length);
   dew.forEach((m, i) => dewMesh.setMatrixAt(i, m));
   dewMesh.computeBoundingSphere();
   dewMesh.renderOrder = 4;
   freeze(dewMesh);
   group.add(dewMesh);
 
-  group.add(contactShadows(shadows));
+  const sun = { value: 1 };
+  group.add(contactShadows(shadows, sun));
 
   seen.push(...batch.build(group));
   // A fallen leaf (thin enough to walk over), visitors, rain: life.ts.
-  const goings = new Goings(ripple);
+  const goings = new Goings(lemonade.ripple);
   group.add(goings.group);
   seen.push(...goings.seen);
-  const all = [glossy, juicy, matte, tableMaterial, cloth, glass, liquid, dewMaterial, ...materials];
-  for (const material of all) shaded(material);
+  const all = [glossy, juicy, matte, tableMaterial, glass, liquid, dewMaterial, lemonade.mesh.material];
+  const sky = { value: new THREE.Vector3() };
+  const bounce = new THREE.AmbientLight("#fff1de", 0);
+  group.add(bounce);
+  seen.push(bounce);
+  for (const material of all) {
+    gardenLight(material, sky);
+    shaded(material);
+  }
   const snow = new Snow(2200, 0);
   group.add(snow.mesh);
   const snowCover = { value: 0 };
@@ -875,7 +678,7 @@ diffuseColor.a = clamp(0.18 + edge * 0.85 + lens * 0.25 + dot(outgoingLight, vec
     const f = s.footprint as { x:number; z:number; r:number };
     return new THREE.Vector4(f.x, f.z, f.r, (s.top as { y:number }).y);
   });
-  for (const material of all) if (material !== glass && material !== liquid && material !== dewMaterial) snowDust(material, snowCover, shelters);
+  for (const material of all) if (!material.transparent) snowDust(material, snowCover, shelters);
   let wetNow = -1;
   return {
     group,
@@ -885,33 +688,29 @@ diffuseColor.a = clamp(0.18 + edge * 0.85 + lens * 0.25 + dot(outgoingLight, vec
       goings.update(time, light, weather);
       snow.update(time, light, weather);
       snowCover.value = weather.snowCover;
+      const moon = light.stars;
+      sun.value = Math.min(1, light.sunIntensity * 0.7) * (1 - moon * 0.72);
+      sky.value.set(0.91 + moon * 0.32, 0.71 + moon * 0.45, 0.494 + moon * 0.61);
+      bounce.intensity = 0.047 + moon * 0.26;
       tableUniforms.uPicnicSun.value.copy(light.sunDirection);
+      tableUniforms.uOpenness.value = (1 - weather.cloud) * (1 - weather.mist) * (1 - light.stars * 0.65);
       // Wet, glazes and fruit shine more, crumbs and cloth darken.
       const wet = weather.wet;
       if (Math.abs(wet - wetNow) > 0.003) {
         wetNow = wet;
-        glossy.roughness = 0.22 - 0.12 * wet;
-        juicy.roughness = 0.16 - 0.08 * wet;
+        glossy.roughness = 0.28 - 0.15 * wet;
+        juicy.roughness = 0.19 - 0.095 * wet;
         matte.roughness = 0.7 - 0.32 * wet;
         matte.color.setScalar(1 - 0.22 * wet);
-        cloth.roughness = 0.85 - 0.25 * wet;
-        cloth.color.setScalar(1 - 0.3 * wet);
         tableUniforms.uWet.value = wet;
       }
       const g = outside.gust;
       const speed = Math.hypot(g.x, g.z) || 1;
       tableUniforms.uGust.value.set(g.x / speed, g.z / speed, g.strength);
       tableUniforms.uTime.value = time;
-      poolUniforms.uTime.value = time;
-      // Now and then a drop of dew runs down the jar into the pool.
-      if (time > nextDrip) {
-        const a = rnd.range(0, Math.PI * 2);
-        const r = Math.sqrt(rnd.next()) * pool.r * 0.7;
-        ripple(pool.x + Math.cos(a) * r, pool.z + Math.sin(a) * r, rnd.range(0.4, 1));
-        nextDrip = time + rnd.range(3, 9);
-      }
+      lemonade.update(time);
     },
-    ripple,
+    ripple: lemonade.ripple,
     happen(kind, random) {
       if ((HAPPENINGS as readonly string[]).includes(kind)) goings.happen(kind as Happening, random);
     },

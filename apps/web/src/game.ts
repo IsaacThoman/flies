@@ -10,42 +10,42 @@
 
 import * as THREE from "three";
 import { Contacts, FLY_LENGTH, Rhythm, SUMMER, TOUCH_PARTS } from "@fly/body";
-import type { FlyBody } from "@fly/body";
 import { REGIONS } from "@fly/brain";
 import type { BrainDriver, OpenTableSocket, RemoteButton, TextEntry, WeatherAttribution } from "@fly/contracts";
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, INVITE_EVENT } from "@fly/contracts";
 import { SOMA_GROUPS } from "@fly/fly";
-import { KIT_HIT, Kit, Navigator, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
-import type { CarouselItem, GlyphSet, Hit, HitMap, IconId, KitButton } from "@fly/ui";
+import { KIT_HIT, Kit, Navigator, Surface, UiLayer, sameTarget, uiPreferences } from "@fly/ui";
+import type { GlyphSet, Hit, HitMap, IconId } from "@fly/ui";
 import { BALL_RADIUS, Pantry, World, forecastHours, hourOfDay, isDropped } from "@fly/world";
 import type { RayHit, Vec3 } from "@fly/world";
-import { Haptics } from "./haptics.ts";
+import { Haptics, regionAt } from "./haptics.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
 import { Company, companyFly, companionSpot, poseCompanyFly, followedFly } from "./company.ts";
 import type { Companion } from "./company.ts";
-import { Remembered, flyPayload, flySlotKey, liveAway } from "./fly-record.ts";
+import { Remembered, flyPayload, flySlotKey, liveAway, newDeviceKey, parseFly } from "./fly-record.ts";
 import { FlyHandoff } from "./fly-handoff.ts";
 import { icloudOptedIn, saveStore, savedReplica } from "./save-store.ts";
 import { SaveProgress } from "./save-progress.ts";
 import { TRANSFER_CODE_LIMIT, decodeTransfer, encodeTransfer, readTransferFile } from "./transfer.ts";
 import type { Transfer } from "./transfer.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
-import { CameraDirector, VIEWS } from "./camera.ts";
-import type { View } from "./camera.ts";
-import { TV_FRAME, uiComposite, uiPageSize, worldSize } from "./display.ts";
+import { CameraDirector } from "./camera.ts";
+import { TV_FRAME, uiComposite, uiPageSize } from "./display.ts";
+import { Depth, IDLE_SECONDS, availablePlaces, playAction } from "./instrument.ts";
+import type { Edition } from "./instrument.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
-import { EyesInset, insetWanted } from "./eyes/inset.ts";
+import { EyesView, benchMode } from "./eyes/inset.ts";
 import { FlyView } from "./fly-view.ts";
-import { DRAG_ROUND, DRAG_UP, PlayControls } from "./controls.ts";
-import type { PlayTarget, ToolUse } from "./controls.ts";
+import { DRAG_ROUND, PlayControls } from "./controls.ts";
+import type { PlayTarget } from "./controls.ts";
 import { COLOURS, MAX_OWN, PROTOCOL, everyoneSeries, seriesPlace } from "@fly/net";
 import type { SeatedFly, TableStart } from "@fly/net";
 import { TouchLoupe } from "./ui/touch-loupe.ts";
-import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Remote } from "./input.ts";
-import { Life, NOTABLE_NEEDS } from "./life.ts";
-import { inApp, inviteLink, invitedTo, newDeviceKey, newTableCode, roomsUrl, share, showInAddress, tableStart, tryProtocolReload } from "./online/invite.ts";
+import type { Devices, Gamepads, Gesture, Keyboard, Pointers, Press, Remote } from "./input.ts";
+import { Life } from "./life.ts";
+import { inApp, inviteLink, invitedTo, newTableCode, roomsUrl, share, showInAddress, tableStart, tryProtocolReload } from "./online/invite.ts";
 import type { Shared } from "./online/invite.ts";
 import { AutoJoin, launchSeat } from "./online/auto-join.ts";
 import type { AutoJoinNow } from "./online/auto-join.ts";
@@ -58,12 +58,10 @@ import { OtherFlies, devicesOf } from "./online/others.ts";
 import type { Device, Other } from "./online/others.ts";
 import { BrowserSocket } from "./online/socket.ts";
 import { isPlaceId, placeInfo } from "./places/catalog.ts";
-import { Tour } from "./places/tour.ts";
 import type { PlaceId } from "./places/catalog.ts";
 import { NerveGlow } from "./nerves/glow.ts";
-import { NervesPanel, nervesSlot, nervesWanted } from "./nerves/panel.ts";
-import { Xray, pixelsLong, xrayWanted } from "./nerves/xray.ts";
-import { SCENES } from "./places/index.ts";
+import { Xray, pixelsLong } from "./nerves/xray.ts";
+import { sceneFor } from "./places/edition.ts";
 import type { Around, Felt } from "./places/types.ts";
 import { Bubbles } from "./scene/bubbles.ts";
 import { Fireflies } from "./scene/fireflies.ts";
@@ -72,70 +70,51 @@ import { Outside, nativeWeather } from "./scene/outside.ts";
 import { Footprints } from "./scene/prints.ts";
 import { cheaperEyes, cheaperPixels } from "./quality.ts";
 import type { Quality, Warmth } from "./quality.ts";
-import { KEPT, OVERLAY_OPACITIES, OVERLAY_SIZES, loadDay, loadLearned, loadShelf, loadTableSeat, practise, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
-import type { Lesson, Settings, ShelfChoices, TableSeat } from "./settings.ts";
+import { loadDay, loadShelf, loadTableSeat, read, saveDay, saveShelf, saveTableSeat } from "./settings.ts";
+import type { Settings, ShelfChoices, TableSeat } from "./settings.ts";
 import { Stage } from "./stage.ts";
-import { aimAt } from "./tools/aim.ts";
-import { DIALS, Hands, TOOLS } from "./tools/hands.ts";
-import type { Dial, DialId, ToolId } from "./tools/hands.ts";
+import { aimAt, FLY_MIDDLE } from "./tools/aim.ts";
+import { Hands, TRAY_TOOLS, selectTrayTool, trayIndex } from "./tools/hands.ts";
+import type { ToolId } from "./tools/hands.ts";
 import { HandsView } from "./tools/view.ts";
-import { Finger } from "./tools/finger.ts";
-import { FingerView } from "./tools/finger-view.ts";
-import { meanLight, SENSES, StatsPanel, statsSlot, statsWanted } from "./stats/panel.ts";
-import type { StatsState } from "./stats/panel.ts";
+import { meanLight, SENSES } from "./why/signals.ts";
 import { Tally } from "./stats/tally.ts";
-import { Recorder } from "./why/recorder.ts";
+import { Recorder, SAMPLE_HZ } from "./why/recorder.ts";
 import type { Recorded } from "./why/recorder.ts";
-import { ReplayView, replayUsesTop } from "./why/replay.ts";
-import { CornerDeck, waitFor } from "./ui/corners.ts";
-import type { CornerPicture } from "./ui/corners.ts";
-import { hudLayout, loadingLayout, playRoom, touchSlop } from "./ui/layout.ts";
-import type { HudLayout, LoadingLayout } from "./ui/layout.ts";
+import { ReplayView } from "./why/replay.ts";
+import { loadingLayout, touchSlop } from "./ui/layout.ts";
+import type { LoadingLayout } from "./ui/layout.ts";
+import { Trace, traceTool } from "./ui/trace.ts";
+import { RegionReadout } from "./ui/region.ts";
+import { ACTION_NAME } from "./why/marks.ts";
 import { LOADING_HITS, arrival, drawBrainFailure } from "./ui/loading.ts";
 import { Overlay } from "./ui/overlay.ts";
-import { drawEyesLabels } from "./ui/eyes-labels.ts";
 import { STRINGS } from "./ui/strings.ts";
 import { UiRenderer, pageCanvas } from "./ui/cards.ts";
 import { loadPostcard } from "./ui/postcards/images.ts";
-import { placesLayout } from "./ui/screens/places-model.ts";
-import { PlacesScreen } from "./ui/screens/places.ts";
 import { AboutScreen } from "./ui/shell/about.ts";
-import { HomeScreen } from "./ui/shell/home.ts";
-import { PlayHud, WakingPill, WorldHint, selectGlyph } from "./ui/shell/hud.ts";
-import type { BadgeState } from "./ui/shell/hud.ts";
-import { Ring } from "./ui/shell/ring.ts";
-import { KitScreen } from "./ui/shell/screen.ts";
-import { SettingsScreen } from "./ui/shell/settings.ts";
-import { FRAMINGS, SLOTS, kindsOf, slotOf, weatherIcon } from "./ui/shell/slots.ts";
-import type { Kind } from "./ui/shell/slots.ts";
+import { Tray } from "./ui/shell/tray.ts";
+import { Fader } from "./ui/shell/fader.ts";
+import { ShelfScreen } from "./ui/shell/shelf.ts";
+import type { KitScreen } from "./ui/shell/screen.ts";
 import { SyncScreen } from "./ui/screens/sync.ts";
 import type { SyncAction, SyncView } from "./ui/screens/sync.ts";
 import type { Knock, NewRoom, Point, ScreenId, Shell, TableNow } from "./ui/screens/types.ts";
-import { drawStats } from "./ui/stats.ts";
 import { VisitScreen } from "./ui/screens/visit.ts";
 import { BrowserTextEntry, NativeTextEntry, nativeKeyboard } from "./ui/text-entry.ts";
 
-/** Launch: the picture fades up from black over this long (s), and the cameraman's shot holds this long before Play's camera eases in from it. */
-const LAUNCH_FADE = 0.7;
-const LAUNCH_HOLD = 1.2;
-/** A brain still on its way after this long (s) shows that it is: shorter waits (the apps' bundled brain) pass unremarked. */
-const WAKING_AFTER = 1.5;
+// Node and the private harness can exercise every edition.
+const BUNDLE: Edition = import.meta.env?.FLY_BUNDLE ?? "rooms";
+const ROOM_BUILD = BUNDLE === "rooms";
+
 /** Hidden longer than this (ms), the page wakes with the sky and the weather where the clock has them now, not easing there. */
 const AWAY_SETTLE_MS = 30_000;
 /** How sensitive the touch surface is: screen widths per full swipe. */
 const SWIPE_GAIN = 0.9;
-/** With the View tool in hand, a swipe across the touch surface (2 units) turns the camera as far round as a drag across the screen, and one up it about as far up. */
-const SWIPE_ROUND = DRAG_ROUND / 2;
-const SWIPE_UP = DRAG_UP / 2;
 /** Seconds after the veil lifts on a place just arrived at before the camera eases in to the fly. */
 const ESTABLISH = 2.2;
 const ESTABLISH_WIDE = 1.1;
 
-const SWITCH_FLY_HOLD = 0.55;
-/** How far above what's in hand the Ring opens for a pointer: its bubbles' reach, clear of the bubble under it (design units). */
-const RING_ABOVE = 140;
-/** The refresh cap for frame stats, Hz. */
-const HUD_SHIMMER_FPS = 10;
 /** Seconds the world takes to fade out before the fly is carried somewhere else, and to fade in after. */
 const VEIL_OUT = 0.45;
 const VEIL_IN = 0.9;
@@ -175,15 +154,17 @@ function reloadForNewerProtocol(): boolean {
 }
 
 /** What the browser's own inputs are, beside the remote: none on the Apple TV. */
-export type Inputs = { devices: Devices; pointers?: Pointers; keyboard?: Keyboard; pads?: Gamepads };
+export type Inputs = {
+  devices: Devices;
+  edition?: Edition;
+  transfer?: boolean;
+  pointers?: Pointers;
+  keyboard?: Keyboard;
+  pads?: Gamepads;
+};
 
 /** What a pointer pressed on in a menu, until it lets go, or that a press may do nothing more (it woke the wallpaper, the screen changed under it). In play, controls.ts keeps it. */
 type Grip = { kind: "screen"; hit: Hit | null; x: number; y: number } | { kind: "spent" };
-
-/** How a tool is used on the table, by a pointer. */
-function toolUse(id: string): ToolUse {
-  return id === "feed" || id === "swoop" ? "once" : id === "feather" || id === "blow" ? "hold" : id === "finger" ? "place" : "none";
-}
 
 export class Game implements Shell {
   readonly canvas: HTMLCanvasElement;
@@ -206,7 +187,7 @@ export class Game implements Shell {
   /** The other flies this device lives, each with a brain of its own (Settings → Flies). */
   readonly company: Company;
   /** Every fly but the followed one, as drawn: this device's others, and the other players' at a table. */
-  readonly others: OtherFlies;
+  readonly others: OtherFlies | null;
   /** How many flies this device can live: one where it can run only one brain. */
   readonly maxFlies: number;
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
@@ -217,53 +198,40 @@ export class Game implements Shell {
   readonly ui = new UiLayer(pageCanvas);
   /** The interface's components (packages/ui/src/kit). */
   readonly uiKit = new Kit(this.ui, pageCanvas);
-  readonly #flyOnScreen = { x: 0, y: 0, radius: 0 };
-  readonly #flyEye = new THREE.Vector3();
-  #placesScreen: PlacesScreen | null = null;
-  #pageSwipe = 0;
-  #pageSwipeY = 0;
-  #pageSwiped = false;
   readonly #uiRenderer = new UiRenderer(this.ui, this.overlay.texture);
   readonly #composite = uiComposite() ?? null;
   /** Something that builds its own cards and moves them each frame, before the layer's update (the dev gallery). */
   cards: { update(dt: number, time: number): void } | null = null;
-  readonly bubbles: Bubbles;
+  readonly bubbles: Bubbles | null;
   readonly hands: Hands;
   readonly handsView: HandsView;
-  /** The player's fingertip in the fly's world (the Finger tool), and how it looks. */
-  readonly finger: Finger;
-  readonly fingerView: FingerView;
-  /** Every fly this device lives, for the finger to rest on or carry: refilled each frame. */
-  readonly #bodies: FlyBody[] = [];
   readonly haptics: Haptics;
   readonly eyes: Eyes;
-  readonly inset: EyesInset;
-  /** Its nervous system in a corner, and the corner it shares with what it sees. */
-  readonly nerves: NervesPanel;
-  readonly corners = new CornerDeck();
-  /** Its stats in a corner, and the day they count. */
-  readonly statsPanel = new StatsPanel();
+  readonly eyesView: EyesView;
   get tally(): Tally { return this.#tallies.get(this.life)!; }
   readonly #tallies = new WeakMap<Life, Tally>();
-  #switchFlyHold: number | null = null;
   /** Each of its flies from launch to launch: who it is, and the body it had. */
-  readonly remembered = new Remembered(newDeviceKey, saveStore.legacy);
-  #progress = new SaveProgress(saveStore);
+  readonly remembered: Remembered;
+  #progress: SaveProgress;
   #handoff: FlyHandoff | null = null;
   #cloudWanted = saveStore.native && icloudOptedIn(saveStore.legacy);
   #appliedEpoch: number | null = null;
   #cloudView = "";
   #cloudWhere = "";
   #cloudIssue = "";
+  #choiceError = "";
   readonly #restartBrain: Brains["restart"];
   #legacyImported = false;
-  #legacyAllowed = true;
+  #legacyAllowed = false;
+  #switchingSave = false;
   #syncRequired = false;
   #transferPanel = false;
   #transferPending: Transfer | null = null;
   #transferStatus = "";
   #transferCode = "";
   #transferBusy = false;
+  #transferVersion = 0;
+  #incomingName = "";
   #transferTap = "";
   /** How brightly each part of its nervous system glows, from the brain's region rates. */
   readonly glow: NerveGlow;
@@ -272,32 +240,41 @@ export class Game implements Shell {
   recorder = new Recorder();
   readonly why: ReplayView;
   #recorded: Recorded;
-  readonly fireflies: Fireflies;
+  readonly fireflies: Fireflies | null;
   /** The real weather outside, where the Apple TV can tell it; scripts feed it in a browser (`outside.feed`). */
   readonly outside = new Outside(nativeWeather());
-  /** Home is the root: launch opens Play over it, and Back from Play comes to it. */
-  readonly nav = new Navigator<ScreenId>("home");
-  readonly screens: { home: HomeScreen; settings: SettingsScreen; about: AboutScreen; online: VisitScreen; sync: SyncScreen };
-  /** Play's few things on screen, and the Ring. */
-  readonly hud: PlayHud;
-  readonly ring: Ring;
-  /** The brain on its way, at the bottom, while it is. */
-  readonly #waking: WakingPill;
-  /** The button that uses what's in hand, shown where it would act. */
-  readonly #hint: WorldHint;
-  /** The Ring's slot in hand, the kind each slot last held (by its tool and variant), and its kinds as last offered. */
-  #slot = 0;
-  readonly #slotHeld: { tool: number; variant: number }[] = SLOTS.map(() => ({ tool: -1, variant: -1 }));
-  #kinds: Kind[] = [];
-  #kindItems: CarouselItem[] = [];
-  #kindsSlot = -1;
-  readonly #badge: BadgeState = { colour: "#ffffff", activity: "waiting", needs: [], companions: [] };
-  readonly #needs: IconId[] = [];
-  readonly #mates: string[] = [];
-  /** Which fly each of the badge's companion dots is, by slot. */
-  readonly #mateSlots: number[] = [];
-  /** What the HUD last showed of the hand: the tool and kind, the weather (-1: show again). */
-  #shown = -1;
+  readonly nav = new Navigator<ScreenId>("shelf");
+  readonly screens: { shelf: ShelfScreen; about: AboutScreen; online: VisitScreen | null; sync: SyncScreen };
+  readonly #panes: KitScreen[];
+  readonly edition: Edition;
+  readonly places: readonly PlaceId[];
+  readonly panel = new Surface(this.uiKit, "play");
+  readonly tray = new Tray(this.panel);
+  readonly trace = new Trace(this.panel);
+  readonly fader = new Fader(this.panel);
+  readonly depth = new Depth();
+  readonly regionReadout = new RegionReadout(this.panel);
+  replaying = false;
+  controlsVisible = true;
+  #press = -1;
+  #traceDrag: number | null = null;
+  #inspect = false;
+  #touchOffset = 0;
+  readonly #playHit: Hit = { kind: "", index: -1, value: 0, x: 0, y: 0, w: 0, h: 0 };
+  #suppressSelect = false;
+  readonly #wakeButtons = new Set<RemoteButton>();
+  #region = -1;
+  #light: number | null = null;
+  #bench = false;
+  #drawn = 0;
+  readonly #download = { fraction: null as number | null, seconds: 0 };
+  #wakeTime = 0;
+  #accessTarget: "face" | "back" | "air" | null = null;
+  #stimulusAt = -Infinity;
+  #lastAnnouncement = -Infinity;
+  #announcementId = 0;
+  #lastAction = -1;
+  announcement: { id: number; text: string } | undefined;
   /** At a room with others (docs/online.md), its line to the room and the others there; null alone. */
   online: Online | null = null;
   /** How the room this device was last at, or tried to sit at, ended: it left, or was turned away (removed, the room gone, locked). */
@@ -340,18 +317,12 @@ export class Game implements Shell {
   #mark: string | null = null;
   /** Recent peaks of the giant fibre's escape command, the hand-wired loom, and the eyes' looming detectors (Hz). */
   readonly peaks = { escape: 0, loom: 0, looming: 0 };
-  /** Before Play: the launch's opening shot, or a brain that failed to wake and can be tried again. */
+  /** A new profile still needs its first frame, or its brain needs a retry. */
   #loading = true;
   #ready = false;
-  /** Seconds the brain has been on its way, for the waking pill. */
-  #wakingFor = 0;
-  /** The storage-full note has been shown (the brain couldn't be kept for next time). */
-  #keptNoted = false;
+  #brainReady = false;
   #datasetAt = 0;
   #publishedSmellMemory: readonly SmellMemoryReading[] | null | undefined;
-  /** What the legacy overlay last drew in play (the frame stats, the eyes' labels), to tell when it needs drawing again. */
-  #playKey = "";
-  #playAt = 0;
   #paddleIn = 0;
   #clockAt = 0;
   #air = new THREE.Vector3();
@@ -368,22 +339,15 @@ export class Game implements Shell {
   #ray = new THREE.Raycaster();
   #hit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, solid: -1, t: 0 };
   #eye = { x: 0, y: 0, z: 0 };
-  #lastScreen: ScreenId | "loading" = "loading";
+  readonly #handInput = { use: false, holding: false, inactive: false, liftOnRelease: true, eye: this.#eye, mirrored: false };
   #lastNow = -1;
   #qualitySeen = 0;
   #warmthSeen = 0;
   /** The pixels and eyes last chosen in Settings, to tell when the player changes them. */
   #chosen: { pixels: string; eyes: string } = { pixels: "", eyes: "" };
   #touchWas = false;
-  #eyesInfo = { facets: 0, standIn: false, off: false };
-  /** The pictures that share the corners, and the size and stats they were last laid out for. */
-  #pictures: CornerPicture[] = [];
-  #laidOut = { size: "", kind: "" };
-  #statsState: StatsState;
   /** Where the fly is now. */
   #here: PlaceId;
-  /** A solo trip lasts until the player goes home or this session ends. */
-  #soloDestination: PlaceId | null = null;
   /** Game time after which a place just arrived at has been seen, lit. */
   #establishedAt = 0;
   /** A place just arrived at is shown whole, until the camera goes back to the player's own orbit. */
@@ -394,22 +358,15 @@ export class Game implements Shell {
   }
   /** Being carried to another place: where, and seconds since the veil began to fall. */
   #moving: { to: PlaceId; t: number; arrived: boolean } | null = null;
-  /** Going round the places in the screensaver, if the player chose to. */
-  readonly tour = new Tour();
   /** The shelf's choices a launch comes back to, as saved. */
   #shelf: ShelfChoices;
-  /** What the player has done that a hint would show, as saved: a hint, once its lesson is learned, goes for good. */
-  readonly #lessons = loadLearned(saveStore.legacy);
-  readonly #learned = this.#lessons.learned;
   /** The weather outside's state when last logged. */
   #outsideState = "";
   readonly #inputs: Inputs;
   /** Where things go on this screen, laid out again when it changes shape. */
-  #hudLayout: HudLayout;
   #loadingLayout: LoadingLayout;
   #frameVersion = -1;
   #typeScale = 1;
-  #pointingLaid = false;
   /** The pointer: what it pressed on; where it points in the world, if it is pointing at it (a hovering mouse, a finger on the table); the gesture as the screens see it. */
   #grip: Grip | null = null;
   readonly #aim = { x: 0, y: 0, active: false, moved: false, onWorld: false };
@@ -421,14 +378,13 @@ export class Game implements Shell {
   #turning = false;
   #cursor = "";
   #seenInput = 0;
-  #glyphsDrawn: GlyphSet | null | undefined = undefined;
   /** This device's key and table, as kept; and what the table hears of the player each send. */
   #seat: TableSeat;
   /** How this device opens a line to a room (null: it can't), and whether it is one of the apps (docs/online.md). */
   readonly #openSocket: OpenTableSocket | null;
   readonly #app: boolean;
   readonly #player: PlayerNow = { away: false, playing: false, handsOut: false, holding: false, eye: { x: 0, y: 0, z: 0 } };
-  readonly #tableHost: TableHost;
+  readonly #tableHost: TableHost | null;
   /** The other devices at the table as the screens have them, by the first of their flies heard of. */
   readonly #devices = new WeakMap<Other, Device>();
   /** Keeping this device in the room open to everyone it is visiting, once the brain is awake (null where it can't play online); and whether the room this device is at, or trying, is a visit's (it ends quietly). */
@@ -444,33 +400,42 @@ export class Game implements Shell {
     this.display = display;
     this.devices = inputs.devices;
     this.#inputs = inputs;
+    this.edition = inputs.edition ?? "web";
+    const rooms = ROOM_BUILD && this.edition === "rooms";
+    this.places = availablePlaces(this.edition);
+    this.remembered = new Remembered(newDeviceKey, saveStore.legacy, this.places);
+    this.#progress = new SaveProgress(saveStore, this.edition);
     this.haptics = new Haptics(this.devices, () => navigator.getGamepads?.() ?? [], typeof navigator.vibrate === "function" ? navigator.vibrate.bind(navigator) : null);
-    this.#controls = new PlayControls(() => this.shape.design);
+    this.#controls = new PlayControls();
     this.#target = this.#playTarget();
     this.#openHandoff();
     this.settings = this.#progress.settings();
-    // Every launch is at home: a visit, or a room of its own, sits it down where that is once it can.
     this.#here = this.settings.place;
-    const scene = SCENES[this.#here];
+    const scene = sceneFor(this.#here, this.edition);
     const world = new World(scene.place);
     this.#shelf = loadShelf(Date.now(), saveStore.legacy);
     this.hands = new Hands(world, this.#shelf);
+    selectTrayTool(this.hands, 0);
+    this.hands.setKind("weather", "now");
+    this.hands.setKind("light", "clock");
+    this.#light = this.#shelf.light?.hours ?? null;
     // The light and the weather are already as chosen, or as the clock (and an answer kept from the
     // last run, if it is still fresh) has them, when the game appears.
-    this.outside.enabled = this.settings.realWeather;
+    if (this.weatherOutside) this.outside.enabled = this.settings.realWeather;
     this.outside.update(Date.now(), true);
     const time = this.hands.timeOfDay;
     this.stage = new Stage(canvas, time === "clock" ? timeAt(this.outside.lightHours(clockHours(new Date()))) : time, scene);
     this.#primary = this.#followed = companyFly(new Life(world, brains.first), 0);
     this.#roster.push(this.#primary);
     this.#followLight(true);
-    this.fireflies = new Fireflies(this.stage.scene);
+    const outdoors = BUNDLE !== "web" && this.places.includes("picnic");
+    this.fireflies = outdoors ? new Fireflies(this.stage.scene) : null;
     // Its clock keeps the real time of day, whatever light is chosen; its body is as it was last time, the time since lived out (fly-record.ts).
     this.life.rhythm = this.#rhythm();
     const arrived = this.#handoff?.time() ?? Date.now();
     this.remembered.arrive(0, this.life, arrived, this.outside.sunTimes ?? SUMMER, this.#here, true);
     this.fly = new FlyView(this.stage.scene, world);
-    this.maxFlies = brains.another ? Math.min(MAX_OWN, brains.most) : 1;
+    this.maxFlies = rooms && brains.another ? Math.min(MAX_OWN, brains.most) : 1;
     // A count chosen where more could live (or by an older build) shows as what lives here.
     this.settings.flies = Math.min(this.settings.flies, this.maxFlies);
     this.#fliesChosen = this.settings.flies;
@@ -487,102 +452,83 @@ export class Game implements Shell {
         this.remembered.leave(c.slot, c.life, this.#here, Date.now());
       },
     );
-    this.others = new OtherFlies(this.stage.scene, world);
-    this.others.company = this.#otherLocals;
+    this.others = rooms ? new OtherFlies(this.stage.scene, world) : null;
+    if (this.others) this.others.company = this.#otherLocals;
     this.prints = new Footprints(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
-    this.bubbles = new Bubbles(this.stage.scene, world);
+    // Open from the same three-quarter view as the launch picture. Once the
+    // fly moves, the camera holds its bearing until the observer turns it.
+    this.director.lookFrom(this.life.body.yaw - 1.21);
+    this.bubbles = outdoors ? new Bubbles(this.stage.scene, world) : null;
     this.handsView = new HandsView(this.stage.scene, world);
-    this.finger = new Finger(world);
-    this.fingerView = new FingerView(this.stage.scene);
+    this.stage.firstAction = this.handsView.firstDrop;
     this.eyes = new Eyes(this.stage, this.life);
+    this.eyes.firstAction = this.handsView.firstDropForEyes;
     this.eyes.standIns = this.others;
     this.#around = { fly: this.life.body.position, airborne: false, world, pantry: this.life.pantry, weather: this.stage.weather, quiet: false, felt: this.#felt, company: this.#companyAt, shared: null };
-    this.eyes.see(this.bubbles.mesh);
+    if (this.bubbles) this.eyes.see(this.bubbles.mesh);
     for (const object of this.handsView.seen) this.eyes.see(object);
-    for (const object of this.fingerView.seen) this.eyes.see(object);
-    this.inset = new EyesInset(this.eyes);
-    this.overlay.scene.add(this.inset.mesh);
-    this.nerves = new NervesPanel(this.fly.model.nerves);
-    this.overlay.scene.add(this.nerves.mesh);
-    this.overlay.scene.add(this.statsPanel.mesh);
+    this.eyesView = new EyesView(this.eyes, this.fly.model);
+    this.overlay.scene.add(this.eyesView.mesh);
     this.why = new ReplayView(this.fly.model.nerves, this.ui);
     this.overlay.scene.add(this.why.mesh);
     this.#recorded = { regionRates: this.life.brain.regionRates, state: null, sensed: this.life.sensed, intent: this.life.intent, onFeet: true, jumped: false };
     this.touchLoupe = inputs.pointers ? new TouchLoupe() : null;
     if (this.touchLoupe) this.overlay.scene.add(this.touchLoupe.mesh);
-    this.#pictures = [this.inset, this.nerves, this.statsPanel];
     this.#startTally(this.#primary);
     this.#progressChanges();
     if (saveStore.native) saveStore.subscribe((event) => {
-      if (!this.#cloudWanted) return;
+      if (!this.#cloudWanted || this.#switchingSave) return;
       if (this.#handoff && this.cloudStatus !== "account" && (!event.current.enabled || event.current.replica !== this.#handoff.replica)) {
         this.#handoff.accountChanged();
         this.#handoff = null;
+        this.remembered.sync = undefined;
+        if (this.#transferPanel) this.syncAction("transfer-close");
         this.#appliedEpoch = null;
         this.#reopenProgress();
         this.#restoreFlyProfile();
       }
-      if (!this.#handoff && !savedReplica(saveStore.legacy) && event.current.enabled && saveStore.bind(event.current.replica)) this.#reopenProgress();
       if (saveStore.active && !this.#progress.synced) this.#reopenProgress();
       this.#openHandoff();
       if (event.ownershipChanged || event.statusChanged) this.#handoff?.changed();
     });
-    this.#statsState = { spikes: 0, active: 0, speed: 0, history: this.meter.history, head: 0, day: this.tally.day, sensed: this.life.sensed, brain: null };
     this.glow = new NerveGlow(this.fly.model.nerves.glow);
     this.#settle();
-    this.hud = new PlayHud(this.uiKit);
-    this.hud.inHand.onChange = (i) => this.#holdKind(i);
-    this.hud.inHand.onActivate = () => this.#openRing(true);
-    this.hud.weather.onActivate = () => this.#stepWeather();
-    this.hud.home.onActivate = () => this.back();
-    this.hud.visit.onActivate = () => this.open("online");
-    this.hud.badge.onFollow = (i) => { if (i > 0) this.#follow(this.#mateSlots[i - 1]); };
-    this.screens = {
-      home: new HomeScreen(this, this.uiKit),
-      settings: new SettingsScreen(this, this.uiKit),
-      about: new AboutScreen(this, this.uiKit),
-      online: new VisitScreen(this, this.uiKit, loadPostcard),
-      sync: new SyncScreen(this, this.uiKit),
-    };
-    this.ring = new Ring(this.uiKit);
+    this.fader.onDepth = (depth, immediate) => this.setDepth(depth, immediate);
+    this.why.onExit = () => this.closeRewind();
+    const getNight = () => this.night;
+    const shelf = new ShelfScreen(this, this.uiKit, {
+      places: this.places, getNight, loadPostcard,
+      metSmells: () => this.remembered.metSmells(this.#followed.slot),
+      getLight: () => this.#light,
+      setLight: (hours) => this.setLight(hours),
+      choose: (place) => this.choosePlace(place),
+    });
+    const about = new AboutScreen(this, this.uiKit, getNight);
+    const sync = new SyncScreen(this, this.uiKit, getNight);
+    this.#panes = [shelf, about, sync];
+    // The rooms harness exercises the protocol without constructing a directory
+    // or opening a socket in the shipped app.
+    const visit = rooms ? new VisitScreen(this, this.uiKit, loadPostcard) : null;
+    if (visit) this.#panes.push(visit);
+    this.screens = { shelf, about, sync, online: visit };
     // The Apple TV's host types with its own keyboard screen, not a page's <input>.
     const keyboard = nativeKeyboard();
     const native = !!(globalThis as { __native?: unknown }).__native;
     this.typing = keyboard ? new NativeTextEntry(keyboard) : typeof document !== "undefined" && !native ? new BrowserTextEntry() : null;
-    this.screens.home.paneOf = (id) => {
-      switch (id) {
-        case "play": return null;
-        case "places": return placesLayout(this.shape);
-        default: return this.screens[id].pane;
-      }
-    };
-    this.ring.onTake = (slot) => this.#takeSlot(slot);
-    this.ring.onCamera = (kind) => {
-      this.#slot = SLOTS.findIndex((slot) => slot.id === "camera");
-      this.#offer();
-      const i = this.#kinds.findIndex((k) => TOOLS[k.tool].variants[k.variant].id === kind);
-      if (kind === "above") {
-        this.hands.chooseTool(this.#kinds[0].tool);
-        this.#chooseFraming("above");
-        this.#shown = -2;
-      } else this.#holdKind(i);
-    };
-    this.#waking = new WakingPill(this.uiKit);
-    this.#hint = new WorldHint(this.uiKit);
-    this.#hudLayout = hudLayout(display.frame);
     this.#loadingLayout = loadingLayout(display.frame);
     // Nothing points on the Apple TV: nothing to record.
     this.overlay.hits.enabled = !!inputs.pointers;
     this.ui.hitsEnabled = !!inputs.pointers;
     this.overlay.scene.add(this.#uiRenderer.mesh);
+    // The controls can link while the opening light and table are prepared.
+    if (this.stage.renderer.extensions.has("KHR_parallel_shader_compile")) {
+      this.stage.renderer.compile(this.#uiRenderer.mesh, this.overlay.camera, this.overlay.scene);
+    }
     this.#applyFrame();
     this.applySettings(false);
-    this.director.startWallpaper();
-    this.director.title = true;
-    this.director.launch = "near";
     const roster = this.#roster;
-    this.#tableHost = {
+    this.#tableHost = rooms && this.others && this.bubbles ? {
       scene: this.stage.scene,
       stage: this.stage,
       get life() { return roster[0].life; },
@@ -600,12 +546,12 @@ export class Game implements Shell {
       moving: () => !!this.#moving && !this.#moving.arrived,
       moveTo: (place) => this.moveTo(place, true),
       onWorld: (settle) => this.#followLight(settle),
-    };
-    this.#seat = loadTableSeat(newDeviceKey, saveStore.legacy);
-    [this.#openSocket, this.#app] = tableLines();
+    } : null;
+    this.#seat = rooms ? loadTableSeat(newDeviceKey, saveStore.legacy) : { key: "", table: null };
+    [this.#openSocket, this.#app] = rooms ? tableLines() : [null, false];
     // Invited to a room, or still at one of its own it was at when it last closed: it sits down there.
     // Otherwise at home, or, on a visit, once the brain is awake, in the room open to everyone it is visiting (AutoJoin), unless opened `?alone` (for checks and scripts).
-    if (this.canPlayOnline) {
+    if (rooms && this.canPlayOnline) {
       const kept = this.#seat.table;
       const launch = launchSeat(invitedTo(location.href), kept);
       this.#auto = new AutoJoin(kept);
@@ -623,7 +569,7 @@ export class Game implements Shell {
       inputs.pointers.onTap = (x, y) => this.#typeOnTap(x, y);
     }
     // A link opened while the app runs (a universal link on a phone): this room, leaving any other.
-    if (this.canPlayOnline) window.addEventListener?.(INVITE_EVENT, (event) => {
+    if (rooms && this.canPlayOnline) window.addEventListener?.(INVITE_EVENT, (event) => {
       const code = invitedTo(String((event as CustomEvent<unknown>).detail));
       if (!code || this.online?.code === code) return;
       this.leaveTable();
@@ -638,14 +584,14 @@ export class Game implements Shell {
 
   /** Makes a room and sits at it, under this light and weather: its link can be shared at once. */
   startRoom(room: NewRoom) {
-    if (!this.#mayChoose()) return;
+    if (!ROOM_BUILD || !this.#mayChoose()) return;
     const start = { ...tableStart(room.place, this.hands.timeOfDay, this.hands.weather), name: room.name, listed: room.listed };
     this.#sit(newTableCode(), start, room.password || null);
   }
 
   /** Sits at a room by its code, with its password if it is locked. A room open to everyone is a visit from now on, until the player goes home. */
   joinRoom(code: string, password?: string) {
-    if (this.online?.code === code || !this.#mayChoose(code)) return;
+    if (!ROOM_BUILD || this.online?.code === code || !this.#mayChoose(code)) return;
     if (everyoneSeries(code) < 0) {
       this.#sit(code, null, password || null);
       return;
@@ -666,7 +612,6 @@ export class Game implements Shell {
 
   /** Online → Go home: out of whatever room it is in, alone, and carried to the place it lives. */
   goHome() {
-    this.#soloDestination = null;
     this.settings.visit = -1;
     this.#progress.saveSettings(this.settings);
     if (this.online) {
@@ -715,6 +660,8 @@ export class Game implements Shell {
     return this.#here;
   }
 
+  get movingTo() { return this.#moving?.to; }
+
   /** The listed rooms, while Online is showing them. */
   get rooms() {
     return this.#lobby?.rooms ?? null;
@@ -726,6 +673,7 @@ export class Game implements Shell {
 
   /** The list of rooms is open while Online is up and this device is at none (on its other faces too, so that coming back to the list finds it as it is). */
   #browse(dt: number) {
+    if (!ROOM_BUILD) return;
     // In a room open to everyone the list is there too, to go to another from.
     const wanted = this.nav.current === "online" && this.canPlayOnline && (!this.online || this.online.everyone || this.#pending);
     if (wanted && !this.#lobby && this.#openSocket) this.#lobby = new Lobby(this.#openSocket, roomsUrl(location.href, this.#app));
@@ -744,7 +692,7 @@ export class Game implements Shell {
     const current = this.nav.current;
     if (!sameTarget(this.#typingHit, hit)) return;
     if (current === "online") {
-      if (hit?.kind === KIT_HIT && hit.id) this.screens.online.typeNow(hit.id);
+      if (hit?.kind === KIT_HIT && hit.id) this.screens.online?.typeNow(hit.id);
       return;
     }
     if (hit?.kind !== KIT_HIT || current !== "sync") return;
@@ -757,7 +705,7 @@ export class Game implements Shell {
 
   /** The link to the table this device is at. */
   get tableLink(): string | null {
-    return this.online && typeof location !== "undefined" ? inviteLink(location.href, this.online.code, this.#app) : null;
+    return ROOM_BUILD && this.online && typeof location !== "undefined" ? inviteLink(location.href, this.online.code, this.#app) : null;
   }
 
   /** A share sheet or a clipboard to hand the link on with: not on the Apple TV, where a phone scans the room's QR code instead. */
@@ -768,7 +716,7 @@ export class Game implements Shell {
   /** Hands the table's link on: the share sheet, or the clipboard. Called from a press. */
   shareTable(): Promise<Shared> {
     const link = this.tableLink;
-    return link ? share(link) : Promise.resolve("failed");
+    return ROOM_BUILD && link ? share(link) : Promise.resolve("failed");
   }
 
   #visitors: Other[] = [];
@@ -780,7 +728,7 @@ export class Game implements Shell {
   /** The room as the screens show it: each other device there by its player, with its flies' colours. */
   get table(): TableNow | null {
     const online = this.online;
-    if (!online || this.#pending) return null;
+    if (!ROOM_BUILD || !online || this.#pending) return null;
     const others = online.others.list;
     const flies = others.length + online.mine.length;
     const place = online.place ?? this.#here;
@@ -812,7 +760,10 @@ export class Game implements Shell {
 
   #startTally({ life, slot }: Companion) {
     const id = this.remembered.get(slot)?.id;
-    this.#tallies.set(life, new Tally(life, Date.now(), (date) => loadDay(date, saveStore.legacy, slot, id), (day) => saveDay(day, saveStore.legacy, slot, id)));
+    this.#tallies.set(life, new Tally(life, Date.now(), (date) => loadDay(date, saveStore.legacy, slot, id), (day) => {
+      if (this.#cloudBlocked || (!this.#cloudWanted && id && read(saveStore.legacy, flySlotKey(slot))?.id !== id)) return;
+      saveDay(day, saveStore.legacy, slot, id);
+    }));
   }
 
   #wantedSlots() {
@@ -916,7 +867,7 @@ export class Game implements Shell {
     this.fly.model.mark(colour);
   }
 
-  #companyChanged() {
+  #companyChanged(restarted = false) {
     const roster = this.#roster;
     this.#liveMask = 0;
     roster.length = 0;
@@ -925,11 +876,15 @@ export class Game implements Shell {
     this.#roomCompany.length = 0;
     for (let i = 1; i < roster.length; i++) this.#roomCompany.push(roster[i]);
     const chosen = followedFly(roster, this.settings.followedFly ?? 0, this.#followed);
-    if (chosen !== this.#followed) {
+    if (restarted || chosen !== this.#followed) {
       this.#followed = chosen;
       this.meter = new BrainMeter();
       this.recorder = new Recorder();
-      this.#statsState.history = this.meter.history;
+      this.glow.clear();
+      this.peaks.escape = this.peaks.loom = this.peaks.looming = 0;
+      this.#lastAction = -1;
+      this.#stimulusAt = this.#lastAnnouncement = -Infinity;
+      this.announcement = undefined;
     }
     const list = this.#otherLocals;
     list.length = 0;
@@ -973,7 +928,7 @@ export class Game implements Shell {
     this.#tableSince = this.time;
     this.#explicitVisit = false;
     this.#tableView = null;
-    if (!this.#openSocket) return;
+    if (!ROOM_BUILD || !this.#openSocket || !this.#tableHost) return;
     this.#alone = this.life.pantry;
     this.online = new Online(this.#tableHost, this.#openSocket, roomsUrl(location.href, this.#app), code, this.#seat.key, start, password);
     this.#autoOnline = auto;
@@ -987,7 +942,7 @@ export class Game implements Shell {
   /** Takes the table out of the world: it ended (`why`), or the player left. `quiet`: a visit's try, which nobody needs to hear about. */
   #stand(why: Ended | "offline", quiet = false) {
     const online = this.online;
-    if (!online) return;
+    if (!ROOM_BUILD || !online) return;
     online.dispose();
     this.online = null;
     this.#tableView = null;
@@ -1032,7 +987,7 @@ export class Game implements Shell {
   /** The table, each frame: its line, the others, and how it ends. */
   #table(dt: number) {
     const online = this.online;
-    if (!online) return;
+    if (!ROOM_BUILD || !online) return;
     online.update(dt, this.director.camera, this.time, this.#floorAt);
     if (this.hands.fixed !== this.#fixedTools()) this.#lockTools();
     // A room open to everyone may not be the one asked for: a reload comes back to the one it is.
@@ -1140,83 +1095,27 @@ export class Game implements Shell {
     this.stage.setUi(pixels, this.#composite);
     const page = uiPageSize(pixels);
     this.ui.resize(frame.design.width, frame.design.height, pixels.width, pixels.height, page.width, page.height);
-    this.#hudLayout = hudLayout(frame, this.devices.pointing);
-    const play = playRoom(frame);
-    this.director.room.across = 0;
-    this.director.room.low = 0.05;
-    this.director.room.lower = play.lower;
-    this.director.room.wider = play.wider;
     this.#loadingLayout = loadingLayout(frame);
-    this.eyes.layout(frame, this.#hudLayout);
-    this.#layCorners(true);
-    this.hud.layout(this.#hudLayout, frame.design.width, frame.design.height, frame.safe);
-    this.ring.layout(frame);
-    this.#waking.layout(this.#hudLayout);
-    for (const screen of Object.values(this.screens)) if (!first || screen instanceof KitScreen) screen.layout(frame);
-    this.#placesScreen?.layout(frame);
+    this.#bench = benchMode(frame);
+    this.tray.layout(frame, this.#bench);
+    const trayTop = this.tray.bounds.y;
+    this.trace.layout(this.tray.traceRect);
+    this.fader.layout(frame, trayTop, this.#bench);
+    this.director.layoutDepth(frame, trayTop, this.#bench);
+    this.eyesView.layout(frame, trayTop, pixels, this.fader.leftEdge, this.fader.topEdge);
+    this.regionReadout.layout(frame, this.fader.leftEdge, this.#bench);
+    this.why.layout(frame);
+    for (const screen of this.#panes) screen.layout(frame);
     this.overlay.dirty = true;
   }
 
-  /** Lays out the pictures in the corners for the screen and the size and stats chosen, if any has changed (or `now`). */
-  #layCorners(now = false) {
-    const { overlaySize, statsKind } = this.settings;
-    // A pointer brings the Home button, top right: the corner's picture moves down for it.
-    const pointing = this.devices.pointing;
-    if (this.nav.current === "home") this.screens.home.pointing(this.shape.coarse || this.devices.current === "touch");
-    if (this.#pointingLaid !== pointing) {
-      this.#pointingLaid = pointing;
-      this.#hudLayout = hudLayout(this.display.frame, pointing);
-      this.hud.layout(this.#hudLayout, this.display.frame.design.width, this.display.frame.design.height, this.display.frame.safe);
-      this.eyes.layout(this.display.frame, this.#hudLayout);
-      this.overlay.dirty = true;
-      now = true;
-    }
-    const laid = this.#laidOut;
-    if (!now && laid.size === overlaySize && laid.kind === statsKind) return;
-    laid.size = overlaySize;
-    laid.kind = statsKind;
-    const frame = this.display.frame;
-    const size = OVERLAY_SIZES[overlaySize];
-    const pixels = this.display.pixels;
-    this.inset.layout(frame, this.#hudLayout, size, pixels);
-    this.nerves.layout(frame, this.#hudLayout, size, pixels);
-    this.statsPanel.layout(frame, this.#hudLayout, size, statsKind, pixels);
-    this.why.layout(frame, this.#hudLayout);
-  }
-
-  /** The drawn panels reserve space in the same coordinates as their hit targets. */
-  #frameRoom(eyes: boolean, replaying: boolean) {
+  #frameRoom() {
     const { director, shape } = this;
     const { width, height } = shape.design;
-    const framing = director.framing;
-    framing.begin(width, height, shape.safe);
-    const current = this.nav.current;
-    if (this.#loading && this.brain.status === "failed") framing.cover(this.#loadingLayout.failure);
-    if (!this.#loading && !this.wallpaper) {
-      switch (current) {
-        case "play": break;
-        case "home":
-          framing.cover(this.screens.home.pane);
-          framing.cover(this.screens.home.growerPane);
-          break;
-        case "places": framing.cover(this.#placesScreen?.pane); break;
-        case "online":
-          framing.cover(this.screens.online.pane);
-          framing.cover(this.screens.online.modalPane);
-          break;
-        default: framing.cover(this.screens[current].pane); break;
-      }
-      if (eyes) framing.cover(this.#hudLayout.picture);
-      if (replaying) {
-        const rect = this.why.rect;
-        framing.block(rect.x, rect.y, rect.width, rect.height);
-      }
-      if (eyes || replaying) {
-        framing.cover(this.#hudLayout.badge);
-        framing.cover(this.#hudLayout.handZone);
-        if (this.devices.pointing && !(replaying && replayUsesTop(shape))) framing.cover(this.#hudLayout.home);
-      }
-    }
+    // Only Rewind shares the screen with the fly. Keep the user's view
+    // behind the Shelf, even when only a sliver is visible at its edges.
+    director.framing.begin(width, height, shape.safe);
+    if (this.replaying && !this.#loading) director.framing.cover(this.why.bounds);
     director.frameFor(width, height);
   }
 
@@ -1239,12 +1138,13 @@ export class Game implements Shell {
 
   /** The host can mirror changing canvas state at the diagnostic publish cadence. */
   accessibilityChanged: (() => void) | null = null;
-  get placesScreen() { return this.#placesScreen; }
 
-  get accessStats() { return this.statsPanel.accessDescription(this.#statsState); }
+  get accessScale() {
+    return this.#travelBeat ? null : this.fader.scaleReading(this.depth.value, this.director.duPerMm);
+  }
+
   get accessEyes() {
-    const full = this.#showEyes();
-    if (!full && this.inset.state === "hidden") return undefined;
+    if (!this.#showEyes()) return undefined;
     const { eyes } = this;
     const facets = eyes.facets.toLocaleString("en-US");
     const description = eyes.standIn ? STRINGS.eyes.standIn(facets)
@@ -1260,34 +1160,20 @@ export class Game implements Shell {
     return regions.length ? `${description} Brightest regions: ${regions.join(", ")}.` : description;
   }
 
-  accessOpenRing() { this.#openRing(true); }
-
-  accessCompanions() {
-    return this.#mateSlots.map((slot, index) => ({
-      id: `follow:${slot}`,
-      name: `Follow fly ${slot + 1}`,
-      position: index + 1,
-      size: this.#mateSlots.length,
-    }));
-  }
-
-  accessFollow(slot: number) {
-    const index = this.#mateSlots.indexOf(slot);
-    if (index >= 0) this.hud.badge.onFollow?.(index + 1);
-  }
-
   get loading() { return this.#loading; }
   menuChanged() { this.accessibilityChanged?.(); }
 
   /** Host commands consume their input before the next frame can wake Watch. */
-  accessInput() {
+  accessInput(interact = true) {
     this.devices.at = performance.now();
     this.#seenInput = this.devices.at;
+    this.controlsVisible = true;
     if (this.wallpaper) this.#stopWallpaper();
+    else if (interact && this.screen === "play" && !this.#moving && this.#travelBeat) this.#finishArrival();
   }
 
   get canTransfer() {
-    return typeof CompressionStream !== "undefined" && (location.protocol !== "fly:" || saveStore.native);
+    return this.#inputs.transfer === true;
   }
 
   get cloudStatus() {
@@ -1295,25 +1181,26 @@ export class Game implements Shell {
     return this.#handoff?.state ?? (saveStore.snapshot.enabled ? "account" : "offline");
   }
 
-  get #cloudBlocked() { return this.#cloudWanted && this.#handoff?.epoch(0) == null; }
+  // Ownership can arrive between frames. The granted record has to reach Life
+  // before even a background save is allowed to write under the new lease.
+  get #cloudBlocked() {
+    return this.#cloudWanted && (this.#appliedEpoch === null || this.#handoff?.epoch(0) !== this.#appliedEpoch);
+  }
 
   #openHandoff() {
     if (!this.#cloudWanted || this.#handoff || !saveStore.active) return;
     const { replica, device } = saveStore.snapshot;
-    const legacyOwner = read(saveStore.legacy, "flies.icloud.legacy-owner")?.replica;
-    this.#legacyAllowed = !legacyOwner || legacyOwner === replica;
-    if (!legacyOwner) {
-      try { saveStore.legacy?.setItem("flies.icloud.legacy-owner", JSON.stringify({ replica })); }
-      catch { this.#legacyAllowed = false; }
-    }
+    const local = this.#legacyAllowed = saveStore.ownsLegacy;
     const continuous = (globalThis as { __fliesSaveNow?: () => number }).__fliesSaveNow;
     this.#handoff = new FlyHandoff(replica, device, (request) => saveStore.request(request),
-      (slot) => this.#legacyAllowed ? read(saveStore.legacy, flySlotKey(slot)) : null, continuous ?? (() => performance.now()),
+      (slot) => local ? read(saveStore.legacy, flySlotKey(slot)) : null, continuous ?? (() => performance.now()),
       Date.now, newDeviceKey, (id) => saveStore.snapshot.replica === replica ? saveStore.snapshot.recovery?.[`Fly:${id}`] : undefined);
     this.remembered.sync = this.#handoff;
-    this.#handoff.onCheckpoint = (slot) => {
+    const owner = this.#handoff;
+    owner.onCheckpoint = (slot) => {
+      if (owner !== this.#handoff || this.#cloudBlocked) return;
       const life = this.#roster.find((c) => c.slot === slot)?.life;
-      if (life) this.remembered.save(slot, life, this.#here, Date.now());
+      if (life) return this.remembered.checkpoint(slot, life, this.#here, Date.now());
     };
   }
 
@@ -1326,6 +1213,7 @@ export class Game implements Shell {
     const epoch = sync?.epoch(0) ?? null;
     if (epoch !== this.#appliedEpoch) {
       this.#appliedEpoch = epoch;
+      if (this.#transferPanel) this.syncAction("transfer-close");
       if (epoch !== null) {
         this.#restoreFlyProfile();
         this.#keepFlies();
@@ -1381,21 +1269,28 @@ export class Game implements Shell {
     });
   }
 
-  #restoreFlyProfile() {
-    const previous = this.remembered.get(0)?.id;
+  #restoreFlyProfile(importedPlace?: PlaceId) {
+    this.#resetTransfer();
+    this.#tallies.get(this.#primary.life)?.save();
     this.#primaryActive = true;
     this.company.resize(0, this.life.pantry);
-    this.#companyChanged();
+    this.#companyChanged(true);
+    if (this.replaying) this.closeRewind();
     if (this.#restartBrain) {
       this.#primary.life.restart(this.#restartBrain());
       this.#loading = !this.#cloudBlocked;
     }
     this.life.rhythm = this.#rhythm();
-    const candidate = this.#handoff?.record(0)?.where?.place;
-    if (candidate && candidate !== this.#here && !this.online) this.#arrive(candidate);
+    const candidate = importedPlace ?? this.#handoff?.record(0)?.where?.place ?? this.settings.place;
+    if (this.places.includes(candidate) && !this.online) {
+      if (candidate !== this.settings.place) {
+        this.settings.place = candidate;
+        this.#progress.saveSettings(this.settings, candidate);
+      }
+      if (candidate !== this.#here) this.#arrive(candidate);
+    }
     this.remembered.arrive(0, this.life, this.#handoff?.time() ?? Date.now(), this.outside.sunTimes ?? SUMMER, this.#here, !this.online);
-    const id = this.remembered.get(0)!.id;
-    if (id !== previous) this.#startTally(this.#primary);
+    this.#startTally(this.#primary);
     this.#lastNow = -1;
   }
 
@@ -1407,7 +1302,14 @@ export class Game implements Shell {
   }
 
   get syncLabel() {
-    return saveStore.native ? "iCloud & Transfer" : this.canTransfer ? "Fly Transfer" : undefined;
+    if (!this.#cloudWanted && !this.remembered.localSaved) return "Not saved";
+    if (saveStore.native) return this.canTransfer ? "iCloud & transfer" : "iCloud";
+    return this.canTransfer ? "Transfer fly" : undefined;
+  }
+
+  get #saveWarning() {
+    return this.canTransfer ? "Can’t save on this device. Export your fly before closing."
+      : "Can’t save on this device. Changes will be lost when you close the app.";
   }
 
   syncView(): SyncView {
@@ -1415,28 +1317,25 @@ export class Game implements Shell {
     const blocked = this.#cloudBlocked;
     const transfer = action("transfer-open", "Transfer fly", "share");
     const local = action("icloud-local", "Play locally", "place-house");
-    if (this.#transferPanel) {
+    if (this.#transferPanel && !blocked) {
       if (this.#transferPending) return {
         title: "Bring in transferred fly?",
-        detail: this.#cloudWanted ? "Learned memory travels with the fly." : "Replacing the first fly overwrites its saved state.",
+        detail: `${this.#incomingName} will replace ${this.remembered.get(0)?.name ?? "your fly"} and its saved memory on this device.`,
         icon: "home-fly",
         canGoBack: true,
-        actions: [
-          action("transfer-apply", this.#cloudWanted ? "Add to iCloud" : "Replace first fly", "check"),
-          ...(!this.#cloudWanted ? [action("transfer-add", "Add to empty slot", "plus")] : []),
-        ],
+        actions: [action("transfer-apply", "Replace fly", "check")],
       };
       const ready = Boolean(this.#transferCode);
       return {
-        title: ready ? "Transfer code ready" : "Fly Transfer",
-        detail: this.#transferStatus || (ready ? "Open the code or file on the other screen." : "Move a fly and its learned memory between screens."),
+        title: ready ? "Transfer code ready" : "Transfer fly",
+        detail: this.#transferStatus || (ready ? "Open the code or file on the other screen."
+          : !this.#cloudWanted && !this.remembered.localSaved ? this.#saveWarning : "Move your fly and its learned memory to another device."),
         icon: "share",
         canGoBack: true,
         actions: [
           ...(ready ? [action("transfer-copy", "Copy code", "share"), action("transfer-file", "Export file", "save")]
-            : !blocked ? [action("transfer-make", this.#transferBusy ? "Preparing code…" : "Export followed fly", "share")] : []),
-          action("transfer-paste", "Paste code", "pencil"),
-          action("transfer-read", "Import file", "save"),
+            : [action("transfer-make", this.#transferBusy ? "Preparing code…" : "Export fly", "share")]),
+          ...(!this.#cloudWanted ? [action("transfer-paste", "Paste code", "pencil"), action("transfer-read", "Import file", "save")] : []),
         ],
       };
     }
@@ -1445,27 +1344,25 @@ export class Game implements Shell {
       const away = state === "away";
       const where = this.#handoff?.where;
       const title = away ? (where ? `Your fly is on the ${where}` : "Your fly is on another device")
-        : state === "unsupported" ? "Update Flies" : state === "offline" ? "Waiting for iCloud" : "Open your iCloud flies";
+        : state === "unsupported" ? "Update Flies" : state === "offline" ? "Waiting for iCloud" : "Open your iCloud fly";
       const detail = away ? "Your fly lives on one screen at a time."
-        : state === "unsupported" ? "This save needs a newer version." : state === "choice" ? "Local flies stay on this device." : "";
-      const label = state === "choice" ? "Use iCloud flies" : state === "account" ? "Use this iCloud account" : away ? "Bring back" : "Try iCloud again";
-      return { title, detail, icon: away ? "home-fly" : "save", canGoBack: false, actions: [
+        : state === "unsupported" ? "This save needs a newer version." : state === "choice" ? "iCloud may also save this device’s fly and its learned memory." : "";
+      const label = state === "choice" ? "Use iCloud fly" : state === "account" ? "Use this iCloud account" : away ? "Bring back" : "Try iCloud again";
+      return { title, detail: this.#choiceError || detail, icon: away ? "home-fly" : "save", canGoBack: false, actions: [
         ...(state !== "unsupported" ? [action("icloud-open", label, away ? "back" : "save")] : []),
-        local, ...(this.canTransfer ? [transfer] : []),
+        local,
       ] };
     }
-    const other = this.#handoff?.companionAway;
     const warning = this.#cloudIssue === "quota" ? "iCloud storage full"
       : this.#cloudIssue === "storage" ? "Save storage full"
       : this.#cloudIssue === "service" ? "iCloud unavailable" : "";
     return {
-      title: saveStore.native ? "iCloud & Transfer" : "Fly Transfer",
-      detail: this.#cloudWanted ? warning || (other ? `A companion is on the ${other}.` : "Your flies are saved in iCloud.")
-        : "Your flies are saved on this device.",
+      title: this.syncLabel ?? "Saved on device",
+      detail: this.#choiceError || (this.#cloudWanted ? warning || "Your fly is saved in iCloud."
+        : this.remembered.localSaved ? "Your fly is saved on this device." : this.#saveWarning),
       icon: saveStore.native ? "save" : "share",
       canGoBack: true,
       actions: [
-        ...(other ? [action("icloud-companion", "Bring fly back", "home-fly")] : []),
         ...(this.#cloudWanted && warning ? [action("icloud-retry", "Retry sync", "save")] : []),
         ...(saveStore.native ? [this.#cloudWanted ? local : action("icloud-open", "Use iCloud", "save")] : []),
         ...(this.canTransfer ? [transfer] : []),
@@ -1474,13 +1371,12 @@ export class Game implements Shell {
   }
 
   syncAction(id: string) {
-    if (id === this.#transferTap) return true;
+    if (id === this.#transferTap || this.#switchingSave) return true;
+    if (id.startsWith("transfer-") && id !== "transfer-close" && (this.#cloudBlocked || !this.canTransfer)) return true;
+    if (id.startsWith("transfer-") && id !== "transfer-open" && (!this.#transferPanel || (this.#transferBusy && id !== "transfer-close"))) return true;
     switch (id) {
       case "icloud-retry":
         void saveStore.request({ op: "retry" }).then(() => saveStore.refresh()).catch(() => {});
-        return true;
-      case "icloud-companion":
-        this.#handoff?.bringCompanionBack();
         return true;
       case "icloud-open":
         if (this.#handoff && this.cloudStatus === "choice") this.#handoff.useCloud();
@@ -1495,9 +1391,7 @@ export class Game implements Shell {
         break;
       case "transfer-close":
         this.#transferPanel = false;
-        this.#transferPending = null;
-        this.#transferStatus = "";
-        this.#transferCode = "";
+        this.#resetTransfer();
         this.typing?.end();
         break;
       case "transfer-make":
@@ -1515,9 +1409,8 @@ export class Game implements Shell {
       case "transfer-read":
         this.#chooseTransferFile();
         break;
-      case "transfer-add":
       case "transfer-apply":
-        void this.#importFly(id === "transfer-add");
+        this.#importFly();
         break;
       default:
         return false;
@@ -1527,17 +1420,42 @@ export class Game implements Shell {
   }
 
   async #useICloud() {
-    try { saveStore.legacy?.setItem("flies.icloud", "1"); } catch { return; }
-    const fromLocal = !this.#cloudWanted;
-    if (fromLocal) this.#keepFlies();
-    this.#cloudWanted = true;
-    const opened = await saveStore.refresh();
-    const previous = savedReplica(saveStore.legacy);
-    if (!this.#cloudWanted || !opened.enabled || !saveStore.bind(opened.replica)) return;
-    if (previous && previous !== opened.replica) {
-      this.#legacyAllowed = false;
-      this.#legacyImported = false;
+    this.#choiceError = "";
+    if (!this.#cloudWanted) {
+      // A local profile is imported from storage. Never switch away from
+      // its live brain if we could only read back an older checkpoint.
+      this.#switchingSave = true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const latest = this.remembered.checkpoint(0, this.#primary.life, this.#here, Date.now());
+        const fly = await Promise.race([latest, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 1_000); })]);
+        if (!fly || !this.remembered.localSaved || !this.remembered.localMatches(0)) {
+          this.#choiceError = this.canTransfer ? "Couldn’t save this fly before switching. Try again or export it first."
+            : "Couldn’t save this fly before switching. Try again.";
+          this.#syncChanged();
+          return;
+        }
+      } finally {
+        clearTimeout(timer);
+        this.#switchingSave = false;
+      }
     }
+    if (!saveStore.setCloudPreference(true)) {
+      this.#choiceError = "Can’t save your iCloud choice on this device.";
+      this.#syncChanged();
+      return;
+    }
+    this.#cloudWanted = true;
+    const previous = savedReplica(saveStore.legacy);
+    const choice = await saveStore.chooseAccount();
+    if (!this.#cloudWanted || !choice) return;
+    if (choice !== "bound") {
+      this.#choiceError = choice === "changed" ? "Your iCloud account changed. Choose again."
+        : "Can’t save this account on this device.";
+      this.#syncChanged();
+      return;
+    }
+    if (previous !== saveStore.snapshot.replica) this.#legacyImported = false;
     if (this.#handoff?.state === "account") {
       this.#handoff = null;
       this.#appliedEpoch = null;
@@ -1548,15 +1466,29 @@ export class Game implements Shell {
 
   #useLocal() {
     if (!this.#cloudWanted) return;
-    this.#keepFlies();
-    const releasing = this.#handoff?.sleep();
+    if (!saveStore.setCloudPreference(false)) {
+      this.#choiceError = "Can’t switch to local saves. iCloud is still on.";
+      this.#syncChanged();
+      return;
+    }
+    this.#choiceError = "";
+    const owner = this.#handoff;
+    this.#switchingSave = true;
+    const ready = () => {
+      this.#switchingSave = false;
+      if (owner === this.#handoff && !icloudOptedIn(saveStore.legacy)) this.#resumeLocal();
+    };
+    const releasing = owner?.sleep({ onStaged: ready });
+    if (!owner) ready();
+    void saveStore.deactivateAfter(releasing).catch(() => {});
+  }
+
+  #resumeLocal() {
     this.#handoff = null;
     this.#cloudWanted = false;
     this.remembered.sync = undefined;
     this.#appliedEpoch = null;
     this.#legacyImported = false;
-    try { saveStore.legacy?.setItem("flies.icloud", "0"); } catch { /* Local settings may be unavailable. */ }
-    void saveStore.deactivateAfter(releasing).catch(() => {});
     this.#reopenProgress();
     this.#restoreFlyProfile();
     this.fly.root.visible = true;
@@ -1568,7 +1500,7 @@ export class Game implements Shell {
 
   #reopenProgress() {
     this.#progress.dispose();
-    this.#progress = new SaveProgress(saveStore);
+    this.#progress = new SaveProgress(saveStore, this.edition);
     Object.assign(this.settings, this.#progress.settings());
     this.applySettings(false);
     this.#progressChanges();
@@ -1580,54 +1512,81 @@ export class Game implements Shell {
     if (this.typing.take() === "done") void this.#readTransfer(decodeTransfer(this.typing.value));
   }
 
+  // A file picker, memory export or decompression can finish after Back,
+  // a second import or a change of account. Only the current panel may act.
+  #resetTransfer() {
+    this.#transferVersion++;
+    this.#transferPending = null;
+    this.#transferCode = "";
+    this.#transferStatus = "";
+    this.#incomingName = "";
+    this.#transferBusy = false;
+  }
+
   async #readTransfer(candidate: Promise<Transfer>) {
+    const version = ++this.#transferVersion;
     try {
-      this.#transferPending = await candidate;
+      const transfer = await candidate;
+      if (this.#transferVersion !== version || !this.#transferPanel) return;
+      this.#transferPending = transfer;
+      this.#incomingName = parseFly(transfer.fly, Date.now())!.name;
       this.#transferStatus = "";
     } catch {
+      if (this.#transferVersion !== version) return;
       this.#transferStatus = "Cannot read this transfer";
     }
     this.#syncChanged();
   }
 
   #chooseTransferFile() {
+    const version = ++this.#transferVersion;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".flies,text/plain";
     input.onchange = () => {
       const file = input.files?.[0];
-      if (file) void this.#readTransfer(readTransferFile(file));
+      if (file && version === this.#transferVersion) void this.#readTransfer(readTransferFile(file));
     };
     input.click();
   }
 
   async #exportFly() {
-    const fly = this.remembered.get(this.#followed.slot);
+    const { slot, life } = this.#followed;
+    const fly = this.remembered.get(slot);
     if (!fly || this.#cloudBlocked || this.#transferBusy) return;
+    const version = ++this.#transferVersion;
     this.#transferBusy = true;
-    this.#keepFlies();
     try {
-      this.#transferCode = await encodeTransfer({ fly: { ...flyPayload(fly), at: this.#handoff?.time() ?? fly.at } });
+      const saved = await this.remembered.checkpoint(slot, life, this.#here, Date.now());
+      if (version !== this.#transferVersion || saved !== fly || this.#cloudBlocked) return;
+      const code = await encodeTransfer({ fly: { ...flyPayload(fly), at: this.#handoff?.time() ?? fly.at } });
+      if (version !== this.#transferVersion || this.remembered.get(slot) !== fly || this.#cloudBlocked) return;
+      this.#transferCode = code;
       this.#transferStatus = "";
     } catch {
-      this.#transferStatus = "Cannot export this fly";
+      if (version === this.#transferVersion) this.#transferStatus = "Cannot export this fly";
     } finally {
-      this.#transferBusy = false;
-      this.#syncChanged();
+      if (version === this.#transferVersion) {
+        this.#transferBusy = false;
+        this.#syncChanged();
+      }
     }
   }
 
   async #copyTransfer() {
+    if (!this.#transferCode || this.#cloudBlocked) return;
+    const version = this.#transferVersion;
     try {
       await navigator.clipboard.writeText(this.#transferCode);
-      this.#transferStatus = "Code copied";
+      if (version === this.#transferVersion) this.#transferStatus = "Code copied";
     } catch {
-      this.#transferStatus = "Use Export file";
+      if (version === this.#transferVersion) this.#transferStatus = "Use Export file";
     }
     this.#syncChanged();
   }
 
   #downloadTransfer() {
+    if (!this.#transferCode || this.#cloudBlocked) return;
     const file = new File([this.#transferCode], "fly.flies", { type: "text/plain" });
     if (navigator.canShare?.({ files: [file] })) {
       void navigator.share({ files: [file] }).catch(() => {});
@@ -1641,33 +1600,26 @@ export class Game implements Shell {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async #importFly(add: boolean) {
+  #importFly() {
     const transfer = this.#transferPending;
-    if (!transfer || this.#transferBusy) return;
+    if (this.#cloudWanted || !transfer || this.#transferBusy) return;
     this.#transferBusy = true;
     try {
-      if (this.#cloudWanted) {
-        if (!this.#handoff || !await this.#handoff.importFly(transfer.fly)) throw Error("No free iCloud slot");
-      } else {
-        const store = saveStore.legacy;
-        if (!store) throw Error("No local storage");
-        let slot = 0;
-        if (add) {
-          for (slot = 1; slot < this.maxFlies && store.getItem(flySlotKey(slot)); slot++) { /* Find a vacant slot. */ }
-          if (slot >= this.maxFlies) throw Error("No free slot");
-        }
-        for (let i = 0; i < 4; i++) {
-          if (i !== slot && read(store, flySlotKey(i))?.id === transfer.fly.id) throw Error("Fly already exists");
-        }
-        await saveStore.writeLocal([
-          { key: flySlotKey(slot), value: JSON.stringify(transfer.fly) },
-        ]);
-        if (slot) {
-          this.settings.flies = Math.max(this.settings.flies, slot + 1);
-          this.#progress.saveSettings(this.settings);
-        }
-        this.#restoreFlyProfile();
+      const store = saveStore.legacy;
+      if (!store) throw Error("No local storage");
+      for (let i = 1; i < MAX_OWN; i++) {
+        if (read(store, flySlotKey(i))?.id === transfer.fly.id) throw Error("Fly already exists");
       }
+      const place = parseFly(transfer.fly, Date.now())?.where?.place;
+      if (!this.remembered.localMatches(0)) {
+        this.#transferPending = null;
+        this.#transferStatus = "The saved fly has changed. Reopen Flies before importing.";
+        return;
+      }
+      // No frame, autosave or lifecycle event may run between replacing
+      // the local record and adopting it as the current fly.
+      saveStore.writeLocal([{ key: flySlotKey(0), value: JSON.stringify(transfer.fly) }]);
+      this.#restoreFlyProfile(place);
       this.#transferStatus = "Fly imported";
       this.#transferPending = null;
     } catch {
@@ -1683,58 +1635,66 @@ export class Game implements Shell {
     return this.nav.current;
   }
 
-  #follow(slot: number) {
-    if (!this.#roster.some((c) => c.slot === slot && c.life.brain.status === "running")) return;
-    this.settings.followedFly = slot;
-    if (slot !== 0) this.#learn("company");
-    this.#progress.saveSettings(this.settings);
-    this.#companyChanged();
+  get night() {
+    return this.stage.light.stars >= 0.35;
+  }
+
+  setLight(hours: number | null) {
+    if (hours !== null && (!Number.isFinite(hours) || hours < 0 || hours >= 24)) return;
+    this.#light = hours;
+    this.hands.setKind("light", "clock");
+    this.#shelf.light = { kind: "clock", at: Date.now(), hours };
+    saveShelf(this.#shelf, saveStore.legacy);
+    this.#followLight(true);
+  }
+
+  choosePlace(place: PlaceId) {
+    if (!this.places.includes(place) || !this.placesAvailable) return;
+    this.remembered.choosePlace(0);
+    this.settings.place = place;
+    this.#progress.saveSettings(this.settings, place);
+    this.play();
+    this.#settlePlace();
   }
 
   get placesAvailable() {
     return !this.online && !this.visiting && !this.#cloudBlocked && !this.#moving;
   }
 
-  travelTo(place: PlaceId) {
-    if (!this.placesAvailable) return;
-    this.#soloDestination = place === this.settings.place ? null : place;
-    this.play();
-    this.#settlePlace();
-  }
-
-  makeHome(place: PlaceId) {
-    if (!this.placesAvailable || place === this.settings.place) return;
-    this.#soloDestination = this.#here === place ? null : this.#here;
-    this.settings.place = place;
-    this.#progress.saveSettings(this.settings);
-  }
-
   open(screen: ScreenId) {
-    this.nav.push(screen);
+    if (screen === "online" && !this.canPlayOnline) return;
+    if (screen === "play") { this.play(); return; }
+    // Without iCloud the only destination is the transfer itself.
+    if (screen === "sync" && !saveStore.native && this.canTransfer) this.#transferPanel = true;
+    if (screen === "shelf") this.nav.reset("shelf");
+    else this.nav.push(screen);
     this.#entered();
   }
 
-  /**
-   * Back up a level: from Play to Home, from what Home opened back to Home,
-   * and from Home to Play (on the Apple TV, Back at Home leaves for the
-   * system before it gets here, as tvOS expects).
-   */
   back() {
-    if (this.#transferPanel) { this.syncAction("transfer-close"); return; }
-    if (this.nav.current === "sync" && this.#cloudBlocked) return;
-    if (this.ring.isOpen) this.ring.close();
-    else if (this.nav.current === "play") this.#toHome();
-    else {
-      const left = this.nav.current;
-      if (this.nav.pop()) this.#entered(left);
-      else this.play();
+    if (this.#transferPanel) {
+      if (this.#transferPending) {
+        this.#resetTransfer();
+        this.#syncChanged();
+        return;
+      }
+      this.syncAction("transfer-close");
+      if (saveStore.native) return;
     }
+    if (this.nav.current === "sync" && this.#cloudBlocked) return;
+    if (this.replaying) this.closeRewind();
+    else if (this.screen === "play") {
+      if (this.depth.target > 2) this.setDepth(2);
+      else this.open("shelf");
+    } else if (this.nav.pop()) this.#entered();
+    else this.play();
   }
 
   play() {
     if (this.#cloudBlocked || this.#transferPanel) return;
-    this.nav.reset("home");
+    this.nav.reset("shelf");
     this.nav.push("play");
+    this.depth.set(2, true, false, false);
     this.#entered();
   }
 
@@ -1744,23 +1704,13 @@ export class Game implements Shell {
     this.#startWallpaper();
   }
 
-  /** iCloud and a transfer, over Home. */
   #toSync() {
-    this.ring.close();
-    this.nav.reset("home");
-    this.nav.push("sync");
-    this.#entered();
-  }
-
-  /** Home, from Play. */
-  #toHome() {
-    this.ring.close();
-    this.nav.reset("home");
-    this.#entered();
+    this.nav.reset("shelf");
+    this.open("sync");
   }
 
   applySettings(save = true) {
-    const s = this.settings;
+    const s = this.#progress.forDisplay(this.settings);
     this.haptics.enabled = s.rumble;
     // The player chose a picture: take it at its word until the device shows it can't keep up.
     if (save && this.quality && (s.pixels !== this.#chosen.pixels || s.eyes !== this.#chosen.eyes)) this.quality.reset();
@@ -1768,7 +1718,7 @@ export class Game implements Shell {
     this.#chosen.eyes = s.eyes;
     this.#applyPicture();
     this.director.wallpaperStyle = s.wallpaperCamera;
-    if (this.outside.enabled !== s.realWeather) {
+    if (this.weatherOutside && this.outside.enabled !== s.realWeather) {
       this.outside.enabled = s.realWeather;
       this.#clockAt = 0;
     }
@@ -1784,7 +1734,7 @@ export class Game implements Shell {
     const warm = this.warmth?.current;
     let pixels = limit ? cheaperPixels(s.pixels, limit.pixels) : s.pixels;
     if (warm) pixels = cheaperPixels(pixels, warm.pixels);
-    this.stage.setPixels(pixels, limit?.antialias ?? true);
+    this.stage.setPixels(pixels, limit?.antialias ?? true, limit?.scale);
     this.eyes.detail = limit ? cheaperEyes(s.eyes, limit.eyes) : s.eyes;
     this.eyes.rate = limit?.eyesRate ?? 1;
     this.#qualitySeen = this.quality?.changes ?? 0;
@@ -1807,26 +1757,36 @@ export class Game implements Shell {
 
   /** The page is hidden: the fly's life stops with the frames; at a table, its fly rests there. */
   sleep() {
+    this.#letGo();
+    this.#accessTarget = null;
+    this.#stimulusAt = -Infinity;
+    this.haptics.contact(0, false, this.hands, this.life, -1);
     this.online?.away(this.#playerNow());
     for (const c of this.#roster) this.#tallies.get(c.life)?.save();
-    this.#keepFlies();
-    void this.#handoff?.sleep();
+    // A mode change already owns the final checkpoint and release.
+    if (this.#switchingSave) return;
+    if (this.#handoff) void this.#handoff.sleep({ suspended: this.shape === TV_FRAME });
+    else this.#keepFlies();
   }
 
   /** Saves each fly as it is now. */
   #keepFlies() {
+    if (this.#cloudBlocked) return;
     const now = Date.now();
     for (const c of this.#roster) this.remembered.save(c.slot, c.life, this.#here, now);
   }
 
   /** The page is back after `awayMs`: everything carries on from where it was, under the sky of the hour it is now. */
   wake(awayMs: number) {
+    this.#wakeTime = performance.now();
     this.#lastNow = -1;
     // Its body lives the time out as it would have (fly-record.ts), from the hour its clock stopped at; the clock is put right on the next frame.
     const sun = this.outside.sunTimes ?? SUMMER;
     if (this.#cloudWanted) {
-      this.#handoff?.wake();
-      void saveStore.refresh();
+      if (!this.#switchingSave) {
+        this.#handoff?.wake();
+        void saveStore.refresh();
+      }
     } else {
       for (const { life } of this.#roster) liveAway(life, awayMs / 1000, life.rhythm?.hours ?? 0, sun);
     }
@@ -1835,7 +1795,7 @@ export class Game implements Shell {
     if (this.online) this.#followLight(awayMs > AWAY_SETTLE_MS);
     else if (awayMs > AWAY_SETTLE_MS) {
       const now = new Date();
-      if (this.hands.timeOfDay === "clock") this.stage.light.follow(clockHours(now), true);
+      if (this.hands.timeOfDay === "clock") this.stage.light.follow(this.#light ?? this.outside.lightHours(clockHours(now)), true);
       if (this.hands.weather === "now") this.stage.weather.follow(forecastHours(now), true);
     }
     this.overlay.dirty = true;
@@ -1855,16 +1815,17 @@ export class Game implements Shell {
 
   /** Returns the fly to its solo destination after Watch. While online, the room chooses the place. */
   #settlePlace() {
-    const place = this.#soloDestination ?? this.settings.place;
+    const place = this.settings.place;
     if (!this.online && this.settings.visit < 0 && !this.wallpaper && place !== this.#here) this.moveTo(place);
   }
 
   /** Carries the fly to another place: the world fades out, the place is built behind the veil, and fades in. */
   moveTo(id: PlaceId, table = false) {
     // At a table, only the table moves the fly.
-    if (id === this.#here || this.#moving?.to === id || (this.online && !table)) return;
+    if (!this.places.includes(id) || id === this.#here || this.#moving?.to === id || (this.online && !table)) return;
     // From however dark the veil already is.
     this.#moving = { to: id, t: this.stage.veil * VEIL_OUT, arrived: false };
+    this.menuChanged();
   }
 
   /** The veil over the world while the fly is carried somewhere else, and the moment it arrives. */
@@ -1891,13 +1852,21 @@ export class Game implements Shell {
       this.stage.veil = 0;
       this.#moving = null;
       this.#establishedAt = this.time + ESTABLISH;
+      this.menuChanged();
+    }
+  }
+
+  #finishArrival() {
+    this.#establishedAt = this.time;
+    if (this.#establishing) {
+      this.director.endWhole();
+      this.#establishing = false;
     }
   }
 
   #arrive(id: PlaceId) {
-    const scene = SCENES[id];
+    const scene = sceneFor(id, this.edition);
     this.#here = id;
-    this.tour.arrived();
     this.stage.load(scene);
     this.life.move(scene.place);
     for (const [i, c] of this.#otherLocals.entries()) {
@@ -1906,7 +1875,6 @@ export class Game implements Shell {
     }
     this.prints.clear();
     this.hands.clear();
-    this.finger.clear();
     this.director.useScene(scene.camera);
     // Behind the veil: the new place opens on the whole of it.
     if (!this.wallpaper && !this.online) {
@@ -1921,78 +1889,63 @@ export class Game implements Shell {
   #settle() {
     const scene = this.stage.current;
     for (const object of this.stage.set.seen) this.eyes.see(object);
-    this.bubbles.enabled = scene.bubbles;
-    this.fireflies.enabled = scene.fireflies;
+    if (this.bubbles) this.bubbles.enabled = scene.bubbles;
+    if (this.fireflies) this.fireflies.enabled = scene.fireflies;
     this.hands.surface = placeInfo(scene.id).surface;
     this.hands.choosePlace(scene.id);
     this.overlay.dirty = true;
   }
 
-  #entered(from?: ScreenId) {
-    const current = this.nav.current;
-    if (current !== "online" && !this.#transferPanel) this.typing?.end();
-    for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== current) screen.hide();
-    if (current === "places") {
-      this.#placesScreen ??= new PlacesScreen(this.uiKit, this, loadPostcard);
-      this.#placesScreen.enter();
-    } else if (this.#placesScreen) {
-      this.#placesScreen.dispose();
-      this.#placesScreen = null;
-    }
-    if (current !== "play" && current !== "places") {
-      const screen = this.screens[current];
-      if (screen instanceof KitScreen) {
-        if (screen === this.screens.home) this.screens.home.pointing(this.shape.coarse || this.devices.current === "touch");
-        screen.show();
-        screen.surface.showFocus(!this.devices.pointing);
-      }
-      if (current === "home" && from && from !== "play" && from !== "home") this.screens.home.returnFrom(from);
-      else screen.enter();
-    }
-
-    this.#syncCamera();
-    this.#grip = this.#grip && { kind: "spent" };
-    this.#controls.spend();
-    this.director.held = false;
-    this.overlay.dirty = true;
-    this.menuChanged();
+  #publishRoot() {
+    (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = !this.#loading && this.screen === "shelf" && !this.wallpaper;
   }
 
-  #syncCamera() {
-    const current = this.nav.current;
-    const framed = this.#loading || (current !== "play" && this.nav.stack.includes("home"));
-    this.director.title = framed;
-    if (framed || this.wallpaper) {
-      if (!this.director.wallpaper) this.director.startWallpaper(!this.#loading);
-    } else {
-      this.director.stopWallpaper();
-      const view = this.hands.view;
-      // The eye view and Why? leave the player's orbit in place behind the card.
-      if (view !== "eyes" && view !== "why") this.director.setView(view === "inside" ? "close" : view);
+  #entered() {
+    // A VoiceOver activation can replace the screen and receive Back between frames.
+    this.#publishRoot();
+    const current = this.screen;
+    this.replaying = false;
+    this.#stimulusAt = -Infinity;
+    this.#accessTarget = null;
+    this.#wakeTime = performance.now();
+    this.controlsVisible = true;
+    if (current !== "online" && !this.#transferPanel) this.typing?.end();
+    for (const screen of this.#panes) if (screen.id !== current) screen.hide();
+    if (current !== "play") {
+      const screen = this.screens[current];
+      if (!screen) return;
+      screen.show();
+      screen.surface.showFocus(!this.devices.pointing);
+      screen.enter();
     }
+    this.#letGo();
+    this.#suppressSelect = this.remote.held.has("select");
+    this.hands.release();
+    this.overlay.dirty = true;
+    this.menuChanged();
   }
 
   #startWallpaper() {
     if (this.wallpaper) return;
     this.wallpaper = true;
-    this.#hint.hide();
+    this.controlsVisible = false;
     this.hands.release();
-    this.#controls.reset();
+    this.#letGo();
     this.director.startWallpaper();
-    this.director.title = false;
   }
 
   #stopWallpaper() {
     this.wallpaper = false;
-    this.#syncCamera();
-    // Gone round the places while watched: home for play.
+    this.controlsVisible = true;
+    this.#wakeTime = performance.now();
+    this.director.stopWallpaper();
     this.#settlePlace();
   }
 
   frame(dt: number, now: number) {
     const started = performance.now();
     if (saveStore.native) saveStore.flushEvents();
-    if (this.#cloudWanted) this.#cloudFrame();
+    if (this.#cloudWanted && !this.#switchingSave) this.#cloudFrame();
     if (this.#transferPanel) this.#finishTransferTyping();
     const living = !this.#cloudBlocked;
     this.time += dt;
@@ -2006,50 +1959,60 @@ export class Game implements Shell {
       this.#loading = true;
       // A finger already down isn't "Try again".
       this.#touchWas = remote.touch.touching;
-      this.#syncCamera();
+      if (this.wallpaper) this.#stopWallpaper();
       this.menuChanged();
     }
 
-    this.#input(dt);
-    if (living) this.#launch(dt);
-    else {
-      this.#waking.show(false, -1);
-      this.#waking.update(dt);
+    // Physics and tools are ready before a remote brain file necessarily is.
+    // The first frame we show is already playable, including any queued tap.
+    this.#download.fraction = arriving?.phase === "download" && arriving.source.total > 0 ? arriving.progress : null;
+    if (living && this.#loading && brain.status !== "failed") this.#enterPlay();
+    if (!this.#ready && this.#inputs.pointers?.gestures.length) {
+      // A queued tap must cast through the opening view, before the camera's first draw.
+      director.setDepth(this.depth.value);
+      this.#frameRoom();
+      director.update(this.life.body, 0);
     }
+    this.#input(dt);
     this.#transferTap = "";
     this.#move(dt);
-    this.#table(dt);
-    if (living) this.#flock();
-    if (living) this.#autoJoin(dt);
-    this.#browse(dt);
-    this.#drawOthers(dt);
-    // Going round the places in the screensaver, it moves on during a long one (at home: a room's place is the room's).
-    if (!this.#moving) {
-      const next = this.tour.next(dt, this.#here, this.wallpaper, !this.online && this.settings.visit < 0, this.settings.wallpaperPlaces === "turns");
-      if (next) this.moveTo(next);
+    if (ROOM_BUILD && this.others) {
+      this.#table(dt);
+      if (living) {
+        this.#flock();
+        this.#autoJoin(dt);
+      }
+      this.#browse(dt);
+      this.#drawOthers(dt, this.others);
     }
 
-    const { life } = this;
-    const playing = this.nav.current === "play" && !this.wallpaper;
+    const { life, hands } = this;
+    const inWorld = this.screen === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat && !this.replaying;
+    const playing = inWorld && this.controlsVisible;
     this.#copyEye();
-    const holding = remote.held.has("select") || (this.#controls.holding && this.#aim.onWorld);
-    this.hands.update(dt, { use: false, holding: playing && holding, eye: this.#eye }, life.body, life.pantry);
-    this.#moveFinger(dt, playing);
+    this.#aimAccess();
+    const hand = this.#handInput;
+    hand.inactive = !playing || this.#inspect;
+    hand.holding = !hand.inactive && ((!this.#suppressSelect && remote.held.has("select")) ||
+      (this.#controls.holding && this.#aim.onWorld) || this.#accessTarget !== null);
+    hand.mirrored = life.mirrored;
+    hands.update(dt, hand, life.body, life.pantry);
     if (living) {
       this.#live(dt);
       this.#feel();
       this.eyes.beforeStep();
       life.step(dt, now);
       this.#record(dt);
-      this.#liveCompany(dt, now);
+      if (ROOM_BUILD && this.others) this.#liveCompany(dt, now);
       const at = Date.now();
       for (const c of this.#roster) this.#tallies.get(c.life)?.update(c.life, at, dt);
       if (this.remembered.due(dt)) this.#keepFlies();
-      this.#reactions();
+      if (this.edition === "web") this.remembered.saveMeal(life, this.#here, at);
+      if (playing) this.#reactions();
       this.#paddle(dt);
     }
-    const hands = this.hands;
-    this.haptics.held(playing && hands.current.id === "feather" ? Math.max(hands.stroke, this.#companyStroke) : 0, hands.blowing ? (hands.variant.id === "strong" ? 1 : 0.55) : 0, dt);
+    this.haptics.contact(dt, playing, hands, life, this.#region);
+    this.haptics.held(playing && hands.current.id === "feather" ? Math.max(hands.stroke, this.#companyStroke) : 0, hands.puffSpeed / 1300, dt);
     this.meter.update(life.brain, now);
     if (this.quality) {
       // Loading and the building of a place aren't this device's everyday pace.
@@ -2073,99 +2036,74 @@ export class Game implements Shell {
     this.peaks.loom = Math.max(this.peaks.loom * fade, life.sensed.loomLeft, life.sensed.loomRight);
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
     this.glow.update(life.brain.regionRates, dt, rates);
+    this.depth.update(dt);
+    if (this.screen === "play" && !this.wallpaper) director.setDepth(this.depth.value);
+    if (!this.#moving) stage.veil = 1 - this.depth.opacity;
+    this.#frameRoom();
+    if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
+      director.endWhole();
+      this.#establishing = false;
+    }
+    director.update(life.body, dt);
+    this.#xray(dt, inWorld || this.replaying);
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
     }
     this.online?.send(this.#playerNow());
-    const eyes = this.#showEyes();
-    const replaying = this.#showWhy();
-    const inside = playing && this.hands.current.id === "view" && this.hands.view === "inside";
-    this.#frameRoom(eyes, replaying);
-    if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
-      director.endWhole();
-      this.#establishing = false;
-    }
-    director.update(life.body, dt, inside);
-    this.#xray(dt, inside);
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);
     this.#clouds();
     // Fireflies shelter from the rain.
-    this.fireflies.update(this.time, stage.light.stars * (1 - stage.weather.rain), director.camera);
-    this.#air.set(this.hands.air.x + this.#felt.air.x, this.hands.air.y + this.#felt.air.y, this.hands.air.z + this.#felt.air.z);
-    this.bubbles.rain = stage.weather.rain;
-    const middle = this.#middle.set(life.body.position.x, life.body.position.y + 0.75, life.body.position.z);
-    this.bubbles.lightBy(stage.light);
-    const company = this.#otherLocals;
-    for (let i = 0; i < company.length; i++) {
-      const p = company[i].life.body.position;
-      this.#middles[i].set(p.x, p.y + 0.75, p.z);
+    this.fireflies?.update(this.time, stage.light.stars * (1 - stage.weather.rain), director.camera);
+    if (this.bubbles) {
+      this.#air.set(this.hands.air.x + this.#felt.air.x, this.hands.air.y + this.#felt.air.y, this.hands.air.z + this.#felt.air.z);
+      this.bubbles.rain = stage.weather.rain;
+      const middle = this.#middle.set(life.body.position.x, life.body.position.y + 0.75, life.body.position.z);
+      this.bubbles.lightBy(stage.light);
+      const company = this.#otherLocals;
+      for (let i = 0; i < company.length; i++) {
+        const p = company[i].life.body.position;
+        this.#middles[i].set(p.x, p.y + 0.75, p.z);
+      }
+      this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
+      if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
     }
-    this.bubbles.update(this.time, dt, director.camera, stage.light.sunDirection, this.#air, middle, this.#middles);
-    if (this.hands.ball.active) this.bubbles.popNear(this.hands.ball.position, BALL_RADIUS);
-    if (this.wallpaper || this.#travelBeat || eyes || replaying) this.handsView.opacity = 0;
-    else this.handsView.opacity += ((playing ? 1 : 0) - this.handsView.opacity) * Math.min(1, dt * 5);
-    this.handsView.update(this.hands, life.pantry, director.camera, this.time, dt, this.#floorAt);
-    this.fingerView.update(this.finger, this.#floorAt);
+    const showHand = inWorld && this.#region < 0;
+    this.handsView.opacity = showHand ? this.uiAlpha : 0;
+    this.handsView.update(hands, life.pantry, director.camera, this.time, dt, this.#floorAt, life.body);
 
-    this.#overlay(dt);
     this.#interface(dt);
-    this.#teach();
-    this.#hint.update(dt);
     this.cards?.update(dt, this.time);
 
     // With the graphics context lost there is nothing to draw into: the fly lives on, unseen, until it is back.
     if (!this.glLost) {
       stage.beginFrame();
       const camera = director.camera;
-      stage.render(camera, dt);
-      this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, this.devices.current === "touch" && this.#controls.holding && this.#aim.onWorld && playing);
-      const full = eyes || replaying || inside || this.ring.isOpen;
-      const screen = this.#loading || this.#travelBeat ? "loading" : this.nav.current;
-      const settings = this.settings;
-      const eyesWanted = insetWanted(settings.eyesInset, screen, this.wallpaper, full, this.eyes.detail === "off" || brain.status !== "running");
-      const nervesNow = nervesWanted(settings.nerves, screen, this.wallpaper, full);
-      const statsNow = statsWanted(settings.statsPanel, screen, this.wallpaper, full);
-      this.#layCorners();
-      const anyCorner = eyesWanted === "show" || nervesNow === "show" || statsNow === "show";
-      this.corners.update(dt, anyCorner, this.wallpaper, director.shotChanges);
-      const subject = anyCorner && this.wallpaper ? this.#flyOnScreen : undefined;
-      if (subject) this.#projectFly(director.camera);
-      // What it sees takes the corner itself; its nervous system is next to it, or there when it isn't; the stats across from them, or under them. None comes in where another still shows.
-      const opacity = OVERLAY_OPACITIES[settings.overlayOpacity];
-      const pictures = this.#pictures;
-      const slot = nervesSlot(eyesWanted);
-      const statsAt = statsSlot(this.statsPanel.layoutNow, eyesWanted, nervesNow);
-      this.inset.update(dt, waitFor(eyesWanted, this.corners, 0, this.inset, pictures, subject), this.corners, opacity);
-      this.nerves.update(dt, waitFor(nervesNow, this.corners, slot, this.nerves, pictures, subject), this.corners, slot, opacity);
-      const stats = this.#statsState;
-
-      stats.spikes = this.meter.spikesPerSecond;
-      stats.active = this.meter.active;
-      stats.speed = this.meter.speed;
-      stats.head = this.meter.head;
-      stats.day = this.tally.day;
-      stats.brain = life.brain.state;
-      this.statsPanel.update(dt, waitFor(statsNow, this.corners, statsAt, this.statsPanel, pictures, subject), this.corners, statsAt, opacity, stats);
-      this.why.update(dt, replaying);
-      if (living) this.eyes.render(dt, eyes, this.hands.ball.active || this.finger.urgent(life.body.position), this.inset.watching);
+      const loupe = this.devices.current === "touch" && hands.current.id === "feather" &&
+        this.#controls.holding && this.#aim.onWorld && playing && showHand;
+      stage.render(camera, dt, loupe);
+      this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, loupe);
+      this.eyesView.update(Math.max(0, this.depth.value - 3), director.eyesFallback, camera, inWorld ? 1 : 0);
+      this.why.update(dt, this.replaying);
+      if (living) this.eyes.render(dt, this.eyesView.watching, hands.ball.active);
       this.ui.update(dt);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
       stage.renderer.render(this.overlay.scene, this.overlay.camera);
       if (!this.#ready) {
-        // The TV's splash can give way once both the world and its loading panel are drawn.
+        // Native launch art can give way once the world and its controls are drawn.
         this.canvas.dataset.ready = "true";
         this.#ready = true;
       }
       stage.measure();
+      this.#drawn++;
     }
     remote.endFrame();
     this.#inputs.pointers?.endFrame();
     this.#inputs.keyboard?.endFrame();
     this.hands.clearEvents();
-    (window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY] = this.#loading || this.nav.atRoot;
+    this.#publishRoot();
     this.frameMs = performance.now() - started;
     this.frameMsAverage += (this.frameMs - this.frameMsAverage) * 0.05;
     if (now - this.#datasetAt > 200) {
@@ -2176,17 +2114,20 @@ export class Game implements Shell {
   }
 
   /** How far the fly is drawn as glass with its nervous system showing, for the next frame. */
-  #xray(dt: number, inside: boolean) {
-    const screen = this.#loading ? "loading" : this.nav.current;
-    const rows = worldSize(this.display.frame, this.stage.pixels).height;
-    const pixels = pixelsLong(this.director.camera, this.fly.root.position, FLY_LENGTH, rows);
-    this.xray.update(dt, xrayWanted(this.settings.xray, screen, this.wallpaper, inside), pixels);
+  #xray(dt: number, inWorld: boolean) {
+    const { director } = this;
+    const p = this.life.body.position;
+    const pixels = pixelsLong(director.camera, this.#middle.set(p.x, p.y + FLY_MIDDLE, p.z), FLY_LENGTH, this.stage.worldRows);
+    const glimpse = this.wallpaper && director.shotChanges % 6 === 4;
+    this.xray.update(dt, glimpse, pixels, inWorld ? director.currentDistance : undefined);
     this.fly.model.nerves.xray = this.xray.amount;
   }
 
   /** What the followed fly's brain was told and answered this frame, kept for Why?. */
   #record(dt: number) {
     const { life } = this;
+    // A failed worker can still hold its last answer.
+    if (life.brain.status !== "running") return;
     const r = this.#recorded;
     r.regionRates = life.brain.regionRates;
     r.state = life.brain.state;
@@ -2194,17 +2135,11 @@ export class Game implements Shell {
     r.intent = life.intent;
     r.onFeet = life.body.onFeet;
     r.jumped = life.body.events.jumped;
-    this.recorder.record(dt, r);
+    this.recorder.record(dt, r, traceTool(this.hands, this.#handInput.holding));
   }
 
-  /** The player is watching its last seconds played back. */
-  #showWhy() {
-    return this.hands.current.id === "view" && this.hands.view === "why" && this.nav.current === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat;
-  }
-
-  /** The player is looking through the fly's eyes. */
   #showEyes() {
-    return this.hands.current.id === "view" && this.hands.view === "eyes" && this.nav.current === "play" && !this.wallpaper && !this.#travelBeat;
+    return this.screen === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat && !this.replaying && this.depth.value > 3.35;
   }
 
   #copyEye() {
@@ -2227,7 +2162,7 @@ export class Game implements Shell {
     if (!live || this.#moving) return;
     const around = this.#around;
     around.airborne = this.life.body.mode === "airborne";
-    around.quiet = this.wallpaper || (performance.now() - this.remote.lastInputAt) / 1000 > QUIET_AFTER;
+    around.quiet = this.wallpaper || (performance.now() - Math.max(this.remote.lastInputAt, this.devices.at, this.#wakeTime)) / 1000 > QUIET_AFTER;
     around.pantry = this.life.pantry;
     around.shared = this.online?.joined ? this.online.shared : null;
     live.call(this.stage.set, dt, around);
@@ -2237,14 +2172,14 @@ export class Game implements Shell {
    * Every fly but the followed one drawn where it is now, and every fly this
    * device lives put in the others' way: before any of them lives its frame.
    */
-  #drawOthers(dt: number) {
+  #drawOthers(dt: number, others: OtherFlies) {
     const camera = this.director.camera;
     const pixels = this.shape.height * camera.zoom / (2 * Math.tan((camera.fov * Math.PI) / 360));
     const body = this.life.body;
-    this.others.update(this.online?.now ?? 0, dt, camera.position, pixels, body);
-    this.others.crowd(this.life.crowd, body, body);
+    others.update(this.online?.now ?? 0, dt, camera.position, pixels, body);
+    others.crowd(this.life.crowd, body, body);
     const company = this.#otherLocals;
-    for (let i = 0; i < company.length; i++) this.others.crowd(company[i].life.crowd, company[i].life.body, body);
+    for (let i = 0; i < company.length; i++) others.crowd(company[i].life.crowd, company[i].life.body, body);
   }
 
   /**
@@ -2274,13 +2209,12 @@ export class Game implements Shell {
       if (stroked >= 1) hands.stroking = true;
       this.#companyStroke = Math.max(this.#companyStroke, stroked);
       const stimuli = life.stimuli;
-      // Where each touches it: the feather (this player's, or another's at a table), the fingertip, a bubble that burst on it, the place's raindrops.
+      // Where each touches it: the feather (this player's, or another's at a table), a bubble that burst on it, the place's raindrops.
       const contacts = stimuli.contacts;
       contacts.clear();
       contacts.addAll(felt.contacts);
       hands.touch(life.body, contacts);
-      this.finger.touch(life.body, contacts);
-      this.bubbles.touch(i + 1, contacts);
+      this.bubbles?.touch(i + 1, contacts);
       if (online) {
         online.reach(life.body, air);
         online.touch(life.body, contacts);
@@ -2289,12 +2223,11 @@ export class Game implements Shell {
       wind.y = air.y;
       wind.z = air.z;
       stimuli.wind = wind;
-      this.#carriedAir(life.body, air);
       stimuli.air = air;
       // What could loom is wherever it is: the same balls, bubbles and visitors as the followed fly's, and what the place says of this one.
       stimuli.looming.length = 0;
-      stimuli.looming.push(hands.looming[0], this.finger.looming);
-      if (this.bubbles.enabled) pushAll(stimuli.looming, this.bubbles.looming);
+      stimuli.looming.push(hands.looming[0]);
+      if (this.bubbles?.enabled) pushAll(stimuli.looming, this.bubbles.looming);
       pushAll(stimuli.looming, felt.looming);
       if (online) pushAll(stimuli.looming, online.looming);
       life.step(dt, now);
@@ -2308,13 +2241,12 @@ export class Game implements Shell {
     const hands = this.hands;
     const felt = this.#felt;
     const online = this.online;
-    // Where each touches it: the feather (this player's, or another's at a table), the fingertip, a bubble that burst on it last frame, the place's raindrops.
+    // Where each touches it: the feather (this player's, or another's at a table), a bubble that burst on it last frame, the place's raindrops.
     const contacts = stimuli.contacts;
     contacts.clear();
     contacts.addAll(felt.contacts);
     hands.touch(this.life.body, contacts);
-    this.finger.touch(this.life.body, contacts);
-    this.bubbles.touch(0, contacts);
+    this.bubbles?.touch(0, contacts);
     online?.touch(this.life.body, contacts);
     // A puff from the player (and the others at a table) and the place's own air (a gust) together.
     const air = this.#puff;
@@ -2326,36 +2258,13 @@ export class Game implements Shell {
     wind.y = air.y;
     wind.z = air.z;
     stimuli.wind = wind;
-    this.#carriedAir(this.life.body, air);
     stimuli.air = air;
-    // Things that could loom: the balls, the fingertip, the bubbles, and whatever comes by.
+    // Things that could loom: the balls, the bubbles, and whatever comes by.
     stimuli.looming.length = 0;
-    stimuli.looming.push(hands.looming[0], this.finger.looming);
-    if (this.bubbles.enabled) for (const b of this.bubbles.looming) stimuli.looming.push(b);
+    stimuli.looming.push(hands.looming[0]);
+    if (this.bubbles?.enabled) for (const b of this.bubbles.looming) stimuli.looming.push(b);
     for (const l of felt.looming) stimuli.looming.push(l);
     if (online) for (const l of online.looming) stimuli.looming.push(l);
-  }
-
-  /**
-   * The fingertip's frame, before the flies live theirs: in hand while it is
-   * the tool in play; it goes where the hand is, and carries whichever of
-   * this device's flies stand on it.
-   */
-  #moveFinger(dt: number, playing: boolean) {
-    const bodies = this.#bodies;
-    bodies.length = 0;
-    bodies.push(this.life.body);
-    for (const c of this.#otherLocals) bodies.push(c.life.body);
-    this.finger.update(dt, playing && this.hands.current.id === "finger" && !this.#moving, this.hands.pointer, this.life.body.position, bodies);
-  }
-
-  /** A fly the finger carries moves through the air at the finger's speed: the air moves past it the other way. */
-  #carriedAir(body: FlyBody, air: Vec3) {
-    const finger = this.finger;
-    if (!finger.carries(body)) return;
-    air.x -= finger.velocity.x;
-    air.y -= finger.velocity.y;
-    air.z -= finger.velocity.z;
   }
 
   #reactions() {
@@ -2400,7 +2309,7 @@ export class Game implements Shell {
     outside.update(now.getTime(), settle);
     this.hands.outside = outside.following;
     const time = this.hands.timeOfDay;
-    if (time === "clock") this.stage.light.follow(outside.lightHours(clockHours(now)), settle);
+    if (time === "clock") this.stage.light.follow(this.#light ?? outside.lightHours(hours), settle);
     else this.stage.setTime(time);
     const weather = this.hands.weather;
     if (weather === "now") this.stage.weather.follow(forecastHours(now), settle, outside);
@@ -2433,58 +2342,59 @@ export class Game implements Shell {
     this.#paddleIn = moving ? 0.45 : 1.4;
   }
 
-  #canWatch() {
-    const current = this.nav.current;
-    return (current === "play" || current === "home") &&
-      !this.#cloudBlocked && !this.#transferPanel && !this.#loading &&
-      !this.ring.isOpen && !this.life.eating;
-  }
-
   #input(dt: number) {
     const { remote, devices } = this;
     const { pointers, keyboard, pads } = this.#inputs;
-    const nowMs = performance.now();
-    pads?.poll(dt, nowMs, this.nav.current !== "play" || this.#loading);
-    // A press, a finger on the remote, a tap or a click, a key, a pad, a mouse moved as if meant: not a nudge of the desk.
+    const now = performance.now();
+    const current = this.screen;
+    pads?.poll(dt, now, current !== "play" || this.#loading);
     const pressed = remote.presses.length > 0 || remote.touch.touching || devices.at > this.#seenInput;
     this.#seenInput = devices.at;
-    const idle = (nowMs - Math.max(remote.lastInputAt, devices.at)) / 1000;
+    if (!remote.held.has("select")) this.#suppressSelect = false;
+    // A slow first GPU draw or brain download isn't time spent watching.
+    // Give the live Trace its full interval once both are on screen.
+    if (!this.#brainReady) this.#wakeTime = now;
+    this.#brainReady = this.#ready && this.brain.status === "running";
+    const idle = (now - Math.max(remote.lastInputAt, devices.at, this.#wakeTime)) / 1000;
+    const resting = !pressed && !remote.held.size && !this.#grip && !this.#controls.pressed &&
+      !this.#accessTarget && !this.director.held && !keyboard?.holding;
+    const mayHide = current === "play" && !this.replaying && !this.#cloudBlocked && !this.#transferPanel &&
+      !this.#loading && !this.#travelBeat && this.#brainReady;
     const after = this.settings.wallpaperAfter;
-    const current = this.nav.current;
 
     // Once the veil lifts, let an explicit action take over the shot.
     if (current === "play" && !this.#moving && this.#travelBeat &&
       (remote.presses.length || keyboard?.actions.length || pointers?.gestures.some((g) => g.type === "down"))) {
-      this.#establishedAt = this.time;
-      if (this.#establishing) {
-        this.director.endWhole();
-        this.#establishing = false;
-      }
+      this.#finishArrival();
     }
 
-    if (this.wallpaper) {
-      if (pressed) {
-        // Any press brings the controls back, and does nothing else: a finger or a button already down is spent until it lifts.
-        this.#stopWallpaper();
-        remote.presses.length = 0;
-        remote.dx = 0;
-        remote.dy = 0;
-        if (keyboard) keyboard.actions.length = 0;
-        if (pointers) {
-          // In order: a press and its lift can come in the same frame.
-          for (const g of pointers.gestures) {
-            if (g.type === "down") this.#grip = { kind: "spent" };
-            else if (g.type === "up" || g.type === "cancel") this.#grip = null;
-          }
-          pointers.gestures.length = 0;
+    // On TV a first click wakes the controls. Consume a held click until its
+    // release, including the case where two input events arrived in one frame.
+    const wake = pressed && (this.wallpaper || (!this.controlsVisible && !pointers));
+    if (wake) {
+      if (this.wallpaper) this.#stopWallpaper();
+      this.#wakeTime = now;
+      this.controlsVisible = true;
+      this.#suppressSelect = remote.held.has("select");
+      for (const button of remote.held) this.#wakeButtons.add(button);
+      remote.presses.length = 0;
+      remote.dx = remote.dy = 0;
+      if (keyboard) keyboard.actions.length = 0;
+      if (pointers) {
+        for (const g of pointers.gestures) {
+          if (g.type === "down") this.#grip = { kind: "spent" };
+          else if (g.type === "up" || g.type === "cancel") this.#grip = null;
         }
+        pointers.gestures.length = 0;
       }
-    } else if (after > 0 && idle > after && this.#canWatch() && !pressed &&
-      !this.#grip && !this.#controls.pressed && !this.director.held && !keyboard?.holding) {
-      if (current === "home") this.play();
-      this.#startWallpaper();
+    } else if (!this.wallpaper) {
+      this.controlsVisible = !mayHide || !resting || idle < IDLE_SECONDS;
+      if (mayHide && resting && after > 0 && idle >= after && !this.life.eating) this.#startWallpaper();
     }
-    this.uiAlpha += ((this.wallpaper ? 0 : 1) - this.uiAlpha) * Math.min(1, dt * (this.wallpaper ? 1.2 : 6));
+    const goal = this.controlsVisible ? 1 : 0;
+    this.uiAlpha += (goal - this.uiAlpha) * (1 - Math.exp(-dt * (goal ? 16 : 21)));
+    if (Math.abs(this.uiAlpha - goal) < 0.005 || uiPreferences.reduceMotion) this.uiAlpha = goal;
+    if (wake || this.wallpaper) return;
 
     if (this.#loading) {
       // A press or a tap retries a brain that failed.
@@ -2501,43 +2411,30 @@ export class Game implements Shell {
       return;
     }
     for (const press of remote.presses) {
-      const screen = this.nav.current;
+      if (this.#wakeButtons.has(press.button)) {
+        if (press.repeat) continue;
+        this.#wakeButtons.delete(press.button);
+      }
+      const screen = this.screen;
       if (screen === "play") {
-        if (this.ring.isOpen) this.ring.press(press.button as KitButton, press.repeat);
-        else this.#playPress(press.button, press.repeat);
-      } else if (press.button === "playPause" && !press.repeat) {
-        // Play/Pause plays, or carries on, from anywhere outside Play, as on any TV.
-        this.play();
-      } else if (screen === "places") this.#placesScreen?.press(press.button, press.repeat);
-      else this.screens[screen].press(press.button, press.repeat);
+        if (!this.#moving) this.#playPress(press);
+      } else if (press.button === "playPause" && !press.repeat) this.play();
+      else if (screen === "shelf" && press.button === "back" && pointers && !press.repeat) this.play();
+      else this.screens[screen]?.press(press.button, press.repeat);
     }
-    this.#stepCompanionShortcut(dt);
-    const paging = this.nav.current === "places" ? this.#placesScreen : null;
-    if (paging && remote.touch.touching) {
-      this.#pageSwipe += remote.dx;
-      this.#pageSwipeY += remote.dy;
-      if (!this.#pageSwiped && Math.abs(this.#pageSwipe) > 0.4 && Math.abs(this.#pageSwipe) > Math.abs(this.#pageSwipeY)) {
-        this.#pageSwiped = true;
-        paging.swipe(this.#pageSwipe);
+    if (this.screen === "play" && !this.#moving) {
+      if (keyboard && !this.replaying) {
+        for (const action of keyboard.actions) {
+          if (action.kind === "slot") this.chooseTool(action.index);
+          else this.#home();
+        }
       }
-    } else {
-      this.#pageSwipe = this.#pageSwipeY = 0;
-      this.#pageSwiped = false;
-    }
-    const playing = this.nav.current === "play" && !this.wallpaper;
-    if (keyboard && playing) {
-      for (const action of keyboard.actions) {
-        if (action.kind !== "slot") this.#home();
-        else this.#takeSlot(action.index);
+      if (remote.dx || remote.dy) {
+        if (this.replaying) this.why.scrub(remote.dx);
+        else this.#movePointer(remote.dx, remote.dy);
       }
+      this.#steer(dt);
     }
-    if (playing && (remote.dx !== 0 || remote.dy !== 0)) {
-      // The Ring open, a swipe or the stick points at a slot. A way of looking in hand, the hand has nothing to do, so a swipe turns the camera, as a drag does.
-      if (this.ring.isOpen) this.ring.aim(remote.dx, remote.dy);
-      else if (this.hands.current.id === "view") this.#turnCamera(-remote.dx * SWIPE_ROUND, -remote.dy * SWIPE_UP);
-      else this.#movePointer(remote.dx, remote.dy);
-    }
-    if (playing) this.#steer(dt);
     if (pointers) {
       for (const g of pointers.gestures) this.#gesture(g);
       this.#followAim();
@@ -2563,7 +2460,7 @@ export class Game implements Shell {
     }
     const turning = round !== 0 || up !== 0;
     // Watching Why?, round goes through what was recorded instead, later the way the keys and the stick point (E, right).
-    if (turning && this.#showWhy()) this.why.scrub((round * dt) / DRAG_ROUND);
+    if (turning && this.replaying) this.why.scrub((round * dt) / DRAG_ROUND);
     // Let go only when they are let go themselves: a finger or the mouse may be holding the camera too.
     else if (turning) {
       this.director.held = true;
@@ -2580,222 +2477,154 @@ export class Game implements Shell {
    * screen's width, the whole of it.
    */
   #turnCamera(yaw: number, pitch: number) {
-    if (this.#showWhy()) this.why.scrub(-yaw / DRAG_ROUND);
+    if (this.replaying) this.why.scrub(-yaw / DRAG_ROUND);
     else if (!this.#showEyes()) this.director.turnBy(yaw, pitch);
   }
 
-  /** The camera brought in or taken out by hand; the View tool shows the view it is nearest. */
   #zoomCamera(factor: number) {
-    if (this.#showEyes()) return;
-    this.director.zoomBy(factor);
-    this.#viewFollows();
+    if (!this.replaying) this.setDepth(this.director.depthAfterZoom(this.depth.target, factor), true);
   }
 
-  /** The View tool names the view the camera is at or nearest, as the hand moves it (not through the fly's eyes or inside it, which it stays on). */
-  #viewFollows() {
-    const view = this.director.view;
-    const hands = this.hands;
-    if (hands.view === view || hands.view === "eyes" || !(VIEWS as readonly string[]).includes(hands.view)) return;
-    this.#keepFraming(view);
-  }
-
-  #keepFraming(view: View) {
-    this.hands.chooseView(view);
-    this.#shelf.view = { kind: view, at: Date.now() };
-    saveShelf(this.#shelf, saveStore.legacy);
-  }
-
-  /** The camera back to Follow's distance and pitch, at the same yaw. */
   #home() {
-    if (this.#showEyes()) return;
+    this.setDepth(2);
     this.director.home();
-    this.#viewFollows();
+    this.hands.release();
   }
 
-  /** The kinds the slot in hand offers: worked out again only when the slot changes. */
-  #offer() {
-    if (this.#slot === this.#kindsSlot) return;
-    this.#kindsSlot = this.#slot;
-    this.#kinds = kindsOf(SLOTS[this.#slot]);
-    this.#kindItems = this.#kinds.map((k) => ({ id: `${k.tool}:${k.variant}`, icon: k.icon, label: k.label }));
+  chooseTool(index: number) {
+    if (this.replaying || this.screen !== "play" || !TRAY_TOOLS[index]) return;
+    this.#accessTarget = null;
+    if (selectTrayTool(this.hands, index)) this.haptics.cue("tool");
+    else this.tray.identifyInitial();
+    this.hands.release();
+    this.hands.catchUp(this.life.body);
+    this.#aim.active = false;
+    this.menuChanged();
   }
 
-  /** Which of the slot's kinds is in hand, or -1. */
-  get #heldKind(): number {
-    const hands = this.hands;
-    return this.#kinds.findIndex((k) => k.tool === hands.tool && k.variant === hands.variants[k.tool]);
-  }
-
-  get homeBadge() {
-    this.#syncBadge();
-    return this.#badge;
-  }
-
-  /** Takes a slot of the Ring into the hand (the Ring, or a number key), with the kind it last held. */
-  #takeSlot(slot: number) {
-    if (slot < 0 || slot >= SLOTS.length) return;
-    this.#slot = slot;
-    this.#offer();
-    const held = this.#slotHeld[slot];
-    let i = this.#kinds.findIndex((k) => k.tool === held.tool && k.variant === held.variant);
-    // Never held yet: the kind its tool last had, as the hand kept it.
-    if (i < 0) i = Math.max(0, this.#kinds.findIndex((k) => k.variant === this.hands.variants[k.tool]));
-    this.#holdKind(i);
-  }
-
-  /** Holds the slot's `index`th kind: the In-hand strip, Left and Right, a key. */
-  #holdKind(index: number) {
-    const kind = this.#kinds[index];
-    if (!kind) return;
-    const hands = this.hands;
-    const id = TOOLS[kind.tool].id;
-    if (hands.variants[kind.tool] !== kind.variant && hands.fixed.has(id)) {
-      this.#refuse();
+  setDepth(depth: number, immediate = false) {
+    if (!Number.isFinite(depth) || this.replaying || this.screen !== "play") return;
+    if (depth <= 0) {
+      this.haptics.cue("stop");
+      this.open("shelf");
       return;
     }
-    const wasWhy = hands.current.id === "view" && hands.view === "why";
-    hands.chooseTool(kind.tool);
-    this.#slotHeld[this.#slot] = { tool: kind.tool, variant: kind.variant };
-    if (hands.variants[kind.tool] !== kind.variant) {
-      hands.variants[kind.tool] = kind.variant;
-      hands.events.variantChanged = true;
-      this.#variantChanged();
-    } else if (id === "view") {
-      if (!wasWhy && hands.view === "why") this.why.open(this.recorder);
-      this.#syncCamera();
-    }
-    this.#shown = -2;
-  }
-
-  /** The kind before or after the one in hand, round and round. */
-  #stepKind(dir: -1 | 1) {
-    const n = this.#kinds.length;
-    if (n <= 1) {
-      this.#refuse();
+    if (depth > 4) {
+      this.fader.bump(1);
+      this.haptics.cue("end");
       return;
     }
-    this.#holdKind((Math.max(0, this.#heldKind) + dir + n) % n);
+    const previous = this.depth.target;
+    this.depth.set(depth, immediate, uiPreferences.reduceMotion, this.#bench || !this.life.body.onFeet);
+    if (previous !== this.depth.target && Number.isInteger(depth)) this.haptics.cue("stop");
+    if (!immediate) this.menuChanged();
   }
 
-  /** The Sky's weather, round and round. */
-  #stepWeather() {
-    if (this.hands.current.id === "sky" && this.hands.stepVariant(1, true, 1)) {
-      this.#variantChanged(1);
-      this.#shown = -2;
-    } else this.#refuse();
+  get #canRewind() {
+    return this.recorder.length > 0 && this.brain.status === "running" && this.brain.state !== null;
   }
 
-  /** Down cycles the framings, returning to Follow from a lens. */
-  #nextFraming() {
-    const hands = this.hands;
-    const at = (FRAMINGS as readonly string[]).indexOf(hands.view);
-    const view = at < 0 ? "follow" : FRAMINGS[(at + 1) % FRAMINGS.length];
-    this.#chooseFraming(view);
+  get traceDownload() { return this.#canRewind ? null : this.#download; }
+
+  openRewind() {
+    if (this.replaying || this.screen !== "play" || this.#loading || this.#moving || !this.#canRewind) return;
+    this.replaying = true;
+    this.#stimulusAt = -Infinity;
+    this.#accessTarget = null;
+    this.#letGo();
+    this.hands.release();
+    this.why.open(this.recorder, this.night);
+    this.menuChanged();
   }
 
-  #chooseFraming(view: View) {
-    this.#keepFraming(view);
-    this.#syncCamera();
+  closeRewind() {
+    if (!this.replaying) return;
+    this.replaying = false;
+    this.#letGo();
+    this.#suppressSelect = this.remote.held.has("select");
+    this.#wakeTime = performance.now();
+    this.menuChanged();
   }
 
-  /** Opens the Ring round the hand (or, for a pointer, over what's in hand), on the slot in hand. */
-  #openRing(pointer: boolean) {
-    let x: number, y: number;
-    // For a pointer, above what's in hand, in reach of the thumb that opened it.
-    if (pointer) {
-      [x, y] = this.hud.inHandCentre;
-      y -= RING_ABOVE;
-    }
-    else {
-      const p = this.hands.pointer;
-      const ndc = this.#ndc.set(p.x, p.y, p.z).project(this.director.camera);
-      const { width, height } = this.shape.design;
-      x = (ndc.x * 0.5 + 0.5) * width;
-      y = (0.5 - ndc.y * 0.5) * height;
-    }
-    this.ring.open(x, y, this.#slot, !pointer && !this.devices.pointing);
-    this.#controls.spend();
-    this.#learn("ring");
-  }
-
-  /**
-   * The launch, frame by frame: the picture up from black on the cameraman's
-   * shot, then Play's camera easing in from it. The brain wakes behind it,
-   * the world and the fly in view the whole time.
-   */
-  #launch(dt: number) {
-    const brain = this.#primary.life.brain;
-    const awake = brain.status === "running";
-    this.#wake(dt, awake);
-    if (!this.#moving && this.time < LAUNCH_FADE + 0.1) {
-      const k = Math.min(1, this.time / LAUNCH_FADE);
-      this.stage.veil = 1 - k * k * (3 - 2 * k);
-    }
-    if (this.#loading && brain.status !== "failed" && this.time >= LAUNCH_HOLD) this.#enterPlay();
-  }
-
-  /** The waking pill while the brain is on its way (longer than a moment), and a note if it couldn't be kept for next time. */
-  #wake(dt: number, awake: boolean) {
-    const brain = this.#primary.life.brain;
-    const arriving = arrival(brain);
-    this.#wakingFor = awake || brain.status === "failed" ? 0 : this.#wakingFor + dt;
-    const show = this.#wakingFor > WAKING_AFTER && !this.wallpaper && (this.#loading || this.nav.current === "play");
-    this.#waking.show(show, arriving?.phase === "download" && arriving.source.total > 0 ? arriving.source.received / arriving.source.total : -1);
-    this.#waking.root.opacity = Math.min(this.#waking.root.opacity, this.uiAlpha);
-    this.#waking.update(dt);
-    if (awake && !this.#keptNoted && arriving?.source.storageFull && !this.#loading) {
-      this.#keptNoted = true;
-      this.hud.toast.show({ icon: "save", text: STRINGS.launch.notKept });
-    }
-  }
-
-  /** Into Play from the launch: straight there, or (a locked room's door, from an invite) to what opened while it loaded. */
   #enterPlay() {
     this.#loading = false;
-    this.director.launch = null;
-    if (this.nav.atRoot) this.play();
-    else this.#entered();
-    // Asked once the game is up, not over the opening: the first time, the TV asks whether it may know where it is.
+    if (this.nav.atRoot) {
+      this.play();
+      // A press already in the queue belongs to this first frame. A hold
+      // carried over from a retry or a previous profile still needs release.
+      if (!this.#ready && this.remote.presses.some(press => press.button === "select" && !press.repeat)) this.#suppressSelect = false;
+    } else this.#entered();
+    // A fresh install waits for the owner to turn on Real weather on the Shelf.
     this.outside.begin();
   }
 
-  /**
-   * The one hint at a time, a glyph where its action happens, until it has
-   * been done, and never with Hints off: following a companion at its dot for a pointer.
-   */
-  #teach() {
-    let icon: IconId | null = null;
-    const at = this.#hintAt;
-    if (this.settings.hints && !this.#loading && !this.wallpaper && !this.#travelBeat && this.nav.current === "play" && !this.ring.isOpen) {
-      if (this.devices.pointing && this.#mates.length > 0 && !this.#learned.company && this.hud.badge.mateAt(0, at)) {
-        icon = selectGlyph(this.devices.current);
-      }
-    }
-    this.#hint.show(icon, at[0], at[1]);
-  }
-
-  readonly #hintAt: [number, number] = [0, 0];
-
-  /** Uses the tool in hand where the pointer is, as Select does. */
   #useTool() {
-    const hands = this.hands;
-    if (hands.current.id === "finger") {
-      this.finger.use();
-      return;
-    }
+    if (this.#region >= 0 || this.replaying || this.#travelBeat || this.screen !== "play") return;
     this.#copyEye();
-    hands.update(0, { use: true, holding: true, eye: this.#eye, mirrored: this.life.mirrored }, this.life.body, this.life.pantry);
-    if (hands.events.blocked) this.#refuse();
+    this.hands.catchUp(this.life.body);
+    const hand = this.#handInput;
+    hand.inactive = false;
+    hand.use = hand.holding = true;
+    hand.mirrored = this.life.mirrored;
+    this.hands.update(0, hand, this.life.body, this.life.pantry);
+    hand.use = false;
+    if (this.hands.events.blocked) this.#refuse();
+    else this.#stimulusAt = this.recorder.written;
   }
 
-  get playHitOwner() {
-    return this.ring.isOpen ? "ring" : "play";
+  get accessTarget() { return this.#accessTarget; }
+
+  /** Named targets use the same world contacts as a hand. */
+  useAccessible(target: "face" | "back" | "air" | "stop" | "use") {
+    if (this.screen !== "play" || this.replaying || this.#travelBeat) return;
+    this.#accessTarget = null;
+    this.hands.release();
+    this.#aim.active = false;
+    if (target !== "use" && target !== "stop") {
+      this.chooseTool(target === "air" ? 3 : 2);
+      this.#accessTarget = target;
+      this.#aimAccess();
+    }
+    if (target !== "stop") this.#useTool();
+    this.menuChanged();
   }
+
+  readonly #up = { x: 0, y: 1, z: 0 };
+  readonly #namedPoint = { x: 0, y: 0, z: 0 };
+  #aimAccess() {
+    if (!this.#accessTarget || this.#accessTarget === "air") return;
+    const { position, yaw } = this.life.body;
+    const reach = FLY_LENGTH * (this.#accessTarget === "back" ? -0.29 : 0.36);
+    const p = this.#namedPoint;
+    p.x = position.x + Math.sin(yaw) * reach;
+    p.y = position.y;
+    p.z = position.z + Math.cos(yaw) * reach;
+    this.hands.movePointer(p, this.#up);
+  }
+
+  get playHitOwner() { return "play"; }
 
   /** What was drawn under a point on the screen (0 to 1 across and down), if the overlay shows what is current. */
   #hitAt(x: number, y: number): Hit | null {
     const owner = this.#loading ? "loading" : this.nav.current === "play" ? this.playHitOwner : this.nav.current;
     const { width, height } = this.shape.design;
+    if (owner === "play") {
+      const px = x * width, py = y * height;
+      const hit = this.#playHit;
+      hit.index = -1;
+      if (this.replaying || this.#travelBeat) hit.kind = "panel";
+      else if (this.fader.hit(px, py)) hit.kind = "depth";
+      else if ((hit.index = this.tray.hit(px, py)) >= 0) hit.kind = "tray";
+      else {
+        const box = this.tray.bounds;
+        if (px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h) {
+          const strip = this.tray.traceRect;
+          hit.kind = py <= strip.y + strip.h + 1 && this.#canRewind ? "trace" : "panel";
+        } else if (this.#bench && x >= 0.6) hit.kind = "panel";
+        else return null;
+      }
+      return hit;
+    }
     // Play targets already take a finger; padding them steals taps on the nearby world.
     const slop = this.nav.current === "play" ? 0 : touchSlop(this.shape);
     // Cards are over the legacy overlay: a screen's own cards first, mapped through where they are now.
@@ -2819,26 +2648,59 @@ export class Game implements Shell {
       if (g.type === "up" || g.type === "cancel") this.#letGo();
       return;
     }
-    if (this.nav.current !== "play" || this.ring.isOpen) {
+    if (this.screen !== "play") {
       this.#aim.active = false;
-      const current = this.nav.current;
-      this.#screenGesture(g, current === "play" ? this.ring : current === "places" ? this.#placesScreen : this.screens[current]);
+      this.#screenGesture(g, this.screens[this.screen]);
       return;
     }
-    if (g.type === "up" && g.tap && this.#showWhy() && !this.#hitAt(g.x, g.y)) {
-      const { width, height } = this.shape.design;
-      if (this.why.seek(g.x * width, g.y * height)) {
-        this.#controls.gesture({ type: "cancel" }, this.#target, this.devices.current === "mouse");
-        return;
-      }
+    const { width, height } = this.shape.design;
+    if (this.replaying) {
+      if (g.type === "down") this.#traceDrag = g.x;
+      else if (g.type === "drag" && this.#traceDrag !== null) {
+        if (!this.why.seek(g.x * width, g.y * height)) this.why.scrub(g.x - this.#traceDrag);
+        this.#traceDrag = g.x;
+      } else if (g.type === "up") {
+        if (this.#traceDrag !== null && g.tap) this.why.tap(g.x * width, g.y * height);
+        this.#traceDrag = null;
+      } else if (g.type === "cancel" || g.type === "pinch") this.#traceDrag = null;
+      else if (g.type === "wheel") this.why.scrub((g.dx - g.dy) / width);
+      return;
     }
+    if (this.#moving) return;
+    if (this.#inspect) {
+      if (g.type === "drag") {
+        this.#aim.x = g.x;
+        this.#aim.y = g.y;
+      } else if (g.type === "up" || g.type === "cancel" || g.type === "pinch") this.#letGo();
+      if (g.type !== "pinch") return;
+    }
+    if (g.type === "down") {
+      this.#accessTarget = null;
+      this.#touchOffset = g.touch ? 28 / height : 0;
+      if (g.touch && this.depth.value >= 2.9 && this.depth.value <= 3.1 && !this.#hitAt(g.x, g.y)) {
+        this.#region = regionAt(this.fly.model, this.director.camera, this.shape, g.x, g.y);
+        if (this.#region >= 0) {
+          this.#inspect = true;
+          this.#aim.x = g.x;
+          this.#aim.y = g.y;
+          this.#aim.active = false;
+          return;
+        }
+      }
+    } else if (g.type === "up" && g.tap && !this.hands.current.hold) {
+      // A single tap drops exactly on its target. A dragged tool stays visible
+      // above the finger until release.
+      this.#touchOffset = 0;
+    } else if (g.type === "hover" || g.type === "cancel" || g.type === "pinch") this.#touchOffset = 0;
     this.#controls.gesture(g, this.#target, this.devices.current === "mouse");
+    if (g.type === "down" && this.#controls.holding) this.#stimulusAt = this.recorder.written;
+    if (g.type === "up") this.#touchOffset = 0;
   }
 
   /** What the pointer's gestures act on in play. */
   #playTarget(): PlayTarget {
     return {
-      tool: () => toolUse(this.hands.current.id),
+      tool: () => this.hands.current.hold ? "hold" : "once",
       hudAt: (x, y) => this.#hitAt(x, y),
       aim: (x, y, follow) => this.#aimAt(x, y, follow),
       unaim: () => {
@@ -2849,26 +2711,39 @@ export class Game implements Shell {
       },
       hud: (type, x, y, hit, tap) => {
         const { width, height } = this.shape.design;
-        const p = this.#point;
-        // Gone off it is hovering over nothing.
-        p.type = type === "leave" ? "hover" : type;
-        p.x = x * width;
-        p.y = y * height;
-        p.tap = tap;
-        p.dx = p.dy = 0;
-        p.hit = hit;
-        this.hud.surface.point(p);
+        if (type === "down") {
+          this.#aim.active = false;
+          if (hit?.kind === "depth") this.fader.press(x * width, y * height);
+          if (hit?.kind === "tray") this.#press = hit.index;
+          if (hit?.kind === "trace") this.#traceDrag = x;
+        } else if (type === "up") {
+          if (this.fader.dragging) this.fader.release(y * height);
+          else if (tap && this.#press >= 0) this.chooseTool(this.#press);
+          else if (tap && this.#traceDrag !== null) this.openRewind();
+          this.#traceDrag = null;
+          this.#press = -1;
+        } else if (type === "cancel") {
+          this.fader.cancel();
+          this.#traceDrag = null;
+          this.#press = -1;
+        }
       },
-      // What's in hand takes a swipe along it, through its kinds.
-      swipes: (hit) => hit.kind === KIT_HIT && hit.id === this.hud.inHand.id,
-      stepKind: (dir) => this.#stepKind(dir),
+      hudDrag: (x, y) => {
+        if (this.fader.dragging) this.fader.drag(y * this.shape.design.height);
+        const start = this.#traceDrag;
+        if (start !== null && Math.abs(x - start) * this.shape.design.width > 4) {
+          this.openRewind();
+          if (!this.replaying) return;
+          this.why.scrub((x - start) * this.shape.design.width / this.tray.traceRect.w);
+          this.#traceDrag = x;
+        }
+      },
       turn: (yaw, pitch) => this.#turnCamera(yaw, pitch),
       zoom: (factor) => this.#zoomCamera(factor),
       holdCamera: (held) => {
         this.director.held = held;
       },
       home: () => this.#home(),
-      recentresOnWorld: () => true,
     };
   }
 
@@ -2876,11 +2751,17 @@ export class Game implements Shell {
   #letGo() {
     this.#grip = null;
     this.#controls.reset();
+    this.#traceDrag = null;
+    this.#press = -1;
+    this.#region = -1;
+    this.#inspect = false;
+    this.#touchOffset = 0;
+    this.fader.cancel();
     this.#aim.active = false;
     this.director.held = false;
   }
 
-  /** A pointer on a screen or the Ring: told in design units, with what was drawn under it. A right click is Back, anywhere. */
+  /** A pointer on a screen, told in design units, with what was drawn under it. A right click is Back, anywhere. */
   #screenGesture(g: Gesture, screen: { point(p: Point): unknown } | null) {
     const current = this.nav.current;
     const { width, height } = this.shape.design;
@@ -2902,8 +2783,8 @@ export class Game implements Shell {
       case "down":
         if (g.button === 2) {
           this.#grip = { kind: "spent" };
-          if (current === "online") this.screens.online.backVisit();
-          else if (!(current === "places" && this.#placesScreen?.closeDetail())) this.back();
+          if (current === "online") this.screens.online?.backVisit();
+          else this.back();
           return;
         }
         p.hit = this.#hitAt(g.x, g.y);
@@ -2947,6 +2828,7 @@ export class Game implements Shell {
    */
   #aimAt(x: number, y: number, follow: boolean): boolean {
     const aim = this.#aim;
+    y = Math.max(0, y - this.#touchOffset);
     aim.x = x;
     aim.y = y;
     aim.active = follow;
@@ -2964,8 +2846,11 @@ export class Game implements Shell {
   /** Keeps the hand under a pointer that is still while the camera moves. */
   #followAim() {
     const aim = this.#aim;
-    // The fingertip stays where it was put while the camera follows a fly it carries, or it would carry it on for ever.
-    if (!aim.active || this.nav.current !== "play" || this.wallpaper || this.hands.current.id === "finger") return;
+    if (this.#inspect) {
+      this.#region = regionAt(this.fly.model, this.director.camera, this.shape, aim.x, aim.y);
+      return;
+    }
+    if (!aim.active || this.screen !== "play" || this.wallpaper || this.replaying) return;
     if (aim.moved) {
       aim.moved = false;
       return;
@@ -2978,22 +2863,14 @@ export class Game implements Shell {
   /** What is under a point on the screen: the fly, or the world, if anything is there. */
   #cast(x: number, y: number): RayHit | null {
     this.#ray.setFromCamera(this.#ndc2.set(x * 2 - 1, 1 - y * 2), this.director.camera);
-    const world = this.life.world;
-    // The hand is never on the fingertip it holds: under it, on the table.
-    const present = world.movingPresent;
-    world.movingPresent = false;
-    // The fingertip goes where the hand points, not under the fly: under a fly it carries, it would follow the fly it moves.
-    const finger = this.hands.current.id === "finger";
-    const hit = finger ? world.raycast(this.#ray.ray.origin, this.#ray.ray.direction, this.#hit) : aimAt(world, this.#ray.ray.origin, this.#ray.ray.direction, this.life.body.position, this.#hit);
-    world.movingPresent = present;
-    return hit;
+    return aimAt(this.life.world, this.#ray.ray.origin, this.#ray.ray.direction, this.life.body.position, this.#hit);
   }
 
   /** The system's cursor: none over the table (the hand is the cursor), a hand to grab the air with (it turns the camera), a pointing hand over things to press, else the arrow. */
   #setCursor() {
     let cursor = "default";
     if (this.devices.current === "mouse" && !this.#loading) {
-      if (this.wallpaper) cursor = "none";
+      if (this.wallpaper || !this.controlsVisible) cursor = "none";
       else if (this.#controls.turning) cursor = "grabbing";
       else if (this.nav.current === "play") cursor = !this.#aim.active ? "pointer" : this.#aim.onWorld ? "none" : "grab";
     }
@@ -3002,98 +2879,29 @@ export class Game implements Shell {
     this.canvas.style.cursor = cursor;
   }
 
-  /** The remote in Play. */
-  #playPress(button: RemoteButton, repeat: boolean) {
-    const hands = this.hands;
-    switch (button) {
-      case "left":
-      case "right":
-        this.#stepKind(button === "left" ? -1 : 1);
-        break;
-      case "up":
-      case "down":
-        if (repeat) break;
-        else if (button === "up") {
-          if (this.#hasReadyCompanion()) this.#switchFlyHold = 0;
-          else this.#openRing(false);
-        } else this.#nextFraming();
-        break;
-      case "playPause":
-        if (!repeat) this.#openRing(false);
-        break;
-      case "select":
-        if (repeat) break;
-        // The Sky's click steps the weather. Why? shows its readings on a second page.
-        if (hands.current.id === "sky") this.#stepWeather();
-        else if (this.#showWhy()) this.why.toggleDetails();
-        else if (hands.current.id !== "view") this.#useTool();
-        break;
-      case "back":
-        if (!repeat) this.#toHome();
-        break;
-    }
+  #stepTool(direction: -1 | 1) {
+    const count = TRAY_TOOLS.length;
+    this.chooseTool((trayIndex(this.hands) + direction + count) % count);
   }
 
-  #hasReadyCompanion() {
-    for (const fly of this.#roster) {
-      if (fly !== this.#followed && fly.life.brain.status === "running") return true;
-    }
-    return false;
-  }
-
-  #stepCompanionShortcut(dt: number) {
-    const heldFor = this.#switchFlyHold;
-    if (heldFor === null) return;
-    if (this.nav.current !== "play" || this.ring.isOpen) {
-      this.#switchFlyHold = null;
-    } else if (!this.remote.held.has("up")) {
-      this.#switchFlyHold = null;
-      if (heldFor < SWITCH_FLY_HOLD && this.remote.released.has("up")) this.#openRing(false);
-    } else if (heldFor < SWITCH_FLY_HOLD) {
-      const elapsed = this.#switchFlyHold = heldFor + dt;
-      if (elapsed < SWITCH_FLY_HOLD) return;
-      const roster = this.#roster;
-      const start = roster.indexOf(this.#followed);
-      for (let i = 1; i < roster.length; i++) {
-        const next = roster[(start + i) % roster.length];
-        if (next.life.brain.status !== "running") continue;
-        this.#follow(next.slot);
+  #playPress(press: Press) {
+    switch (playAction(press, this.replaying)) {
+      case "back": return this.back();
+      case "openRewind": return this.openRewind();
+      case "closeRewind": return this.closeRewind();
+      case "togglePlayback": return this.why.togglePlayback();
+      case "previousEvent": return this.why.stepEvent(-1);
+      case "nextEvent": return this.why.stepEvent(1);
+      case "use":
+        if (!this.#suppressSelect) this.#useTool();
         return;
-      }
+      case "previousTool": return this.#stepTool(-1);
+      case "nextTool": return this.#stepTool(1);
+      case "deeper": return this.setDepth(this.depth.step(1));
+      case "farther": return this.setDepth(this.depth.step(-1));
     }
   }
 
-  #variantChanged(dial: Dial = 0) {
-    const id = this.hands.current.id;
-    if (id === "sky") {
-      this.#followLight();
-      this.online?.chooseWorld(this.hands.timeOfDay, this.hands.weather);
-    }
-    if (id === "view") {
-      this.#syncCamera();
-      // Asked: what was kept until now, frozen while it plays.
-      if (this.hands.view === "why") this.why.open(this.recorder);
-    }
-    // A table's light and weather aren't this player's own to come back to; in a room open to everyone they are.
-    if (!this.online || this.online.everyone || id !== "sky") this.#remember(dial);
-  }
-
-  /** Keeps the kind just chosen on a dial, if it is one a launch comes back to. */
-  #remember(dial: Dial) {
-    const tool = this.hands.current.id;
-    for (const id of Object.keys(KEPT) as DialId[]) {
-      if (DIALS[id].tool !== tool || DIALS[id].dial !== dial) continue;
-      this.#shelf[id] = { kind: this.hands.kindOf(id), at: Date.now() };
-      saveShelf(this.#shelf, saveStore.legacy);
-    }
-  }
-
-  /** The player has done what a hint shows: once it is learned (settings.ts `practise`) it goes, now and on later launches. */
-  #learn(lesson: Lesson) {
-    practise(lesson, this.#learned, this.#lessons.practised, saveStore.legacy);
-  }
-
-  /** The finger moved on the touch surface: the pointer moves the same way across the screen, staying on the world. */
   #movePointer(dx: number, dy: number) {
     const camera = this.director.camera;
     const p = this.hands.pointer;
@@ -3101,66 +2909,8 @@ export class Game implements Shell {
     ndc.x = Math.max(-0.97, Math.min(0.97, ndc.x + dx * SWIPE_GAIN));
     ndc.y = Math.max(-0.95, Math.min(0.9, ndc.y + dy * SWIPE_GAIN * 1.2));
     this.#ray.setFromCamera(this.#ndc2.set(ndc.x, ndc.y), camera);
-    const world = this.life.world;
-    const present = world.movingPresent;
-    world.movingPresent = false;
-    const hit = world.raycast(this.#ray.ray.origin, this.#ray.ray.direction, this.#hit);
-    world.movingPresent = present;
+    const hit = aimAt(this.life.world, this.#ray.ray.origin, this.#ray.ray.direction, this.life.body.position, this.#hit);
     if (hit) this.hands.movePointer(hit.point, hit.normal);
-  }
-
-  #overlay(dt: number) {
-    const overlay = this.overlay;
-    this.ui.legacy.opacity = this.wallpaper || this.nav.current === "play" && this.#travelBeat ? 0 : this.uiAlpha;
-    const current = this.#loading ? "loading" : this.nav.current;
-    if (current !== this.#lastScreen) {
-      this.#lastScreen = current;
-      overlay.dirty = true;
-    }
-    // The hints and the buttons follow what the player picked up.
-    const glyphs = this.glyphs;
-    if (glyphs !== this.#glyphsDrawn) {
-      this.#glyphsDrawn = glyphs;
-      overlay.dirty = true;
-    }
-    if (current === "loading") {
-      // Nothing but the world, unless the brain failed: then why, and Try again.
-      const failed = this.brain.status === "failed";
-      if (failed !== this.#failureShown) {
-        this.#failureShown = failed;
-        overlay.dirty = true;
-      }
-      overlay.redraw(dt, current, this.#drawFailure);
-      return;
-    }
-    // Nothing of it shows: nothing is drawn or uploaded.
-    if (this.wallpaper || this.uiAlpha < 0.01 || !this.ui.legacy.visible) return;
-    const stats = this.settings.stats;
-    if (current === "play") {
-      // Play's own things are cards (#interface); the overlay keeps the frame stats and the words in the picture through its eyes.
-      const eyes = this.#showEyes();
-      if (eyes) {
-        const e = this.#eyesInfo;
-        e.facets = this.eyes.facets;
-        e.standIn = this.eyes.standIn;
-        e.off = this.eyes.detail === "off";
-      }
-      const key = eyes ? `eyes ${this.#eyesInfo.facets} ${this.#eyesInfo.standIn} ${this.#eyesInfo.off}` : "";
-      if (key !== this.#playKey || (stats && this.time - this.#playAt > 1 / HUD_SHIMMER_FPS)) {
-        this.#playKey = key;
-        this.#playAt = this.time;
-        overlay.dirty = true;
-      }
-      overlay.redraw(dt, current, this.#drawPlay);
-      return;
-    }
-    const screen = current === "places" ? this.#placesScreen : this.screens[current];
-    if (!screen) return;
-    if (screen.update(dt)) overlay.dirty = true;
-    overlay.redraw(dt, current, (g, hits) => {
-      screen.draw(g, this.time, hits);
-      if (stats) drawStats(g, this, this.#hudLayout.statsX, this.#hudLayout.statsY);
-    });
   }
 
   #failureShown = false;
@@ -3168,101 +2918,45 @@ export class Game implements Shell {
     if (this.#failureShown) drawBrainFailure(g, this.brain, this.#loadingLayout, hits);
   };
 
-  // Kept once, rather than allocating a new redraw closure on every frame.
-  #drawPlay = (g: CanvasRenderingContext2D) => {
-    const L = this.#hudLayout;
-    if (this.#playKey) drawEyesLabels(g, this.#eyesInfo, L);
-    if (this.settings.stats) drawStats(g, this, L.statsX, L.statsY);
-  };
-
-  /**
-   * The kit's cards, once a frame before the UI layer moves them: Play's HUD
-   * and the Ring, shown only in Play and fading for the screensaver with the
-   * rest; and the screens made of cards, which fade in and out themselves.
-   */
   #interface(dt: number) {
-    const playing = !this.wallpaper && !this.#loading && !this.#travelBeat && this.nav.current === "play";
-    const hud = this.hud;
-    hud.surface.root.visible = playing;
-    hud.opacity = this.uiAlpha;
-    hud.shortReplay(this.#showWhy() && replayUsesTop(this.shape));
-    if (playing) this.#syncHud();
-    hud.behindRing(this.ring.isOpen);
-    hud.update(dt, this.#badge);
-    if (!playing && this.ring.isOpen) this.ring.close();
-    this.ring.update(dt);
-    for (const screen of Object.values(this.screens)) if (screen instanceof KitScreen && screen.id !== this.nav.current) screen.update(dt);
+    const { panel, hands, night } = this;
+    const failure = this.#loading && this.brain.status === "failed";
+    if (failure !== this.#failureShown) {
+      this.#failureShown = failure;
+      this.overlay.dirty = true;
+    }
+    this.ui.legacy.visible = failure;
+    if (failure) this.overlay.redraw(dt, "loading", this.#drawFailure);
+    for (let i = 0; i < this.#panes.length; i++) {
+      const screen = this.#panes[i];
+      if (screen.surface.root.visible) screen.update(dt);
+    }
+    const play = this.screen === "play" && !this.#loading && !this.#travelBeat && !this.wallpaper && !this.replaying;
+    panel.root.visible = play && this.uiAlpha > 0;
+    panel.root.opacity = this.uiAlpha;
+    const download = this.#download;
+    download.seconds = panel.root.visible && !this.glLost && download.fraction !== null ? download.seconds + dt : 0;
+    if (!panel.root.visible) return;
+    const selected = trayIndex(hands);
+    const down = this.#handInput.holding || hands.events.dropped || hands.events.swooped;
+    this.tray.update(dt, night, selected, down ? selected : this.#press);
+    this.fader.update(dt, this.depth.value, this.director.duPerMm, night);
+    this.trace.sync(this.recorder, night, this.traceDownload);
+    this.regionReadout.update(dt, this.#region, this.brain.regionRates?.[this.#region] ?? 0, night);
+    if (this.accessibilityChanged) this.#announce();
   }
 
-  #projectFly(camera: THREE.PerspectiveCamera) {
-    const { position, onFeet } = this.life.body;
-    const { width, height } = this.shape.design;
-    const eye = this.#flyEye.set(position.x, position.y + FLY_LENGTH / 4, position.z).applyMatrix4(camera.matrixWorldInverse);
-    const depth = -eye.z;
-    const ndc = this.#ndc.copy(eye).applyMatrix4(camera.projectionMatrix);
-    const fly = this.#flyOnScreen;
-    fly.x = depth > 0 && ndc.z <= 1 ? (ndc.x + 1) * width / 2 : Infinity;
-    fly.y = (1 - ndc.y) * height / 2;
-    fly.radius = 0;
-    if (!Number.isFinite(fly.x)) return;
-    // Cover the wings and legs, including the nearer edge when perspective enlarges it.
-    const extent = FLY_LENGTH * (onFeet ? 0.64 : 0.88);
-    const projection = camera.projectionMatrix.elements;
-    const span = Math.max((projection[0] + Math.abs(ndc.x)) * width, (projection[5] + Math.abs(ndc.y)) * height) / 2;
-    fly.radius = Math.min(width + height, extent * span / Math.max(0.01, depth - extent));
-  }
-
-  /** What the HUD shows, from the fly and the hand as they are this frame: only what changed is told to it. */
-  #syncHud() {
-    const hud = this.hud;
-    const hands = this.hands;
-    // What's in hand may have changed without the Ring (a script, a table's sky).
-    const slot = slotOf(hands.current.id);
-    if (slot >= 0 && slot !== this.#slot) {
-      this.#slot = slot;
-      this.#shown = -1;
-    }
-    this.#offer();
-    const held = this.#heldKind;
-    const shown = held * 1000 + hands.seconds[hands.tool] + this.#kindItems.length * 1_000_000;
-    if (shown !== this.#shown) {
-      this.#shown = shown;
-      hud.hold(this.#kindItems, Math.max(0, held));
-      hud.showWeather(hands.current.id === "sky" ? weatherIcon(hands.weather) : null);
-    }
-    hud.pointing(this.devices.pointing);
-    // Until the Ring has been opened once, the button that opens it, beside what's in hand.
-    const glyphs = this.glyphs;
-    hud.hint(this.#learned.ring || !this.settings.hints || !glyphs ? null : glyphs === "keys" ? "key-tab" : glyphs === "pad" ? "pad-y" : "remote-up");
-    const online = this.online;
-    hud.showVisit(online?.joined ? online.room?.name ?? "Table" : null, online ? online.mine.length + online.others.list.length : 0);
-    this.#syncBadge();
-  }
-
-  /** The fly badge: the followed fly's colour, what it is doing, its notable needs, and the others. */
-  #syncBadge() {
-    const b = this.#badge;
-    const followed = this.#followed;
-    const life = followed.life;
-    b.activity = life.brain.status === "running" ? life.activity : "waiting";
-    b.colour = followed.colour;
-    const needs = this.#needs;
-    needs.length = 0;
-    if (life.hunger.level >= NOTABLE_NEEDS.hunger) needs.push("need-hungry");
-    if (life.thirst.level >= NOTABLE_NEEDS.thirst) needs.push("need-thirsty");
-    const r = life.rhythm;
-    if (r && life.activity !== "sleeping" && r.pressure >= NOTABLE_NEEDS.pressure) needs.push("need-sleepy");
-    b.needs = needs;
-    const mates = this.#mates;
-    mates.length = 0;
-    this.#mateSlots.length = 0;
-    for (const c of this.#roster) {
-      if (c === followed) continue;
-      mates.push(c.colour);
-      this.#mateSlots.push(c.slot);
-    }
-    b.companions = mates;
-    b.switchCue = !!this.glyphs && !this.ring.isOpen && this.#hasReadyCompanion();
+  #announce() {
+    // Only report an action that actually followed a measured tool input.
+    const { tool: input, latest } = this.trace.events;
+    if (!latest?.action || latest.onset === this.#lastAction) return;
+    this.#lastAction = latest.onset;
+    if (this.#stimulusAt < 0 || !input || input.input <= 0 || input.end <= this.#stimulusAt || input.start > latest.onset ||
+        latest.onset < this.#stimulusAt || latest.onset - input.end > SAMPLE_HZ ||
+        this.time - this.#lastAnnouncement < 3) return;
+    this.#lastAnnouncement = this.time;
+    this.#stimulusAt = -Infinity;
+    this.announcement = { id: ++this.#announcementId, text: ACTION_NAME[latest.action] };
   }
 
   /** The regions glowing now, brightest first, as id:glow, for scripts to read the nervous system's state. */
@@ -3286,37 +2980,35 @@ export class Game implements Shell {
     const s = life.sensed;
     if (saveStore.native) d.icloud = this.cloudStatus;
     d.screen = this.#loading ? "loading" : this.nav.current;
-    d.hint = this.#hint.shown ?? "";
-    d.waking = String(this.#wakingFor > WAKING_AFTER);
-    const percent = this.#waking.downloadPercent;
-    d.brainDownload = percent >= 0 ? String(percent) : "";
+    d.drawn = String(this.#drawn);
+    d.drawnAt = this.#datasetAt.toFixed(2);
+    d.world = this.stage.worldColumns + "x" + this.stage.worldRows;
+    d.edition = this.edition;
+    d.brainDownload = this.#download.fraction === null ? "" : String(Math.round(this.#download.fraction * 100));
     d.stack = this.nav.stack.join(">");
-    const shown = this.nav.current;
-    const screen = shown === "play" || shown === "places" ? null : this.screens[shown];
-    // What has the remote's focus, and whether it shows (it doesn't while a pointer is in use): in Play, only the Ring has focus.
-    if (shown === "places") {
-      d.focus = "";
-      d.ring = "true";
-    } else if (!screen) {
-      const pointed = this.ring.isOpen ? this.ring.pointed : -1;
-      d.focus = pointed >= 0 ? SLOTS[pointed].id : "";
-      d.ring = String(this.ring.isOpen && this.ring.surface.showingFocus);
-    } else if (screen instanceof KitScreen) {
-      d.focus = screen.focusId;
-      d.ring = String(screen.semanticFocus);
-    } else {
-      d.focus = "";
-      d.ring = String(!this.devices.pointing);
-    }
-    d.tab = shown === "settings" ? this.screens.settings.tab : "";
-    // The Ring, open or not; the slot in hand; and which of this device's flies the camera follows.
-    d.ringOpen = String(this.ring.isOpen);
-    d.slot = SLOTS[this.#slot].id;
-    d.kinds = this.#kinds.map((k) => TOOLS[k.tool].variants[k.variant].id).join(" ");
+    const shown = this.screen;
+    const screen = shown === "play" ? null : this.screens[shown];
+    d.focus = screen?.focusId ?? "";
+    d.ring = String(screen?.semanticFocus ?? false);
+    d.slot = TRAY_TOOLS[trayIndex(this.hands)].id;
+    d.controls = String(this.controlsVisible && this.panel.root.visible);
+    d.depth = this.depth.value.toFixed(2);
+    d.scale = this.fader.scaleBarLabel;
+    d.rewind = String(this.replaying);
+    d.trace = this.trace.summary;
+    d.traceLabel = this.trace.currentLabel;
+    d.traceIn = String(this.trace.visibleIn);
+    d.traceOut = String(this.trace.visibleOut);
+    d.traceHatched = String(this.trace.visibleHatched);
+    d.traceEvents = String(this.trace.totalEvents);
+    d.traceDraws = String(this.trace.atlasDraws);
+    d.region = this.#region < 0 ? "" : REGIONS[this.#region].id;
+    d.puffSpeed = this.hands.puffSpeed.toFixed(0);
+    d.stroking = String(this.hands.stroking);
+    d.ball = String(this.hands.ball.active);
     d.followedFly = String(this.#followed.slot);
-    if (shown === "online") this.screens.online.publish(d);
+    if (shown === "online") this.screens.online?.publish(d);
     if (shown === "about") this.screens.about.publish(d);
-    if (shown === "places") this.#placesScreen?.publish(d);
     d.atRoot = String((window as unknown as Record<string, unknown>)[AT_ROOT_PROPERTY]);
     d.wallpaper = String(this.wallpaper);
     d.brain = life.brain.status;
@@ -3332,13 +3024,6 @@ export class Game implements Shell {
     // The Sky's two dials, chosen: the time of day and the weather.
     d.sky = `${this.hands.timeOfDay}/${this.hands.weather}`;
     d.pointer = this.hands.following ? "following" : "free";
-    // The fingertip: away, raised or down; how high its underside is over what is under it (mm), its speed (mm/s), and how many flies stand on it.
-    const finger = this.finger;
-    d.finger = finger.state;
-    d.fingerHeight = finger.present ? (finger.tip.y - finger.floor).toFixed(2) : "";
-    d.fingerSpeed = finger.speed.toFixed(0);
-    d.fingerCarrying = String(finger.carried);
-    d.onFinger = finger.carries(life.body) ? "yes" : "";
     d.senses = `loom ${s.loomLeft.toFixed(2)}/${s.loomRight.toFixed(2)} touch ${life.senses.touched.toFixed(2)} bump ${s.bumpLeft.toFixed(2)}/${s.bumpRight.toFixed(2)} wind ${s.wind.toFixed(2)} sweet ${s.sweet.toFixed(2)} grounded ${s.grounded ? 1 : 0} male ${s.maleTaste.toFixed(2)} bitter ${s.bitter.toFixed(2)} water ${s.water.toFixed(2)}`;
     d.loom = Math.max(s.loomLeft, s.loomRight).toFixed(3);
     // How hard it is touched, wherever, and the parts it is touched on, as the brain is told them.
@@ -3366,9 +3051,9 @@ export class Game implements Shell {
     d.sing = (life.brain.state?.command.sing ?? 0).toFixed(3);
     d.maleTaste = s.maleTaste.toFixed(3);
     d.eyes = this.eyes.inUse ? "brain" : this.eyes.active ? "picture" : "off";
-    d.eyesInset = this.inset.state;
-    d.nerves = this.nerves.state;
-    d.statsPanel = this.statsPanel.state;
+    d.eyesView = this.eyesView.state;
+    d.bench = String(this.#bench);
+    d.pictureOnly = String(this.eyesView.pictureOnly);
     const day = this.tally.day;
     d.day = `walked ${day.walked.toFixed(1)} meals ${day.meals} takeoffs ${day.takeOffs} flown ${day.flown.toFixed(1)} groomed ${day.groomed.toFixed(1)}`;
     d.xray = this.xray.amount.toFixed(2);
@@ -3391,7 +3076,7 @@ export class Game implements Shell {
     // Where the weather and the daylight come from, and how old the weather outside is (s).
     const outside = this.outside;
     d.weatherFrom = this.hands.weather !== "now" ? "chosen" : outside.following ? "outside" : "forecast";
-    d.sunFrom = this.hands.timeOfDay !== "clock" ? "chosen" : outside.sunFollowing ? "outside" : "clock";
+    d.sunFrom = this.#light !== null || this.hands.timeOfDay !== "clock" ? "chosen" : outside.sunFollowing ? "outside" : "clock";
     d.outside = outside.state;
     const age = outside.age(Date.now());
     d.outsideAge = age === null ? "" : age.toFixed(0);
@@ -3416,16 +3101,19 @@ export class Game implements Shell {
     d.company = this.#otherLocals
       .map((c, i) => `${c.id}:${c.life.brain.status}:${c.life.activity}:${c.life.body.position.x.toFixed(2)},${c.life.body.position.z.toFixed(2)}:${this.eyes.companyUpdates(i)}:${c.life.crowd.count}:${c.colour}`)
       .join(";");
-    d.view = this.hands.view;
+    d.view = this.replaying ? "why" : this.depth.value > 3.5 ? "eyes" : this.depth.value >= 2.5 ? "inside" : this.depth.value < 1.5 ? "table" : "follow";
     // Why?, as shown: what it plays back, the neurons and commands marked, the senses and input regions picked out, and where it is from when the body acted (s).
     const why = this.why.why;
-    const replaying = this.why.mesh.visible;
+    const replaying = this.replaying;
     d.why = replaying ? (why.action ?? "nothing") : "";
     d.whyNeurons = replaying ? why.groups.map((g) => SOMA_GROUPS[g].rate).join(",") : "";
     d.whyCommands = replaying ? why.commands.map((c) => COMMAND_ORDER[c]).join(",") : "";
     d.whySenses = replaying ? why.senses.map((s) => SENSES[s][0]).join(",") : "";
     d.whyRegions = replaying ? why.regions.map((r) => REGIONS[r].id).join(",") : "";
-    d.whyDetails = replaying ? String(this.why.details) : "";
+    d.whyHatched = String(replaying && this.why.hatched);
+    d.whyPlaying = String(replaying && this.why.playing);
+    d.whyIndex = replaying ? String(this.why.eventIndex) : "";
+    d.whyCount = replaying ? String(this.why.eventCount) : "";
     d.whyAt = replaying ? this.why.at.toFixed(2) : "";
     d.place = this.#here;
     // Where it lives, and the series of rooms open to everyone it is visiting (-1 at home).

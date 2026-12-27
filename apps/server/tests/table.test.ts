@@ -526,6 +526,65 @@ test("a table kept and restored has its place, its epoch, its seats with their c
   assert.equal(restored.hello(fakeLink(), "key-3", hello("key-3")), "removed");
 });
 
+test("a rearranged place keeps each seat and relocates only flies whose positions no longer fit", () => {
+  for (const [place, x, y, z] of [
+    ["windowsill", 66, 0, 22], // The old start is now under the peach.
+    ["lab", -386, 0, -162], // The wash bottle moved here.
+    ["lab", 107, 0, 68], // The thin notebook fits inside the leash's tolerance.
+    ["picnic", 104, 66, -98], // The old jam lid is gone.
+  ] as const) {
+    const { table, options, join, hello } = room({ ...START, place });
+    join("key-1", { flies: 3 });
+    const saved = table.record();
+    const flies = saved.seats[0].flies!;
+    flies[0].at = [x, y, z, 0.75];
+    flies[1].at = [0, 0, 35, 0.5];
+    flies[2].at = [0, 55, 35, 0.25];
+    flies[2].airborne = true;
+    const restored = Table.restore(saved, options);
+    const seat = restored.starter!;
+    const [sx, sz, yaw, sy] = spawnSpot(restored.world, 1);
+    assert.deepEqual(restored.record().seats[0].flies, [
+      { id: 1, at: [sx, sy, sz, yaw], airborne: false }, flies[1], flies[2],
+    ], place);
+    assert.deepEqual(seat.flies.map((f) => f.state.flags), [AWAY, AWAY, AWAY | AIRBORNE]);
+    const link = fakeLink();
+    assert.equal(restored.hello(link, "key-1", hello("key-1", { flies: 3 })), seat);
+    const welcome = saidOf(link, "welcome")[0];
+    assert.equal(welcome.epoch, saved.epoch);
+    assert.deepEqual(welcome.flies, [
+      { id: 1, colour: COLOURS[0], at: [sx, sz, yaw, sy] },
+      { id: 2, colour: COLOURS[1], at: [0, 35, 0.5, 0] },
+      { id: 3, colour: COLOURS[2], at: [0, 35, 0.25, 0] },
+    ], place);
+  }
+});
+
+test("a return without a client spot lands on a rounded top but never beyond the edge or inside a jar", () => {
+  const { table, options, join, hello } = room();
+  join("key-1", { flies: 3 });
+  const saved = table.record();
+  const flies = saved.seats[0].flies!;
+  const top = table.world.heightAt(17, 50);
+  const rounded = Math.round(top * TABLETOP_SCALE.position) / TABLETOP_SCALE.position;
+  assert.ok(rounded < top, "the wire put the fly just below the strawberry's surface");
+  flies[0].at = [17, rounded, 50, 0.5];
+  flies[1].at = [330, 20, 0, 0];
+  flies[1].airborne = true;
+  flies[2].at = [181, 20, -83, 0];
+  flies[2].airborne = true;
+  const restored = Table.restore(saved, options);
+  const kept = restored.record().seats[0].flies!;
+  assert.deepEqual(kept[0].at, [17, top, 50, 0.5]);
+  assert.deepEqual(kept[1], flies[1]);
+  assert.equal(kept[2].airborne, false);
+  const link = fakeLink();
+  restored.hello(link, "key-1", hello("key-1", { flies: 3 }));
+  assert.deepEqual(saidOf(link, "welcome")[0].flies.map((f) => f.at), [
+    [17, 50, 0.5, top], spawnSpot(table.world, 2), spawnSpot(table.world, 3),
+  ]);
+});
+
 test("a table kept at a place that has since gone comes back at the picnic, its flies set down there and the old place's food gone", () => {
   const { table, clock, options, join, send, bite, step } = room({ ...START, place: "lab" });
   const a = join("key-1", { flies: 2 });
@@ -1310,14 +1369,14 @@ test("a record round trip preserves multiple flies, their positions and airborne
   restored.hello(back, "key-1", hello("key-1", { flies: 3 }));
   assert.deepEqual(saidOf(back, "welcome")[0].flies.map((f) => [f.id, f.colour]), seated(a).map((f) => [f.id, f.colour]));
 
-  const legacy: TableRecord = { ...kept, seats: [{ id: 5, key: "old-key", at: [12, 0, 34, 0.75], airborne: false, lastSeen: clock.wall }] };
+  const legacy: TableRecord = { ...kept, seats: [{ id: 5, key: "old-key", at: [12, 0, 24, 0.75], airborne: false, lastSeen: clock.wall }] };
   const old = Table.restore(legacy, options);
   const oldSeat = old.seats.get(5)!;
   assert.equal(oldSeat.flies.length, 1);
-  assert.deepEqual([oldSeat.flies[0].state.x, oldSeat.flies[0].state.y, oldSeat.flies[0].state.z, oldSeat.flies[0].state.yaw], [12, 0, 34, 0.75]);
+  assert.deepEqual([oldSeat.flies[0].state.x, oldSeat.flies[0].state.y, oldSeat.flies[0].state.z, oldSeat.flies[0].state.yaw], [12, 0, 24, 0.75]);
   const oldLink = fakeLink();
   old.hello(oldLink, "old-key", hello("old-key"));
-  assert.deepEqual(saidOf(oldLink, "welcome")[0].flies, [{ id: 5, colour: COLOURS[4], at: [12, 34, 0.75, 0] }]);
+  assert.deepEqual(saidOf(oldLink, "welcome")[0].flies, [{ id: 5, colour: COLOURS[4], at: [12, 24, 0.75, 0] }]);
 });
 
 test("bites are credited to the device when a trailing fly reaches food, at the appetite of all its flies", () => {

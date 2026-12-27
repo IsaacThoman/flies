@@ -1,20 +1,24 @@
 import {
   Button, Carousel, COLOR, CounterChip, Dialog, drawIcon, Gauge, Grid, Group, ICON_GROUPS,
-  IconBubble, Kit, ListRow, Panel, SIZE, SPACE, StarRow, Stepper, Surface, Tabs, Tile,
-  Toggle, Tooltip, Slider, slideIn,
+  GLASS, IconBubble, Kit, ListRow, Panel, RADIUS, SIZE, SPACE, Scrim, StarRow, Stepper, Surface, Tabs, Tile,
+  Toggle, Tooltip, Slider, instrumentFont, instrumentTheme, paintKeycap, roundedRect, slideIn,
 } from "@fly/ui";
 import type { AtlasImage, Box, ButtonOptions, IconId, KitPoint, TabItem, UiLayer, Widget } from "@fly/ui";
 import type { Display } from "../display.ts";
 import type { Gesture, Press } from "../input.ts";
+import { TRAY_TOOLS } from "../tools/hands.ts";
+import { rgb, tint } from "../why/ink.ts";
 import { pageCanvas } from "./cards.ts";
+import { trayGlyph } from "./shell/tray.ts";
 import { STRINGS } from "./strings.ts";
 
 const WORDS = STRINGS.gallery;
 const TABS: readonly TabItem[] = [
-  { id: "buttons", icon: "remote-click", label: WORDS.buttons },
-  { id: "rows", icon: "settings-controls", label: WORDS.rows },
-  { id: "grid", icon: "slot-food", label: WORDS.grid },
-  { id: "icons", icon: "pencil", label: WORDS.icons },
+  { id: "keys", label: WORDS.keys },
+  { id: "buttons", label: WORDS.buttons },
+  { id: "rows", label: WORDS.rows },
+  { id: "grid", label: WORDS.grid },
+  { id: "icons", label: WORDS.icons },
 ];
 const FOODS = (Object.keys(STRINGS.food) as (keyof typeof STRINGS.food)[]).map((id) => ({
   id, icon: `food-${id}` as const, label: STRINGS.food[id],
@@ -29,7 +33,9 @@ const NEEDS = [
 ] as const;
 const OWNER = "gallery";
 const MODAL = "gallery-dialog";
-const HEADER = SIZE.pill + SPACE.sm + SIZE.labelPill + SPACE.lg;
+const HEADER = SIZE.pill + SPACE.xl;
+const SAMPLE_W = 360;
+const SAMPLE_H = 258;
 const GRID_RAIL = SIZE.target + 2 * SPACE.xs;
 
 type Page = {
@@ -43,6 +49,7 @@ export class Gallery {
   readonly #display: Display;
   readonly #canvas: HTMLCanvasElement;
   readonly #surface: Surface;
+  readonly #rail: Scrim;
   readonly #tabs: Tabs;
   readonly #dialog: Dialog;
   readonly #tooltip: Tooltip;
@@ -66,12 +73,14 @@ export class Gallery {
     ui.hitsEnabled = pointing;
     const kit = new GalleryKit(ui, pageCanvas);
     this.#surface = new Surface(kit, OWNER);
-    this.#tabs = new Tabs(this.#surface, "page", { tabs: TABS, selected: 0, followFocus: true });
-    for (const tab of this.#tabs.widgets) tab.ringInset = 5;
+    // The world can be as dark as the outline. Give focus a stable ground.
+    this.#rail = ui.add(new Scrim(...GLASS.housing, 1), this.#surface.content);
+    this.#rail.radius = RADIUS.panel;
+    this.#tabs = new Tabs(this.#surface, "page", { tabs: TABS, selected: 0, followFocus: true, gap: SPACE.md });
     this.#tabs.onChange = (index) => this.#show(index);
     this.#tooltip = new Tooltip(this.#surface, "gallery");
     this.#dialog = new Dialog(kit, MODAL);
-    this.#pages[0] = this.#buttons(this.#newRoot());
+    this.#pages[0] = this.#keys(this.#newRoot());
     this.#surface.focusOn(this.#tabs.widgets[0]);
     this.#surface.showFocus(true);
   }
@@ -155,7 +164,7 @@ export class Gallery {
     let page = this.#pages[index];
     if (!page) {
       const root = this.#newRoot().place(0, HEADER, this.#width, this.#bodyHeight);
-      const build = [this.#buttons, this.#rows, this.#grid, this.#icons][index];
+      const build = [this.#keys, this.#buttons, this.#rows, this.#grid, this.#icons][index];
       this.#pages[index] = page = build.call(this, root);
     }
     page.root.visible = true;
@@ -183,8 +192,10 @@ export class Gallery {
     const x = left + (availableW - w * scale) / 2;
     const y = top + SPACE.md * scale;
     this.#surface.root.place(x, y, w, h).scale = scale;
-    const tabW = Math.min(w - 2 * SPACE.xxl, 528);
-    this.#tabs.place((w - tabW) / 2, 0, tabW, SIZE.pill);
+    // Leave the lifted tab's outline clear of the screen edge, even in portrait.
+    const tabW = Math.min(w - SPACE.sm, 528);
+    this.#rail.place((w - tabW) / 2 - 10, -SPACE.sm, tabW + 20, HEADER);
+    this.#tabs.place((w - tabW) / 2, SPACE.xs, tabW, SIZE.pill);
     for (const page of this.#pages) {
       if (!page) continue;
       page.root.place(0, HEADER, w, this.#bodyHeight);
@@ -220,6 +231,39 @@ export class Gallery {
     } else this.#tooltip.showFor(target.drawnBounds(this.#box), value);
   }
 
+  #keys(root: Group): Page {
+    const kit = this.#surface.kit;
+    const samples = [false, true].map((night) => {
+      const theme = instrumentTheme(night);
+      const name = night ? "night" : "day";
+      const group = kit.layer.add(new Group(), root);
+      const card = kit.layer.card(`gallery:keys:${name}`, SAMPLE_W, SAMPLE_H, (g) => paintSamples(g, night), group);
+      card.hittable = false;
+      for (const [i, state] of KEY_STATES.entries()) {
+        const icon = kit.layer.sprite(trayGlyph(kit, i), group);
+        icon.silhouette = true;
+        tint(icon, rgb(state.selected ? theme.cap : theme.ink));
+        const size = 28 * state.scale;
+        icon.place(state.cx - size / 2, state.cy - size / 2, size, size);
+      }
+      return group;
+    });
+    return {
+      root,
+      layout(w, h) {
+        const across = Math.min(w / (2 * SAMPLE_W + SPACE.lg), h / SAMPLE_H);
+        const stacked = Math.min(w / SAMPLE_W, h / (2 * SAMPLE_H + SPACE.lg));
+        const scale = Math.min(1, Math.max(across, stacked));
+        const dx = across >= stacked ? SAMPLE_W + SPACE.lg : 0;
+        const dy = across >= stacked ? 0 : SAMPLE_H + SPACE.lg;
+        const x = (w - (SAMPLE_W + dx) * scale) / 2;
+        const y = (h - (SAMPLE_H + dy) * scale) / 2;
+        samples[0].place(x, y, SAMPLE_W, SAMPLE_H).scale = scale;
+        samples[1].place(x + dx * scale, y + dy * scale, SAMPLE_W, SAMPLE_H).scale = scale;
+      },
+    };
+  }
+
   #buttons(root: Group): Page {
     const surface = this.#surface;
     const options: readonly ButtonOptions[] = [
@@ -245,8 +289,8 @@ export class Gallery {
     };
     buttons[0].onActivate = () => showScore(2);
     buttons[1].onActivate = () => showScore(0);
-    buttons[2].onActivate = () => tiles[1].glow();
-    for (const tile of tiles) tile.onActivate = () => tile.glow();
+    buttons[2].onActivate = () => this.#dialog.open({ text: WORDS.dialogText });
+    for (const tile of tiles) tile.onActivate = () => this.#dialog.open({ icon: tile.icon, text: tile.label.text });
     stars.show();
     return {
       root,
@@ -398,7 +442,6 @@ class PaletteCell extends Tile {
   constructor(surface: Surface, id: string, icon: IconId, parent: Group) {
     super(surface, id, { icon, label: "" }, parent);
     this.label.root.visible = false;
-    this.onActivate = () => this.glow();
     this.ringInset = 4;
   }
 
@@ -428,5 +471,67 @@ function placeRow(widgets: readonly Widget[], widths: readonly number[], x: numb
   for (let i = 0; i < widgets.length; i++) {
     widgets[i].place(x, y, widths[i], h);
     x += widths[i] + gap;
+  }
+}
+
+// Two adjacent outlines need a little more room than the keys on the Tray.
+const KEY_STATES = [
+  { cx: 40,  cy: 88,   scale: 1,    shadow: 6,   selected: false, focused: false },
+  { cx: 108, cy: 90,   scale: 0.97, shadow: 1.5, selected: false, focused: false },
+  { cx: 176, cy: 89.5, scale: 1,    shadow: 3.5, selected: true,  focused: false },
+  { cx: 244, cy: 84,   scale: 1.06, shadow: 6,   selected: false, focused: true },
+  { cx: 318, cy: 84,   scale: 1.06, shadow: 6,   selected: true,  focused: true },
+] as const;
+
+function paintSamples(g: CanvasRenderingContext2D, night: boolean) {
+  const t = instrumentTheme(night);
+  const left = 20, right = SAMPLE_W - left;
+  roundedRect(g, 0, 0, SAMPLE_W, SAMPLE_H, 16);
+  g.fillStyle = t.housing;
+  g.fill();
+  g.textBaseline = "middle";
+  g.textAlign = "left";
+  g.fillStyle = t.ink;
+  g.font = instrumentFont(28, 600);
+  g.fillText(night ? WORDS.night : WORDS.day, left, 31);
+  g.textAlign = "right";
+  g.font = instrumentFont(14, 500, true);
+  g.fillText(WORDS.scale, right, 24);
+  g.fillRect(right - 64, 39, 64, 2);
+  g.fillRect(right - 64, 35, 2, 6);
+  g.fillRect(right - 2, 35, 2, 6);
+
+  g.textAlign = "center";
+  g.font = instrumentFont(14);
+  for (const [i, { cx, cy, scale, shadow, focused, selected }] of KEY_STATES.entries()) {
+    const w = 56 * scale, h = 44 * scale;
+    const x = cx - w / 2, y = cy - h / 2;
+    roundedRect(g, cx - 29, 65, 58, 48, 9);
+    g.fillStyle = night ? "rgba(0,0,0,0.42)" : "rgba(0,0,0,0.12)";
+    g.fill();
+    g.fillRect(cx - 20, 65, 40, 1);
+    roundedRect(g, x, y + shadow, w, h, 8);
+    g.fillStyle = "rgba(0,0,0,0.18)";
+    g.fill();
+    paintKeycap(g, x, y, w, h, night, selected, focused);
+    g.fillStyle = t.soft;
+    g.fillText(WORDS.states[i], cx, 132);
+  }
+  g.fillStyle = t.soft;
+  g.fillRect(left, 151, right - left, 1);
+
+  const samples = [TRAY_TOOLS[2].name, WORDS.rate, WORDS.grooming];
+  const colors = [t.input, t.between, t.output];
+  for (let i = 0; i < samples.length; i++) {
+    const y = 174 + 30 * i;
+    g.textAlign = "left";
+    g.fillStyle = colors[i];
+    g.fillRect(left, y - 4.5, 32, 9);
+    g.font = instrumentFont(18);
+    g.fillText(WORDS.signals[i], left + 44, y);
+    g.textAlign = "right";
+    g.fillStyle = t.ink;
+    g.font = i === 0 ? instrumentFont(22, 600) : i === 1 ? instrumentFont(20, 500, true) : instrumentFont(18);
+    g.fillText(samples[i], right, y);
   }
 }

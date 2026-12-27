@@ -1,6 +1,6 @@
 # Historical mutation experiment
 
-This records the experiment through pre-audit head
+This records the 16 November 2026 experiment through pre-audit head
 `3422af81cfcf9b4e7e2457a351c564b3c0de9f3c`. The later integration keeps
 PR #92's implementations of the overlapping fixes; these historical
 commit IDs and blind scores are not claims of additional production fixes
@@ -9,9 +9,10 @@ or a fresh blind review of the rebased code. See
 
 ## Original experiment
 
-The catalogue in `scripts/mutation-cases.ts` introduces one deliberate fault
-at a time. `node scripts/mutate.ts --out /tmp/mutations.json` runs only the
-covering test files. `--module <substring>` and `--fault <id>` narrow it.
+The original 68-fault catalogue introduced one deliberate fault at a
+time. The script ran only the covering test files. See [the manual
+check](mutation-hardening.md) for the current catalogue and preflight
+limitations. `--module <substring>` and `--fault <id>` narrow it.
 `--catalogue challenges` runs the separate independently proposed faults.
 No new dependency. Sources and workspace package links are copied to a
 scratch checkout; original files are never mutated. Clean tests must pass
@@ -158,8 +159,7 @@ kills. The fixed sample remains **68/68**. Workspace package manifests
 also keep archived runs isolated when dependency links point elsewhere.
 
 Round 3 key: R8; C9 is the retained comparison set. Presentation orders
-were R8/C9, R8/C9, and C9/R8. Reviewers were fresh and used the owner's
-updated effort setting.
+were R8/C9, R8/C9, and C9/R8. Each reviewer saw the sets independently.
 
 | Round | Reviewer | Set | Scores /10 | Ranking |
 | --- | --- | --- | --- | --- |
@@ -173,8 +173,7 @@ updated effort setting.
 Round 3 mean: **9.06** (module scores averaged equally, then the five
 criteria and three primary reviewers; regression reviewers are not folded
 into that mean). All three scored and ranked R8 higher. The separate
-regression reviewer found no introduced regression. The experiment stops
-at the requested mean of at least nine.
+regression reviewer found no introduced regression. The experiment reached its target mean of nine.
 
 | Round | Mean | Sample kills | Independent challenges |
 | --- | --- | --- | --- |

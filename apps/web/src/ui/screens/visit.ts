@@ -96,8 +96,6 @@ export class VisitScreen extends KitScreen {
     this.layout(shell.shape);
   }
 
-  get modalPane() { return this.#dialog.pane; }
-
   get heading() {
     switch (this.view) {
       case "rooms": return "Visit";
@@ -737,11 +735,11 @@ export class VisitScreen extends KitScreen {
     if (command.action === "focus") this.#waitingForRoomFocus = false;
     const field = this.accessSurface.widgets.get(command.id)?.describe();
     if (field?.kind === "field" && !field.disabled) {
-      if (command.action === "submit") this.submitField(command.id);
-      else if (command.action === "value") this.#store(command.id as Field, String(command.value ?? ""));
-      else if (command.action === "focus") this.focusItem(command.id);
-      return;
+      if (command.action === "submit") return this.submitField(command.id);
+      if (command.action === "value") return this.#store(command.id as Field, String(command.value ?? ""));
+      if (command.action === "focus") return this.focusItem(command.id);
     }
+    // A native field activation opens the same keyboard as a remote press.
     this.accessSurface.access(command);
   }
 

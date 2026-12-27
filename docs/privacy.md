@@ -1,72 +1,77 @@
-# Privacy policy — flies
+# Privacy policy — Flies
 
-<!-- Owner draft: complete the publication build variables and confirm hosting retention before release. This note is not shipped. -->
+<!-- Owner draft. Confirm the date, features in the signed apps and actual hosting arrangements before setting the four public build values. Replace the hosting notes below with verified public wording. -->
 
-16 November 2026. Operator: <operator name>. Privacy contact: <contact email>.
+Updated 26 December 2026. <operator name> operates Flies. For privacy questions or deletion requests, contact <contact email>.
 
-flies simulates a fruit fly on your device. It has no accounts, advertising, analytics, tracking SDKs, or app telemetry uploads. It does not ask for your name, email, contacts, photos, microphone or camera. The fly's eyes see the simulated world, not your camera. The app does not sell personal data or use it for advertising.
+Flies simulates one fruit fly on your device. The free website offers Lab bench alone. The iPhone, iPad and Apple TV apps include the simulation and its brain data so you can use them offline. The website and apps do not contact the room server or browse its directory, even if you open an old invitation or have a saved visit.
 
-## Playing alone and the website
+You do not need a Flies account. Flies has no advertising, tracking, analytics SDKs or automatic diagnostic uploads to us. It does not sell personal data. The fly’s eyes sample the simulated scene. Flies does not use your camera, microphone, photos or contacts.
 
-The simulation runs locally. The website downloads the game, connectome and simulation module from its host. Like any web request, this reveals your IP address, requested URL, browser/device information in request headers and request time to the host and its network providers. A room invitation in a URL can also reach access logs. The supplied web-server configuration enables access logs; container logs rotate at 10 MB per file, up to three files per service, rather than on a time schedule. Upstream hosting providers may keep separate logs. Their retention and any backups must be confirmed before release; this draft cannot promise an unverified deletion period.
+## What Flies saves locally
 
-The iPhone, iPad and Apple TV apps bundle the game and its brain data. Playing alone in those apps needs no room server. Apple TV weather is a separate optional network feature described below. Platform services, including app downloads, purchases and system diagnostics that you choose to share with Apple, follow Apple's own policies; flies has no purchase account or payment form of its own.
+Flies saves a random fly identifier, the fly’s name, arrival and save times, simulated position and heading, hunger, thirst, fullness, sleep pressure, scents encountered and learned connections. This lets the same fly resume after time away. It also keeps daily activity totals, settings such as the Idle camera delay, light choices and their times, and graphics adjustments. Apple TV remembers how each scene affects performance as the device warms up. iPhone and iPad also store a haptics preference.
 
-## Online rooms
+The Trace keeps the last 12 seconds of simulation time in memory, including tool use, sensations, neural activity, commands and actions. Rewind takes a temporary copy. Neither recording is part of the saved fly, an export or an upload.
 
-Opening Online connects to the room server to browse listed rooms. Joining a room, creating one or resuming a saved room sends a randomly generated device key and room code. Creating a room also sends its name, whether to list it publicly, its place, lighting and weather choices, local time zone and clock offset. A password is sent when creating or unlocking a locked room. Use the supplied secure service; a developer-configured unencrypted server would expose these messages on the network.
+Older saves can include a random key for the room service, a room code, visit preferences and additional fly records. The current editions leave the key and room details on the device.
 
-While connected, your device sends your simulated fly's position, orientation, velocity, pose and activity flags, timing and sequence information, food eaten, and your tools' actions. When your hand is visible, it also sends your pointer, virtual camera position, tool and variant. These are positions in the game, not your real location. Shared events include food, balls, bubbles, visitors, place, light and weather changes, leaving and removing a player. Your brain's neuron activity is not uploaded.
+## Website requests and offline storage
 
-The server relays game state to the other players in that room. Listed rooms expose their name, code, place, player count and locked status to anyone browsing Online. Other players see your fly and tools, not your device key, IP address or password. A room link or code is an invitation; anyone with it may try to join. Locked rooms also require a password for an unfamiliar device. Do not put personal information in a room name. There is no text, voice or video chat.
+Your browser requests the page, scripts, artwork, fonts, wiring data and simulation code from the website. The host and its network providers can see your IP address, request time, request headers such as browser information, and the requested URL, including any query string. An old invitation code in a URL can therefore reach access logs even though the website ignores it.
 
-The room server sees your IP address. It keeps address-based connection and password-attempt/new-room rate limits in memory while connected and for about one hour after your last connection closes; cleanup runs about every two seconds. Those rate-limit addresses are not written to its table file. The web proxy's access logs are separate and can contain IP addresses.
+The standard site configuration records requests in access logs. It rotates each service’s logs at 10 MB per file and keeps up to three files. How long these last depends on traffic. Hosting providers and proxies may keep separate logs and backups.
 
-## What the server keeps
+<!-- Owner draft. Confirm <hosting and proxy providers>, <log purposes and retention>, <backup retention>, <support correspondence retention> and <deletion process>, including the separate room service where operated. -->
 
-With persistence enabled (as in the supplied deployment), the room server writes a current snapshot every 30 seconds and at shutdown. It contains room codes and names, listed status, creation time, world seed and place, shared food and consumption totals, world settings, time zone and offset, hashed device keys (including the starter and removed players), player slots, last-seen times, and each fly's last position, heading and airborne state. Passwords are stored as salted scrypt verifiers, not plaintext. The raw device key and password are received to join; they are not stored in the snapshot. The server does not save a full motion history, neuron activity or the transient pointer/camera stream.
+A service worker and browser caches can keep site files and brain data for offline use. The browser checks for updates and may download missing or changed files again. Clear the site’s data to remove local saves, settings and offline copies. Files may also be replaced or evicted by the browser.
 
-An unlisted room expires after 30 days without a connected player or a recent visit; a listed room expires after one day. Expiry is checked by the running server and removed snapshots are saved on its next write. While the server is stopped, its file remains until it runs and expires the room. Leaving a room does not immediately erase its saved record. Without a data directory, room records last only in process memory. Rate-limit records disappear when the server restarts.
+## Moving a fly
 
-Operational logs include timestamps, room names when created, short hashes of room codes, player slot numbers, joins, departures, removals and errors. They do not intentionally log passwords or raw device keys. The supplied container logging uses the size-based rotation described above, with no fixed time limit. There is no automatic backup-retention policy in this repository. Before release the operator must confirm hosting logs and backup retention and update this policy accordingly.
+Where Transfer fly is available, you can copy a code, save a file or choose a sharing destination. The code or file contains the fly record itself, including its learned memory. Anyone with a copy can read or import it. Flies uses no transfer server. The clipboard and services you choose may keep their own copies. Confirming an import replaces the local fly.
 
-## Storage on your device
+## Optional iCloud saves
 
-Local storage keeps settings, recent tool choices and their times, learned button hints, today's fly activity totals, a record of each fly (a random id, when it first arrived, its hunger, crop fullness, sleep need, learned mushroom-body memory, and where it last stood), a graphics-quality level, and the random device key and last room code used to reconnect. The app does not store room passwords itself; your system's password manager may offer to save or fill them. A session-storage flag prevents repeated automatic reloads after an error and lasts for the browser session.
+In Apple apps that offer iCloud, choosing Use iCloud lets you resume a fly on another device signed in to the same Apple Account. Flies sends saved fly records and their list to your private CloudKit database. This can include additional flies saved in earlier versions. Your iCloud key-value store holds the shared place, pace and hint settings. Account and installation identifiers, session information and device type help keep saves separate and coordinate handoff. Flies keeps local copies for sync and recovery.
 
-The web version uses a service worker and browser caches to keep the page, scripts, images, connectome and WebAssembly simulation available offline. Old page versions and superseded brain parts are removed on update. Cached files and preferences otherwise stay until replaced, evicted by your browser/device, or cleared by you. The native apps keep equivalent preferences in app storage; Apple TV uses UserDefaults for its saved game settings. The iOS shell also keeps its haptics preference locally. Developer test launches can write diagnostic state to a local report log, replaced at each such launch; the app does not upload that log. These local records are not uploaded as analytics. The room key and code are used when reconnecting Online.
+[Apple’s CloudKit logs](https://developer.apple.com/icloud/logs/) can show the Flies team the past week of sync activity, including request times, operations, platform, system version and a user ID specific to the app’s iCloud container. These logs do not show the contents of your saves.
 
-## iCloud saves
+<!-- Owner draft. Confirm who accesses CloudKit logs and how any exports are used, retained and deleted. -->
 
-<!-- Owner draft: publish this section with the release that enables the iCloud build. -->
+Apps with this feature register with Apple for background notifications about changes, which can happen before you choose to sync. Fly saves sync only after you opt in. Play locally ends sync on this device after a final handoff attempt and returns to the separate local save. Opting out or removing the app does not erase existing iCloud copies. Manage them in your Apple Account’s iCloud storage settings.
 
-On an iPhone, iPad or Apple TV build with iCloud support, **Use iCloud**
-keeps a copy of your fly records with your Apple Account.
-This includes fly identifiers, body checkpoints and learned simulation
-memory, and a few play preferences such as home place, pace and hints. A
-device identifier for sync and its device class help the app tell which
-screen currently holds the fly. Apple stores records in the private CloudKit
-database and the shared preferences in your iCloud key-value store. The Flies
-room service receives none of this traffic. Apple handles iCloud under
-[Apple's privacy policy](https://www.apple.com/legal/privacy/).
+## Optional Apple TV weather
 
-**Play locally** stops iCloud sync on that device. Existing cloud copies
-can remain in your iCloud storage after you opt out or uninstall. Use your
-Apple Account's iCloud storage controls to manage cloud data. Downloaded
-snapshots may be cached on the device. Apple TV can clear those cached
-copies. Local saves from before enabling sync are kept separately. In the
-browser, a transfer code or file that you choose to export contains a fly
-record. Anyone with the code can import that data. Share it only with the
-intended recipient.
+Only the Apple TV app with WeatherKit can ask for your location. Real weather is off by default on a fresh install. Turn it on or off on the Shelf. Updates keep the saved setting, which may be on from an earlier version. You can deny permission when prompted or revoke it in tvOS Settings. Flies can use a simulated forecast and daylight cycle. When Real weather starts, it requests Apple Weather attribution separately, even if location access is denied.
 
-## Apple TV weather
+With Real weather on and your permission, Flies asks Core Location for a fix at roughly kilometre accuracy. It rounds the coordinates to two decimal places before sending them to Apple’s WeatherKit for conditions and solar times. The app keeps the rounded location in native memory and can reuse it for up to six hours. It never writes coordinates to storage or gives them to the simulation or our servers.
 
-Only Apple TV builds with WeatherKit enabled request location permission. With your permission and real weather enabled in Settings, Core Location obtains a fix at roughly kilometre accuracy; coordinates are rounded to two decimal places before being sent to Apple's WeatherKit for conditions, sunrise and sunset. Coordinates stay in native memory, are reused for up to six hours, are not saved by flies, and are not passed to the game JavaScript or the room server. Weather requests normally occur about every 20 minutes while active, respecting expiry, with retries after errors. The app also requests Apple's weather attribution.
-
-The latest weather conditions and fetch time are saved locally for the next launch, without coordinates and without an app-set expiry. Online rooms use a shared simulated forecast, not WeatherKit conditions or local sunrise/sunset. Creating a room sends the chosen weather/light settings and your device’s configured time zone and UTC offset so everyone shares its clock. The time zone may suggest a broad region, but no location fix or WeatherKit result is sent to the room server. WeatherKit's handling of requests is governed by [Apple's privacy policy](https://www.apple.com/legal/privacy/). Deny location in tvOS Settings or turn real weather off in the game's Settings to use its made-up forecast. iPhone, iPad and web builds do not request your real location.
+Flies normally refreshes conditions about every 20 minutes while active, with retries after errors. It saves the last conditions, solar times and fetch time locally until replaced or cleared. Turning off Real weather stops new requests. A request in progress can still finish. A recent saved result can remain in use after location permission changes.
 
 ## Your choices and questions
 
-You can go home from Online, and play alone; the game joins no room by itself. A saved room, or a room open to everyone you are visiting, may reconnect at launch until you go home. Clear the website's site data to remove its preferences, room key and offline caches; removing the installed app clears its local app data subject to your system's backup and restore settings. Revoking location permission stops future location requests. Contact <contact email> about privacy, access or deletion of server records, providing the room code privately if relevant. No account deletion is needed because there are no accounts. Do not send a room password or your device key.
+Deleting the app removes local app data, subject to your device’s backup and restore settings. Delete exported files separately. Apple handles App Store purchases, system diagnostics you choose to share, iCloud and WeatherKit under [Apple’s privacy policy](https://www.apple.com/legal/privacy/).
 
-Changes to network features, hosting retention or this policy will be reflected here with an updated date.
+Contact <contact email> to ask about access to or deletion of server records. We receive your email address and the details you send. If you used the separate service below, give the room code privately when relevant. Do not send a password, device key or fly transfer code.
+
+## Separate room service for older clients and developer tests
+
+This section applies only to compatible older clients and the private developer test version. The current website and Apple apps do not use this service.
+
+### What the service receives and shares
+
+Browsing connects to the directory. Joining, creating or resuming a room sends a random device key, room code and fly count. A remembered room can reconnect on later launches. The creator also sends a room name, listing choice, place, light and weather settings, time zone and UTC offset for a shared clock. The time zone can suggest a region. No location fix or Apple Weather result is sent. Creating or unlocking a protected room can send a password. An unencrypted test connection exposes these messages. A device password manager may offer to save the password.
+
+The server relays simulated fly movements, poses, activities, timing, tool actions, shared events, departures and removals to other participants. A visible hand includes the virtual pointer, camera position and tool choice. Other participants do not receive your IP address, device key or password. The service receives no neural recording. There is no text, voice or video chat.
+
+The directory can show a listed room’s name, code, place, fly count and lock status. Anyone with a code can try to join. An unfamiliar device needs the password for a locked room. Avoid personal details in room names.
+
+### Room records and retention
+
+The server uses IP addresses in memory to limit connections, new rooms and password attempts. It normally removes them about one hour after the last connection closes, or sooner if the server restarts or needs space. These addresses are separate from the room file and from web access logs.
+
+With persistence enabled, the server writes changed room snapshots every 30 seconds and on orderly shutdown. They include the code, name, listing, creation time, world seed and settings, time zone and offset, food and consumption totals, player slots, last-seen times and the last position, heading and flight state of each fly. The file stores hashed device keys, including those of creators and removed players, and salted password verifiers. It excludes raw keys, plaintext passwords and the live motion, pointer and camera streams.
+
+Leaving does not erase the record. While the server runs, inactive player-created rooms expire after one day if listed or 30 days if unlisted. They can be removed earlier for space. Built-in rooms have no inactivity expiry and their records can persist until replaced or removed. Changes reach disk on the next successful save. A stopped server can retain its file. Without persistent storage, room records last only in memory.
+
+Operational logs can contain times, room names, shortened hashes of room codes, player numbers, joins, departures, removals and errors. The same size-based log rotation described above applies to the supplied room server container. Backups and copies set aside after a failed read can outlast the active records.

@@ -1,2 +1,2 @@
-/** Public identity shared by the Apple apps and the site's association with them. */
+/** Default signing team shared by both Apple apps. */
 export const DEFAULT_TEAM_ID = 'PX72AL9366';

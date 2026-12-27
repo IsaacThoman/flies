@@ -10,7 +10,7 @@
 // what it does into a few gestures (a press, a drag, a tap, a pinch, the
 // wheel). A pad's buttons arrive as the remote's buttons.
 
-import { REMOTE_KEYS, REMOTE_TOUCH_EVENT } from "@fly/contracts";
+import { REMOTE_KEYS, REMOTE_SWIPE_CODE, REMOTE_TOUCH_EVENT } from "@fly/contracts";
 import type { RemoteButton, RemoteTouch } from "@fly/contracts";
 
 /** What the player is holding. */
@@ -42,12 +42,22 @@ export function initialDevice(tv: boolean, coarse: boolean): Device {
   return tv ? "remote" : coarse ? "touch" : "mouse";
 }
 
-export type Press = { button: RemoteButton; repeat: boolean };
+export type Press = { button: RemoteButton; repeat: boolean; swipe?: boolean };
 
-/** A finger moving this fast (surface widths per second) is swiping: arrow presses during it are the swipe's, not the ring's. */
-const SWIPE_SPEED = 1.5;
-/** How long after a swipe arrow presses are still taken for it, ms. */
-const SWIPE_GRACE = 160;
+/**
+ * How long (ms) a centre/Select press holds touch-surface aim steady so clicking
+ * the clickpad dome doesn't jolt the pointer off a 2.5 mm fly.
+ */
+export const SELECT_AIM_FREEZE = 80;
+
+/**
+ * Whether a remote press should act discretely in Play vs. a menu.
+ * Touch-surface swipes (`code: "Swipe"`) already move the hand via continuous
+ * `remotetouch` in Play, so they are ignored there and only step focus in menus.
+ */
+export function acceptsPress(press: Press, inPlay: boolean): boolean {
+  return !inPlay || !press.swipe;
+}
 
 type InputTarget = Pick<Window, "addEventListener"> & { document?: Pick<Document, "addEventListener" | "hidden"> };
 
@@ -79,7 +89,7 @@ export class Remote {
   /** performance.now() of the last press, release or touch. */
   lastInputAt = 0;
   #last: { x: number; y: number; at: number } | null = null;
-  #swipingUntil = 0;
+  #aimFreezeUntil = 0;
   #now: () => number;
   #devices: Devices | null;
   /** What the keys are: the remote's buttons (the TV host sends them), or a keyboard's. */
@@ -101,7 +111,7 @@ export class Remote {
       this.presses.length = 0;
       this.touch.touching = false;
       this.#last = null;
-      this.#swipingUntil = 0;
+      this.#aimFreezeUntil = 0;
       this.dx = this.dy = 0;
     });
   }
@@ -115,30 +125,47 @@ export class Remote {
     const button = REMOTE_KEYS[event.key];
     if (!button || this.#leave.has(event.key)) return;
     event.preventDefault?.();
+    const arrow = button === "up" || button === "down" || button === "left" || button === "right";
+    const swipe = arrow && event.code === REMOTE_SWIPE_CODE;
+    if (swipe) {
+      if (down && event.repeat) return;
+      this.button(button, down, false, this.#keys, `key:${REMOTE_SWIPE_CODE}`, true);
+      return;
+    }
     const source = `key:${event.code || event.key}`;
     if (down && event.repeat && !this.#sources.get(button)?.has(source)) return;
     this.button(button, down, !!event.repeat, this.#keys, source);
   }
 
   /** A button going down or up: the remote's, a key's, or a pad's. Letting go is not doing something new: only a press says which device is in hand. */
-  button(button: RemoteButton, down: boolean, repeat: boolean, device: Device, source: string = device) {
+  button(button: RemoteButton, down: boolean, repeat: boolean, device: Device, source: string = device, swipe = false) {
     const now = this.#now();
     this.lastInputAt = now;
     if (down) this.#devices?.use(device, now);
+    if (swipe) {
+      // Swipes are instantaneous gestures, never held physical buttons.
+      if (down && !repeat) this.presses.push({ button, repeat: false, swipe: true });
+      return;
+    }
     if (!down) {
       const sources = this.#sources.get(button);
       sources?.delete(source);
       if (!sources?.size && this.held.delete(button)) this.released.add(button);
       return;
     }
-    const arrow = button === "up" || button === "down" || button === "left" || button === "right";
-    if (arrow && now < this.#swipingUntil) return;
     let sources = this.#sources.get(button);
     if (!sources) this.#sources.set(button, sources = new Map());
     sources.set(source, device);
     this.released.delete(button);
     this.held.add(button);
     this.presses.push({ button, repeat });
+    if (button === "select" && !repeat) {
+      this.#aimFreezeUntil = now + SELECT_AIM_FREEZE;
+      if (device === "remote" || this.touch.touching) {
+        this.dx = 0;
+        this.dy = 0;
+      }
+    }
   }
 
   /** Losing one device must not release another device's copy of the same button. */
@@ -154,13 +181,9 @@ export class Remote {
     const now = this.#now();
     this.lastInputAt = now;
     if (detail.touching) this.#devices?.use("remote", now);
-    if (detail.touching && this.touch.touching && this.#last) {
-      const mx = detail.x - this.#last.x;
-      const my = detail.y - this.#last.y;
-      this.dx += mx;
-      this.dy += my;
-      const dt = Math.max(1, now - this.#last.at) / 1000;
-      if (Math.hypot(mx, my) / dt > SWIPE_SPEED * 2) this.#swipingUntil = now + SWIPE_GRACE;
+    if (detail.touching && this.touch.touching && this.#last && now >= this.#aimFreezeUntil) {
+      this.dx += detail.x - this.#last.x;
+      this.dy += detail.y - this.#last.y;
     }
     this.touch.x = detail.x;
     this.touch.y = detail.y;
@@ -495,16 +518,14 @@ export class Pointers {
 
 /**
  * The keys a keyboard has that the remote hasn't (the arrows, Enter, Escape,
- * Tab and the space bar are the remote's): the number keys pick a slot of the
- * Ring, R or Home takes the camera back to Follow's distance and height;
+ * and the space bar are the remote's). The number keys pick a tool. R or Home takes the camera back to Follow's distance and height;
  * held, Q and E turn the camera round the fly, W and S up and down, and + and
  * − bring it in and take it out.
  */
 export type KeyAction = { kind: "slot"; index: number } | { kind: "home" };
 
 export function keyAction(code: string, key: string): KeyAction | null {
-  // 1 to 8 round the Ring, clockwise from the top.
-  const digit = /^(?:Digit|Numpad)([1-8])$/.exec(code);
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
   if (digit) return { kind: "slot", index: Number(digit[1]) - 1 };
   if (code === "KeyR" || key === "Home") return { kind: "home" };
   return null;

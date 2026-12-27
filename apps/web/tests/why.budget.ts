@@ -1,5 +1,5 @@
-// What Why? costs, in M5 Pro CPU time (scripts/cpuBudget.ts says why, and why
-// npm test runs this alone): keeping the followed fly's last six seconds, which
+// What Rewind costs, in M5 Pro CPU time (scripts/cpuBudget.ts says why, and why
+// npm test runs this alone): keeping the followed fly's last twelve seconds, which
 // it does every frame whether anyone asks or not, and, once when it is asked
 // for, copying them out, picking what to show and working out the glow of every
 // part through them. The Apple TV has no JIT and pays roughly 16 times this.
@@ -12,7 +12,7 @@ import { createFly, NERVE_PARTS, SOMA_GROUPS } from "@fly/fly";
 import { UiLayer } from "@fly/ui";
 import { CpuMeter, measureBudget, median } from "../../../scripts/cpuBudget.ts";
 import { TV_FRAME } from "../src/display.ts";
-import { hudLayout } from "../src/ui/layout.ts";
+import { blankCanvas } from "./canvas.ts";
 import { explain } from "../src/why/pick.ts";
 import { CAPACITY, Clip, Recorder } from "../src/why/recorder.ts";
 import type { Recorded } from "../src/why/recorder.ts";
@@ -84,7 +84,7 @@ function recording() {
   return { recorder, sample };
 }
 
-test("keeping the last six seconds costs a fraction of a microsecond of JavaScript a frame", async (t) => {
+test("keeping the last twelve seconds costs a fraction of a microsecond of JavaScript a frame", async (t) => {
   const recorded = recording();
   recorded.sample();
   const measured = await measureBudget(t, () => {
@@ -97,7 +97,7 @@ test("keeping the last six seconds costs a fraction of a microsecond of JavaScri
   assert.ok(measured.ms < 0.00032, `${(measured.ms * 1000).toFixed(2)} M5 Pro CPU µs a frame; budget 0.32`);
 });
 
-test("asking Why? (copying the six seconds out, picking, and the glow of every part through them) costs well under a frame", async (t) => {
+test("asking Rewind (copying the twelve seconds out, picking, and the glow of every part through them) costs well under a frame", async (t) => {
   const { recorder } = recording();
   const clip = new Clip();
   const series = new Float32Array(CAPACITY * PARTS);
@@ -128,59 +128,34 @@ test("asking Why? (copying the six seconds out, picking, and the glow of every p
   assert.equal(clip.length, CAPACITY);
   assert.equal(explain(clip).action, "takeoff");
   console.log(`  asking: ${(measured * 1000).toFixed(0)} M5 Pro CPU µs`);
-  // 0.16 ms on an M5 Pro (Node 26): under 3 ms on the Apple TV, once, when the player chooses Why?.
+  // 0.16 ms on an M5 Pro (Node 26): under 3 ms on the Apple TV, once, when the player chooses Rewind.
   assert.ok(measured < 0.28, `${(measured * 1000).toFixed(0)} M5 Pro CPU µs; budget 280`);
 });
 
 test("720p replay moves the timeline and signals without repainting the readings or the anatomy", async (t) => {
-  // The host paints the canvas and uploads only these atlas rectangles.
-  const noop = () => {};
-  const gradient = { addColorStop: noop };
-  const measureText = () => ({ width: 20 });
-  const createLinearGradient = () => gradient;
-  const ctx = new Proxy({ measureText, createLinearGradient }, {
-    get(target, key) { return Reflect.get(target, key) ?? noop; },
-  }) as unknown as CanvasRenderingContext2D;
-  const make = (width: number, height: number) => ({ width, height, getContext: () => ctx });
-  const browser = Object.getOwnPropertyDescriptor(globalThis, "document");
-  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => make(300, 150) } });
-  t.after(() => {
-    if (browser) Object.defineProperty(globalThis, "document", browser);
-    else Reflect.deleteProperty(globalThis, "document");
-  });
-
+  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
   const { recorder } = recording();
   const ui = new UiLayer(make);
   ui.resize(TV_FRAME.design.width, TV_FRAME.design.height, 1280, 720);
   ui.legacy.visible = false;
   const view = new ReplayView(createFly().nerves, ui);
-  view.layout(TV_FRAME, hudLayout(TV_FRAME));
+  view.layout(TV_FRAME);
   view.open(recorder);
   const step = () => {
     view.update(DT, true);
     ui.update(DT);
   };
-  const still = ui.atlas.images.find((image) => image.name === "why:readings")!;
-  const rates = ui.atlas.images.find((image) => image.name === "why:rates")!;
-  const clock = ui.atlas.images.find((image) => image.name === "why:time")!;
   step();
   const start = view.at;
-  const summaryDraws = still.draws;
-  const summaryClockDraws = clock.draws;
-  for (let i = 0; i < 30; i++) step();
-  assert.ok(view.at > start, "the summary plays without a numeric clock");
-  assert.equal(clock.draws, summaryClockDraws, "the summary never repaints the hidden clock");
-  assert.equal(still.draws, summaryDraws, "the summary never repaints its static card");
-  view.toggleDetails();
+  const draws = ui.atlas.draws;
+  for (const page of ui.atlas.pages) page.uploaded();
   const frames = 14_400;
-  step();
-  const draws = still.draws;
-  for (let i = 1; i < frames * 2; i++) step();
-  const clockDraws = clock.draws;
-  const ms = await measureUi(t, step, frames, "Why replay").finally(() => {
-    assert.equal(still.draws, draws, "playback never repaints the large static card");
-    assert.ok(clock.draws > clockDraws, "seconds update as the replay plays");
-    assert.ok(rates.pw * rates.ph + clock.pw * clock.ph < 32_000, "only the figures can upload during playback");
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(view.at > start, "the recording plays");
+  for (let i = 0; i < frames * 2; i++) step();
+  const ms = await measureUi(t, step, frames, "Rewind").finally(() => {
+    assert.equal(ui.atlas.draws, draws, "neither the frozen chart nor the live digits repaint");
+    for (const page of ui.atlas.pages) assert.ok(!page.full && !page.dirtyCount, "playback uploads no atlas pixels");
   });
   if (ms === undefined) return;
   // Leave headroom above the initial hosted high of 10.19 µs.

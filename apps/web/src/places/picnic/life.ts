@@ -1,5 +1,5 @@
 // The picnic's goings-on, run each frame of the fly's life. When it rains,
-// drops splash on the table and ring the lemonade's pool, and now and then
+// drops splash on the table and ring the lemonade, and now and then
 // one lands on the fly. While nobody is using the remote, now and then (pace.ts)
 // a gust blows, a gull glides over and its shadow sweeps the table, a leaf
 // comes down on the wind, a butterfly or a ladybird visits, a sailboat
@@ -533,10 +533,13 @@ export class Goings {
       this.#land(world, Math.cos(a) * r, Math.sin(a) * r);
     }
     for (; s.pool >= 1; s.pool--) {
-      const r = Math.sqrt(Math.random()) * POOL.r;
+      const pool = POOLS[Math.floor(Math.random() * POOLS.length)];
+      // Near the centre so a drop in the moat stays clear of the glass.
+      const r = Math.sqrt(Math.random()) * pool.r * 0.78;
       const a = Math.random() * TAU;
-      this.#ripple(POOL.x + Math.cos(a) * r, POOL.z + Math.sin(a) * r, range(0.5, 1));
-      this.rain.splash(POOL.x + Math.cos(a) * r, world.heightAt(POOL.x, POOL.z) + 0.1, POOL.z + Math.sin(a) * r, 0.55);
+      const x = pool.x + Math.cos(a) * r, z = pool.z + Math.sin(a) * r;
+      this.#ripple(x, z, range(0.5, 1));
+      this.rain.splash(x, world.heightAt(x, z) + 0.1, z, 0.55);
     }
     if (Math.random() < (dt * rain) / RAIN_HIT_EVERY) this.#dropOn(fly, felt, false);
   }
@@ -556,7 +559,15 @@ export class Goings {
     if (!world.onTable(x, z)) return;
     const surface = world.surface(x, z, this.#rainSurface);
     this.rain.splash(x, surface.y, z, range(0.9, 1.5), surface.solid < 0);
+    if (surface.solid < 0) return;
+    for (let i = 0; i < POOLS.length; i++) {
+      const p = POOLS[i];
+      if ((p.x - x) ** 2 + (p.z - z) ** 2 < p.r ** 2 && surface.y === world.heightAt(p.x, p.z)) {
+        this.#ripple(x, z, 0.65);
+        return;
+      }
+    }
   }
 }
 
-const POOL = PATCHES.find((p) => p.pool)!;
+const POOLS = PATCHES.filter(p => p.pool);

@@ -3,11 +3,10 @@
 //
 // On the Apple TV it is what it has always been: 640×480, laid out for 16:9,
 // the picture squeezed into the 4:3 buffer and stretched back out by the
-// host, as a widescreen console game of the mid-2000s did. Everywhere else
-// the frame takes the screen's shape with square pixels and the same number
-// of them, so the pixels are as chunky for the size of the screen and the
-// GPU fills as many. A 16:9 window is 740×416, a 4:3 one exactly 640×480, a
-// phone held upright 376×816.
+// host, as a widescreen console game of the mid-2000s did. Elsewhere the
+// frame takes the screen's shape with twice the pixels. The world can use
+// fewer as the device warms or falls behind, without moving the UI, changing
+// the camera's projection or resizing the frame read by the touch loupe.
 
 import { SAFE_AREA_PROPERTY, UI_COMPOSITE_PROPERTY, UI_PREFERENCES_EVENT, UI_PREFERENCES_PROPERTY } from "@fly/contracts";
 import type { PlatformUiPreferences, SafeArea, UiComposite } from "@fly/contracts";
@@ -33,8 +32,8 @@ export function fieldOfView(fov: number, aspect: number, keep = NARROW_KEEP): nu
   const t = Math.tan((fov * Math.PI) / 360) * Math.pow(TV_ASPECT / aspect, keep);
   return (Math.atan(t) * 360) / Math.PI;
 }
-/** How many pixels every frame has, about. */
-export const PIXEL_BUDGET = TV_WIDTH * TV_HEIGHT;
+/** The full world picture on iPhone, iPad and the web, before rounding. */
+export const PIXEL_BUDGET = 2 * TV_WIDTH * TV_HEIGHT;
 /** The TV's overlays are laid out in these units: 16:9, as wide as the screen looks. */
 export const TV_DESIGN_WIDTH = 854;
 export const TV_DESIGN_HEIGHT = 480;
@@ -94,7 +93,8 @@ export function frameFor(width: number, height: number, insets: Insets = NO_INSE
   const h = Math.max(1, height);
   const aspect = Math.min(ASPECT_RANGE[1], Math.max(ASPECT_RANGE[0], w / h));
   const across = Math.max(2, Math.round(Math.sqrt(PIXEL_BUDGET * aspect)));
-  const down = Math.max(2, Math.round(across / aspect));
+  // Rounding each axis once keeps the very same pixels when a phone turns.
+  const down = Math.max(2, Math.round(Math.sqrt(PIXEL_BUDGET / aspect)));
   const unit = Math.max(coarse ? UNIT_COARSE : UNIT_FINE, Math.min(w, h) / DESIGN_SHORT);
   const inset = (n: number) => Math.max(0, Number.isFinite(n) ? n : 0) / unit;
   return {
@@ -111,14 +111,54 @@ export function frameFor(width: number, height: number, insets: Insets = NO_INSE
 /** Frame pixels per design unit, across and down. */
 export const pixelsPerUnit = (frame: Frame, pixels: Pixels = frame) => ({ x: pixels.width / frame.design.width, y: pixels.height / frame.design.height });
 
-/** How chunky the world's pixels are: its render size is the frame's over this (the menus stay crisp at the frame's). */
+/** The chosen divisor for the world alone. The UI keeps its own resolution. */
 export const PIXEL_SIZES = { classic: 1, chunky: 2, chunkier: 3 } as const;
 export type PixelSize = keyof typeof PIXEL_SIZES;
 
-/** The world's render size at a pixel size: on the TV 640×480, 320×240 or 214×160. */
-export function worldSize(frame: Frame, pixels: PixelSize) {
-  const k = PIXEL_SIZES[pixels];
-  return { width: Math.ceil(frame.width / k), height: Math.ceil(frame.height / k) };
+/** The world pass, capped by both the chosen pixel size and the device's linear scale. */
+export function worldSize(frame: Frame, pixels: PixelSize, scale = 1, out: Pixels = { width: 0, height: 0 }): Pixels {
+  const divisor = PIXEL_SIZES[pixels];
+  if (frame === TV_FRAME || scale >= 1 / divisor) {
+    out.width = Math.ceil(frame.width / divisor);
+    out.height = Math.ceil(frame.height / divisor);
+  } else {
+    out.width = Math.max(1, Math.round(frame.width * scale));
+    out.height = Math.max(1, Math.round(frame.height * scale));
+  }
+  return out;
+}
+
+/** The world can recover several levels at once when cheaper pictures didn't help the brain. */
+export class WorldViewport implements Pixels {
+  width = TV_WIDTH;
+  height = TV_HEIGHT;
+  #pixels: PixelSize = "classic";
+  #scale = 1;
+  #goal = 1;
+  #drawn = false;
+
+  set(frame: Frame, pixels: PixelSize, scale = 1) {
+    this.#pixels = pixels;
+    this.#goal = Math.min(1 / PIXEL_SIZES[pixels], frame === TV_FRAME ? 1 : scale);
+    // Start at the saved quality. During a rotation or keyboard resize,
+    // carry the current scale over to the new frame without jumping ahead.
+    if (!this.#drawn || frame === TV_FRAME) this.#scale = this.#goal;
+    this.#fit(frame);
+  }
+
+  advance(frame: Frame) {
+    this.#drawn = true;
+    if (this.#scale === this.#goal) return;
+    // At most 4% each way per picture, including at low frame rates. Derive
+    // both axes from one scale so rounding doesn't accumulate as a stretch.
+    this.#scale = Math.max(this.#scale * 0.96, Math.min(this.#scale * 1.04, this.#goal));
+    this.#fit(frame);
+  }
+
+  #fit(frame: Frame) {
+    // Enforcing a new coarse mode before we reach it would skip the transition.
+    worldSize(frame, this.#scale === this.#goal ? this.#pixels : "classic", this.#scale, this);
+  }
 }
 
 /** The menus and HUD are drawn at the screen's own pixels, at most this many to a CSS pixel and this many in all, past which a phone or a 4K monitor fills more than it shows. */
@@ -129,9 +169,8 @@ export type Pixels = { width: number; height: number };
 
 /**
  * The pixels the UI is composited at, for a window `width` × `height` CSS
- * pixels at `ratio` device pixels each: the world is drawn at the frame's
- * pixels and scaled up to these (as its CSS used to), and the menus are drawn
- * over it at these, crisp. Never fewer than the frame's: then it is the frame's.
+ * pixels at `ratio` device pixels each. Always leave room for the full frame,
+ * even at a lower world quality, so captures and layout never have to follow it.
  */
 export function uiPixelsFor(frame: Frame, width: number, height: number, ratio: number): Pixels {
   const w = Math.max(1, width);

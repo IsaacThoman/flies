@@ -1,220 +1,210 @@
 # Playing
 
-[Documentation index](../README.md#documentation).
+[Documentation index](../README.md#documentation) · [The world](world.md) · [How the fly works](simulation.md)
 
-Flies opens from black onto the fly in its home place, and eases directly
-into Play about a second later. There is no loading screen: in a browser,
-while the brain downloads and wakes, the world and the fly are on screen and
-a small pill at the bottom measures the download (a moving bead while the
-brain is built, which can't be measured). The fly waits, doing nothing of
-its own, until its brain runs; the tools work meanwhile. If the brain can't
-wake, a panel says why with **Try again**. Take the fly to any of the six
-places in solo play or join a shared room.
+Flies opens beside one fly, with **Sugar** in your hand. Press the centre
+of the remote or Enter to drop it near the fly’s mouth. Watch the strip
+above the tools. The blue mark shows your drop. If the fly starts to feed,
+a red mark appears below the line. Try **Bitter** in the same spot and
+compare. What happens depends on what the fly senses and its state.
 
-## Home
+In a browser the Trace fills as the brain downloads. If it takes a moment,
+**Loading brain** appears above the line. You can look around and use the
+tools while the fly waits. Recording starts with the brain’s first response.
+Rewind becomes available once there’s a reading to play back. If loading
+fails, choose **Try again**.
 
-In Play, press Back (Escape on the keyboard, B on a pad) or tap the Home
-button at the top right while pointing. Home shows four tiles over the
-world, plus a Play button. The fly keeps living behind them.
+## The Tray
 
-| Tile | Opens |
-| --- | --- |
-| Places | [Postcards, travel and choosing a home](places.md) |
-| Visit | [Online](online.md#playing) where supported |
-| Watch | The [screensaver](#screensaver-and-displays), at once |
-| Settings | [Settings](#settings) |
+The five keys along the bottom choose what you hold. The selected key
+stays down. Selecting a tool and using it are separate actions.
 
-Use the arrows and Select, or tap a tile. A tile opening a screen grows
-into it over about 0.45 seconds. Back goes up one level. At Home, Back
-returns to Play in the browser and on iPhone and iPad. On Apple TV, Back
-from Home leaves the app. Play/Pause (Space or Tab on a keyboard, Y or Start
-on a pad) returns to Play from any of these screens. Input wakes Watch into
-Play.
-
-## Multiple flies
-
-**Settings → Screensaver → Flies** chooses how many flies live on the
-device at once: up to four in a browser or on iOS, or up to three on Apple
-TV. Each fly has its own brain, body, senses and persisted record (including
-its physiological state and mushroom-body memory). All living flies see and
-meet each other, share a pantry and feel the world and tools where they are.
-Tap a companion's dot in the top-left badge (or hold Up) to switch which fly
-the camera, eyes inset, nervous-system display, stats and `Why?` follow. At
-an online table the room seats as many of your flies as it has room for.
-
-## Play
-
-The badge at the top left shows the followed fly's activity icon and an icon
-for each need while it is notable (hungry, thirsty, sleepy). With companions,
-their dots sit beside it. Your hand is a glowing ring in the world. It waits
-in front of the fly's mouth and drifts back there after 15 seconds without
-moving. The In-hand carousel at the bottom shows what you hold and the
-neighbouring kinds. The Sky slot also shows a weather bubble. The Home button
-appears at the top right while pointing.
-
-### The Ring
-
-The Ring dims the world while the fly lives on. Its seven slots run
-clockwise from the top. Number keys **1–7** take these slots in order.
-
-| Slot | Kinds | Use |
+| Key | Tool | Use |
 | --- | --- | --- |
-| Food | Sugar, honey, water, raspberry, coffee, bitter sugar, jam, banana, scent drops (banana, ripe fruit, vinegar, fly food, soda), clear dropped | Drop food or a scent drop where the hand is. Clear dropped removes your offerings, including those still falling. |
-| Feather | Feather | Rest it on the fly for a light touch. Hold to stroke it. |
-| Fingertip | Fingertip | Put it down or lift it. Moving it carries a fly standing on it. |
-| Breeze | Gentle, strong | Hold to blow toward the hand. |
-| Ball | Beach ball | Send it swooping at the spot. |
-| Camera | Follow, From above, Fly's eyes, Inside it, Why? | Choose a camera angle or neural view. |
-| Sky | Now, morning, midday, golden hour, dusk, night | Choose the light. Select or tap the weather bubble to step the weather. |
+| 1 | Sugar | Drop sugar at the hand. |
+| 2 | Bitter | Drop sugar with a bitter taste. |
+| 3 | Feather | Hold to stroke. Compare a touch on the face with one on the back. |
+| 4 | Air | Hold to blow towards the hand. The puff builds from 450 to 1,300 mm/s over 1.2 seconds. |
+| 5 | Ball | Send a ball swooping towards the target and away again. |
 
-Every food, scent drop, tool and view is available from the first launch.
-Each slot remembers its kind during play. See [Food](world.md#food) for what
-the fly senses from each offering.
+The hand starts just ahead of the fly and returns there after 15 seconds
+without movement. Aim elsewhere to change the target. At most six drops
+stay in the world. A new one replaces the oldest. Selecting Feather
+leaves it raised. Press to bring it down and release to lift it again.
+A stroke can miss. A ball needs a clear path. No tool guarantees a
+particular reaction.
 
-Open the Ring with Up or Play/Pause, or tap the centre of In hand. The
-arrows move between slots. A remote swipe or a push of the pad's left
-stick points to a slot in that direction. Select, Enter, A or a tap takes the
-slot and closes the Ring. Back, Play/Pause or a tap outside closes it
-without changing what's in hand.
+## Controls in Play
 
-### Controls in Play
-
-| Remote | Pad | Keyboard | Does |
+| Action | Apple TV remote | Keyboard | Game pad |
 | --- | --- | --- | --- |
-| Swipe | Left stick | | Move the hand. Turn the camera with Camera in hand. In Why?, move through the replay. |
-| Select | A | Enter | Use what's in hand. Hold for Feather or Breeze. With Sky, step the weather. In Why?, switch between the summary and details. |
-| Left / Right | D-pad Left / Right or shoulders | ← / → | Take the previous or next kind in the slot, wrapping at either end. |
-| Up or Play/Pause | D-pad Up, Y or Start | ↑, Space or Tab | Open the Ring. |
-| Hold Up | Hold D-pad Up | Hold ↑ | Switch to the next fly when multiple flies are active. |
-| Down | D-pad Down or right stick press | ↓ | Step through Close, Follow, Wide, Whole place and From above. |
-| Back | B | Escape | Open Home. |
-| | Right stick, triggers | Q / E, W / S, + / − | Turn the camera round the fly, tilt it, or zoom. |
-| | | R or Home | Return to Follow's distance and height. |
+| Aim | Slide your thumb | Use a pointer or leave the hand by the fly | Left stick |
+| Use tool | Centre press | Enter | A |
+| Change tool | Press Left / Right | ← / → or 1–5 | D-pad Left / Right or shoulders |
+| Go deeper / farther out | Press Up / Down | ↑ / ↓ | D-pad Up / Down |
+| Open or close Rewind | Play/Pause | Space | Y or Start |
+| Go back | Back or Menu | Escape | B |
 
-A tap or click in the world uses what's in hand. Drag to move the fingertip,
-feather or breeze where it is held, or to turn the camera. Pinch or use the
-wheel to zoom. A trackpad scroll turns the camera, as does dragging with
-two fingers or with the right or middle mouse button outside the HUD.
-Double-tap or double-click the air to return to Follow. In hand, tap a
-neighbour to take that kind, or swipe horizontally or scroll to step through
-the kinds.
+**Back** closes Rewind first. From Inside or Eyes it returns to Fly.
+From Fly or Place it opens the Shelf. Back on the Shelf leaves the app on
+Apple TV and returns to play in a browser or on iPhone and iPad. On the
+Shelf, Play/Pause returns to the fly.
 
-On Home and other screens, tap or click the drawn controls. Arrows move
-focus and Select activates it. After pointing, an arrow brings back the
-focus ring. Use a screen's Back control to go up a level.
+- **Mouse and trackpad.** Move to aim, click to use, or hold and drag
+  Feather or Air. Right-drag or middle-drag in the world to orbit. A
+  trackpad scroll turns the camera. Use the wheel or pinch to zoom.
+  Scrolling over the keys changes tools.
+- **Touch.** Tap a key, then tap the world to drop or throw. You can also
+  drag to aim and lift to release. Hold and move to stroke or blow. The
+  tool sits above your finger during a drag. A loupe helps aim Feather.
+  Move two fingers together to orbit, or pinch to zoom.
+- **Camera keys.** Q and E orbit, W and S tilt, and + and − zoom. A pad’s
+  right stick turns the camera and its triggers zoom. R, Home or a double
+  click or tap restores the Fly distance and height. The first tap can
+  still use the tool.
 
-The hint beside In hand shows how to open the Ring and goes away after
-you open it twice. Settings → Controls → Hints turns it off. A pad that can
-rumble (`apps/web/src/haptics.ts`) gives feedback for actions such as
-dropping food, throwing the ball and holding the feather. Android can vibrate
-for the same actions. The iPhone and iPad app plays its own haptics. Settings
-→ Controls → Rumble turns pad and Android feedback off. Rumble is off in
-Watch.
+## The Fader
 
-### Camera views
+Tap or drag the slider on the right, or use Up and Down. The stops run
+from the bottom to the top. Dragging can leave the view between stops.
+Pinching or wheeling out stops at Place. To open the Shelf, use the bottom
+stop or go Down once more.
 
-In the Ring, focus Camera to see its views (`From above`, `Fly's eyes`,
-`Inside it`, `Why?`). Press Up to enter them, then use Left or Right and
-Select; or take Camera directly and cycle kinds with Left and Right. Tap
-Camera to bring up the choices on touch. From above looks down on the fly.
-Fly's eyes opens a larger view beside the fly, or above it on narrow screens.
-Inside it shows the nervous system through the glass body. [Why?](#why)
-replays its last seconds.
+| Stop | What you see |
+| --- | --- |
+| Shelf | Places, readings and settings |
+| Place | The whole place |
+| Fly | The starting view, 11.1 mm from the fly |
+| Inside | The live nervous system through the body, at 5 mm |
+| Eyes | Left and right maps of the light sampled by the eye facets |
 
-A launch starts with Food and sugar. The last framing is kept. A chosen
-time of day or weather is kept for six hours, then it returns to Now so
-the screensaver follows the clock and forecast. Sky's weather steps
-through Now, clear, overcast, mist, rain, heavy rain, thunderstorm, snow
-and sleet.
+The scale bar measures distance **at the fly**. It disappears on the
+Shelf and as the eye maps open. The camera follows the fly as you orbit.
+Scenery can block your view. In Eyes the maps can unfold above the fly or
+fade into place, for example with Reduce Motion or in flight.
+**Picture only** means the brain isn’t using the displayed samples.
+See [The eyes](simulation.md#the-eyes).
 
-## Why?
+On a large landscape touch screen the fly occupies the left side and
+the live nervous system the right. Eyes replaces the right-hand view
+with the maps. In Inside, rest a finger on a region of the fly to read
+its average firing rate. On a supported iPhone the haptics represent that
+average. Individual ticks are not recordings of single spikes.
 
-**Camera → Why?** answers "why did it do that?" with what its nervous system
-did, and nothing else (`apps/web/src/why/`). The game keeps the followed
-fly's last six seconds all the time, 30 times a second: each region's firing
-rate as the nervous-system display gets it, the rate of each group of neurons
-a command is read from, the commands, every sense as its body sent it, and
-what the body did with them. Choosing Why? takes a copy of that and plays it
-back at a quarter of the speed, over and over. The first view shows a few
-icons for the senses that rose, the nervous system glowing as it did, and the
-recorded action. The timeline marks when the body acted. Select or tap
-**More** for the In and Out bars and the firing rates of the highlighted
-neurons. The nervous-system view uses the same drawing and glow as the
-[corner panel](rendering.md#its-nervous-system). The model's song command
-is absent from the table because play offers no way to elicit it.
+## The Trace
 
-What it plays is the most striking thing the body began in those seconds: a
-take-off, then feeding, backing up, grooming, singing, a turn either way, and
-walking; the latest of the same. Each is the body's own state, so it begins
-where the body acted on a command (the take-off where the giant fiber passed
-its threshold). Marked on it: that command's row in Out, and rings round the
-somata of the neurons the brain package reads it from (DNp01 and the flight
-power motor neurons for a take-off, MN9 for feeding, MDN for backing, DNg12
-for grooming, pIP10 for song, the DNa02 of the side it turned to, DNg100 for
-walking), brighter as they fired, with their rates on the timeline and their
-names over it. Marked before it: each sense whose bar rose by a tenth in the
-second and a half before, and each region where senses come in (the eyes'
-pathway as far as the visual projection neurons, the antennae, the bristles,
-the taste organs, the legs' and wings' sensors) whose glow rose by 0.15. The
-light (a mean over both eyes, which a ball at one eye hardly moves), hunger
-and thirst (which move over minutes) aren't picked; with its eyes open a ball looms in
-its eyes' regions, not in the Loom bars, which carry only the loom felt with
-them shut. While something is marked, the rest of the drawing glows at 0.35
-of what was recorded, so the marked parts stand out; nothing is lit that
-didn't fire. If it began nothing in those seconds, it shows what it is still
-doing, without a run-up; if it did nothing at all, the last three seconds,
-unmarked. That something rose first doesn't say it caused what followed:
-Why? shows what came before and what fired.
+Read from left to right towards the dot at **now**.
 
-It pauses nothing: the fly lives on behind the card, and its brain keeps
-running. Going through it is the camera's gesture: a swipe on the remote with
-Why? in hand, Q and E, a pad's right stick across, or a drag with a mouse
-or finger. A drag to the right goes later, and the screen's width covers
-the whole replay. You can also tap or click the timeline to jump to a
-recorded moment. It holds for a moment and plays on. The accessibility mirror
-reads the highlighted activity and recorded signals. Its Replay timeline
-pauses at the selected sample, and Play replay resumes from there. Reduce
-Motion opens the replay paused.
+- **Blue above** marks a tool in use, even a missed stroke, or a rise in
+  a sense. Where there’s space, a tool drawing marks your input and a
+  hollow circle marks a world input.
+- **Red below** marks take-off, flight, feeding, backing or grooming.
+  Walking makes a thin line. The live strip shows one input and one
+  action at a time.
+- **Hatching** marks flight while the body’s wing reflex exceeds the
+  brain’s wing drive. A fall can engage the reflex without a jump.
 
-Change kinds or slots,
-or press Down to return to the camera. Coming back to Why? takes a fresh copy.
-The replay is never kept between launches. It is this device's own: nobody else at a table
-sees it, and it sends nothing.
+A gap shows timing. It can’t tell you what caused the action.
+
+### Rewind
+
+Tap or drag the Trace, or press Play/Pause. Rewind copies up to 12 seconds
+of readings, sampled 30 times per second of fly time. **The live world
+keeps going** behind the recording. Close and reopen to get a fresh copy.
+
+Rewind favours the latest take-off, flight, feeding, backing or grooming.
+A tool use with no response can have an event of its own. If no event is
+marked, Rewind shows up to the last three seconds. An event normally spans
+one second before it began and two after, limited by what was recorded.
+Playback opens up to 0.30 seconds before the first relevant signal or
+action. Scrubbing and the next loop include the full lead-in.
+
+The [nervous system](rendering.md#its-nervous-system) shows recorded
+activity. Blue rows show the tool or incoming signal, amber rows show
+intermediate neurons and red rows show motor activity or the action.
+Rates are in hertz. A dash means a rate was unavailable. The brain/body
+key appears when flight includes a hatched interval.
+
+| Action | How |
+| --- | --- |
+| Previous / next event | Left / Right or the event arrows |
+| Pause / play at quarter speed | Centre, Enter, A or the playback button |
+| Scrub and pause | Slide your thumb, drag, tap the timeline or use Q / E |
+| Back to now | Back, Play/Pause, Escape, Space or the close control |
+
+Playback loops. Reduce Motion opens it paused. The recording stays in
+memory for this session.
+
+## The Shelf
+
+Choose a picture to go there or select the current place to return to
+the fly. Use Left and Right to move across the row, Up and Down to move
+between controls, and Select to choose. Swipe the row or scroll the plate
+on a small screen. The Shelf remembers your place.
+
+| Edition | Places |
+| --- | --- |
+| Browser | Lab bench |
+| Apple TV | Lab bench, Garden table, Windowsill |
+| iPhone and iPad | Lab bench, Garden table, Windowsill, Café table |
+
+- **Light** turns the scene’s clock to a chosen hour. Press the centre of
+  the wheel or Select to return to **Now**. A launch within six hours
+  restores the choice. The fly’s own clock still follows the device.
+- **Hunger** and **Sleep pressure** show modelled state. **Smells it has
+  learned** appears for up to three encountered smells with changed
+  connections. The two bars show changes associated with food and fright.
+  Smells can share connections, so a bar can’t identify a particular meal
+  or fright. These changes don’t change what this model does.
+- **Pace** starts at Lively. Natural favours activity around dawn and dusk
+  and a longer midday rest. See [Sleep and the daily rhythm](../README.md#sleep-and-the-daily-rhythm).
+- **Idle camera** sets when the automatic camera takes over.
+- **Real weather** starts off on Apple TV builds with WeatherKit. Turn it
+  on to use [outside conditions](world.md#outside-weather). The first time,
+  the TV asks for permission to use your location while the app is open.
+- **About** explains the model, its limits and credits. Open
+  **Acknowledgements** there for licences.
+- **iCloud**, **iCloud & transfer** or **Transfer fly** appears where supported.
+  iCloud can hand the fly between devices. On hosts with transfer support,
+  export a code or file and import it while playing locally. Check which
+  fly you’re replacing before choosing **Replace fly**. Back cancels
+  replacement. If the saved fly changes in another tab, reopen Flies
+  to check the new one before importing. If the destination includes
+  the saved place, the fly
+  resumes there. If you see **Not saved** on the Shelf, open it and
+  export your fly if available before closing the app.
+
+## Watching
+
+The idle timer starts once both the controls and brain are ready.
+After eight seconds of inactivity in play the controls fade. At the
+**Idle camera** delay (two minutes by default, 15 seconds to five minutes
+or Never), the camera takes over in the same place. It waits for a meal
+to finish. The scene stays clear of controls and may show the nervous
+system through the fly. A recognised input wakes Watch. On Apple TV the
+first input also just wakes the controls if they’ve faded before Watch.
+
+## Accessibility
+
+In a browser, Tab moves into the accessible controls. Select a tool, then
+use its named action. Feather offers **Stroke its face** and **Stroke its
+back**. Held tools have a separate stop action. Depth and the replay
+timeline are sliders. The Trace has a readable summary.
+
+The [browser mirror](web.md#accessibility) is on by default. The iPhone,
+iPad and [Apple TV](apple-tv.md#accessibility) integrations follow
+VoiceOver. Real screen reader and remote sessions still need verification.
 
 ## The fingertip
 
-**Finger** puts your fingertip in the fly's world (`apps/web/src/tools/finger.ts`): a
-finger laid along the table, its rounded tip and nail, rising at the knuckle
-toward a hand out of the picture, at the fly's scale (15 mm across, a fly 2.5 mm
-long). Unlike the ring, it is really there: the fly's eyes see it, its body
-bumps into it and stands on it, its antennae feel it as they feel any wall. It
-comes in from above where your hand is, pointing at the fly, and is held a
-little way up; Select (Enter, A, a click or a tap) puts it down on whatever is
-under it, and again lifts it. Moving the hand moves it (a swipe, the left
-stick, the mouse, a finger on the screen), as fast as your hand goes. It
-stays where you leave it: unlike the ring it never drifts back to the fly,
-which would carry a fly standing on it along, or press on one under it. It
-never presses into anything: lowered onto the fly it comes to rest on its back
-or its head, a light touch felt where it rests (its notum and wings, or that
-side's eye: [the senses](simulation.md#the-flys-senses)), slid into it rides up
-over it (a full touch), and slid onto a sugar cube or a crumb it rests on that.
+The fingertip is retained for experiments. The five-key Tray has no Finger
+tool. These [historical measurements](measurements.md) refer to the older
+interaction and its own fixtures. The model used a 15 mm fingertip with a
+walkable skin, light contact at rest and stronger contact while moving.
+A fly on it moved with the surface. The 61° maximum slope let the body’s
+65° walking limit stand in for a real fly climbing the side.
 
-Nothing about it steers the fly. A fly walks onto it if its brain walks it
-there: on its feet over the finger's skin, it is standing on it. Lifted and
-moved, the finger carries whoever stands on it (its feet stay where they
-stand: the body's contact with a moving surface), and the fly feels the air
-of being carried as wind and sees the world go by through its own eyes. Set
-down, it walks off when its brain walks it off; and if it takes off from the
-finger, it takes off. Put away (another tool, the screensaver), the finger
-sets down where it is and lifts away once nothing stands on it.
-
-One stand-in: the body walks up nothing steeper than 65° (Physics, in
-[what the body adds](simulation.md#what-the-body-adds)), where a real fly's
-feet climb a finger's side. So the finger's skin flares where it meets what it
-rests on, as a pressed fingertip's pad spreads, and is never steeper than 61°:
-drawn exactly as it is felt.
-
-What its brain makes of it, measured on the real connectome:
+The experiments used the reference connectome.
 
 - **Walking onto it.** A fly set down facing the finger, the edge of its tip
   4 mm ahead of its head, walked onto it in 0 of 5, 0 of 5 and 2 of 7 tries
@@ -256,126 +246,6 @@ What its brain makes of it, measured on the real connectome:
   front of its head (0.13), and it slept on for the 20 s watched (one run;
   `apps/web/e2e/finger.e2e.ts`, (e)).
 
-At a table with others, the finger is yours alone ([online](online.md#who-owns-what)).
-
-## Camera
-
-The camera in play (`apps/web/src/orbit.ts`) is a plain orbit round the
-fly, on three numbers that only you change: how far round it is, how far up,
-and how far out. A drag turns it round and up by the same amount for the same
-distance dragged, every time, at every zoom, and stops when you stop; it can
-go from just above the table to nearly overhead; a trackpad's two-finger
-scroll turns it the same way. The wheel or a pinch brings it in or takes it out, from near enough for the fly
-to fill the picture to the whole place, and changes nothing else: the fly
-remains the tracking target and zoom leaves the field of view unchanged. HUD
-layout and aspect changes can offset the target or alter the field of view. The
-camera goes along with the fly, a little smoothed so a stride doesn't shake
-the picture, but never turns by itself: not when the fly turns, not after a
-while, not to find a better side. Where you leave it, it stays.
-
-The camera follows your orbit through scenery. A prop or wall can block the
-view of the fly as you turn or zoom past it.
-
-Down steps through five framings on the same orbit. Follow is nominally
-11 mm out, low over the table. In a historical TV-sized reference the fly
-was about 170 pixels long in Follow, about twice that in Close and a third
-in Wide. Framing depends on the screen's shape. Whole place goes out to the
-side the screensaver films from. You can turn and zoom from any framing.
-R, Home or a double-click or tap in the air returns to Follow's distance and
-height, on the same side of the fly.
-
-At the launch, behind Home, and in the screensaver, the cameraman
-films the fly (`apps/web/src/cameraman.ts`). It moves when the fly has turned
-its back for more than a second, something is in the way, or another
-background fits the shot. A spring smooths the movement. When the fly walks
-it keeps pace a little ahead, and when the fly jumps it pulls back and
-widens. Play eases from the current shot into your orbit.
-
-## Screensaver and displays
-
-After a period without input in Play or Home, Watch takes over. Change the wait with Settings → Screensaver →
-Starts after. It defaults to two minutes, with choices from 15 seconds to
-five minutes and Never. Automatic Watch waits while the followed fly is
-eating. Deliberate mouse movement wakes the screensaver.
-In solo play, the screensaver stays in the current place by default. With
-Settings → Screensaver → Places tour set to Each in turn, it carries the fly
-to the next place after 20 minutes watched in one. Waking the screensaver
-returns the fly to its solo destination ([The world](world.md)).
-Its camera can take long slow shots of the
-fly from one angle after another instead (Calm), or change them more often
-(Lively), or keep the whole place in view with a slow drift (Whole place).
-Activity sets how its day goes: Lively, the default, keeps it about through
-the day and the evening and asleep in the small hours; Natural is a male
-fly's day, busy round dawn and dusk, with a long midday siesta and the night
-asleep ([Sleep and the daily rhythm](../README.md#sleep-and-the-daily-rhythm)).
-Recognized game buttons, pointer gestures and deliberate mouse movement
-bring the controls back; unrelated keyboard keys need not wake it. The wake
-event is consumed, though held inputs can act on subsequent frames.
-See [eye-picture details](simulation.md#the-eyes) and
-[neural display details](rendering.md#its-nervous-system).
-
-Watch shows the living scene without input cues, and keeps the HUD and
-corner pictures hidden by default. To show a corner picture,
-choose Settings → Display → Fly's eyes, Nervous system, or Stats. Choose
-Screensaver to show one only in Watch, or Always to show it in both Play
-and Watch. Full camera views keep the corners clear.
-
-On a new shot and at least once a minute, Watch fades any active corner
-pictures and brings them back in another corner. The movement reduces
-how long bright glass edges and lettering stay in one place on an OLED
-screen. Burn-in remains possible. Corner size and Corner opacity adjust
-how much space and brightness the pictures use. A picture fades when the
-fly needs that part of the screen.
-
-## Stats
-
-Settings → Display → Stats shows a small panel (`apps/web/src/stats/`).
-It starts off. Stats content chooses Its brain, Its day, Brain + day or
-In and out. The brain view shows spikes a second, active neurons and speed
-against real time, under a trace of the last twenty seconds. The day view
-shows how far the fly walked, its meals, its take-offs, and its time flying
-and grooming.
-The day is counted from what the fly's life did (`life.ts`: its displacement while
-on its feet, a meal when actual eating begins, each leap into the air, each
-second it was flying or grooming), once each, kept across launches as
-`flies.day` and begun again at midnight. It is the followed fly's: the first
-in line, the same fly from launch to launch. The panel sits across the screen
-from the other pictures, at the same edge (at the top left while you play),
-and moves round with them; on a screen too narrow for that, under them; its
-cells two to a row on a narrow screen, and its brain beside its day on a
-short one. It retains the values and their units, without repeating the
-behaviour caption. In and out is a bar for
-each sense going into the brain as the body sends it (a loom at either eye,
-touch, either antenna, wind, sweet, bitter, water, smell (the strongest odorant at either antenna), weight on its legs, a male's taste on
-its front legs, wingbeat, its legs stepping (the faster side), and the light, the mean over every facet), and its hunger and thirst, and for each
-command coming out (walk, steer, back up, escape, wings, groom, feed, sing),
-with the firing rate of the neurons each is read from (DNg100, the two DNa02s,
-MDN, DNp01, the flight motor neurons, DNg12, MN9, pIP10) in Hz: the senses beside the commands, under them on a narrow
-screen, or split in two on a short one. It is drawn again only when a figure
-or a bar it shows changes, at most four times a second.
-
-## Settings
-
-Choose Settings on Home. Use Left and Right to change groups from the
-tabs, and Up and Down to move between rows. On a row, Left and Right
-step through a choice or set a toggle. Select also flips a toggle. With a
-pointer, tap a tab or row control. Drag or scroll to see more rows.
-
-| Group | Rows |
-| --- | --- |
-| Screensaver | Starts after, Camera, Places tour, Flies, Real weather, Activity |
-| Display | Fly's eyes, Nervous system, Stats, Stats content, Corner size, Corner opacity, X-ray, Pixels, Vision detail, Frame stats |
-| Controls | Hints, Rumble |
-| About | About Flies, iCloud and transfer |
-
-Flies appears on hosts that support multiple brains. Real weather appears
-where the host supplies outside weather. Places tour appears when there is
-more than one place. About Flies opens the app's credits and
-acknowledgements. iCloud and transfer opens the sync and transfer controls
-where available.
-
 <!-- docs-check: base apps/web/src -->
 
 <!-- docs-check: base packages/body/src -->
-
-<!-- docs-check: generated packages/brain/data/anatomy.bin -->

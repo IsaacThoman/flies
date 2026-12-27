@@ -6,14 +6,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BrainDriver } from "@fly/contracts";
-import { HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, pressureLeftAlone, usualPressure } from "@fly/body";
-import { Pantry, createPicnic } from "@fly/world";
+import { FLY_HEIGHT, HUNGER, RHYTHM, Rhythm, SUMMER, THIRST_START, createIntent, pressureLeftAlone, usualPressure } from "@fly/body";
+import { PICNIC, Pantry, World, createPicnic } from "@fly/world";
+import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
 import { MirroredBrain, unmirrored } from "../src/brain/mirror.ts";
 import { COMPANION_RETRIES, Company } from "../src/company.ts";
-import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, fromBase64, liveAway, loadFly, mirroredFly, newRecap, note, parseFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
-import { newDeviceKey } from "../src/online/invite.ts";
+import { FLY_LIMIT, FLY_NAME_MAX, FLY_VERSION, KEEP_EVERY, LEARNED_VERSION, Remembered, flySlotKey, fromBase64, liveAway, loadFly, mirroredFly, newDeviceKey, newRecap, note, parseFly, readFly, restore, saveFly, toBase64 } from "../src/fly-record.ts";
 import { Life, flyNeeds } from "../src/life.ts";
+import { sceneFor } from "../src/places/edition.ts";
+import { SaveStore } from "../src/save-store.ts";
 import { clockHours } from "../src/scene/light.ts";
+import { browserStorage } from "../src/settings.ts";
 
 function memory(saved: Record<string, string> = {}) {
   return {
@@ -255,6 +258,118 @@ test("where it stood only where it is again, alone, and still on the table", () 
   assert.deepEqual(at(off), [start.x, start.z], "a spot off the table (a place changed since) is not stood on");
 });
 
+test("a fly saved on a floor now occupied by an object can walk again and keeps its identity and memory", async () => {
+  const walk = { ...createIntent(), live: true, walking: true, speed: 5 };
+  const still = { air: { x: 0, y: 0, z: 0 }, meal: null };
+  for (const [edition, place, x, z] of [
+    ["web", "lab", -386, -162],       // wash bottle
+    ["tv", "picnic", 181, -83],       // jam
+    ["tv", "windowsill", 66, 22],     // the old start, now under the peach
+    ["full", "restaurant", 92, -89],  // restaurant floor, now inside the café tumbler
+  ] as const) {
+    const old = {
+      v: 1, id: "12345678", name: "Pip", born: NOON - HOUR, at: NOON,
+      body: { hunger: 0.31, fullness: 0.42, thirst: 0.64, sleep: null },
+      where: { place, x, y: 0, z, yaw: 0.5 }, learned: { v: 1, data: "AQID" },
+    };
+    const store = memory({ "flies.fly.0": JSON.stringify(old) });
+    const world = new World(sceneFor(place, edition).place);
+    const taken: Uint8Array[] = [];
+    const after = new Life(world, { ...brain(), importMemory: async (m) => (taken.push(m), true) });
+    const remembered = new Remembered(make, store);
+    remembered.arrive(0, after, NOON, SUMMER, place, true);
+    const start = world.place.start;
+    assert.deepEqual(after.body.position, { x: start.x, y: world.heightAt(start.x, start.z, start.y), z: start.z }, place);
+    assert.equal(after.body.yaw, start.yaw);
+    assert.deepEqual(taken, [Uint8Array.of(1, 2, 3)]);
+    await remembered.save(0, after, place, NOON);
+    const saved = loadFly(0, NOON, make, store);
+    assert.deepEqual(saved.where, { place, ...after.body.position, yaw: start.yaw });
+    assert.deepEqual([saved.id, saved.name, saved.born, saved.body, saved.learned], [old.id, old.name, old.born, old.body, old.learned]);
+    for (let step = 0; step < 120; step++) after.body.step(walk, still, 1 / 60);
+    assert.ok(Math.hypot(after.body.position.x - start.x, after.body.position.z - start.z) > 1, place);
+  }
+});
+
+test("a low overhang or steep wall leaves the fly at its assigned arrival spot", () => {
+  for (const [place, x, z, y] of [
+    ["lab", -386, -162, 165],        // bottle top beneath its cap
+    ["picnic", 182, -12, 0],         // a sliver of air under the apple
+    ["restaurant", 124.5, -89, 98],  // the inside wall of the tumbler
+  ] as const) {
+    const after = new Life(new World(sceneFor(place, "full").place), brain());
+    after.setDown(1, 2, 0.3);
+    const fly = loadFly(0, NOON, make, memory());
+    fly.where = { place, x, y, z, yaw: 1.2 };
+    restore(fly, after, NOON, SUMMER, place, true);
+    assert.deepEqual(after.body.position, { x: 1, y: 0, z: 2 }, place);
+    assert.equal(after.body.yaw, 0.3);
+  }
+});
+
+test("an airborne Windowsill save comes down clear of the succulent", () => {
+  const world = new World(sceneFor("windowsill", "tv").place);
+  const before = new Life(world, brain());
+  Object.assign(before.body.position, { x: -177, y: 155, z: -6 });
+  before.body.yaw = -0.75;
+  before.body.mode = "airborne";
+  checkBody(before.body, world);
+  checkReach(before.body, world);
+  const fly = loadFly(0, NOON, make, memory());
+  note(fly, before, "windowsill", NOON);
+  const after = new Life(world, brain());
+  restore(fly, after, NOON, SUMMER, "windowsill", true);
+  checkBody(after.body, world);
+  checkReach(after.body, world);
+});
+
+test("a new overhang blocks a saved heading only where it crosses the head or abdomen", () => {
+  const world = createPicnic();
+  const fly = loadFly(0, NOON, make, memory());
+  for (const [yaw, bottom, fits] of [
+    [0, FLY_HEIGHT - 0.1, false], [Math.PI, FLY_HEIGHT - 0.1, false],
+    [Math.PI / 2, FLY_HEIGHT - 0.1, true], [0, FLY_HEIGHT, true],
+  ] as const) {
+    // Both the centre and the end of the head clear this narrow lip.
+    world.load({ ...PICNIC, solids: [{
+      name: "lip", footprint: { kind: "box", x: 0, z: 0.7, hx: 0.2, hz: 0.05, angle: 0 },
+      bottom, top: { kind: "flat", y: 3 },
+    }] });
+    fly.where = { place: "picnic", x: 0, y: 20, z: 0, yaw };
+    const after = new Life(world, brain());
+    after.setDown(4, 5, 0.3);
+    restore(fly, after, NOON, SUMMER, "picnic", true);
+    const { x, y, z } = after.body.position;
+    assert.deepEqual([x, y, z, after.body.yaw], fits ? [0, 0, 0, yaw] : [4, 0, 5, 0.3]);
+  }
+});
+
+test("a fresh save restores the right layer of the current place, even under another surface", () => {
+  for (const [edition, place, x, z, below] of [
+    ["web", "lab", -386, -162],            // bottle cap
+    ["tv", "picnic", 181, -83],            // jam lid
+    ["tv", "picnic", 188, -12],            // walkable slope on the apple
+    ["tv", "picnic", 190, -12, 0],         // under the apple
+    ["tv", "windowsill", 66, 22],          // peach
+    ["full", "restaurant", 92, -89],       // water
+    ["full", "restaurant", -56, -19, 4.8], // just enough room between cup and saucer
+    ["full", "restaurant", -122, -19, 21], // lower arm of the cup handle
+    ["rooms", "restaurant", 92, -89, 0],   // the room still has its original floor
+  ] as const) {
+    const world = new World(sceneFor(place, edition).place);
+    const before = new Life(world, brain());
+    before.setDown(x, z, 0.75, below);
+    const store = memory();
+    const fly = loadFly(0, NOON, make, store);
+    note(fly, before, place, NOON);
+    saveFly(0, fly, store);
+    const after = new Life(world, brain());
+    restore(loadFly(0, NOON, make, store), after, NOON, SUMMER, place, true);
+    assert.deepEqual(after.body.position, before.body.position, `${edition} ${place} at ${x}, ${z}`);
+    assert.equal(after.body.yaw, 0.75);
+  }
+});
+
 test("the away recap follows the same need and clock sums as the restored body", () => {
   const night = NOON - 12 * HOUR;
   const before = life("natural", night);
@@ -376,6 +491,43 @@ test("base64 goes both ways at every length, and anything else isn't read", () =
   for (const bad of ["abc", "ab!d", "a=bc", "===="]) assert.equal(fromBase64(bad), null);
 });
 
+test("new coordinates never place an older build in a solid, and its next save wins", () => {
+  const store = memory();
+  const fly = loadFly(0, NOON, make, store);
+  fly.where = { place: "windowsill", x: -4, y: 0, z: 18, yaw: 1 };
+  saveFly(0, fly, store);
+  const payload = JSON.parse(store.saved["flies.fly.0"]);
+  assert.equal(payload.where, null);
+  assert.deepEqual(loadFly(0, NOON, make, store).where, fly.where);
+  // An old build preserves unknown fields when it writes back.
+  payload.where = { place: "windowsill", x: 66, y: 0, z: 22, yaw: 0.5 };
+  assert.deepEqual(parseFly(payload, NOON)?.where, payload.where);
+});
+
+test("an unavailable place survives local and cloud checkpoints until another print is chosen", async () => {
+  const where = { place: "restaurant", x: 0, y: 0, z: 28, yaw: 0.5 };
+  for (const cloud of [false, true]) {
+    const store = memory({ "flies.fly.0": JSON.stringify({ v: 1, id: "12345678", name: "Pip", born: NOON, at: NOON, where }) });
+    const life = new Life(new World(sceneFor("lab", "tv").place), brain());
+    const remembered = new Remembered(make, store, ["lab", "picnic", "windowsill"]);
+    if (cloud) remembered.sync = {
+      record: slot => slot ? null : loadFly(0, NOON, make, store),
+      epoch: () => 1,
+      checkpoint: (slot, fly) => saveFly(slot, fly, store),
+    };
+    remembered.arrive(0, life, NOON, SUMMER, "lab", true);
+    life.hunger.level = 0.6;
+    await remembered.save(0, life, "lab", NOON + 1);
+    const saved = loadFly(0, NOON + 1, make, store);
+    assert.deepEqual(saved.where, where);
+    assert.equal(saved.body?.hunger, 0.6);
+    assert.equal(saved.at, NOON + 1);
+    remembered.choosePlace(0);
+    await remembered.save(0, life, "lab", NOON + 2);
+    assert.equal(loadFly(0, NOON + 2, make, store).where?.place, "lab");
+  }
+});
+
 test("what its brain learned is kept with the fly: given back as it arrives, taken again at each save", async () => {
   const store = memory();
   const taken: Uint8Array[] = [];
@@ -448,7 +600,7 @@ test("half the flies are the traced fly's mirror image, each by its id from laun
   remembered.save(0, fly, "picnic", NOON);
   await new Promise((resolve) => setTimeout(resolve, 0));
   const saved = JSON.parse(store.saved["flies.fly.0"]);
-  assert.deepEqual(Object.keys(saved).sort(), [...Object.keys(old), "metSmells", "name"].sort());
+  assert.deepEqual(Object.keys(saved).sort(), [...Object.keys(old), "metSmells", "name", "whereV2"].sort());
   assert.equal(saved.id, old.id);
   assert.deepEqual(saved.learned, old.learned);
   const again = new Life(createPicnic(), brain());
@@ -475,4 +627,318 @@ test("a mirrored companion whose brain failed gets its new brain behind the mirr
   company.tend(COMPANION_RETRIES[0]);
   assert.notEqual(unmirrored(c.life.brain), first);
   assert.ok(c.life.brain instanceof MirroredBrain);
+});
+
+test("meal saves coalesce behind a transfer and a delayed answer cannot overwrite the same fly's replacement", async () => {
+  const store = memory(), remembered = new Remembered(make, store);
+  const requests: ((bytes: Uint8Array) => void)[] = [];
+  const first = new Life(createPicnic(), {
+    ...brain(), exportMemory: () => new Promise<Uint8Array>(resolve => requests.push(resolve)),
+  });
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const transfer = remembered.checkpoint(0, first, "picnic", NOON);
+  first.sweetBite = first.pantry.drop("honey", 0, 0);
+  const eat = () => {
+    for (let frame = 0; frame < 120; frame++) {
+      first.time += 1 / 60;
+      remembered.saveMeal(first, "picnic", NOON + first.time * 1000);
+    }
+  };
+  eat();
+  assert.equal(requests.length, 1, "the transfer doesn't have to chase meal saves");
+  requests[0](Uint8Array.of(1, 2, 3));
+  assert.equal((await transfer)?.learned?.data, "AQID");
+  const before = store.saved["flies.fly.0"];
+  eat();
+  assert.equal(requests.length, 2, "at most one meal export outstanding");
+  assert.equal(store.saved["flies.fly.0"], before, "no write until the worker replies");
+  const replacement = { ...remembered.get(0)!, name: "June" };
+  assert.ok(saveFly(0, replacement, store));
+  requests[1](Uint8Array.of(4));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(remembered.localSaved, false);
+  assert.deepEqual(loadFly(0, NOON, make, store), replacement);
+});
+
+test("an outgoing transfer waits for the autosave that overtook its memory export", async () => {
+  const store = memory(), remembered = new Remembered(make, store);
+  const requests: ((bytes: Uint8Array) => void)[] = [];
+  const first = new Life(createPicnic(), {
+    ...brain(), exportMemory: () => new Promise<Uint8Array>(resolve => requests.push(resolve)),
+  });
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const outgoing = remembered.checkpoint(0, first, "picnic", NOON)
+    .then(fly => fly?.learned?.data);
+  const autosave = remembered.save(0, first, "picnic", NOON + 1);
+  assert.equal(requests.length, 2);
+  requests[0](Uint8Array.of(201));
+  // Let an entire export and its promise reactions run before the second reply.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  requests[1](Uint8Array.of(17));
+  assert.equal(await outgoing, toBase64(Uint8Array.of(17)));
+  await autosave;
+  assert.equal(loadFly(0, NOON + 1, make, store).learned?.data, await outgoing);
+});
+
+test("a checkpoint cannot issue a code for a replaced fly or a released lease", async () => {
+  const remembered = new Remembered(make, memory());
+  const fly = loadFly(0, NOON, make, memory());
+  const first = life();
+  let epoch: number | null = 42;
+  remembered.sync = { record: () => fly, epoch: () => epoch, checkpoint() {} };
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const out = remembered.checkpoint(0, first, "picnic", NOON);
+  epoch = null;
+  assert.equal(await out, null);
+  remembered.sync = undefined;
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const code = remembered.checkpoint(0, first, "picnic", NOON);
+  remembered.arrive(0, first, NOON + 1, SUMMER, "picnic", true);
+  assert.equal(await code, null);
+});
+
+test("an older browser tab cannot undo a meal or a transfer when it closes", async () => {
+  const key = "flies.fly.0";
+  const original = { v: 1, id: make(), name: "June", at: NOON, born: NOON, learned: { v: 1, data: "AAAA" } };
+  const raw = memory({ [key]: JSON.stringify(original) });
+  const store = new SaveStore(browserStorage(raw));
+  const remembered = new Remembered(make, store.legacy);
+  const first = new Life(createPicnic(), { ...brain(), exportMemory: async () => Uint8Array.of(1, 2, 3) });
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  assert.equal(remembered.get(0)?.id, original.id);
+  first.onSweetBite?.();
+  first.hunger.fullness = 0.8;
+  await remembered.save(0, first, "picnic", NOON + 1);
+  assert.ok(remembered.localSaved);
+  raw.setItem(key, JSON.stringify({ ...original, at: NOON + 2 }));
+  const fed = loadFly(0, NOON + 2, make, browserStorage(raw));
+  assert.deepEqual(fed.mealSmells, []);
+  assert.equal(fed.body?.fullness, 0.8);
+  assert.equal(fed.learned?.data, "AQID");
+  assert.ok(remembered.localMatches(0));
+  const imported = { ...original, id: make(), name: "Fig" };
+  store.writeLocal([{ key: flySlotKey(0), value: JSON.stringify(imported) }]);
+  raw.setItem(key, JSON.stringify({ ...original, at: NOON + 3 }));
+  assert.equal(loadFly(0, NOON + 3, make, browserStorage(raw)).id, imported.id);
+  assert.equal(remembered.localMatches(0), false);
+});
+
+test("browser slots upgrade independently, once, without writing to a resting fly or a new profile's old key", (t) => {
+  const raw = memory(), store = browserStorage(raw);
+  const write = t.mock.method(raw, "setItem");
+  for (const slot of [0, 1, 2, 3]) {
+    const key = flySlotKey(slot), current = `flies.web.fly.${slot}`;
+    const old = { v: 1, id: make(), name: "June", born: NOON, at: NOON, extra: { from: "legacy" } };
+    const source = raw.saved[key] = JSON.stringify(old);
+    assert.equal(readFly(slot, NOON, store)?.id, old.id);
+    assert.equal(raw.getItem(current), null);
+    const migrated = loadFly(slot, NOON, make, store);
+    assert.equal(migrated.id, old.id);
+    assert.equal(raw.getItem(current), source);
+    assert.equal(raw.getItem(key), source);
+    raw.saved[key] = JSON.stringify({ ...old, id: make() });
+    assert.deepEqual(loadFly(slot, NOON, make, browserStorage(raw)), migrated);
+    assert.equal(readFly(slot, NOON, store)?.id, old.id);
+    assert.equal(write.mock.callCount(), slot + 1);
+  }
+  const fresh = memory();
+  loadFly(0, NOON, make, browserStorage(fresh));
+  assert.deepEqual(Object.keys(fresh.saved), ["flies.web.fly.0"]);
+});
+
+test("a rejected browser upgrade can retry without losing the original, or overwriting another tab", async () => {
+  for (const rejected of ["quota", "ignored", "replaced"]) {
+    const old = { v: 1, id: make(), name: "June", born: NOON, at: NOON, learned: { v: 1, data: "AQID" } };
+    const source = JSON.stringify(old);
+    const raw = memory({ "flies.fly.0": source }), store = browserStorage(raw);
+    const remembered = new Remembered(make, store), first = life();
+    const set = raw.setItem;
+    raw.setItem = () => { if (rejected !== "ignored") throw Error("quota"); };
+    remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+    assert.equal(remembered.get(0)?.id, old.id);
+    assert.equal(remembered.localSaved, false);
+    const exported = await remembered.checkpoint(0, first, "picnic", NOON + 1);
+    assert.deepEqual(exported?.learned, old.learned);
+    assert.equal(raw.getItem("flies.fly.0"), source);
+    assert.equal(raw.getItem("flies.web.fly.0"), null);
+    raw.setItem = set;
+    const replacement = { ...old, id: make() };
+    if (rejected === "replaced") raw.setItem("flies.web.fly.0", JSON.stringify(replacement));
+    raw.setItem("flies.fly.0", JSON.stringify({ ...old, at: NOON + 2 }));
+    await remembered.save(0, first, "picnic", NOON + 3);
+    assert.equal(remembered.localSaved, rejected !== "replaced");
+    const saved = JSON.parse(raw.saved["flies.web.fly.0"]);
+    if (rejected === "replaced") assert.deepEqual(saved, replacement);
+    else assert.equal(saved.at, NOON + 3);
+  }
+});
+
+test("a cleared browser slot cannot be filled by a stale tab even when the old copy is identical", async () => {
+  const raw = memory({ "flies.fly.0": JSON.stringify({ v: 1, id: make(), name: "June", born: NOON, at: NOON }) });
+  const remembered = new Remembered(make, browserStorage(raw)), first = life();
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  delete raw.saved["flies.web.fly.0"];
+  assert.equal(remembered.localMatches(0), false);
+  await remembered.save(0, first, "picnic", NOON + 1);
+  assert.equal(remembered.localSaved, false);
+  assert.equal(raw.getItem("flies.web.fly.0"), null);
+});
+
+test("a failed read of either browser key cannot authorize a fresh fly to hide the saved one", async () => {
+  for (const blocked of ["flies.fly.0", "flies.web.fly.0"]) {
+    const raw = memory({ [blocked]: JSON.stringify({ v: 1, id: make(), name: "June", born: NOON, at: NOON }) });
+    const before = { ...raw.saved }, get = raw.getItem;
+    raw.getItem = key => {
+      if (key === blocked) throw Error("blocked");
+      return get(key);
+    };
+    const remembered = new Remembered(make, browserStorage(raw)), first = life();
+    remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+    assert.equal(remembered.localSaved, false);
+    raw.getItem = get;
+    assert.equal(remembered.localMatches(0), false);
+    await remembered.save(0, first, "picnic", NOON + 1);
+    assert.equal(remembered.localSaved, false);
+    assert.deepEqual(raw.saved, before);
+  }
+});
+
+test("a tab cannot save over another tab's import, even a backup of the same fly", async () => {
+  for (const sameFly of [false, true]) {
+    const store = memory(), key = "flies.fly.0";
+    const first = new Remembered(make, store), second = new Remembered(make, store);
+    const old = life(), imported = life();
+    const companion = new Life(createPicnic(), { ...brain(), exportMemory: async () => Uint8Array.of(7) });
+    first.arrive(0, old, NOON, SUMMER, "picnic", true);
+    first.arrive(1, companion, NOON, SUMMER, "picnic", true);
+    await first.save(0, old, "picnic", NOON);
+    const original = first.get(0)!;
+    const backup = { ...original, id: sameFly ? original.id : make(), learned: { v: LEARNED_VERSION, data: "AQID" } };
+    assert.ok(saveFly(0, backup, store));
+    second.arrive(0, imported, NOON, SUMMER, "picnic", true);
+    const saved = store.saved[key];
+
+    old.hunger.level = 0.8;
+    await first.save(0, old, "picnic", NOON + 1);
+    assert.equal(store.saved[key], saved);
+    assert.equal(first.localSaved, false);
+    companion.hunger.level = 0.3;
+    first.leave(1, companion, "picnic", NOON + 2);
+    assert.equal(loadFly(1, NOON + 2, make, store).body?.hunger, 0.3);
+    assert.equal(first.localSaved, false, "a companion's save cannot clear the warning");
+    assert.equal(await first.checkpoint(0, old, "picnic", NOON + 3), original, "the old tab can still export its own fly");
+    assert.equal(loadFly(1, NOON + 3, make, store).learned?.data, toBase64(Uint8Array.of(7)), "the resting companion finished saving");
+    assert.equal(first.localSaved, false);
+    assert.equal(store.saved[key], saved);
+
+    imported.hunger.level = 0.4;
+    await second.save(0, imported, "picnic", NOON + 4);
+    assert.equal(second.localSaved, true);
+    first.leave(0, old, "picnic", NOON + 5);
+    const current = loadFly(0, NOON + 5, make, store);
+    assert.equal(current.id, backup.id);
+    assert.equal(current.body?.hunger, 0.4);
+    assert.deepEqual(current.learned, backup.learned);
+    first.arrive(0, life(), NOON + 5, SUMMER, "picnic", true);
+    first.leave(0, old, "picnic", NOON + 6);
+    assert.equal(first.localSaved, true);
+    assert.equal(first.get(0)?.id, backup.id, "the old life cannot retire the new one");
+    assert.equal(loadFly(0, NOON + 6, make, store).at, NOON + 4);
+  }
+});
+
+test("a late worker reply leaves a replacement intact, in this tab or another", async () => {
+  for (const inThisTab of [false, true]) {
+    const store = memory(), key = "flies.fly.0";
+    const first = new Remembered(make, store);
+    let reply!: (bytes: Uint8Array) => void;
+    const old = new Life(createPicnic(), { ...brain(), exportMemory: () => new Promise(resolve => { reply = resolve; }) });
+    first.arrive(0, old, NOON, SUMMER, "picnic", true);
+    const pending = first.checkpoint(0, old, "picnic", NOON + 1);
+    const replacement = { ...first.get(0)!, id: make(), learned: { v: LEARNED_VERSION, data: "AQID" } };
+    assert.ok(saveFly(0, replacement, store));
+    const owner = inThisTab ? first : new Remembered(make, store);
+    if (inThisTab) old.restart(brain());
+    owner.arrive(0, inThisTab ? old : life(), NOON + 2, SUMMER, "picnic", true);
+    const saved = store.saved[key];
+    reply(Uint8Array.of(9));
+    const outgoing = await pending;
+    assert.equal(store.saved[key], saved);
+    assert.deepEqual(owner.get(0)?.learned, replacement.learned);
+    assert.equal(first.localSaved, inThisTab);
+    if (inThisTab) assert.equal(outgoing, null, "the restarted life has a different fly");
+    else assert.equal(outgoing?.learned?.data, toBase64(Uint8Array.of(9)), "the old tab retains its own learning");
+  }
+});
+
+test("a blocked or full local store reports unsaved changes until a successful retry", async () => {
+  const store = memory(), first = life();
+  const remembered = new Remembered(make, store);
+  const set = store.setItem;
+  store.setItem = () => { throw new Error("quota"); };
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  assert.equal(remembered.localSaved, false);
+  const fly = remembered.get(0)!;
+  assert.equal(saveFly(0, fly, null), false);
+  assert.equal(saveFly(0, fly, store), false);
+  assert.equal(await remembered.checkpoint(0, first, "picnic", NOON + 1), fly, "manual export still works");
+  assert.equal(remembered.localSaved, false);
+  store.setItem = set;
+  await remembered.save(0, first, "picnic", NOON + 2);
+  assert.equal(remembered.localSaved, true);
+  assert.equal(loadFly(0, NOON + 2, make, store).id, fly.id);
+});
+
+test("an unreadable slot is only filled after storage recovers and proves it was empty", async () => {
+  for (const empty of [true, false]) {
+    const store = memory(), key = "flies.fly.0", get = store.getItem;
+    if (!empty) loadFly(0, NOON, make, store);
+    const before = store.saved[key];
+    const remembered = new Remembered(make, store), first = life();
+    store.getItem = () => { throw Error("blocked"); };
+    remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+    await remembered.save(0, first, "picnic", NOON + 1);
+    assert.equal(remembered.localSaved, false);
+    assert.equal(store.saved[key], before, "writes still work, but the slot may belong to another fly");
+    store.getItem = get;
+    await remembered.save(0, first, "picnic", NOON + 2);
+    assert.equal(remembered.localSaved, empty);
+    if (empty) assert.equal(loadFly(0, NOON, make, store).id, remembered.get(0)?.id);
+    else assert.equal(store.saved[key], before);
+  }
+});
+
+test("an ignored write or failed readback keeps the warning until a verified save", async () => {
+  const store = memory(), get = store.getItem, set = store.setItem;
+  const remembered = new Remembered(make, store), first = life();
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  store.setItem = () => {};
+  await remembered.save(0, first, "picnic", NOON + 1);
+  assert.equal(remembered.localSaved, false);
+  store.setItem = (key, text) => {
+    set(key, text);
+    store.getItem = () => { throw Error("blocked"); };
+  };
+  await remembered.save(0, first, "picnic", NOON + 2);
+  assert.equal(remembered.localSaved, false);
+  store.getItem = get;
+  store.setItem = set;
+  await remembered.save(0, first, "picnic", NOON + 3);
+  assert.equal(remembered.localSaved, true);
+  assert.equal(loadFly(0, NOON, make, store).at, NOON + 3);
+});
+
+test("a cleared slot or one changed by a newer build stays untouched", async () => {
+  const store = memory(), key = "flies.fly.0";
+  const remembered = new Remembered(make, store), first = life();
+  remembered.arrive(0, first, NOON, SUMMER, "picnic", true);
+  const future = JSON.stringify({ ...JSON.parse(store.saved[key]), v: FLY_VERSION + 1, memo: "new" });
+  delete store.saved[key];
+  await remembered.save(0, first, "picnic", NOON + 1);
+  assert.equal(store.getItem(key), null);
+  assert.equal(remembered.localSaved, false);
+  store.saved[key] = future;
+  await remembered.save(0, first, "picnic", NOON + 2);
+  assert.equal(store.saved[key], future);
+  assert.equal(remembered.localSaved, false);
 });

@@ -169,6 +169,25 @@ test("the restaurant's start and food lie where they say", () => {
   }
 });
 
+test("a rectangular dome or tray leans with the measured slope on either axis after rotation", () => {
+  const footprint = { kind: "box", x: 10, z: -2, hx: 12, hz: 6, angle: 0.7 } as const;
+  const c = Math.cos(footprint.angle), s = Math.sin(footprint.angle);
+  const dome = { kind: "dome", base: 3, height: 4, power: 0.7 } as const;
+  const dish = { kind: "dish", well: 4, rim: 7, inner: 0.5, lip: 0.8 } as const;
+  for (const top of [dome, dish]) {
+    const solid = { name: top.kind, top, footprint, bottom: 2 };
+    const h = (x: number, z: number) => topHeight(solid, x, z);
+    for (const [u, v] of [[8, -2], [5, -4], [-11, 2], [3, 5.5]]) {
+      const x = footprint.x + u * c + v * s, z = footprint.z - u * s + v * c;
+      const n = topNormal(solid, x, z, { x: 0, y: 0, z: 0 });
+      const d = 1e-5;
+      assert.ok(n.y > 0 && Math.abs(Math.hypot(n.x, n.y, n.z) - 1) < 1e-9);
+      assert.ok(Math.abs(n.x / n.y + (h(x + d, z) - h(x - d, z)) / (2 * d)) < 1e-7);
+      assert.ok(Math.abs(n.z / n.y + (h(x, z + d) - h(x, z - d)) / (2 * d)) < 1e-7);
+    }
+  }
+});
+
 test("a vault is rounded across its box's narrow side and level along its length, turned or not", () => {
   const top = { kind: "vault", base: 200, height: 25, power: 0.5 } as const;
   const rail: Solid = { name: "rail", footprint: { kind: "box", x: 10, z: 0, hx: 25, hz: 1000, angle: 0 }, top, bottom: 175 };

@@ -14,8 +14,9 @@ const SETTLE = 1e-3;
  * critical (no overshoot), less bounces.
  */
 export class Spring {
-  value: number;
-  target: number;
+  // Starting numeric keeps the hot fields numeric as the spring moves.
+  value = 0;
+  target = 0;
   velocity = 0;
   #omega = 0;
   #zeta = 1;

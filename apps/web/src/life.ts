@@ -13,6 +13,10 @@ import { handed, unmirrored } from "./brain/mirror.ts";
 /** What the fly is doing, in a word, for the screen and for tests. */
 export type Activity = "resting" | "sleeping" | "walking" | "backing" | "turning" | "grooming" | "feeding" | "tasting" | "singing" | "flying" | "falling" | "waiting";
 
+function emptySenses(): BrainSenses {
+  return { loomLeft: 0, loomRight: 0, touch: 0, bumpLeft: 0, bumpRight: 0, wind: 0, sweet: 0, grounded: true, maleTaste: 0, wingbeat: 0, bitter: 0, water: 0, legsLeft: 0, legsRight: 0 };
+}
+
 export type Stimuli = {
   looming: Looming[];
   /** What touches it from outside this frame (a feather, a raindrop, a bubble): where it lands and how hard. */
@@ -97,7 +101,7 @@ export class Life {
   #supportPlace: Place;
   #sugar = 0;
   #proboscis = 0;
-  readonly #sent: BrainSenses = { loomLeft: 0, loomRight: 0, touch: 0, bumpLeft: 0, bumpRight: 0, wind: 0, sweet: 0, grounded: true, maleTaste: 0, wingbeat: 0, bitter: 0, water: 0, legsLeft: 0, legsRight: 0 };
+  #sent = emptySenses();
 
   constructor(world: World, brain: BrainDriver) {
     this.world = world;
@@ -130,11 +134,15 @@ export class Life {
     this.rebrain(brain);
     this.behavior = new Behavior();
     this.senses = new SenseTracker();
+    this.#sent = emptySenses();
     const hunger = new Hunger();
     this.hunger.level = hunger.level;
     this.hunger.fullness = hunger.fullness;
     this.thirst.level = new Thirst().level;
     this.activity = "waiting";
+    this.time = this.eaten = this.meals = this.takeOffs = 0;
+    this.walked = this.flown = this.groomed = this.walkedStep = 0;
+    this.walkedOnto = -1;
     this.light = null;
     this.sweetBite = null;
     this.#proboscis = 0;
@@ -205,7 +213,7 @@ export class Life {
       wind: stimuli.wind,
       eyesOpen,
       proboscis: this.#proboscis,
-      bodies: this.crowd,
+      bodies: this.crowd.count ? this.crowd : undefined,
     }, this.smells ? this.onOdor : undefined);
     const sent = this.#sent;
     sent.loomLeft = felt.loomLeft;

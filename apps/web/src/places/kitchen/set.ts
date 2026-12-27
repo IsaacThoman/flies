@@ -368,10 +368,7 @@ export function buildSet(): SceneSet {
       bn = g.getAttribute("normal");
     for (let i = 221 * 29; i < bp.count; i++) {
       const t = Math.max(0, Math.min(1, (bp.getX(i) + 246) / 185));
-      const centre =
-        -68 -
-        29 * Math.sin(Math.PI * t) +
-        (rounds === KITCHEN_BANANAS[1] ? 33 : 0);
+      const centre = rounds[0].footprint.z - 29 * Math.sin(Math.PI * t);
       const r = 3 + 14 * Math.pow(Math.sin(Math.PI * t), 0.6);
       const z = (bp.getZ(i) - centre) / r,
         y = Math.min(0, (bp.getY(i) - 42) / r);

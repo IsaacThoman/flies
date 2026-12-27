@@ -348,7 +348,7 @@ test("gauge springs its fill across compact and wide layouts, opting into focus 
   const surface = new Surface(kit, "screen");
   const gauge = new Gauge(surface, "need", { icon: "need-hungry", color: COLOR.hunger, value: 0.25 }).place(12, 16, 120, 40);
   const fill = child(layer, gauge.root, Scrim);
-  const gloss = layer.quads.find((q) => q instanceof Scrim && q.parent === gauge.root && q !== fill)!;
+  assert.equal(layer.quads.filter((q) => q instanceof Scrim && q.parent === gauge.root).length, 1, "one matte fill");
   const track = child(layer, gauge.root, Glass);
   const focused = new Gauge(surface, "other", { icon: "need-hungry", color: "#fa8", value: 0, focusable: true }).place(12, 72, 400, 40);
   layer.update(DT);
@@ -363,7 +363,6 @@ test("gauge springs its fill across compact and wide layouts, opting into focus 
   gauge.value = 1;
   advance(layer, surface, 0.1);
   assert.ok(fill.w > oldWidth && fill.x + fill.w < track.x + track.w);
-  assert.ok(gloss.visible && gloss.w < fill.w && gloss.y + gloss.h <= fill.y + fill.h / 2);
   gauge.place(12, 16, 400, 40);
   advance(layer, surface, 1);
   assert.equal(fill.x + fill.w, 400 - SPACE.xs);
@@ -371,7 +370,6 @@ test("gauge springs its fill across compact and wide layouts, opting into focus 
   advance(layer, surface, 1);
   assert.equal(fill.w, 0);
   assert.equal(fill.visible, false);
-  assert.equal(gloss.visible, false);
 });
 
 test("changing a counter redraws its text once and stars appear in order without redraws", () => {

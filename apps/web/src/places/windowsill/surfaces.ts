@@ -5,7 +5,7 @@
 // Detail finer than a pixel fades into its average, so nothing shimmers.
 
 import * as THREE from "three";
-import { POSTCARD, SILL, WINDOW } from "@fly/world";
+import { BANANA_SLICE, PEACH_PLATE, PEACH_STONE, SILL, SILL_PEACH, WINDOW } from "@fly/world";
 import { sunlit } from "./light.ts";
 import type { Sunlight } from "./light.ts";
 
@@ -81,10 +81,8 @@ const withVarying = (shader: Shader, attribute: string, varying: string) => {
 
 /** Where the bottoms of things stand on the sill, for the soft dark where they meet it: x, z, radius, how dark. */
 export type Contact = { x: number; z: number; r: number; dark: number };
-const MAX_CONTACTS = 40;
 /** Crumbs and pebbles at the fly's scale, too small for the light's casters, which throw their own little shadows on the sill: where, how wide, how high. */
 export type Lump = { x: number; z: number; r: number; height: number };
-const MAX_LUMPS = 16;
 
 /**
  * Painted timber: the sill and the window's frame. Gloss paint over pine,
@@ -97,8 +95,8 @@ const MAX_LUMPS = 16;
  */
 export function paintMaterial(sunlight: Sunlight, contacts: readonly Contact[], ring: { x: number; z: number; r: number }, lumps: readonly Lump[]) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0, envMapIntensity: 0.55 });
-  const spots = Array.from({ length: MAX_CONTACTS }, (_, i) => (contacts[i] ? new THREE.Vector4(contacts[i].x, contacts[i].z, contacts[i].r, contacts[i].dark) : new THREE.Vector4(1e5, 1e5, 0, 0)));
-  const shadows = Array.from({ length: MAX_LUMPS }, (_, i) => (lumps[i] ? new THREE.Vector4(lumps[i].x, lumps[i].z, lumps[i].r, lumps[i].height) : new THREE.Vector4(1e5, 1e5, 0, 0)));
+  const spots = contacts.map((c) => new THREE.Vector4(c.x, c.z, c.r, c.dark));
+  const shadows = lumps.map((l) => new THREE.Vector4(l.x, l.z, l.r, l.height));
   sunlit(material, sunlight, "paint", {
     extra: (shader) => {
       shader.uniforms.uContacts = { value: spots };
@@ -110,8 +108,8 @@ export function paintMaterial(sunlight: Sunlight, contacts: readonly Contact[], 
           "#include <common>",
           /* glsl */ `#include <common>
 ${NOISE}\n${BUMP}
-uniform vec4 uContacts[${MAX_CONTACTS}];
-uniform vec4 uLumps[${MAX_LUMPS}];
+uniform vec4 uContacts[${spots.length}];
+uniform vec4 uLumps[${shadows.length}];
 uniform vec3 uRing;
 float paintRough;
 float paintHeight;
@@ -177,9 +175,9 @@ float sillTop;`,
       lines = max(lines, 1.0 - smoothstep(0.12, 0.22 + fwidth(vWorld.y), abs(vWorld.y - h)));
     }
     float grime = 1.0 - smoothstep(0.0, 2.5, vWorld.y);
-    c = mix(c, vec3(0.52, 0.47, 0.4) * (0.9 + 0.2 * vnoise(rp * 3.0)), flake * 0.85);
-    c *= 1.0 - lines * 0.22 * resolved(0.15) - grime * 0.3;
-    paintHeightRail = -flake * 0.08;
+    c = mix(c, vec3(0.52, 0.47, 0.4) * (0.9 + 0.2 * vnoise(rp * 3.0)), flake * 0.26);
+    c *= 1.0 - lines * 0.06 * resolved(0.15) - grime * 0.3;
+    paintHeightRail = -flake * 0.023;
   }
   // Where the sun has baked it, the old gloss has crazed into a fine net of cracks, long along the grain, with dirt in them.
   float crazed = smoothstep(0.72, 0.94, vnoise3(vWorld * 0.015 + 4.0)) * (1.0 - bare) * resolved(0.25) * window;
@@ -233,17 +231,18 @@ float sillTop;`,
 if (sillTop > 0.5) {
   // Where things meet the sill it is darker: less of the room's light reaches in under them.
   float open = 1.0;
-  for (int i = 0; i < ${MAX_CONTACTS}; i++) {
+  for (int i = 0; i < ${spots.length}; i++) {
     vec4 c = uContacts[i];
     float d = length(vWorld.xz - c.xy) - c.z;
     open *= 1.0 - c.w * (1.0 - smoothstep(-0.2, c.z * 0.35 + 1.0, d));
   }
+  reflectedLight.indirectDiffuse += uLamp * diffuseColor.rgb * vec3(0.26, 0.23, 0.21);
   reflectedLight.indirectDiffuse *= open;
   reflectedLight.indirectSpecular *= open;
   // The crumbs' and pebbles' shadows, each a ball half sunk in the sill, soft-edged.
   vec3 toSun = normalize(uSun);
   float lit = 1.0;
-  for (int i = 0; i < ${MAX_LUMPS}; i++) {
+  for (int i = 0; i < ${shadows.length}; i++) {
     vec4 c = uLumps[i];
     vec3 d = vec3(c.x, c.w * 0.3, c.y) - vWorld;
     float along = dot(d, toSun);
@@ -260,66 +259,30 @@ if (sillTop > 0.5) {
   return material;
 }
 
-/**
- * Leaves: the basil's, glossy and quilted between their veins, and the
- * tulips' in the kitchen. `vein` (a two-float attribute) is where a point is
- * on its leaf: along it from stalk to tip (0 to 1) and across it from the
- * midrib (-1 to 1); below -1 along, it isn't a leaf's blade (a stem, a
- * flower). Lit from behind, a leaf glows green with the sun through it; its
- * underside is paler.
- */
+/** The fleshy leaves have a powdery wax coating. Backlight warms their thin edges. */
 export function leafMaterial(sunlight: Sunlight) {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0, envMapIntensity: 0.3, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.61, metalness: 0, envMapIntensity: 0.38 });
   sunlit(material, sunlight, "leaf", {
     extra: (shader) => {
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 vein;\nvarying vec2 vVein;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvVein = vein;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${NOISE}\n${BUMP}\nvarying vec2 vVein;\nfloat leafHeight;\nfloat leafRough;`)
-        .replace(
-          "#include <color_fragment>",
-          /* glsl */ `#include <color_fragment>
-leafHeight = 0.0;
-leafRough = 0.36;
-if (vVein.x > -1.0) {
-  float u = vVein.x;
-  float w = abs(vVein.y);
-  float aa = fwidth(w) + 0.004;
-  // The midrib, pale and raised; side veins running from it toward the tip, five or six a side; the blade puckered between them.
-  float rib = 1.0 - smoothstep(0.035, 0.035 + aa * 1.5, w);
-  float along = (u - 0.42 * pow(w, 1.15)) * 6.0;
-  float va = fwidth(along) + 0.02;
-  float side = (1.0 - smoothstep(0.05, 0.05 + va, abs(fract(along) - 0.5) * 2.0 - 0.9)) * smoothstep(0.04, 0.1, w) * (1.0 - smoothstep(0.82, 0.95, w)) * smoothstep(0.06, 0.16, u);
-  float pucker = sin(3.14159 * fract(along)) * sin(3.14159 * min(w * 1.15, 1.0));
-  vec3 c = diffuseColor.rgb * (0.9 + 0.16 * pucker);
-  c = mix(c, c * vec3(1.25, 1.3, 1.05) + vec3(0.05, 0.06, 0.0), max(rib, side * 0.55));
-  if (!gl_FrontFacing) c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * vec3(0.95, 1.08, 0.85), 0.3) * 1.12;
-  diffuseColor.rgb = c;
-  leafHeight = (pucker * 0.25 + rib * 0.2 - side * 0.12) * resolved(0.6);
-  leafRough = 0.24 + 0.12 * (1.0 - pucker);
-}`,
-        )
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = leafRough;")
-        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = bumped(normal, leafHeight);")
-        .replace(
-          "#include <lights_fragment_end>",
-          /* glsl */ `#include <lights_fragment_end>
+        .replace("#include <common>", `#include <common>\n${NOISE}\n${BUMP}\nfloat wax;`)
+        .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+{
+  wax = (vnoise3(vWorld * 2.5) - 0.5) * resolved(0.34);
+  diffuseColor.rgb *= 0.94 + 0.12 * vnoise3(vWorld * 0.3) + wax * 0.12;
+}`)
+        .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = bumped(normal, wax * 0.012);")
+        .replace("#include <lights_fragment_end>", /* glsl */ `#include <lights_fragment_end>
 {
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
-  vec3 sunDirView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
-  float behind = max(dot(-normal, sunDirView), 0.0) * max(dot(normalize(-vViewPosition), -sunDirView), 0.0);
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.9, 1.1, 0.5) * behind * 0.6 * sunReach(vWorld, -wn) * directionalLights[0].color;
-}`,
-        );
+  float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+  float back = max(dot(-wn, uSun), 0.0);
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * (0.17 * edge + back * 0.25 * directionalLights[0].color);
+}`);
     },
   });
   return material;
 }
-
-/** Marks a geometry's points as not on a leaf's blade, for the leaf material. */
-export const notLeaf = (geometry: THREE.BufferGeometry) => {
-  geometry.setAttribute("vein", new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 2).fill(-9), 2));
-  return geometry;
-};
 
 /**
  * Terracotta, and the soil in the pot: unglazed clay with fine pores and a
@@ -337,14 +300,15 @@ export function clayMaterial(sunlight: Sunlight) {
   vec3 p = vWorld;
   float mottle = vnoise3(p * 0.03) * 0.6 + vnoise3(p * 0.12) * 0.4;
   float pores = vnoise3(p * 1.6) * resolved(0.6) + 0.5 * (1.0 - resolved(0.6));
-  float grit = step(0.93, hash31(floor(p * 2.5))) * resolved(0.4);
+  float throwing = sin(p.y * 2.8 + mottle * 2.0) * resolved(1.7) * vSalt;
+  float grit = smoothstep(0.65, 0.96, vnoise3(p * 7.5) * 0.68 + pores * 0.32) * resolved(0.15);
   vec3 c = diffuseColor.rgb * (0.92 + 0.14 * mottle) * (0.94 + 0.1 * pores);
   c = mix(c, c * 0.72, grit * 0.6);
   // Salts: chalky white, in drifts, where water has soaked up through the clay.
   float salts = smoothstep(0.62, 0.95, vnoise3(p * vec3(0.05, 0.1, 0.05)) * 0.7 + vnoise3(p * 0.4) * 0.3) * vSalt * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 50.0, p.y)));
-  c = mix(c, vec3(0.88, 0.84, 0.76), salts * 0.45);
-  diffuseColor.rgb = c;
-  clayHeight = pores * 0.08 - grit * 0.05;
+  c = mix(c, vec3(0.88, 0.84, 0.76), salts * 0.22);
+  diffuseColor.rgb = c * (1.0 + throwing * 0.042);
+  clayHeight = pores * 0.042 - grit * 0.018 + throwing * 0.09;
 }`,
       ).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = bumped(normal, clayHeight);");
     },
@@ -352,26 +316,17 @@ export function clayMaterial(sunlight: Sunlight) {
   return material;
 }
 
-/**
- * Fruit skins, by `skin` (an attribute): 0 plain and glossy (the honey on
- * the spoon, the plum's juice), 1 a banana (freckles, darker brown where it
- * is bruised, ridged), 2 a peach's fuzz (a soft sheen at its edges), 3 a
- * plum's bloom (dusty pale over deep purple), 4 a peach's cut flesh (fibres
- * running out from the stone, wet), 5 the peach's stone (deeply wrinkled),
- * 6 toast (a dry, open crumb, its little holes dark), 7 honey in its jar, the
- * orange juice in its bottle and sea glass (glowing with the light through
- * them).
- */
-export function fruitMaterial(sunlight: Sunlight, stone: THREE.Vector2) {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0, envMapIntensity: 0.6 });
+/** A little juice, the slice of banana, peach skin, cut flesh, stone and toast share one draw. */
+export function fruitMaterial(sunlight: Sunlight) {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0, envMapIntensity: 0.48 });
+  const p = SILL_PEACH;
+  const slice = BANANA_SLICE;
   sunlit(material, sunlight, "fruit", {
     extra: (shader) => {
       withVarying(shader, "skin", "vSkin");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${NOISE}\n${BUMP}\nuniform vec2 uStone;\nfloat skinRough;\nfloat skinHeight;\nfloat sheen;`)
-        .replace(
-          "#include <color_fragment>",
-          /* glsl */ `#include <color_fragment>
+        .replace("#include <common>", `#include <common>\n${NOISE}\n${BUMP}\nfloat skinRough;\nfloat skinHeight;\nfloat sheen;`)
+        .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
 {
   vec3 p = vWorld;
   vec3 c = diffuseColor.rgb;
@@ -382,44 +337,50 @@ export function fruitMaterial(sunlight: Sunlight, stone: THREE.Vector2) {
   if (kind == 0) {
     skinRough = 0.08;
   } else if (kind == 1) {
-    // Sugar spots: little brown freckles, in clusters, bigger and darker as it ripens.
-    float cluster = vnoise3(p * 0.06);
-    float f = vnoise3(p * 0.9);
-    float spot = smoothstep(0.78 - cluster * 0.22, 0.86 - cluster * 0.22, f) * resolved(0.7);
-    // Where freckles crowd they merge into brown patches, seen from across the room.
-    float patchy = smoothstep(0.5, 0.8, vnoise3(p * 0.16) * 0.6 + cluster * 0.4);
-    float fine = step(0.86, hash31(floor(p * 3.0))) * resolved(0.25) * 0.6;
-    float bruise = smoothstep(0.55, 0.85, vnoise3(p * 0.035 + 7.0));
-    c = mix(c, vec3(0.36, 0.2, 0.08), max(max(spot, fine) * 0.85, patchy * 0.45 + (1.0 - resolved(0.7)) * cluster * 0.25));
-    c = mix(c, vec3(0.42, 0.28, 0.12), bruise * 0.55);
-    skinRough = 0.42 + spot * 0.2;
-    skinHeight = vnoise3(p * 0.5) * 0.05 * resolved(0.5) - spot * 0.04;
+    vec2 q = (p.xz - vec2(${slice.x.toFixed(1)}, ${slice.z.toFixed(1)})) / vec2(${slice.rx}, ${slice.rz});
+    float radius = length(q);
+    float a = atan(q.y, q.x + 0.001);
+    float pith = 1.0 - smoothstep(0.19, 0.26, radius * (1.35 + 0.88 * sin(3.0 * a)));
+    float fibre = vnoise(q * 18.0);
+    float dots = smoothstep(0.65, 0.76, fibre) * (1.0 - smoothstep(0.23, 0.41, radius));
+    c = mix(vec3(1.0, 0.85, 0.55), vec3(0.75, 0.42, 0.12), smoothstep(0.7, 1.0, radius));
+    c *= 0.98 + fibre * 0.06 - 0.24 * pith - 0.58 * dots;
+    skinRough = 0.42;
+    skinHeight = (fibre - 0.5) * 0.03 * resolved(0.4);
   } else if (kind == 2) {
-    float blush = vnoise3(p * 0.05) * 0.5 + 0.5;
-    c *= 0.94 + 0.12 * vnoise3(p * 0.4);
-    skinRough = 0.62;
-    sheen = 0.55;
-    skinHeight = vnoise3(p * 3.0) * 0.03 * resolved(0.3);
-  } else if (kind == 3) {
-    float bloom = vnoise3(p * 0.12) * 0.6 + vnoise3(p * 0.5) * 0.4;
-    c = mix(c, vec3(0.55, 0.5, 0.68), smoothstep(0.35, 0.8, bloom) * 0.35);
-    skinRough = 0.32 + bloom * 0.3;
-    sheen = 0.25;
-  } else if (kind == 4) {
-    // Fibres radiating from the stone, and wet.
-    float fibres = vnoise(vec2(atan(vWorld.z - uStone.y, vWorld.x - uStone.x) * 40.0, length(vWorld.xz - uStone.xy) * 0.6)) * resolved(0.3);
-    c *= 0.92 + 0.16 * fibres;
-    skinRough = 0.1;
-    skinHeight = fibres * 0.04;
-  } else if (kind == 5) {
-    float wrinkle = abs(vnoise3(p * 0.9) - 0.5) * 2.0;
-    c *= 0.65 + 0.5 * wrinkle;
-    skinRough = 0.8;
-    skinHeight = -wrinkle * 0.5 * resolved(0.4);
-  } else if (kind == 7) {
-    skinRough = 0.12;
+    float red = smoothstep(0.45, 0.75, vnoise3(p * 0.19) * 0.64 + vnoise3(p * 0.62) * 0.36);
+    c = mix(c, c * vec3(0.89, 0.4, 0.25), red * 0.5);
+    skinRough = 0.72;
+    sheen = 0.33;
+    skinHeight = vnoise3(p * 3.0) * 0.013 * resolved(0.3);
+  } else if (kind == 3 || kind == 4) {
+    vec2 d = p.xz - vec2(${p.x.toFixed(1)}, ${p.z.toFixed(1)});
+    vec2 q = mat2(${Math.cos(p.angle).toFixed(4)}, ${Math.sin(p.angle).toFixed(4)}, ${(-Math.sin(p.angle)).toFixed(4)}, ${Math.cos(p.angle).toFixed(4)}) * d;
+    float pit = length(q / vec2(${PEACH_STONE.rx}, ${PEACH_STONE.rz}));
+    if (kind == 3) {
+      // The red flush bleeds along the fibres around the stone. A thin
+      // line of skin curls over the lip of the cut.
+      float radius = length(q / vec2(${p.rx.toFixed(1)}, ${p.rz.toFixed(1)}));
+      vec2 fibre = q / max(length(q), 0.01);
+      float streak = vnoise3(vec3(fibre * 18.0, pit * 2.0));
+      float fine = (vnoise3(vec3(fibre * 92.0, pit * 6.0)) - 0.5) * resolved(0.5);
+      float flush = 1.0 - smoothstep(1.07, 1.55 + streak * 0.54, pit + streak * 0.31 + fine * 0.22);
+      c = mix(vec3(1.0, 0.42, 0.07), vec3(1.0, 0.76, 0.28), smoothstep(0.48, 0.96, radius));
+      c = mix(c, vec3(0.68, 0.072, 0.042), flush);
+      c *= (0.92 + 0.17 * streak + 0.12 * fine) * (0.7 + 0.3 * smoothstep(1.0, 1.16, pit));
+      float aa = 0.5 * fwidth(radius) + 0.003;
+      c = mix(c, vec3(0.76, 0.13, 0.047), smoothstep(0.957 - aa, 0.978 + aa, radius));
+      skinRough = 0.26 + 0.06 * streak;
+      skinHeight = (streak * 0.03 + fine * 0.016) * resolved(0.5);
+    } else {
+      // The stone's furrows run lengthways and meet in a seam.
+      float grain = vnoise(vec2(q.x * 1.1 + vnoise(q * 0.45) * 2.0, q.y * 0.34));
+      float groove = smoothstep(0.45, 0.78, grain) + 0.6 * (1.0 - smoothstep(0.0, 0.6, abs(q.x)));
+      c *= (1.18 - 0.62 * groove) * (1.0 - 0.48 * smoothstep(0.58, 1.0, pit));
+      skinRough = 0.72;
+      skinHeight = -groove * 0.44 * resolved(1.25);
+    }
   } else {
-    // Toast: the crumb's open cells, a tenth of a millimetre and more across, dark where they open; matte and dry.
     float cells = vnoise3(p * 3.1) * 0.65 + vnoise3(p * 7.3) * 0.35;
     float hole = smoothstep(0.6, 0.74, cells) * resolved(0.25);
     c *= (0.88 + 0.2 * vnoise3(p * 1.1)) * (1.0 - hole * 0.5);
@@ -427,23 +388,11 @@ export function fruitMaterial(sunlight: Sunlight, stone: THREE.Vector2) {
     skinHeight = (vnoise3(p * 2.0) * 0.05 - hole * 0.06) * resolved(0.3);
   }
   diffuseColor.rgb = c;
-}`,
-        )
+}`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = skinRough;")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = bumped(normal, skinHeight);")
-        .replace(
-          "#include <lights_fragment_end>",
-          /* glsl */ `#include <lights_fragment_end>
-// Fuzz and bloom catch the light at the skin's edge.
-reflectedLight.indirectDiffuse += sheen * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0) * diffuseColor.rgb * 0.9;
-if (int(vSkin + 0.5) == 7) {
-  // Honey, juice and sea glass let the light through: lit from behind, they glow.
-  vec3 sunDirView = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
-  float behind = max(dot(-normal, sunDirView), 0.0) * (0.35 + 0.65 * max(dot(normalize(vViewPosition), sunDirView), 0.0));
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.0, 0.8, 0.45) * behind * 1.4 * sunReach(vWorld, -inverseTransformDirection(normal, viewMatrix)) * directionalLights[0].color;
-}`,
-        );
-      shader.uniforms.uStone = { value: stone };
+        .replace("#include <lights_fragment_end>", /* glsl */ `#include <lights_fragment_end>
+reflectedLight.indirectDiffuse += sheen * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0) * diffuseColor.rgb;`);
     },
   });
   return material;
@@ -472,21 +421,24 @@ export function glazeMaterial(sunlight: Sunlight, faces: { hands: { value: THREE
   speck *= 1.0 - smoothstep(0.1, 0.3, length(f));
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.45, 0.35, 0.28), speck * resolved(0.7));
   if (vSpeckle > 1.5) {
-    // Spongeware: cobalt dabbed on with a sponge, in a band, each dab a ring of open cells.
-    vec3 q = vWorld * 0.22;
-    float dab = vnoise3(q) * 0.6 + vnoise3(q * 2.7) * 0.3 + vnoise3(q * 9.0) * 0.1;
-    float aa = fwidth(dab) + 0.004;
-    float inDab = smoothstep(0.53 - aa, 0.53 + aa, dab);
-    // A sponge's open cells: the colour lies in a lace of little dots, solid toward each dab's middle.
-    float lace = vnoise3(vWorld * 1.6) * resolved(0.5) + 0.55 * (1.0 - resolved(0.5));
-    float laceAa = fwidth(lace) + 0.01;
-    float blue = inDab * mix(smoothstep(0.42 - laceAa, 0.42 + laceAa, lace), 1.0, smoothstep(0.58, 0.68, dab));
-    float band = smoothstep(8.0, 13.0, vWorld.y);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.22, 0.5), blue * band * 0.8);
+    vec2 local = vWorld.xz - vec2(${PEACH_PLATE.x.toFixed(1)}, ${PEACH_PLATE.z.toFixed(1)});
+    float d = length(local);
+    float aa = 0.5 * fwidth(d) + 0.035;
+    // Two fine lines of blue slip follow the inner shoulder of the porcelain.
+    float stripe = 1.0 - smoothstep(-aa, aa, min(abs(d - ${(PEACH_PLATE.r * 0.877).toFixed(1)}) - 0.76, abs(d - ${(PEACH_PLATE.r * 0.829).toFixed(1)}) - 0.25));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.22, 0.27), stripe);
   }
 }
 ${faces.color}`,
-      );
+      ).replace("#include <aomap_fragment>", /* glsl */ `#include <aomap_fragment>
+if (vSpeckle > 1.5) {
+  // Sky and room reflections both disappear under the curved fruit.
+  float fruit = length(vWorld.xz - vec2(${SILL_PEACH.x.toFixed(1)}, ${SILL_PEACH.z.toFixed(1)}));
+  float slice = length(vWorld.xz - vec2(${BANANA_SLICE.x.toFixed(1)}, ${BANANA_SLICE.z.toFixed(1)}));
+  float open = (0.06 + 0.94 * smoothstep(5.0, 33.0, fruit)) * (0.46 + 0.54 * smoothstep(8.0, 13.0, slice));
+  reflectedLight.indirectDiffuse *= open;
+  reflectedLight.indirectSpecular *= open;
+}`);
     },
   });
   return material;
@@ -540,16 +492,10 @@ export function tileMaterial(sunlight: Sunlight) {
 
 /**
  * Limewashed plaster and painted wood in the room: soft, a little uneven
- * where it was trowelled, sandy up close. Paper too: the bottle's label, the
- * honey's, and the postcard propped at the end of the sill, whose picture
- * (a lighthouse on a headland over a blue sea, a red sail, a beach) is
- * painted here on its face.
+ * where it was trowelled, sandy up close.
  */
 export function plasterMaterial(sunlight: Sunlight) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, envMapIntensity: 0.35 });
-  const { foot, z, width, length } = POSTCARD;
-  const lean = Math.asin(foot / length);
-  const v3 = (x: number, y: number, z: number) => `vec3(${x.toFixed(4)}, ${y.toFixed(4)}, ${z.toFixed(4)})`;
   sunlit(material, sunlight, "plaster", {
     lamp: true,
     extra: (shader) => {
@@ -564,44 +510,6 @@ export function plasterMaterial(sunlight: Sunlight) {
   float sand = vnoise3(p * 1.3) * resolved(0.5) + 0.5 * (1.0 - resolved(0.5));
   diffuseColor.rgb *= 0.95 + 0.07 * trowel + 0.03 * sand;
   plasterHeight = trowel * 0.6 + sand * 0.05;
-  // The postcard's face: across it (0 to 1, left to right seen from the sill) and up it (0 at its foot).
-  vec3 d = p - ${v3(SILL.hx - foot, 0, z - width / 2)};
-  float u = d.z / ${width.toFixed(1)};
-  float v = dot(d, ${v3(Math.sin(lean), Math.cos(lean), 0)}) / ${length.toFixed(1)};
-  float n = dot(d, ${v3(-Math.cos(lean), Math.sin(lean), 0)});
-  if (n > 0.05 && n < 0.6 && u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0) {
-    plasterHeight = 0.0;
-    // The picture inside a white border, wider at its foot.
-    vec2 q = vec2((u - 0.06) / 0.88, (v - 0.1) / 0.84);
-    vec3 c = vec3(0.97, 0.96, 0.92);
-    if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
-      float horizon = 0.5 + 0.015 * sin(q.x * 9.0);
-      vec3 sky = mix(vec3(0.66, 0.84, 0.97), vec3(0.12, 0.42, 0.86), smoothstep(horizon, 0.95, q.y));
-      // A cloud.
-      float cloud = smoothstep(0.62, 0.5, length((q - vec2(0.3, 0.84)) * vec2(1.0, 2.2))) + smoothstep(0.5, 0.38, length((q - vec2(0.44, 0.88)) * vec2(1.2, 2.6)));
-      sky = mix(sky, vec3(1.0), clamp(cloud, 0.0, 1.0) * 0.9);
-      // The sea, deep blue with white horses, paler toward the shore.
-      float waves = smoothstep(0.75, 0.95, sin(q.x * 60.0 + sin(q.y * 90.0) * 2.0) * sin(q.y * 140.0)) * resolved(0.4);
-      vec3 sea = mix(vec3(0.16, 0.42, 0.66), vec3(0.06, 0.24, 0.5), smoothstep(0.26, horizon, q.y));
-      sea = mix(sea, vec3(0.92, 0.96, 1.0), waves * 0.7);
-      vec3 sand = mix(vec3(0.93, 0.84, 0.62), vec3(0.8, 0.68, 0.46), smoothstep(0.18, 0.26, q.y));
-      c = q.y > horizon ? sky : q.y > 0.24 + 0.02 * sin(q.x * 14.0) ? sea : sand;
-      // The headland on the right, green over grey rock, and the lighthouse on it, banded red and white, its lamp lit.
-      float land = 0.4 + 0.24 * smoothstep(0.5, 0.95, q.x) - 0.03 * sin(q.x * 23.0);
-      if (q.y < land && q.x > 0.48) c = mix(vec3(0.52, 0.48, 0.42), vec3(0.3, 0.62, 0.22), smoothstep(land - 0.2, land - 0.12, q.y));
-      float tower = abs(q.x - 0.78) - mix(0.065, 0.045, (q.y - 0.6) / 0.24);
-      if (tower < 0.0 && q.y > 0.6 && q.y < 0.84) c = mod(floor((q.y - 0.6) / 0.06), 2.0) < 1.0 ? vec3(0.95, 0.94, 0.9) : vec3(0.78, 0.12, 0.1);
-      if (abs(q.x - 0.78) < 0.045 && q.y > 0.84 && q.y < 0.89) c = vec3(1.0, 0.86, 0.4);
-      if (abs(q.x - 0.78) < 0.055 - (q.y - 0.89) * 0.9 && q.y > 0.89 && q.y < 0.94) c = vec3(0.15, 0.14, 0.13);
-      // A red sail out on the sea.
-      vec2 b = q - vec2(0.26, 0.4);
-      if (b.y > 0.0 && b.y < 0.1 && b.x > 0.0 && b.x < 0.07 * (1.0 - b.y / 0.1)) c = vec3(0.82, 0.18, 0.12);
-      if (abs(b.y + 0.008) < 0.008 && abs(b.x - 0.03) < 0.05) c = vec3(0.3, 0.2, 0.15);
-    }
-    // Printed: a fine dot screen, and the card's own cream.
-    c *= 0.96 + 0.04 * vnoise(vec2(u, v) * 900.0) * resolved(0.2);
-    diffuseColor.rgb = c;
-  }
 }`,
         )
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = bumped(normal, plasterHeight);");
@@ -612,13 +520,14 @@ export function plasterMaterial(sunlight: Sunlight) {
 
 /**
  * A linen tea towel: oatmeal linen in a plain weave, its threads uneven as
- * linen's are, with a red stripe either side, hemmed and stitched. `uv` runs
+ * linen's are, with a pair of blue selvedge stripes, hemmed and stitched. `uv` runs
  * across it (u) and along it (v, in millimetres), over the sill and down
  * over its edge.
  */
 export function towelMaterial(sunlight: Sunlight, width: number) {
   const material = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9, metalness: 0, envMapIntensity: 0.3, side: THREE.DoubleSide });
   sunlit(material, sunlight, "towel", {
+    lamp: true,
     extra: (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec2 vCloth;")
@@ -633,12 +542,12 @@ export function towelMaterial(sunlight: Sunlight, width: number) {
   vec2 mm = vCloth;
   vec2 th = mm / 0.3;
   float detail = 1.0 - smoothstep(0.2, 0.5, max(fwidth(th.x), fwidth(th.y)));
-  // The stripes run along it: a broad red one and a thin one near each long edge.
+  // Indigo in the warp makes a pair of stripes along one selvedge.
   float edgeDist = min(mm.x, uTowelWidth - mm.x);
-  float stripe = smoothstep(9.0, 9.4, edgeDist) * (1.0 - smoothstep(15.0, 15.4, edgeDist)) + smoothstep(18.0, 18.3, edgeDist) * (1.0 - smoothstep(19.6, 19.9, edgeDist));
-  vec3 linen = vec3(0.86, 0.81, 0.71) * (0.94 + 0.08 * vnoise(vec2(mm.x * 0.05, mm.y * 0.8)));
-  vec3 red = vec3(0.72, 0.13, 0.12);
-  vec3 cloth = mix(linen, red, stripe);
+  float aa = fwidth(mm.x) * 0.65 + 0.1;
+  float stripe = 1.0 - smoothstep(-aa, aa, min(abs(mm.x - 9.0) - 1.4, abs(mm.x - 13.0) - 0.52));
+  vec3 linen = vec3(0.81, 0.78, 0.69) * (0.94 + 0.08 * vnoise(vec2(mm.x * 0.05, mm.y * 0.8)));
+  vec3 cloth = mix(linen, vec3(0.15, 0.28, 0.29), stripe);
   if (detail > 0.0) {
     vec2 f = fract(th);
     bool warpOnTop = mod(floor(th.x) + floor(th.y), 2.0) < 1.0;

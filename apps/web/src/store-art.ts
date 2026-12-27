@@ -1,26 +1,46 @@
-// A capture-only entry point: fixed-step real games, including their real brains.
-// No requestAnimationFrame, worker timing, invented commands or synthetic region rates.
+// Capture only. One production Game and a real WASM brain, stepped together so
+// worker and GPU scheduling cannot change which eye sample reaches a tick.
 import { REGION_RATE_NAMES } from "@fly/brain";
 import type { Brain, BrainSenses, BrainState } from "@fly/brain";
-import { Contacts } from "@fly/body";
 import { WasmBrainModule } from "@fly/brain-native";
-import type { BrainDriver, TableSocket } from "@fly/contracts";
-import type { TableStart } from "@fly/net";
+import { SAFE_AREA_PROPERTY } from "@fly/contracts";
+import type { BrainDriver, SafeArea } from "@fly/contracts";
+import { TOUCH_PARTS } from "@fly/body";
+import { SOMA_GROUPS } from "@fly/fly";
 import { BRAIN_FILE, BRAIN_MODULE } from "./brain/create.ts";
 import { BrainDownload, BrainFiles } from "./brain/download.ts";
 import { unpackConnectome } from "./brain/wire.ts";
 import { Display } from "./display.ts";
+import { loadFly } from "./fly-record.ts";
 import { Game } from "./game.ts";
-import { Devices, Remote } from "./input.ts";
-import { Online } from "./online/online.ts";
-import type { TableHost } from "./online/online.ts";
-import { TOOLS } from "./tools/hands.ts";
+import { Devices, Remote, initialDevice } from "./input.ts";
+import { IDLE_SECONDS } from "./instrument.ts";
+import type { Edition } from "./instrument.ts";
+import { benchMode } from "./nerves/panel.ts";
+import { placeInfo } from "./places/catalog.ts";
+import type { PlaceId } from "./places/catalog.ts";
+import { DEFAULT_SETTINGS, saveSettings } from "./settings.ts";
+import { TRAY_TOOLS, trayIndex } from "./tools/hands.ts";
+import { loadFonts } from "./ui/fonts.ts";
+import { loadPostcard } from "./ui/postcards/images.ts";
+import { AT } from "./why/recorder.ts";
+import { TOOL } from "./why/signals.ts";
 
-export const STORE_STORIES = ["01-portrait", "02-feeding", "03-flight", "04-inside", "05-eyes", "06-rain", "07-night", "08-together"] as const;
-export type StoreStory = typeof STORE_STORIES[number];
+export type StoreShot = {
+  story: string;
+  edition: Extract<Edition, "full" | "tv" | "web">;
+  place: PlaceId;
+  depth: number;
+  hours: number;
+  eyesAt?: number;
+  orbit?: { yaw: number; pitch?: number };
+  tool: typeof TRAY_TOOLS[number]["id"] | null;
+};
+export type StoreApi = { capture: typeof capture };
 
+const HZ = 60;
+const READOUTS = [...REGION_RATE_NAMES, ...SOMA_GROUPS.map(group => group.rate)];
 let now = 0;
-Object.defineProperty(performance, "now", { value: () => now });
 
 class CaptureBrain implements BrainDriver {
   readonly status = "running";
@@ -33,179 +53,212 @@ class CaptureBrain implements BrainDriver {
   stateAt = 0;
   readonly regionRates = new Float32Array(REGION_RATE_NAMES.length);
   readonly brain: Brain;
+
   constructor(brain: Brain) {
     this.brain = brain;
     this.neurons = brain.neurons;
     this.connections = brain.connections;
     this.eyes = brain.eyes;
   }
+
   tick(dt: number, senses: BrainSenses) {
-    this.state = this.brain.tick(dt, senses);
+    const state = this.state = this.brain.tick(dt, senses);
     this.stateAt = now;
-    REGION_RATE_NAMES.forEach((name, i) => this.regionRates[i] = this.state!.stats.rates[name] ?? 0);
+    for (const name of READOUTS) {
+      if (!Number.isFinite(state.stats.rates[name])) throw new Error(`Missing brain reading: ${name}`);
+    }
+    for (let i = 0; i < REGION_RATE_NAMES.length; i++) this.regionRates[i] = state.stats.rates[REGION_RATE_NAMES[i]];
   }
+
+  async exportMemory() { return this.brain.memory(); }
   dispose() {}
 }
 
-export type StoreWire = string | number[];
-export type StoreRoomRequest = { kind: "start"; seats: [number, number, number, number][] } | { kind: "step"; now: number; outgoing: { key: string; data: StoreWire }[] };
-export type StoreRoomReply = Record<string, { packets: StoreWire[]; closed?: { code: number; reason: string } }>;
-const room = (request: StoreRoomRequest) => (globalThis as unknown as { __storeRoom(request: StoreRoomRequest): Promise<StoreRoomReply> }).__storeRoom(request);
-const outgoing: { key: string; data: StoreWire }[] = [];
-const incoming: StoreRoomReply = {};
-
-// Only the transport is local: Node runs the production Table and its protocol.
-function connection(key: string): TableSocket {
-  let closed = false;
-  return {
-    get status() { return closed || incoming[key]?.closed ? "closed" : "open"; },
-    get closeCode() { return incoming[key]?.closed?.code ?? 1000; },
-    get closeReason() { return incoming[key]?.closed?.reason ?? ""; },
-    send(data) { outgoing.push({ key, data: typeof data === "string" ? data : Array.from(data) }); },
-    drain(text, binary) {
-      for (const data of incoming[key]?.packets.splice(0) ?? []) {
-        if (typeof data === "string") text(data);
-        else binary(new DataView(new Uint8Array(data).buffer));
-      }
-    },
-    close() { closed = true; },
-  };
-}
-
-async function capture(story: StoreStory, tv = false) {
+async function start(shot: StoreShot, safe: SafeArea) {
   if (!BRAIN_FILE || !BRAIN_MODULE) throw new Error("Run npm run brain:fetch first");
   const env = { fetch: window.fetch.bind(window), caches: null, subtle: crypto.subtle, online: () => true };
-  const source = new BrainFiles(new BrainDownload(BRAIN_FILE, document.baseURI, env), new BrainDownload(BRAIN_MODULE, document.baseURI, env));
-  const { data, module } = await source.load();
+  const files = new BrainFiles(new BrainDownload(BRAIN_FILE, document.baseURI, env), new BrainDownload(BRAIN_MODULE, document.baseURI, env));
+  const [{ data, module }] = await Promise.all([files.load(), loadFonts(() => {})]);
   if (!module) throw new Error("Missing brain module");
+  await document.fonts.ready;
+  for (const face of document.fonts) {
+    if (face.status !== "loaded") throw new Error(`Failed to load ${face.family} ${face.weight}`);
+  }
+  const wasm = await WasmBrainModule.instantiate(module);
+  await unpackConnectome(data, bytes => wasm.connectomeSpace(bytes));
+  const driver = new CaptureBrain(wasm.create(179));
+  if (driver.neurons !== 166_700) throw new Error("The connectome does not match the store listing");
+  // Fresh context per shot. The last bit of a new fly's id would otherwise
+  // randomly mirror the body and both eyes between verification passes.
+  loadFly(0, Date.now(), () => "0".repeat(32));
+  saveSettings({ ...DEFAULT_SETTINGS, place: shot.place, realWeather: false });
+  const tv = shot.edition === "tv";
+  if (!tv) Object.assign(window, { [SAFE_AREA_PROPERTY]: safe });
+  const display = new Display(tv);
+  if (display.frame.coarse !== (shot.edition === "full")) throw new Error("Unexpected touch layout");
+  // The browser composites the TV's usual 640×480 world and 720p UI itself.
+  if (tv) display.pixels = { width: 1280, height: 720 };
+  const devices = new Devices(initialDevice(tv, display.frame.coarse));
+  const remote = new Remote(window, undefined, devices, tv ? "remote" : "keys");
+  const canvas = document.getElementById("game") as HTMLCanvasElement;
+  // Capture the standard Apple builds, with neither iCloud nor a web file picker.
+  const game = new Game(canvas, remote, { first: driver, another: null, most: 1 }, display, {
+    devices, edition: shot.edition, transfer: shot.edition === "web",
+  });
+  const renderer = game.stage.renderer;
+  renderer.readRenderTargetPixelsAsync = async (...args) => {
+    renderer.readRenderTargetPixels(...args);
+    return args[5];
+  };
+  return game;
+}
+
+async function capture(shot: StoreShot, safe: SafeArea) {
   let random = 719;
-  Math.random = () => { random = (Math.imul(random, 1664525) + 1013904223) >>> 0; return random / 4294967296; };
-  const games: Game[] = [];
-  const make = async (index: number) => {
-    const wasm = await WasmBrainModule.instantiate(module);
-    await unpackConnectome(data.slice(0), bytes => wasm.connectomeSpace(bytes));
-    const driver = new CaptureBrain(wasm.create(179 + index));
-    localStorage.clear();
-    const place = story === "06-rain" ? "windowsill" : story === "07-night" ? "restaurant" : "picnic";
-    localStorage.setItem("flies.settings", JSON.stringify({ place, scene: place, wallpaperAfter: 0, hints: false, stats: false, eyesInset: "off", nerves: story === "04-inside" ? "always" : "off", statsPanel: "off", xray: story === "04-inside" ? "always" : "off", realWeather: false }));
-    localStorage.setItem("flies.shelf", JSON.stringify({ light: { kind: story === "04-inside" ? "dusk" : story === "07-night" ? "night" : "noon", at: Date.now() }, weather: { kind: story === "06-rain" ? "rain" : "clear", at: Date.now() } }));
-    // A fly of its own, unmirrored (brain/mirror.ts), so each capture is the same fly's: a new one's id is random, and so whether it is mirrored.
-    localStorage.setItem("flies.fly.0", JSON.stringify({ v: 1, id: "0".repeat(32), born: Date.now(), at: Date.now() }));
-    const canvas = index === 0 ? document.getElementById("game") as HTMLCanvasElement : document.body.appendChild(document.createElement("canvas"));
-    if (index) canvas.className = "peer";
-    const display = new Display(tv);
-    const devices = new Devices(tv ? "remote" : "touch");
-    const remote = new Remote(window, undefined, devices);
-    const game = new Game(canvas, remote, { first: driver, another: null, most: 1 }, display, { devices });
-    // Each visual sample must reach the next fixed step, independent of GPU fence timing.
-    const renderer = game.stage.renderer;
-    renderer.readRenderTargetPixelsAsync = async (...args) => {
-      renderer.readRenderTargetPixels(...args);
-      return args[5];
-    };
-    game.play();
-    games.push(game);
-    return game;
+  Math.random = () => {
+    random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+    return random / 4294967296;
   };
-  const game = await make(0);
-  const tool = (id: string, kind?: string) => {
-    const index = TOOLS.findIndex(t => t.id === id);
-    game.hands.chooseTool(index);
-    if (kind) game.hands.variants[index] = TOOLS[index].variants.findIndex(v => v.id === kind);
-  };
-  if (story === "08-together") {
-    await make(1); await make(2);
-    const start: TableStart = { place: "picnic", light: "morning", weather: "clear", zone: "UTC", offset: 0 };
-    // Stage initial positions on real fruit; each brain then chooses normally.
-    await room({ kind: "start", seats: games.map((g, i) => {
-      const angle = i * Math.PI * 2 / 3;
-      const x = 18 + Math.sin(angle) * 2.8, z = 52 + Math.cos(angle) * 2.8;
-      return [x, g.life.world.heightAt(x, z), z, angle + Math.PI];
-    }) });
-    games.forEach((g, i) => {
-      const host: TableHost = {
-        scene: g.stage.scene, stage: g.stage, life: g.life, company: g.company, others: g.others, hands: g.hands, fly: g.fly, eyes: g.eyes, bubbles: g.bubbles,
-        felt: { air: { x: 0, y: 0, z: 0 }, contacts: new Contacts(), looming: [] },
-        // One fly each: the picture is of three devices' flies together.
-        flies: () => 1, seat: () => {}, share: (pantry) => g.life.share(pantry),
-        here: () => g.here, moving: () => false, moveTo: id => g.moveTo(id),
-        onWorld: () => { g.stage.setTime("morning"); g.stage.weather.choose("clear", true); },
-      };
-      g.online = new Online(host, () => connection(`capture-${i}`), location.href, "abcd234567", `capture-${i}`, i ? null : start);
-    });
-  }
-  if (story === "02-feeding" || story === "04-inside") {
-    // Set down at a real fruit patch; taste and the brain must decide whether to feed.
-    game.life.body.place(18, 52, 0.6);
-    if (story === "02-feeding") tool("feed", "honey");
-  }
-  if (story === "06-rain") game.life.body.place(66, -110, Math.PI - 0.55);
-  if (story === "03-flight") tool("swoop");
-  if (story === "05-eyes") {
-    game.hands.chooseView("eyes");
-    game.director.setView("follow");
-    tool("view", "eyes");
-  } else {
-    const view = story === "07-night" ? "table" : story === "06-rain" ? "follow" : story === "08-together" ? "wide" : "close";
-    game.hands.chooseView(view); game.director.setView(view);
-  }
-  if (story === "04-inside") tool("view", "inside");
-  const observing = ["07-night", "08-together"].includes(story);
-  if (observing) for (const g of games) g.watch();
-  // Keep the actual airborne subject central in the store photograph.
-  if (story === "03-flight") {
-    const update = game.director.update.bind(game.director);
-    game.director.update = (body, dt) => {
-      update(body, dt);
-      if (body.mode !== "airborne") return;
-      const p = body.position, camera = game.director.camera;
-      const dx = camera.position.x - p.x, dy = camera.position.y - p.y, dz = camera.position.z - p.z;
-      const scale = Math.min(1, 10.5 / Math.hypot(dx, dy, dz));
-      camera.position.set(p.x + dx * scale, p.y + dy * scale, p.z + dz * scale);
-      camera.fov = 30;
-      camera.lookAt(p.x, p.y + 0.4, p.z);
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld();
-    };
-  }
-  if (story === "08-together") {
-    const update = game.director.update.bind(game.director);
-    game.director.update = (body, dt) => {
-      update(body, dt);
-      const positions = games.map(g => g.life.body.position);
-      const middle = positions.reduce((p, q) => ({ x: p.x + q.x / 3, y: p.y + q.y / 3, z: p.z + q.z / 3 }), { x: 0, y: 0, z: 0 });
-      const radius = Math.max(4.5, ...positions.map(p => Math.hypot(p.x - middle.x, p.z - middle.z) + 2));
-      const camera = game.director.camera;
-      const distance = radius / (Math.tan(Math.PI / 12) * camera.aspect) * 1.25;
-      camera.position.set(middle.x + distance * 0.18, middle.y + distance * 0.4, middle.z + distance);
-      camera.fov = 30;
-      camera.lookAt(middle.x, middle.y + 0.65, middle.z);
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld();
-    };
-  }
-  let captured = false;
-  for (let frame = 0; frame < 1800; frame++) {
-    now = (frame + 1) * (1000 / 60);
-    if (story === "03-flight" && frame === 220) game.director.turnBy(-0.5, 0.2);
-    if (story === "03-flight" && frame >= 240 && frame % 180 === 60) {
-      game.hands.release();
-      game.hands.update(0, { use: true, holding: false, eye: game.director.camera.position }, game.life.body, game.life.pantry);
+  Object.defineProperty(performance, "now", { value: () => now });
+  const game = await start(shot, safe);
+  const { life, hands, eyes, remote, brain } = game;
+  let frames = 0;
+  const advance = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      now = ++frames * (1000 / HZ);
+      game.frame(1 / HZ, now);
+      // Complete the eyes' sample and cleanup promises before the next step.
+      for (let j = 0; j < 4; j++) await Promise.resolve();
     }
-    for (const g of games) g.frame(1 / 60, now);
-    if (story === "08-together") Object.assign(incoming, await room({ kind: "step", now, outgoing: outgoing.splice(0) }));
-    // Complete the eyes' sample/cleanup promise chain before advancing game time.
-    for (let i = 0; i < 4; i++) await Promise.resolve();
-    const ready = frame >= (story === "03-flight" ? 240 : observing ? 420 : 300);
-    const chosen = story === "02-feeding" ? game.life.eating && game.fly.pose.feed > 0.15 : story === "03-flight" ? game.life.body.mode === "airborne" && game.life.body.position.y - game.life.world.heightAt(game.life.body.position.x, game.life.body.position.z, game.life.body.position.y) > 4 && game.fly.model.rig.wingHaze > 0.4 && game.canvas.dataset.activity === "flying" : true;
-    if (ready && chosen) { captured = true; break; }
+  };
+  const until = async (ready: () => boolean, limit: number, description: string) => {
+    for (let i = 0; i < limit && !ready(); i++) await advance(1);
+    if (!ready()) throw new Error(`${shot.story}: ${description} after ${frames} frames`);
+  };
+  const press = (down: boolean) => remote.button("select", down, false, game.devices.current);
+  const use = async (duration: number) => {
+    press(true);
+    await advance(duration);
+    press(false);
+  };
+
+  await until(() => !game.loading && game.screen === "play" && !!brain.state && eyes.inUse && !!life.light && game.recorder.length > 0, 5 * HZ, "waiting for the live instrument");
+  if (game.edition !== "web" && game.syncLabel) throw new Error("Browser-only controls appeared on an Apple capture");
+  if (game.here !== shot.place) throw new Error(`Expected ${shot.place}, opened ${game.here}`);
+  // Give the model a consistent history before the first gesture, independent
+  // of how quickly this host was ready to present its first frame.
+  // For the TV close-up, come back from Place as a viewer would. Only the
+  // opening shot should still have the first-use invitation to look inside.
+  if (shot.tool === "feather" && shot.edition === "tv") game.setDepth(1);
+  await advance(Math.max(0, 72 - frames));
+  game.setLight(shot.hours);
+  if (shot.tool) game.chooseTool(TRAY_TOOLS.findIndex(tool => tool.id === shot.tool));
+  // A tight loop of fixed steps can otherwise finish before the Shelf's
+  // real image loads get a turn, leaving only the fallback colours.
+  if (shot.depth === 0) await Promise.all(game.places.map(loadPostcard));
+  // Eyes locks the heading on entry. Time that view separately from the
+  // bitter drop so the same live sample reaches the maps.
+  const eyesAt = shot.eyesAt ?? 325;
+  if (shot.tool === "bitter") await advance(eyesAt);
+  game.setDepth(shot.depth, true);
+  if (shot.orbit) {
+    game.director.lookFrom(life.body.yaw + shot.orbit.yaw);
+    if (shot.orbit.pitch) game.director.turnBy(0, shot.orbit.pitch);
   }
-  if (!captured) throw new Error(`The brain did not choose ${story} within 30 seconds`);
-  if (story === "08-together" && game.online!.others.list.filter(o => o.present).length !== 2) throw new Error(`Missing real peers: ${JSON.stringify(games.map(g => ({ id: g.online?.id, status: g.online?.line.status, refusal: g.online?.line.refusal, received: g.online?.line.bytesIn, sent: g.online?.line.bytesOut, others: g.online?.others.list.map(o => ({ id: o.id, present: o.present })) })))}`);
-  const body = game.life.body;
-  const state = JSON.stringify({ position: body.position, yaw: body.yaw, velocity: body.velocity, command: game.brain.state?.command, rates: Array.from(game.brain.regionRates), light: game.life.light });
+  // Choose the moments of the gestures, never a response from the model.
+  // Feed early at the ruler. Let the garden fly land before stirring the air.
+  const gardenAir = shot.tool === "air" && shot.place === "picnic";
+  await advance(shot.tool === "sugar" ? 29 : shot.tool === "bitter" ? 375 - eyesAt : gardenAir ? 214 : 2 * HZ);
+
+  switch (shot.tool) {
+    case "sugar":
+    case "bitter": {
+      await use(1);
+      const kind = shot.tool === "sugar" ? "sugar" : "laced";
+      await until(() => life.pantry.foods.some(food => food.kind === kind), HZ, "food did not land");
+      await advance(22);
+      if (shot.tool === "sugar" && !(life.eaten > 0 && life.activity === "feeding")) throw new Error("No feeding at the sugar");
+      break;
+    }
+    case "air":
+      press(true);
+      await advance(gardenAir ? 46 : HZ);
+      if (!hands.blowing || !life.sensed.wind) throw new Error("No air reached the fly");
+      break;
+    case "feather":
+      press(true);
+      await advance(40);
+      // The body reports the bristles it felt, never a whole-body touch.
+      await until(() => hands.stroking && TOUCH_PARTS.some(part => (life.sensed[part] ?? 0) > 0), 2 * HZ, "no feather contact");
+      break;
+    case "ball": {
+      const before = life.takeOffs;
+      const firstThrow = game.recorder.written;
+      for (let attempt = 0; attempt < 10 && life.takeOffs === before; attempt++) {
+        await use(1);
+        if (!hands.ball.active) throw new Error("Ball did not launch");
+        await until(() => life.takeOffs > before || !hands.ball.active, 3 * HZ, "ball did not finish");
+        if (life.takeOffs === before) await advance(HZ);
+      }
+      if (life.takeOffs === before) throw new Error("No take-off after ten throws");
+      // Keep the follow-through. Flight or another later action can have
+      // focus on opening, so step back to the jump and scrub to its onset.
+      await advance(30);
+      game.openRewind();
+      const replay = game.why;
+      if (!game.replaying) throw new Error("Rewind did not open");
+      for (let i = replay.eventIndex; i > 0 && replay.why.action !== "takeoff"; i--) replay.stepEvent(-1);
+      const { action, from, to, onset } = replay.why;
+      if (action !== "takeoff" || onset <= from || to <= onset || game.recorder.written - game.recorder.length + onset < firstThrow) {
+        throw new Error("No recorded take-off after the throw");
+      }
+      replay.access({ id: "why-timeline", action: "value", value: 0 });
+      await until(() => replay.card.visible && replay.card.opacity === 1, HZ, "Rewind did not fade in");
+      if (Math.abs(replay.at) > 1e-6 || replay.playing) throw new Error("Rewind missed the take-off");
+      break;
+    }
+    case null:
+      if (shot.depth === 0) {
+        if (game.screen !== "shelf") throw new Error("Shelf did not open");
+      } else {
+        // Let the controls leave by themselves before the last, wide frame.
+        await until(() => !game.controlsVisible && !game.panel.root.visible, (IDLE_SECONDS + 1) * HZ, "controls did not leave");
+      }
+  }
+
+  const selected = TRAY_TOOLS[trayIndex(hands)].id;
+  if (shot.tool && selected !== shot.tool) throw new Error(`Expected ${shot.tool}, holding ${selected}`);
+  if (game.stage.light.hours !== shot.hours) throw new Error("Unexpected light setting");
+  if (shot.depth > 0 && (game.screen !== "play" || game.wallpaper)) throw new Error("Left the live instrument");
+  if (shot.depth > 0 && game.depth.value !== shot.depth) throw new Error(`Unexpected depth ${game.depth.value}`);
+  if (benchMode(game.shape) && shot.depth > 0 && shot.depth < 4 && !game.replaying && game.eyesView.state !== "bench") {
+    throw new Error("The iPad nervous system panel is hidden");
+  }
+  if (shot.depth === 3 && game.xray.amount <= 0) throw new Error("The nervous system is hidden");
+  if (shot.depth === 4 && (game.eyesView.state !== "eyes" || game.eyesView.pictureOnly)) throw new Error("No live eye maps");
+  if (!brain.state || !eyes.inUse || !eyes.updates || !life.light || !game.recorder.length) throw new Error("Missing live model data");
+  if (game.ui.atlas.stats.failed || game.stage.renderer.getContext().isContextLost()) throw new Error("Incomplete game frame");
+  const { recorder } = game;
+  let toolSamples = 0;
+  if (shot.tool) {
+    for (let i = recorder.written - recorder.length; i < recorder.written; i++) {
+      if (recorder.sampleAt(i, AT.input) === TOOL[shot.tool]) toolSamples++;
+    }
+    if (!toolSamples) throw new Error(`The Trace did not record ${shot.tool}`);
+    if (!game.replaying && (!game.panel.root.visible || !game.trace.visibleIn)) throw new Error("The live Trace has no visible input");
+  }
+  const body = life.body;
+  const state = JSON.stringify({ position: body.position, yaw: body.yaw, velocity: body.velocity, command: brain.state.command, rates: brain.regionRates, light: life.light });
   let fingerprint = 2166136261;
   for (let i = 0; i < state.length; i++) fingerprint = Math.imul(fingerprint ^ state.charCodeAt(i), 16777619) >>> 0;
-  return { story, wallpaper: game.wallpaper, staging: story === "08-together" ? "three initial positions on existing strawberry juice" : story === "06-rain" ? "initial position on existing window rail" : null, fingerprint: fingerprint.toString(16), frames: Math.round(now * 60 / 1000), neurons: game.brain.neurons, activity: game.life.activity, eaten: game.life.eaten, takeOffs: game.life.takeOffs, eyeUpdates: game.eyes.updates, peers: game.online?.others.list.filter(o => o.present).length ?? 0 };
+  return {
+    story: shot.story, edition: game.edition, place: game.here, placeName: placeInfo(game.here).name, screen: game.screen,
+    depth: game.screen === "shelf" ? 0 : game.depth.value, hours: game.stage.light.hours, weather: game.stage.weather.kind,
+    controls: game.controlsVisible, selected, toolSamples, eyeView: game.eyesView.state,
+    rewind: game.replaying ? { action: game.why.why.action, at: game.why.at, summary: game.why.summary } : null,
+    frames, neurons: brain.neurons, eyeUpdates: eyes.updates, facets: eyes.facets,
+    activity: life.activity, eaten: life.eaten, takeOffs: life.takeOffs, fingerprint: fingerprint.toString(16),
+  };
 }
-(globalThis as unknown as { __store: unknown }).__store = { capture, ready: true };
+
+Object.assign(globalThis, { __store: { capture } satisfies StoreApi });

@@ -45,6 +45,18 @@ test("every part has a shape, with its part's role, on a joint the rig poses", (
   assert.deepEqual([0, 1, 2, 3].map(partOf), [null, null, null, null]);
 });
 
+test("the X-ray and the bench don't submit collapsed triangles at the poles", () => {
+  const index = geometry.index!;
+  for (let i = 0; i < index.count; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = index.getX(i + k), b = index.getX(i + (k + 1) % 3);
+      if (joint.getX(a) !== joint.getX(b)) continue;
+      const length = Math.hypot(position.getX(a) - position.getX(b), position.getY(a) - position.getY(b), position.getZ(a) - position.getZ(b));
+      assert.ok(length > Number.EPSILON, `${partOf(a)} has a collapsed edge in triangle ${i / 3}`);
+    }
+  }
+});
+
 test("the brain sits in the head and the cord on the floor of the thorax", () => {
   const fly = createFly();
   const rest = fly.nerves.rest;
@@ -111,6 +123,13 @@ test("the X-ray turns the body to glass and back, and draws the nervous system o
   assert.equal(nerves.visible, true);
   assert.notEqual(body.material, opaque);
   assert.ok((body.material as import("three").Material).transparent);
+  const glass = body.material;
+  for (const amount of [1, 0.3, 0.01]) {
+    fly.nerves.xray = amount;
+    fly.update(pose(), DT);
+    assert.equal(body.material, glass, "one glass material all the way in and back out");
+    assert.equal(nerves.visible, true);
+  }
   fly.nerves.xray = 0;
   fly.update(pose(), DT);
   assert.equal(nerves.visible, false);

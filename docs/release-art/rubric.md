@@ -1,13 +1,20 @@
-# Release art rubric
+# Release art review
 
-Each criterion is scored independently, 0–10. Review the rendered images, not the names of the sets. Give absolute scores for every set, a forced ranking with reasons, the three worst problems, and one composition idea. Missing evidence counts against the relevant criterion.
+Review the [seven captures per device](captures.md) in order, then inspect each
+one at full size. Write down the first thing your eye goes to, the hardest
+thing to read and anything that suggests a feature the device lacks.
 
-| Criterion | What 10 looks like |
-| --- | --- |
-| Icon readability at small size | At 60 px the entire fly has a strong silhouette, an identifiable head and wings, and clear separation from the check cloth and fruit. |
-| Distinctiveness and appeal | A memorable, welcoming home-screen mark; the fly, blue picnic cloth and fruit make it unmistakable. No icon text. |
-| Consistency across platforms | Light, dark, square, maskable and layered TV icons share a visual identity; shelf, launch and link art feel like the same world. |
-| Screenshot story in three seconds | 6–8 images per device make the living fly, feeding, flight, nervous-system X-ray, fly's eyes, varied places/time/weather and shared table clear without promotional captions. |
-| Composition and colour | Intentional focal hierarchy, clean silhouettes, harmonious colour, balanced negative space and purposeful framing at each aspect ratio. |
-| Technical correctness | Apple-required dimensions, opaque store/iOS images, transparent foreground TV layers over an opaque back, safe focal areas and valid maskable crop. |
-| Honesty | Game-rendered assets and actual game captures; no invented features, simulated neural activity, scripted choices passed off as brain behavior or fabricated online peers. |
+- At 60 pixels the icon still reads as a fly. Its eyes, legs and wings survive
+  the mask, the dark appearance and TV parallax.
+- The icon, launch image and first live frame share a point of interest. The
+  transition leaves the fly easy to find.
+- Within three seconds of the first frame, the subject and one way to interact
+  are apparent. No caption is needed to explain a decorative flourish.
+- The fly stays clear of the controls in portrait and on the split bench.
+  TV safe margins hold and the selected tool reads from ten feet.
+- Inside exposes the nervous system through the same body. Eyes shows both
+  real samples. Rewind distinguishes stimulus, measured activity and movement.
+  A body reflex stays distinguishable from a brain command.
+- Shelf and dusk use only the places that ship in that edition.
+- Store images are opaque and use the shipped controls. The fly, sensing and
+  action come from a real simulation. Keep overlays and retouching out.

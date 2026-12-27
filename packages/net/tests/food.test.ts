@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EAT_RATE, MAX_DROPPED, PATCHES, Pantry, RESTAURANT_PATCHES, RESTAURANT_START, SCENT_DROPS, TABLE_TOPS, TASTES, createPicnic, createRestaurant, isScentDrop } from "@fly/world";
+import { EAT_RATE, MAX_DROPPED, PATCHES, Pantry, RESTAURANT_PATCHES, RESTAURANT_START, SCENT_DROPS, TABLE_TOPS, TASTES, createPicnic, createRestaurant, createWindowsill, isScentDrop } from "@fly/world";
 import type { ScentDropKind } from "@fly/world";
 import { DROP_ID, FoodMirror, TableFood, fromWire, readServerMessage, toWire } from "../src/index.ts";
 
@@ -45,6 +45,41 @@ test("the room's patches have the ids every device's pantry gives them", () => {
   const table = new TableFood(world, PATCHES);
   const pantry = new Pantry(world, PATCHES);
   assert.deepEqual(table.foods.map((f) => [f.id, f.name]), pantry.foods.map((f) => [f.id, f.name]));
+});
+
+test("moved patches keep their amounts at today's positions, including water under the pot rim", () => {
+  const sill = createWindowsill();
+  const table = new TableFood(sill, sill.place.patches);
+  const expected = table.foods.map(toWire);
+  expected[0][7] = 0.25;
+  expected[5][7] = 0;
+  const saved = table.foods.map(toWire);
+  saved[0] = [1, "patch", "banana", -141.5, 97.6, 6, 1, 0.25, 0, 14];
+  saved[5] = [6, "patch", "water", -168, -24, 2.6, 0, 0, 1];
+  saved[6] = [7, "patch", "a different food", 38, 66, 4, 1, 0.5, 0, 0];
+  saved.push([8, "patch", "gone", 40, 66, 4, 1, 0.5, 0, 0]);
+  table.restore(saved);
+  assert.deepEqual(table.foods.map(toWire), expected);
+});
+
+test("an old picnic gains the glass of lemonade without refilling the saucer or losing loose food", () => {
+  const table = new TableFood(world, PATCHES, () => 1000);
+  const saucer = table.foods.find((f) => f.name === "lemonade")!;
+  saucer.amount = 0.4;
+  const drop = table.drop(1, DROP_ID + 1, "honey", 104, -98)!;
+  drop.amount = 0.7;
+  const found = table.found(900_000_001, "crumb", 20, 20, 1, 0.5, 0, 10)!;
+  const expected = table.foods.map(toWire);
+  const saved = table.foods.map(toWire);
+  const [glass] = saved.splice(PATCHES.length - 1, 1);
+  assert.equal(glass[2], "lemonade");
+  assert.equal(glass[9], 112);
+  saved.find(([id]) => id === drop.id)![9] = 66; // The old jam lid stood here.
+  saved.push([900_000_002, "found", "crumb", 181, -83, 1, 0.5, 1, 0, 0]); // Under the new jar.
+  const restored = new TableFood(world, PATCHES, () => 2000);
+  restored.restore(saved, table.expiries());
+  assert.deepEqual(restored.foods.map(toWire), expected);
+  assert.deepEqual(restored.expiries(), [[found.id, 11000]]);
 });
 
 test("two flies eating the same food at once never eat more than there was between them", () => {

@@ -344,6 +344,7 @@ export class ResponseShim {
 }
 
 const MIME: Record<string, string> = {
+  woff2: 'font/woff2',
   json: 'application/json', js: 'text/javascript', html: 'text/html', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   webp: 'image/webp', svg: 'image/svg+xml', glb: 'model/gltf-binary', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav',
 };

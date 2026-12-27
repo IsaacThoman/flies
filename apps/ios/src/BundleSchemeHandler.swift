@@ -75,6 +75,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     switch file.pathExtension {
     // JavaScript must be served as JavaScript for module scripts and module workers to run.
     case "js": "text/javascript"
+    case "woff2": "font/woff2"
     // The system takes .bin for MacBinary.
     case "bin": "application/octet-stream"
     default: UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"

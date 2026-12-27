@@ -1,28 +1,36 @@
 # Places
 
-Open Home → Places to see all six postcards—every place is available from
-the first launch. Select a postcard to preview the destination. Travel takes
-the fly there and returns to Play. Make home sets the fly's home for future
-launches. To return there from another place, select Go home.
+[The world](world.md) describes each place. In the app, choosing a
+[Shelf](playing.md#the-shelf) postcard saves the destination, fades the
+world out, builds the next place behind the veil and sets the same fly
+down there. Watch remains in that place.
 
-Settings → Screensaver → Places tour → Each in turn moves the fly on after
-20 minutes of screensaver time, and waking it returns the fly to its solo
-destination ([The world](world.md)). It is the same fly with the same brain,
-running on. The world fades to black, the new place is built behind the
-veil, and the fly is set down where that place starts it. At a shared table,
-personal travel and rotation are off. A player-created table shares the
-place the starter chooses when making the room.
+`availablePlaces` in `apps/web/src/instrument.ts` supplies the Shelf in
+order. **Lab bench** (`lab`) comes first and is the entire browser list.
+Apple TV adds **Garden table** (`picnic`) and **Windowsill** (`windowsill`).
+The full edition on iPhone and iPad adds **Café table** (`restaurant`).
+The [Apple TV soak](apple-tv.md#physical-device-soak) runs the full
+edition to test Café table. The regular TV Shelf omits it pending the
+hardware check.
+
+The [private rooms edition](online.md) also exercises Greenhouse, Kitchen
+counter and the original Restaurant. Both sides of the connection use the
+original room's coordinates for `restaurant`. The full edition maps that
+id to a single table 660 mm across (`apps/web/src/places/cafe/index.ts`
+and `packages/world/src/cafe.ts`). The street, shop glass and panelling
+behind it share a backdrop draw. The original Restaurant’s
+area system is described [below](#a-large-place).
 
 A place is two things, kept apart on purpose:
 
 | | Where | What |
 | --- | --- | --- |
 | Its world | `packages/world/src/<place>.ts`, a `Place` | Exactly what the fly's body meets: the table top, what stands on it, its food, where the fly starts, how high it may fly. No three.js. |
-| Its scene | `apps/web/src/places/<id>/index.ts`, a `Scene` | How it looks: its light through the day, the table and everything on it, everything beyond, the camera's view of the whole place. |
+| Its scene | `apps/web/src/places/<place>/index.ts`, a `Scene` | How it looks: its light through the day, the table and everything on it, everything beyond, the camera's view of the whole place. |
 
 The scene is built from the world's description, so that the collision
 shapes match the main drawn surfaces. `apps/web/src/places/types.ts` is the contract;
-the picnic (`packages/world/src/picnic.ts`, `apps/web/src/places/picnic/`) is
+Garden table (`packages/world/src/picnic.ts`, `apps/web/src/places/picnic/`) is
 the worked example.
 
 ## The world
@@ -57,9 +65,9 @@ room over its feet (`FLY_HEIGHT`, up to its folded wings).
   the highest). What the fly's feet carry off a patch for its footprints (a
   colour, or nothing for something dry) is found by the patch's name in
   `apps/web/src/scene/prints.ts`, and `apps/web/tests/prints.test.ts` asks it
-  of every patch. For a solid whose drawn top isn't the world's smooth one (a drink, a head
-  of foam, something drawn rougher), maintain the exclusions there to avoid
-  floating prints; the patch-name test does not check visual alignment.
+  of every patch in the full and private rooms editions. Keep prints off
+  drinks and rough surfaces where a mark on the smooth collision shape
+  would float above the drawing.
 - **The start** is where the fly first stands, its yaw and, with slabs, its
   `y` (the surface at or below it, as for patches). **The ceiling** is how
   high it may fly before it is drawn back down.
@@ -98,10 +106,8 @@ stops with its front feet at it. Moved out of one thing into another, it is
 moved again; between two things too close for it as it faces, they turn it
 along the slot between them, or a quarter turn, if it fits so; where nothing
 fits its legs (closer than 2.65 mm), it falls back to body clearance and tries to stand evenly
-between them. On its feet what rises less than a step under its body is what
-it steps up onto, and so is a stair a step higher than the one before it (the
-alarm clock's slices), and a slope it could walk up is not in its way; in the
-air its body rides up over a slope it could stand on.
+between them. On foot it can climb a succession of low steps and walk up
+gentle slopes. In the air its body rides up over a slope it could stand on.
 So nothing it can reach may be closer to a wall than that: a gap narrower than
 the fly's legs is a gap it only stands in with its legs against both sides.
 
@@ -117,23 +123,20 @@ things flat. A historical `World.load` measurement filed 415 restaurant
 solids in about a tenth of a millisecond in desktop Node; its capture date
 and machine are unknown. That count is not a current inventory.
 
-A round thing lying on its side (the windowsill's alarm clock) is a row of thin
-flat-topped boxes following its walkable curve to a fraction of a millimetre,
-with coarser steps down the steep sides. Don't let
-domes overlap so that they leave a hollow where they meet: a falling fly can
-be caught in it. A plant's leaves can't have air under them: the windowsill's
-basil uses a solid crown and flowering tips, with leaf geometry held close
-to that hull (the drawing allows up to 1 mm beyond it).
+On the Windowsill, each strip across the alarm clock's case has a
+`ramp` top joining the same two points as the drawn enamel. The strips
+stop above the sill so the fly can walk between the clock's feet.
+Each succulent leaf is a stack of short elliptical slabs with a domed
+tip. The fly can land on a leaf or fly under its overhang. The private
+Greenhouse uses solid crowns for its plants. Avoid hollows where domes
+meet, since a falling fly can get caught there.
 
-Apart from the basil hull tolerance above, keep anything drawn but not in the
-world flat enough not to matter to a fly
-(under half a millimetre, like the picnic's specks of biscuit), or out of its
-reach (beyond the floor's edge, above it, or in the backdrop).
-
-The picnic's cotton uses a 0.22 mm weave with 0.015 mm thread relief in
-its material normals, plus shading along its fold creases. This is a visual
-stand-in: the world's cloth remains level. Thread relief fades out as the
-crossings become smaller than a pixel, without extra meshes or draws.
+Keep decoration without a collision shape below half a millimetre, like
+the Garden table's specks of biscuit, or out of the fly's reach.
+The table's striped linen napkin shares the level enamel surface. Its
+shader draws the 0.235 × 0.25 mm weave and shades the folds. Thread relief
+fades as the crossings become smaller than a pixel, without extra meshes
+or draws.
 
 ## The scene
 
@@ -145,9 +148,9 @@ crossings become smaller than a pixel, without extra meshes or draws.
   backdrop is drawn only where that opening falls on the screen, or not at
   all while it is behind the camera (the restaurant's street, through its shop
   front).
-- **Light** (`palettes`): the five times of day. Chosen on the Sky's time of day, the
-  light eases to one and holds it; on "Now" it follows the clock between them
-  (`scene/light.ts`, `clockLight`): each palette's colours are full at its
+- **Light** uses five palettes. The Shelf’s Light wheel chooses an hour,
+  with **Now** tracking the clock. `clockLight` in `scene/light.ts` blends
+  the palettes. Each palette’s colours are full at its
   hour (morning 7:30, midday 10:30 to 15:15, golden 17:45, dusk 20:00, night
   21:30 to 4:36, and dawn borrows dusk's colours at 5:54). Where the dusk
   palette's sun is low (`sunUp` under 0.25: it is setting), the sun rises from
@@ -158,7 +161,7 @@ crossings become smaller than a pixel, without extra meshes or draws.
   is), the light's direction and strength ease between the palettes with
   their colours, so the lamp stays lit and still through the night. A
   palette's `sunUp` and `sunAround` set its light direction; the moving sun
-  uses separate direction keys (noon's is 12:45). Where the Apple TV knows
+  uses separate direction keys (noon's is 12:45). At **Now**, where the TV knows
   the real sunrise and sunset, the hour is
   moved first so that the clock's day comes up and goes down with the real
   one (`scene/outside.ts`): a place's palettes don't change for it. Indoors
@@ -166,9 +169,9 @@ crossings become smaller than a pixel, without extra meshes or draws.
   through it; a lamp at night can be a warm "sun". `stars` (0 to 1) is how
   dark it is. `env` scales the reflections in the set's `materials`.
 - **Weather** (`scene/weather.ts`): clear, overcast, mist, light/heavy rain,
-  thunderstorm, snow or sleet, from
-  the Sky's weather or, on "Now", the weather outside where the Apple TV can
-  tell it (`scene/outside.ts`), else a forecast worked out from the clock. Every
+  thunderstorm, snow or sleet. Conditions come from the Apple TV’s
+  weather service where available and enabled (`scene/outside.ts`), or
+  from a forecast worked out from the clock. Every
   place gets its light from it without doing anything, as much as its
   optional `open` lets in (1 if not said; the lab's is 0.4, as it sees the
   sky only through windows, and after dark, lit by its lamps, it hardly
@@ -190,10 +193,10 @@ crossings become smaller than a pixel, without extra meshes or draws.
   details stay out, and `seen` may submit its triangles to all six views per
   eye refresh.
 - **The camera** (`SceneCamera`): in play, `orbit.ts` keeps a player-controlled
-  yaw, pitch and distance around the fly. The Whole place framing uses `whole`'s
+  yaw, pitch and distance around the fly. The Place stop uses `whole`'s
   distance, height and side to set that orbit; it still follows the fly.
   The orbit can pass through scenery at the chosen pitch and distance.
-  Behind Home and in the screensaver, `cameraman.ts` chooses shots.
+  In Watch, `cameraman.ts` chooses shots.
   Its Whole place mode uses the place's `whole` shot and `focus`: the point
   it circles, how much it follows the fly, and how far toward it it aims.
   `vista` guides the cameraman's background preference, not the player's
@@ -229,33 +232,13 @@ crossings become smaller than a pixel, without extra meshes or draws.
   meant to be seen behind the fly, a clock included, should stand low.
 - **Bubbles and fireflies** are built for the picnic's open air and size; a
   place says whether it has them.
-- **The name on the postcard** for it, what it is carried "to", and what the fly
-  stands on there ("Whole sill"), are in `apps/web/src/places/catalog.ts`.
-
-## What the player builds
-
-The Build tool's pieces (`packages/world/src/kit.ts`) are added to a
-place's world after its own solids (`withPieces`), so the place's indices
-stay as they are, and the one `World` is loaded again when they change; a
-copy of the place without them judges where a piece may go. Each is one
-solid: a dish, a box with a flat top, a dome, a vault, or a box whose top
-is a `ramp` (sloping straight up along its length from `low` to `high`, level
-across it). They rest only on the place's own level surfaces, so a place
-needs nothing for them but flat places to put them; anything a place adds
-that a piece should never be set onto (a slope, a drink) already isn't
-level. They are drawn by `scene/kit.ts` over the stage's set, not by the
-place: every piece in one merged mesh of one material, what each is made of
-in its vertices, and their shadows in one more, built again only when they
-change, so a place with the most it keeps costs two draws and the fly's eyes
-one a view. The shared material uses piece-local coordinates for the bands
-in the glaze, wood grain and leaf veins, fading fine marks with their
-projected size. Rounded edges and tapered bark follow the existing solid
-profiles within the scale of those details. `apps/web/tests/kit.budget.ts`
-holds a frame among 40 pieces to a budget.
+- **Postcards.** `apps/web/src/places/catalog.ts` gives the names and
+  stable ids. `apps/web/src/ui/shell/shelf-postcards.ts` lays out the
+  pictures and labels. The edition determines which cards appear.
 
 ## A large place
 
-The restaurant is a whole room, not a tabletop: 8.4 by 6 metres, where the
+The private rooms edition’s original Restaurant spans 8.4 by 6 metres. The
 fly can live at any table, at the bar or on the floor, and the camera can be
 anywhere in it. Drawn as one, its detail would cost far more than the Apple
 TV has (`places/restaurant/`):
@@ -334,9 +317,8 @@ TV has (`places/restaurant/`):
   repeated ones, freeze their matrices, put detail in shaders and textures
   rather than meshes, allocate nothing per frame, and keep `update` small.
   A historical picnic sample recorded about 23 calls and 106,000 triangles
-  while playing (capture date, machine and play state unknown)
-  (Settings → Display → Frame stats, or the canvas's `data-calls` and `data-triangles`);
-  a new place should stay close to that, near the fly and in its whole view.
+  while playing (capture date, machine and play state unknown). Read
+  `data-calls` and `data-triangles` both near the fly and at Place.
   Its GPU pays for every pixel's shader, too, 640×480 as the picture is: what
   the restaurant costs there is its single materials' shading,
   not its draws (`docs/apple-tv.md`, "Measured on peev"). Value noise comes from a texture (`scene/noise.ts`) rather than from
@@ -351,24 +333,23 @@ TV has (`places/restaurant/`):
   extrapolation, not a device measurement. Build in steps (`SceneSet.more`,
   above) when needed: `data-place-step-ms` is the longest timed synchronous
   build operation, not the longest rendered frame.
-- **Register the shared world**: export it from `packages/world/src/index.ts`
+- **For a world used in rooms**, export it from `packages/world/src/index.ts`
   and add its id and `Place` value to `WORLDS` in
   `packages/world/src/places.ts`. The room server constructs and switches
   worlds through that registry (`apps/server/src/table.ts`); there is no
   separate renderer registration in the server.
 - **Register the client scene** in `apps/web/src/places/catalog.ts` and
-  `SCENES` in `apps/web/src/places/index.ts`. `apps/web/tests/places.test.ts`
-  then checks it like every other place: the fly starts standing on the table,
-  its food can be tasted where it lies with room over it for a fly, it has
-  every time of day, and sampled whole-place, follow/zoom and wallpaper views
-  keep the camera clear at the starting position, with framing assertions
-  for the whole-place and wallpaper views. Add it to the fuzzers' places too
-  (`scripts/fuzz/body.ts`).
+  set its availability in `apps/web/src/instrument.ts`. The browser uses
+  `places/edition.web.ts` and both Apple builds use `places/edition.full.ts`.
+  The rooms harness uses `SCENES` in `apps/web/src/places/index.ts`.
+  `apps/web/tests/places.test.ts` checks those six scenes for safe starts,
+  reachable food, light and camera framing. The [fuzzers](fuzzing.md) use
+  the same six worlds. Café table has its own checks in
+  `packages/world/tests/cafe.test.ts` and `apps/web/tests/cafe.test.ts`.
 
 ### Storms and winter precipitation
 
-The Sky's weather also holds Heavy rain, Thunderstorm, Snow or Sleet. Heavy
-rain reuses the instanced rain pass with denser windblown sheets and faster
+Heavy rain reuses the instanced rain pass with denser windblown sheets and faster
 drops. Storm gusts go to `Felt.air`; heavier drops use the existing touch
 path, never a movement command. Thunderstorms are **silent**. Lightning
 changes the existing hemisphere and directional lights and the cloud colours;
@@ -393,8 +374,9 @@ outside. The kitchen uses the same instanced outdoor flakes, with dust on
 the garden and faster pane streaks in heavy rain. Frost grows at the lab,
 windowsill and kitchen pane edges with the dusting;
 it is a visual illustration of winter, not a measured pane temperature.
-The restaurant receives the shared weather light and does not show
-snowflakes or frost. The restaurant's glass also responds to rain, wetness
+Café table shows the weather through its shop window.
+The original Restaurant receives the shared weather light and omits
+snowflakes and frost. Its glass also responds to rain, wetness
 and mist (`places/restaurant/glass.ts`).
 
 WeatherKit's heavyRain and electrical storm conditions retain their kinds;
@@ -407,22 +389,18 @@ summer storms); it makes no claim about local temperature or hemisphere.
 `packages/net/src/weather.ts` supplies the extended forecast to both the
 room server and clients.
 
-**Cold proposal, not implemented:** real fruit flies become sluggish in the
-cold, but metabolic slowing is not modelled by this brain. Its antennae feel
-the air's temperature (`World.temperature`), but no place takes it from the
-weather: every place is 25 °C unless something warm or cool is put in it.
-Do not infer a cold response from a fly standing still in snow. A future
-labelled physiological stand-in could scale body/brain time with a documented
-temperature curve, with explicit owner approval and tests distinguishing it
-from neural decisions. That proposal is not implemented.
+Weather has no effect on `World.temperature`. The default is 25 °C
+unless the place defines a different ambient temperature or adds warm
+or cool spots. There is no modelled slowing in snow.
 
-## Checking the picnic's picture
+## Checking the Garden table's picture
 
-Compare the picnic at 1920×1080 with `scripts/play.ts`, keeping its chunky
-internal resolution. Hold the same fly pose and camera for Home, Follow,
-Close, Wide, Whole place, screensaver, fruit and glass studies; repeat under
-midday, golden hour, dusk, night and midday rain. Pinned poses belong only in
-the capture harness: ordinary play remains the brain's choice.
+Use `node scripts/play.ts --edition full --size 1920x1080` with the
+[place selection steps](development.md). Hold the same fly pose and
+camera when comparing the Shelf, Place, Fly, Inside, Watch, fruit and
+glass studies. Repeat under midday, golden hour, dusk, night and midday
+rain. Pin poses and force weather only in the capture harness. Record
+`data-world` alongside the window size, since adaptive quality can vary.
 
 Judge composition at TV distance, light and colour, materials, millimetre
 scale, detail without clutter, life and weather, and rendering artefacts.
@@ -431,22 +409,23 @@ at the same eye-refresh phase: frames that refresh the brain's six eye views
 include those extra draws. Compare repeated builds on the same machine;
 wall-clock build times on a busy machine vary considerably.
 
-The picnic shares one fruit material between the glazed things, cherries,
-apple, citrus and berries; a per-vertex skin kind chooses the surface in the
-shader. The strawberry skin varies its roughness; the cut berry has a pale
-core, radiating flesh fibres and a darker rind. The cut fruit still follows
-the world's low dome, rather than pretending to be a flat walkable slice.
-Fine cloth detail fades with its pixel footprint and stays subordinate to
-the fly's legs. Small glass base and fill-edge accents join the existing
-glazed batch.
+The glazed saucer, cherries, apple, citrus and berries share one material.
+A per-vertex skin kind chooses the surface in the shader. The strawberry
+skin varies in roughness. The cut berry has a pale core, radiating flesh
+fibres and a darker rind. Its cut face follows the world's low dome.
+Fine linen detail fades with its pixel footprint and stays subordinate to
+the fly's legs. The glass foot and rolled lip join the glossy batch.
 
-Tabletop shadows follow the chosen sun or moon without extra lights, shadow
-maps or draws. They use the world's footprints and peak heights as columns:
-a deliberate silhouette approximation for rounded fruit, not a change to its
-collision surface. Only direct light is shadowed; the sky still fills it.
-Rain rings spread on the tabletop and in the saucer's pool. Hits on the followed fly
-or raised objects throw splash droplets without a suspended horizontal ring;
-the fly receives rain touch through `Felt`.
+Tabletop shadows follow the sun or moon without extra lights, shadow maps
+or draws. The shader uses the world's dimensions to approximate strawberries
+as paraboloids, cherries and the apple as spheres, and the glass and jar as
+columns. Moving leaf shadows soften the skylight as well as the direct light.
+
+Rain rings spread on the tabletop and in both lemonade pools. The spill
+in the saucer and the drink at the tumbler's lip share one draw, but
+rings stay in the pool where rain or a foot disturbed the liquid.
+Hits on the followed fly or other raised objects throw splash droplets
+without a suspended horizontal ring. The fly receives rain touch through `Felt`.
 
 <!-- docs-check: base apps/web/src -->
 

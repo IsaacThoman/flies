@@ -1,165 +1,106 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Kit, UiLayer } from "@fly/ui";
-import type { Hit, Widget } from "@fly/ui";
+import { Card, HitMap, uiPreferences } from "@fly/ui";
+import type { Hit } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
-import type { Point, ScreenId, Shell } from "../src/ui/screens/types.ts";
+import { safeRect } from "../src/ui/layout.ts";
+import type { Point } from "../src/ui/screens/types.ts";
 import { SyncScreen } from "../src/ui/screens/sync.ts";
 import type { SyncView } from "../src/ui/screens/sync.ts";
-import { AboutScreen, noticeWrap } from "../src/ui/shell/about.ts";
-import { SettingsScreen } from "../src/ui/shell/settings.ts";
-import type { KitScreen } from "../src/ui/shell/screen.ts";
-import { blankCanvas } from "./canvas.ts";
-
-function setup(frame = TV_FRAME, maxFlies = 3, weatherOutside = true) {
-  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
-  const layer = new UiLayer(make);
-  layer.resize(frame.design.width, frame.design.height, frame.design.width, frame.design.height);
-  const kit = new Kit(layer, make);
-  const settings = { ...DEFAULT_SETTINGS };
-  const calls: (ScreenId | "back" | "apply")[] = [];
-  const shell = {
-    shape: frame, maxFlies, weatherOutside, settings,
-    weatherAttribution: () => null,
-    applySettings: () => calls.push("apply"),
-    open: (id: ScreenId) => calls.push(id),
-    back: () => calls.push("back"),
-  } as unknown as Shell;
-
-  function step(screen: KitScreen, count = 1) {
-    for (let i = 0; i < count; i++) {
-      screen.update(1 / 60);
-      layer.update(1 / 60);
-    }
-  }
-
-  function open(screen: KitScreen) {
-    screen.layout(frame);
-    screen.show();
-    screen.enter();
-    step(screen, 60);
-  }
-
-  function tap(screen: KitScreen, widget: Widget) {
-    const { x, y, w, h } = widget.bounds({ x: 0, y: 0, w: 0, h: 0 });
-    const px = x + w / 2;
-    const py = y + h / 2;
-    const hit = layer.hitAt(px, py, 0, screen.id)?.screen ?? null;
-    assert.equal(hit?.id, widget.id);
-    screen.point(point("down", px, py, 0, hit));
-    screen.point(point("up", px, py, 0, hit));
-  }
-
-  return { kit, layer, shell, settings, calls, open, step, tap };
-}
+import { ABOUT, AboutScreen, noticeWrap } from "../src/ui/shell/about.ts";
+import { blankCanvas, measuredCanvas, writtenOn } from "./canvas.ts";
+import { frames } from "./shapes.ts";
+import { codeReady, screenRig } from "./shell-rig.ts";
 
 function point(type: Point["type"], x: number, y: number, dy = 0, hit: Hit | null = null): Point {
   return { type, x, y, dy, dx: 0, hit, tap: type === "up" };
 }
 
-test("Settings groups follow remote focus and return to the selected tab", () => {
-  const { kit, shell, open, step, tap, calls } = setup();
-  const screen = new SettingsScreen(shell, kit);
-  open(screen);
-  screen.press("right", false);
-  assert.equal(screen.tab, "screensaver");
-  screen.press("right", false);
-  assert.equal(screen.tab, "display");
-  screen.press("down", false);
-  assert.equal(screen.focusId, "eyesInset");
-  screen.press("up", false);
-  assert.equal(screen.focusId, "page:display");
-
-  const d: DOMStringMap = {};
-  screen.publish(d);
-  assert.equal(d.tab, "display");
+test("returning from About restores the scrolled Shelf, even when Back interrupts its fade", () => {
+  const frame = frameFor(320, 568, undefined, true);
+  const calls: string[] = [];
+  const { kit, shell, shelf, step, layer, tap } = screenRig(frame, {
+    weatherOutside: true, open: (id) => calls.push(id), back: () => calls.push("back"),
+  });
+  const screen = shelf();
+  const about = new AboutScreen(shell, kit);
+  const box = (id: string) => screen.surface.widgets.get(id)!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+  const pane = screen.pane!;
+  const foot = box("about");
+  assert.ok(foot.y + foot.h <= pane.y + pane.h);
+  assert.ok(box("weather").y + box("weather").h > foot.y);
+  for (let i = 0; i < 4; i++) screen.press("down", i > 0);
+  assert.equal(screen.focusId, "weather");
+  step(screen);
+  assert.ok(box("weather").y + box("weather").h > foot.y, "the last setting scrolls into view");
   step(screen, 60);
-  tap(screen, screen.surface.widgets.get("page:about")!);
-  assert.equal(screen.tab, "about");
-  assert.deepEqual(screen.surface.describe().filter((item) => item.group === "about").map((item) => item.id), ["about"]);
-  assert.equal(screen.surface.describe().find((item) => item.kind === "tab" && item.selected)?.id, "page:about");
-  screen.access({ id: "about", action: "activate" });
-  assert.deepEqual(calls, ["about"]);
-});
-
-test("Settings writes choices once and reloads every group on re-entry", () => {
-  const { kit, shell, settings, calls, open } = setup();
-  const screen = new SettingsScreen(shell, kit);
-  open(screen);
-  screen.access({ id: "wallpaperAfter", action: "focus" });
-  screen.press("left", false);
-  assert.equal(settings.wallpaperAfter, 60);
-
-  screen.access({ id: "wallpaperAfter", action: "value", value: 4 });
-  assert.equal(settings.wallpaperAfter, 300);
-  screen.access({ id: "wallpaperAfter", action: "value", value: 99 });
-  assert.deepEqual(calls, ["apply", "apply"]);
-  screen.access({ id: "page:controls", action: "activate" });
-  screen.access({ id: "hints", action: "activate" });
-  assert.equal(settings.hints, false);
-  const hints = screen.surface.describe().find(({ id }) => id === "hints");
-  assert.equal(hints?.kind, "switch");
-  assert.equal(hints.checked, false);
-  assert.deepEqual(calls, ["apply", "apply", "apply"]);
-
+  const last = box("weather");
+  assert.ok(last.y + last.h < foot.y);
+  assert.deepEqual(box("about"), foot);
+  const first = box("place:lab");
+  assert.ok(first.y < pane.y);
+  assert.notEqual(layer.hitAt(first.x + first.w / 2, pane.y - 1, 0, screen.id)?.hit.id, "place:lab");
+  screen.press("down", false);
+  assert.equal(screen.focusId, "about");
+  step(screen, 60);
+  tap(screen, "about");
   screen.hide();
-  settings.wallpaperAfter = 15;
-  settings.hints = true;
-  screen.enter();
+  about.layout(frame);
+  about.show();
+  about.enter();
+  step(about);
+  assert.ok(about.surface.root.opacity > 0 && about.surface.root.opacity < 1);
+  about.press("back", false);
+  about.hide();
+  step(about);
   screen.show();
-  assert.equal(screen.tab, "controls");
-  assert.equal(screen.surface.describe().find(({ id }) => id === "hints")?.checked, true);
-  screen.access({ id: "page:screensaver", action: "activate" });
-  assert.equal(screen.surface.describe().find(({ id }) => id === "wallpaperAfter")?.value, 0);
-  assert.deepEqual(calls, ["apply", "apply", "apply"]);
+  screen.enter();
+  step(screen, 60);
+  assert.equal(screen.focusedId, "about");
+  assert.equal(box("place:lab").y, first.y);
+  assert.deepEqual(box("about"), foot);
+  tap(screen, "about");
+  assert.deepEqual(calls, ["about", "back", "about"]);
 });
 
-test("Settings scrolls the focused row into the clip across frame shapes", () => {
-  const frames = [
-    TV_FRAME,
-    frameFor(376, 816, { top: 47, right: 0, bottom: 34, left: 0 }, true),
-    frameFor(816, 376, { top: 0, right: 47, bottom: 21, left: 47 }, true),
-    frameFor(1366, 1024, undefined, true),
-  ];
-  for (const frame of frames) {
-    const { kit, shell, open, step, layer } = setup(frame);
-    const screen = new SettingsScreen(shell, kit);
+test("a configured privacy policy is reachable offline with remote, touch and assistive focus", () => {
+  for (const frame of [TV_FRAME, frameFor(320, 568, undefined, true)]) {
+    const { kit, shell, open, step, tap } = screenRig(frame);
+    const policy = [{ heading: "Local saves", body: "Only on this device. ".repeat(120) }];
+    const screen = new AboutScreen(shell, kit, undefined, policy);
     open(screen);
-    screen.access({ id: "page:display", action: "activate" });
-    screen.access({ id: `page:${screen.tab}`, action: "focus" });
-    step(screen);
-    const row = screen.surface.widgets.get("stats")!;
-    const clip = row.root.parent!.parent!;
-    const box = { x: 0, y: 0, w: 0, h: 0 };
-    assert.ok(row.bounds(box).y + box.h > clip.wy + clip.h);
-    for (let i = 0; i < 10; i++) screen.press("down", false);
-    assert.equal(screen.focusId, "stats");
-    step(screen, 1);
-    assert.ok(row.drawnBounds(box).y + box.h > clip.wy + clip.h, "it scrolls in, not jumps");
-    assert.ok(row.bounds(box).y + box.h <= clip.wy + clip.h, "it is going into the clip");
-    step(screen, 60);
-    assert.ok(row.drawnBounds(box).y >= clip.wy);
-    assert.ok(box.y + box.h <= clip.wy + clip.h);
-    assert.equal(layer.hitAt(box.x + box.w / 2, box.y + box.h / 2, 0, screen.id)?.hit.id, "stats");
-
-    const first = screen.surface.widgets.get("eyesInset")!.bounds({ x: 0, y: 0, w: 0, h: 0 });
-    assert.ok(first.y < clip.wy);
-    assert.notEqual(layer.hitAt(first.x + first.w / 2, first.y + first.h / 2, 0, screen.id)?.hit.id, "eyesInset");
+    assert.deepEqual(screen.surface.describe().map(item => item.id), ["back", "acknowledgements", "privacy"]);
+    screen.press("down", false);
+    const d: DOMStringMap = {};
+    screen.publish(d);
+    const offset = d.aboutScroll;
+    if (frame.coarse) tap(screen, "privacy");
+    else {
+      screen.press("right", false);
+      assert.equal(screen.surface.semanticFocusId, "privacy");
+      screen.press("select", false);
+    }
+    step(screen, 30);
+    assert.equal(screen.accessName, "Privacy policy");
+    assert.match(screen.accessBody, /Local saves\. Only on this device/);
+    assert.deepEqual(screen.surface.describe().map(item => item.id), ["back"]);
+    screen.press("down", false);
+    screen.publish(d);
+    assert.ok(Number(d.aboutScroll) > 0);
+    screen.press("back", false);
+    screen.publish(d);
+    assert.equal(screen.accessName, "About the fly");
+    assert.equal(screen.surface.semanticFocusId, "privacy");
+    assert.equal(d.aboutScroll, offset);
+    screen.press("left", false);
+    screen.press("select", false);
+    assert.equal(screen.accessName, "Acknowledgements");
   }
 });
 
-test("Settings omits unavailable weather and companion fly controls", () => {
-  const { kit, shell, open } = setup(TV_FRAME, 1, false);
-  const screen = new SettingsScreen(shell, kit);
-  open(screen);
-  const ids = screen.surface.describe().map((item) => item.id);
-  assert.ok(!ids.includes("realWeather"));
-  assert.ok(!ids.includes("flies"));
-});
-
 test("About scrolls in line steps and restores the article after notices", () => {
-  const { kit, shell, open, calls, step, layer, tap } = setup();
+  const calls: string[] = [];
+  const { kit, shell, open, step, layer, tap } = screenRig(TV_FRAME, { back: () => calls.push("back") });
   const screen = new AboutScreen(shell, kit);
   open(screen);
   const d: DOMStringMap = {};
@@ -183,7 +124,7 @@ test("About scrolls in line steps and restores the article after notices", () =>
   screen.publish(d);
   assert.ok(Number(d.aboutScroll) > 0);
   step(screen, 60);
-  tap(screen, screen.surface.widgets.get("next-notice")!);
+  tap(screen, "next-notice");
   screen.publish(d);
   assert.equal(d.acknowledgement, "1");
   assert.equal(d.aboutScroll, "0");
@@ -194,7 +135,7 @@ test("About scrolls in line steps and restores the article after notices", () =>
   assert.deepEqual(calls, []);
 
   step(screen);
-  tap(screen, screen.surface.widgets.get("acknowledgements")!);
+  tap(screen, "acknowledgements");
   screen.publish(d);
   assert.equal(d.acknowledgement, "0");
   screen.press("back", false);
@@ -207,6 +148,37 @@ test("About scrolls in line steps and restores the article after notices", () =>
   assert.deepEqual(calls, ["back"]);
 });
 
+test("About leaves room above the focused footer and scrolls past every line even on a short phone", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  for (const frame of [frameFor(320, 480, undefined, true), frameFor(480, 320, undefined, true), TV_FRAME]) {
+    const { shell, kit, open, layer } = screenRig(frame, { glyphs: "remote" });
+    const screen = new AboutScreen(shell, kit);
+    open(screen);
+    const page = layer.quads.find((q) => q instanceof Card && q.image.name === "about:page");
+    assert.ok(page instanceof Card);
+    const footer = screen.surface.widgets.get("acknowledgements")!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+    assert.ok(page.wy + page.h * page.wd < footer.y - 5);
+    const measure = blankCanvas();
+    const expected: string[] = [];
+    for (const { heading, body } of ABOUT) {
+      if (heading) expected.push(...noticeWrap(measure, heading, page.w, 18, 600));
+      expected.push(...noticeWrap(measure, body, page.w, 16));
+    }
+    const missing = new Set(expected);
+    for (let i = 0; missing.size && i < expected.length + ABOUT.length; i++) {
+      const g = blankCanvas();
+      page.image.paint(g, page.w, page.h, new HitMap());
+      const lines = writtenOn(g);
+      assert.ok(lines.length && lines.at(-1)!.size <= 16 * uiPreferences.textScale, "no heading left by itself");
+      for (const line of lines) missing.delete(line.text);
+      screen.press("down", false);
+    }
+    assert.deepEqual([...missing], []);
+  }
+});
+
 test("About wraps long licence URLs without dropping characters", () => {
   const url = "https://example.org/licenses/a-long-token-without-spaces-or-hyphens-to-wrap-on";
   const g = blankCanvas();
@@ -217,22 +189,11 @@ test("About wraps long licence URLs without dropping characters", () => {
 
 test("an iCloud handoff puts Bring back first and keeps actions inside a short screen", () => {
   const frame = frameFor(568, 320, { top: 4, right: 12, bottom: 8, left: 12 }, true);
-  const { kit, shell, open, step, tap } = setup(frame);
+  const { kit, shell, open, step, tap } = screenRig(frame);
   const actions: string[] = [];
   let transfer = false;
   const sync = new SyncScreen(Object.assign(shell, {
-    syncView: (): SyncView => transfer ? {
-      title: "Transfer code ready",
-      detail: "Open the code or file on the other screen.",
-      icon: "share",
-      canGoBack: true,
-      actions: [
-        { id: "transfer-copy", label: "Copy code", icon: "share" },
-        { id: "transfer-file", label: "Export file", icon: "save" },
-        { id: "transfer-paste", label: "Paste code", icon: "pencil" },
-        { id: "transfer-read", label: "Import file", icon: "save" },
-      ],
-    } : {
+    syncView: (): SyncView => transfer ? codeReady : {
       title: "Pip is on the iPhone",
       detail: "Bring your fly back to this screen.",
       icon: "settings-display",
@@ -251,7 +212,7 @@ test("an iCloud handoff puts Bring back first and keeps actions inside a short s
   assert.ok(!sync.surface.describe().some((item) => item.id === "back"));
   sync.press("select", false);
   step(sync, 60);
-  tap(sync, sync.surface.widgets.get("transfer-open")!);
+  tap(sync, "transfer-open");
   transfer = true;
   sync.refresh();
   step(sync, 60);
@@ -260,6 +221,142 @@ test("an iCloud handoff puts Bring back first and keeps actions inside a short s
     const { x, y, w, h } = button.bounds({ x: 0, y: 0, w: 0, h: 0 });
     assert.ok(x >= frame.safe.left && y >= frame.safe.top && x + w <= frame.design.width - frame.safe.right && y + h <= frame.design.height - frame.safe.bottom);
   }
-  tap(sync, sync.surface.widgets.get("transfer-read")!);
+  tap(sync, "transfer-read");
   assert.deepEqual(actions, ["icloud-open", "transfer-open", "transfer-read"]);
+});
+
+test("transfer keeps the complete message above reachable keys through a failed save and import", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  const inset = frameFor(320, 300, { top: 24, right: 0, bottom: 20, left: 0 }, true);
+  const views: SyncView[] = [
+    {
+      title: "Your fly is on another device", icon: "home-fly", canGoBack: false,
+      detail: "Can’t switch to local saves. iCloud is still on.",
+      actions: [
+        { id: "icloud-open", label: "Bring back", icon: "back" },
+        { id: "icloud-local", label: "Play locally", icon: "place-house" },
+      ],
+    },
+    {
+      title: "Open your iCloud fly", icon: "save", canGoBack: false,
+      detail: "iCloud may also save this device’s fly and its learned memory.",
+      actions: [
+        { id: "icloud-open", label: "Use iCloud fly", icon: "save" },
+        { id: "icloud-local", label: "Play locally", icon: "place-house" },
+      ],
+    },
+    {
+      title: "Transfer fly", icon: "share", canGoBack: true,
+      detail: "Can’t save on this device. Export your fly before closing.",
+      actions: [{ id: "transfer-make", label: "Preparing code…", icon: "share" }, ...codeReady.actions.slice(2)],
+    },
+    codeReady,
+    { ...codeReady, detail: "The saved fly has changed. Reopen Flies before importing." },
+    {
+      title: "Bring in transferred fly?", icon: "home-fly", canGoBack: true,
+      detail: "Juniper will replace Clover and its saved memory on this device.",
+      actions: [{ id: "transfer-apply", label: "Replace fly", icon: "check" }],
+    },
+  ];
+  for (const scale of [1, 1.2]) for (const frame of [
+    inset, frameFor(480, 320, undefined, true), frameFor(320, 480, undefined, true),
+    frameFor(390, 300), TV_FRAME, ...frames().map(([, frame]) => frame),
+  ]) {
+    uiPreferences.textScale = scale;
+    const safe = safeRect(frame);
+    for (const view of views) {
+      const { kit, shell, layer, open, point } = screenRig(frame, { syncView: () => view });
+      const sync = new SyncScreen(shell, kit);
+      open(sync);
+      const message = `${view.title} in ${safe.w} × ${safe.h} at ${scale}×`;
+      const pane = sync.pane!;
+      assert.ok(pane.x >= safe.x - 1e-6 && pane.y >= safe.y - 1e-6 &&
+        pane.x + pane.w <= safe.x + safe.w + 1e-6 && pane.y + pane.h <= safe.y + safe.h + 1e-6, message);
+      assert.equal(sync.focusedId, view.actions[0].id === "transfer-apply" ? "back" : view.actions[0].id);
+      let bottom = pane.y;
+      for (const [id, copy] of [["title", view.title], ["detail", view.detail]]) {
+        const card = layer.quads.find(q => q instanceof Card && q.image.name === "sync:" + id);
+        assert.ok(card instanceof Card && !card.culled && card.wy >= bottom, message);
+        const g = blankCanvas();
+        card.image.paint(g, card.w, card.h, new HitMap());
+        const lines = writtenOn(g);
+        assert.equal(lines.map(line => line.text).join(" "), copy, message);
+        for (const { y, size, width } of lines) {
+          assert.ok(size >= 14 * scale && width <= card.w && size <= card.h / lines.length, message);
+          assert.ok(y >= size / 2 && y + size / 2 <= card.h, message);
+        }
+        bottom = card.wy + card.h;
+      }
+      const ids = view.actions.map(action => action.id);
+      if (view.canGoBack) ids.unshift("back");
+      assert.deepEqual(sync.surface.describe().map(item => item.id), ids, message);
+      for (const id of ids) {
+        const { x, y, w, h } = sync.surface.widgets.get(id)!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+        assert.ok(x >= pane.x && x + w <= pane.x + pane.w && y >= pane.y && y + h <= pane.y + pane.h, message);
+        assert.ok(h >= (frame.coarse ? 36 : 44) && (id === "back" || y >= bottom + 5), message);
+        point(sync, id);
+      }
+    }
+  }
+});
+
+test("two full-length fly names leave the entire warning and both touch targets visible", (t) => {
+  const before = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = before; });
+  uiPreferences.textScale = 1.2;
+  const frame = frameFor(320, 300, { top: 24, right: 0, bottom: 20, left: 0 }, true);
+  // Full-width fallback glyphs and emoji need more than the usual half em.
+  const canvas = () => measuredCanvas((text, size) => [...text].reduce((w, char) =>
+    w + size * (char.length === 2 ? 1.25 : char.charCodeAt(0) > 127 ? 1 : 0.5), 0));
+  for (const [incoming, current] of [
+    ["初夏の夕暮れにバナナを食べる元気なショウジョウバ", "古いリンゴの木の下で暮らす小さなショウジョウバエ"],
+    ["🍎".repeat(24), "🍊".repeat(24)],
+  ]) {
+    const detail = `${incoming} will replace ${current} and its saved memory on this device.`;
+    const { kit, shell, open, point, layer } = screenRig(frame, { syncView: () => ({
+      title: "Bring in transferred fly?", icon: "home-fly", canGoBack: true, detail,
+      actions: [{ id: "transfer-apply", label: "Replace fly", icon: "check" }],
+    }) });
+    Object.assign(kit, { g: canvas() });
+    const sync = new SyncScreen(shell, kit);
+    open(sync);
+    assert.equal(sync.focusedId, "back");
+    assert.equal(sync.accessBody, detail);
+    const body = layer.quads.find(q => q instanceof Card && q.image.name === "sync:detail");
+    assert.ok(body instanceof Card && !body.culled);
+    const g = canvas();
+    body.image.paint(g, body.w, body.h, new HitMap());
+    const lines = writtenOn(g);
+    assert.equal(lines.map(line => line.text).join("").replaceAll(" ", ""), detail.replaceAll(" ", ""));
+    for (const { size, width } of lines) {
+      assert.ok(size >= 14 * uiPreferences.textScale && size <= body.h / lines.length);
+      assert.ok(width <= body.w * 1.4);
+    }
+    for (const id of ["back", "transfer-apply"]) {
+      const { y, h } = sync.surface.widgets.get(id)!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+      assert.ok(y >= frame.safe.top && y + h <= frame.design.height - frame.safe.bottom && h * frame.unit >= 45);
+      assert.ok(id === "back" ? y + h <= body.wy : y >= body.wy + body.h + 5);
+      point(sync, id);
+    }
+  }
+});
+
+test("the Shelf warns about lost saves and recovers focus when the warning clears", () => {
+  for (const original of [undefined, "Transfer fly", "iCloud & transfer"]) {
+    const { shell, step, shelf, tap } = screenRig(TV_FRAME, { syncLabel: original });
+    const screen = shelf();
+    const saveLabel = () => screen.accessItems().find(item => item.id === "sync")?.name;
+    assert.equal(saveLabel(), original);
+    Object.assign(shell, { syncLabel: "Not saved" });
+    step(screen, 30);
+    assert.equal(saveLabel(), "Not saved");
+    screen.surface.focusOn("sync");
+    tap(screen, "sync");
+    Object.assign(shell, { syncLabel: original });
+    screen.enter();
+    step(screen, 30);
+    assert.equal(saveLabel(), original);
+    assert.equal(screen.focusId, original ? "sync" : "about");
+  }
 });

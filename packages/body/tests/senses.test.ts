@@ -147,7 +147,7 @@ test("it tastes sugar with its feet and its mouth, only while on its feet", () =
 });
 
 test("facing up a fruit's curve, its mouth tastes what is on the fruit ahead of it", () => {
-  // The windowsill's banana: the split near its stalk, with the fly a little down its side, its mouth on the juice.
+  // The fly stands partway up the side of the banana slice on the windowsill.
   const sill = new World(WINDOWSILL);
   const pantry = new Pantry(sill, WINDOWSILL.patches);
   const banana = pantry.foods.find((f) => f.name === "banana")!;

@@ -1,5 +1,5 @@
-// Repeated menu tours in one session per profile, including the landscape
-// phone where the visible cards put the most pressure on the atlas.
+// Keep the same atlas for repeated trips through the whole instrument. The
+// short landscape phone has to scroll the plate to reach the last controls.
 //
 //   node apps/web/e2e/atlas-soak.e2e.ts [--url http://localhost:5173/]
 //
@@ -7,28 +7,32 @@
 
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
+import { SAFE_AREA_PROPERTY } from "@fly/contracts";
 import { chromium } from "playwright";
 import type { Page } from "playwright";
-import { startServer as startRooms } from "../../server/src/server.ts";
 import {
   Fingers, canvasPoint, chromiumPath, contextFor, gameUp, gpuFlags, holdSteady,
   readState, startServer, stopServer, targetOf, waitFor, waitForGameTime, waitWithin,
 } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
-import { SLOTS } from "../src/ui/shell/slots.ts";
-import type { SlotId } from "../src/ui/shell/slots.ts";
-import type { HomeTileId } from "../src/ui/shell/home.ts";
 import type { Game } from "../src/game.ts";
 import { LEVELS } from "../src/quality.ts";
-import { focusHome, focusRingSlot, waitForCameraFocus } from "./shell.ts";
+import { cardLayout } from "../src/why/layout.ts";
+import { TOOL } from "../src/why/signals.ts";
 import { atlasProfiles } from "./atlas-profiles.ts";
+import type { AtlasProfile } from "./atlas-profiles.ts";
+import { shelfOrder } from "./places.ts";
+import { focusPlate } from "./settings.ts";
+import { goToDepth, openShelf, shelfItems, useEdition } from "./shell.ts";
 
-type Profile = (typeof atlasProfiles)[number];
-
-const settingsPages = ["screensaver", "display", "controls", "about"];
+const tools = [
+  ["sugar", "feed", "sugar"], ["bitter", "feed", "laced"], ["feather", "feather", "feather"],
+  ["air", "blow", "gentle"], ["ball", "swoop", "ball"],
+] as const;
+const views = ["shelf", "table", "follow", "inside", "eyes"];
 const imageGrowthAllowance = 4;
 
-const atlasState = (page: Page) => page.evaluate(async () => {
+const atlasState = (page: Page, track = false) => page.evaluate(async (track) => {
   const { ui: { atlas }, canvas } = (globalThis as unknown as { __fly: Game }).__fly;
   // Game code after a frame's update can resize a card, which then takes its new place in the next frame's:
   // read the atlas just after a frame has been drawn, not between whatever ran after it.
@@ -40,24 +44,31 @@ const atlasState = (page: Page) => page.evaluate(async () => {
     live: { ...atlas.stats, pages: atlas.pages.length },
     scale: atlas.scale,
     frame: atlas.frame,
+    draws: atlas.draws,
+    paints: track ? atlas.images.map(({ name, page, draws }) => ({ name, page, draws })) : [],
+    published: {
+      draws: Number(canvas.dataset.uiDraws),
+      uploads: Number(canvas.dataset.uiUploads) + Number(canvas.dataset.uiPages),
+    },
     visible: visible.length,
     // Placing and drawing happen inside the frame's update, so a card on screen always has its place by now. Game
     // code running after the update may change a card's content: then it is dirty until the next frame draws it.
     undrawn: visible.filter(({ page, draws }) => page < 0 || draws === 0)
       .map(({ name, page, dirty, w, h, scale }) => ({ name, page, dirty, w, h, scale })),
   };
-});
+}, track);
 
-async function checkAtlas(page: Page, where: string, expectLabels = true) {
-  const state = await atlasState(page);
-  const diagnostic = `${where}: ${JSON.stringify(state)}`;
+async function checkAtlas(page: Page, where: string, mode: "still" | "moving" | "hidden" = "still") {
+  const state = await atlasState(page, mode === "moving");
+  const diagnostic = `${where}: ${JSON.stringify({ ...state, paints: undefined })}`;
   assert.equal(state.counters.atlasFailed, "0", diagnostic);
   assert.equal(state.counters.atlasLowered, "0", diagnostic);
   // Live counts cover the frames between canvas publications.
   assert.equal(state.live.failed, 0, diagnostic);
   assert.equal(state.live.lowered, 0, diagnostic);
   assert.ok(Number(state.counters.atlasPages) <= 3 && state.live.pages <= 3, diagnostic);
-  if (expectLabels) assert.ok(state.visible > 0, diagnostic);
+  if (mode === "hidden") assert.equal(state.visible, 0, diagnostic);
+  else assert.ok(state.visible > 0, diagnostic);
   assert.deepEqual(state.undrawn, [], diagnostic);
   return state;
 }
@@ -66,7 +77,40 @@ const imageNames = (page: Page) => page.evaluate(() =>
   (globalThis as unknown as { __fly: Game }).__fly.ui.atlas.images.map(({ name }) => name),
 );
 
-async function soak(page: Page, profile: Profile) {
+/** A new event can reveal a glyph the Shelf evicted. Moving a mark never repaints one already on the page. */
+async function checkAnimation(page: Page, where: string, seconds: number) {
+  const before = await checkAtlas(page, where, "moving");
+  await waitForGameTime(page, seconds);
+  const after = await checkAtlas(page, where, "moving");
+  assert.ok(after.frame > before.frame, `${where} kept drawing`);
+  assert.equal(after.paints.length, before.paints.length, `${where} allocated no atlas images`);
+  let glyphs = 0;
+  for (const [i, { name, draws }] of after.paints.entries()) {
+    const prior = before.paints[i];
+    if (draws === prior.draws) continue;
+    assert.ok((prior.page < 0 || prior.draws === 0) && draws === prior.draws + 1,
+      `${where} repainted ${name} ${draws - prior.draws} times from page ${prior.page}`);
+    assert.match(name, /^(trace:|tray:glyph:|fader:|rewind:digit:)/);
+    glyphs++;
+  }
+  assert.equal(after.draws - before.draws, glyphs, `only missing glyphs painted during ${where}`);
+  // Rectangles and full pages are published together with their paint count.
+  assert.ok(after.published.uploads - before.published.uploads <= after.published.draws - before.published.draws,
+    `extra atlas uploads during ${where}`);
+}
+
+async function liveTrace(page: Page) {
+  await page.waitForFunction((air) => {
+    const { hands, trace } = (globalThis as unknown as { __fly: Game }).__fly;
+    const mark = trace.events.input;
+    return hands.blowing && trace.visibleIn > 0 && mark?.open && mark.input === air;
+  }, TOOL.air);
+  await checkAnimation(page, "live Trace", 1.25);
+  const speed = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.hands.puffSpeed);
+  assert.equal(speed, 1300, "Air reaches full strength while held");
+}
+
+async function soak(page: Page, profile: AtlasProfile) {
   const keys = profile.input === "keys";
   const fingers = profile.input === "touch" ? await Fingers.on(page) : undefined;
   const press = (key: string) => page.keyboard.press(key);
@@ -80,120 +124,111 @@ async function soak(page: Page, profile: Profile) {
       await page.mouse.click(p.x, p.y);
     }
   };
-  const tap = async (id: string) => point(await targetOf(page, `kit:${id}`));
-  const activate = (id: string) => keys ? press("Enter") : tap(id);
-  const back = async (id: string, to: string) => {
-    if (keys) await press("Escape");
-    else await tap(id);
-    await wait(to);
-  };
-  const check = (where: string) => checkAtlas(page, where);
-
-  const openTile = async (tile: HomeTileId, to: string) => {
-    if (keys) await focusHome(page, tile);
-    await activate(tile);
-    await wait(to);
-    if (tile !== "watch") await check(to);
-  };
-
-  const selectSlot = async (slot: SlotId, to: string) => {
-    if (keys) await press("ArrowUp");
-    else await tap("in-hand");
-    await wait("screen=play,ringOpen=true");
-    await check(`Ring before ${slot}`);
-    if (keys) await focusRingSlot(page, slot);
-    if (slot === "camera") {
-      if (keys) {
-        await press("ArrowUp");
-        await waitForCameraFocus(page, "above");
-      } else await tap("slot-camera");
-      const above = await targetOf(page, "kit:camera-above");
-      await check("Ring / Camera kinds");
-      if (keys) await press("Enter");
-      else await point(above);
-    } else {
-      await activate(`slot-${slot}`);
+  const tap = async (kind: string, index?: number) => point(await targetOf(page, kind, index));
+  // Learned smells lengthen the plate while the fly lives. A short phone
+  // can need more than one swipe to see the links below the new readings.
+  const tapShelf = async (id: string) => {
+    if (fingers) for (let swipes = 0; ; swipes++) {
+      const direction = await page.evaluate((id) => {
+        const { panel, surface } = (globalThis as unknown as { __fly: Game }).__fly.screens.shelf;
+        const { y, h } = surface.widgets.get(id)!.bounds({ x: 0, y: 0, w: 0, h: 0 });
+        return y < panel.root.y ? -1 : y + h > panel.root.y + panel.root.h ? 1 : 0;
+      }, id);
+      if (!direction) break;
+      assert.ok(swipes < 4, `could not scroll to ${id}`);
+      const high: Pt = [0.7, 0.22], low: Pt = [0.7, 0.74];
+      await fingers.drag(direction > 0 ? low : high, direction > 0 ? high : low, 0, 4);
+      await waitForGameTime(page, 0.05);
     }
-    await wait(`ringOpen=false,${to}`);
-    await check(to);
+    await tap(`kit:${id}`);
+  };
+  const blow = async () => {
+    // Aim clear of the Tray, the Fader and the tablet's anatomy drawing.
+    const at: Pt = [0.42, 0.45];
+    if (fingers) return fingers.hold(at, () => liveTrace(page));
+    if (keys) await page.keyboard.down("Enter");
+    else {
+      const p = await canvasPoint(page, at);
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+    }
+    try {
+      await liveTrace(page);
+    } finally {
+      if (keys) await page.keyboard.up("Enter");
+      else await page.mouse.up();
+    }
+  };
+  const depth = async (stop: 1 | 2 | 3 | 4) => {
+    if (keys) await goToDepth(page, stop);
+    else await tap("depth", stop);
+    await wait(`screen=play,depth=${stop.toFixed(2)},view=${views[stop]},controls=true`);
+    await checkAtlas(page, views[stop]);
   };
 
   let first: string[] = [];
   let completed = 0;
   try {
-    await waitFor(page, "screen=play,brain=running", 120_000);
+    await waitFor(page, `screen=play,brain=running,edition=${profile.edition},place=lab,slot=sugar`, 120_000);
     for (let round = 1; round <= profile.rounds; round++) {
-      if (keys) await press("Escape");
-      else await tap("home");
-      await wait("screen=home");
-      await check("Home");
-
-      await openTile("places", "screen=places");
-      await back("places:back", "screen=home");
-      await openTile("visit", "screen=online,onlineView=rooms,rooms~.+");
-      await back("back", "screen=home");
-
-      await openTile("settings", "screen=settings");
-      let { tab: selected } = await readState(page);
-      for (const tab of settingsPages) {
-        if (selected !== tab) {
-          if (keys) {
-            for (let i = settingsPages.indexOf(selected); i !== settingsPages.indexOf(tab);) {
-              const dir = Math.sign(settingsPages.indexOf(tab) - i);
-              await press(dir > 0 ? "ArrowRight" : "ArrowLeft");
-              i += dir;
-              await wait(`tab=${settingsPages[i]}`);
-            }
-          } else await tap(`page:${tab}`);
-          await wait(`tab=${tab}`);
-          selected = tab;
-        }
-        await check(`Settings / ${tab}`);
-      }
-      if (keys) {
-        await press("ArrowDown");
-        await wait("focus=about");
-      }
-      await activate("about");
-      await wait("screen=about");
-      await check("About");
-      await back("back", "screen=settings,tab=about");
-
-      if (keys) {
-        await press("ArrowDown");
-        await wait("focus=about");
-        await press("ArrowDown");
-        await wait("focus=sync");
-      }
-      await activate("sync");
-      await wait("screen=sync");
-      await check("Fly storage");
-      await back("back", "screen=settings");
-      await back("back", "screen=home");
-
-      if (round === 1) {
-        await waitForGameTime(page, 0.6);
-        if (keys) await focusHome(page, "play");
-        await activate("play");
-        await wait("screen=play");
-        await check("Play from Home footer");
-        await back("home", "screen=home");
+      // One complete turn of the remote, or one tap on each cap.
+      for (const i of [1, 2, 3, 4, 0]) {
+        const [slot, tool, variant] = tools[i];
+        if (keys) await press("ArrowRight");
+        else await tap("tray", i);
+        await wait(`screen=play,controls=true,slot=${slot},tool=${tool},variant=${variant}`);
+        await checkAtlas(page, slot);
+        if (slot === "air") await blow();
       }
 
-      await openTile("watch", "screen=play,wallpaper=true");
-      await checkAtlas(page, "Watch", false);
-      // Wallpaper consumes the first input to wake, with no controls to hit.
+      if (keys) await press("Space");
+      else await tap("trace");
+      await wait("screen=play,rewind=true,whyPlaying=true");
+      await checkAnimation(page, "Rewind", 0.6);
+      if (keys) await press("Space");
+      else {
+        const frame = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape);
+        const { bounds, close } = cardLayout(frame);
+        await point([(bounds.x + close.x + close.w / 2) / frame.design.width, (bounds.y + close.y + close.h / 2) / frame.design.height]);
+      }
+      await wait("screen=play,rewind=false,controls=true");
+
+      for (const stop of [1, 2, 3, 4] as const) await depth(stop);
+      if (keys) await openShelf(page);
+      else await tap("depth", 0);
+      await wait("screen=shelf,atRoot=true");
+      await checkAtlas(page, "Shelf");
+      const items = await shelfItems(page);
+      const places = items.filter((item) => item.id.startsWith("place:")).map((item) => item.id);
+      const worlds = profile.edition === "full" ? shelfOrder : ["lab"];
+      assert.deepEqual(places, worlds.map((place) => "place:" + place));
+      for (const link of ["about", "sync"] as const) {
+        if (keys) {
+          await focusPlate(page, link);
+          await press("Enter");
+        } else await tapShelf(link);
+        await wait(`screen=${link},atRoot=false`);
+        await checkAtlas(page, link);
+        if (keys) await press("Escape");
+        else await tap("kit:back");
+        await wait("screen=shelf,atRoot=true");
+        await checkAtlas(page, `Shelf after ${link}`);
+      }
+      if (keys) await press("Space");
+      else await tapShelf("place:lab");
+      await wait("screen=play,view=follow,depth=2.00,atRoot=false");
+      await checkAtlas(page, "Fly after the Shelf");
+
+      // Watching now starts from idleness. Enter it directly to exercise
+      // repeated hide/wake cycles without waiting out the delay each round.
+      await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.watch());
+      await wait("screen=play,wallpaper=true,controls=false");
+      await waitForGameTime(page, 0.5);
+      await checkAtlas(page, "Watch", "hidden");
       if (keys) await press("Escape");
       else await point([0.5, 0.5]);
-      await wait("screen=play,wallpaper=false");
-      await check("Play after waking");
-
-      for (const { id } of SLOTS) {
-        if (id === "camera") {
-          await selectSlot(id, "screen=play,slot=camera,view=above");
-        } else await selectSlot(id, `screen=play,slot=${id}`);
-      }
-      const last = await check("Play after the tour");
+      await wait("screen=play,wallpaper=false,controls=true,slot=sugar,food=0");
+      const last = await checkAtlas(page, "Play after waking");
       if (round === 1) first = await imageNames(page);
       completed = round;
       if (round === profile.rounds) {
@@ -228,39 +263,37 @@ const profiles = selected ? atlasProfiles.filter(({ id }) => id === selected) : 
 assert.ok(profiles.length, `unknown atlas profile: ${selected}`);
 const served = values.url ? undefined : await startServer();
 try {
-  const rooms = await startRooms({ port: 0, dataDir: null, log() {} });
+  const url = values.url ?? served!.url;
+  const browserServer = await chromium.launchServer({ executablePath: chromiumPath(), args: gpuFlags() });
+  console.log(`Atlas soak processes: Vite ${served?.server.pid ?? "external"}, Chromium ${browserServer.process().pid}`);
   try {
-    const url = new URL(values.url ?? served!.url);
-    url.searchParams.set("alone", "");
-    url.searchParams.set("rooms", `ws://127.0.0.1:${rooms.port}/rooms`);
-    const browserServer = await chromium.launchServer({ executablePath: chromiumPath(), args: gpuFlags() });
-    console.log(`Atlas soak processes: Vite ${served?.server.pid ?? "external"}, rooms ${process.pid}, Chromium ${browserServer.process().pid}`);
-    try {
-      const browser = await chromium.connect(browserServer.wsEndpoint());
-      for (const profile of profiles) {
-        console.log(`Atlas soak on ${profile.name}`);
-        const began = performance.now();
-        const context = await browser.newContext(contextFor({ ...profile, url: url.href }));
-        try {
-          // Keep the atlas at the device's density while making the background cheap.
-          await holdSteady(context, LEVELS.length - 1);
-          const page = await context.newPage();
-          const errors: string[] = [];
-          page.on("pageerror", (error) => errors.push(error.message));
-          await page.goto(url.href);
-          await gameUp(page);
-          await soak(page, profile);
-          assert.deepEqual(errors, [], `${profile.name} page errors`);
-          console.log(`${profile.name}: ${((performance.now() - began) / 1_000).toFixed(1)} s`);
-        } finally {
-          await context.close();
-        }
+    const browser = await chromium.connect(browserServer.wsEndpoint());
+    for (const profile of profiles) {
+      console.log(`Atlas soak on ${profile.name}`);
+      const began = performance.now();
+      const { edition, ...screen } = profile;
+      const context = await browser.newContext(contextFor({ ...screen, url }));
+      try {
+        // Keep the atlas at the device's density while making the background cheap.
+        await holdSteady(context, LEVELS.length - 1);
+        if (edition === "full") await useEdition(context, edition);
+        await context.addInitScript(({ property, insets }) => {
+          Object.defineProperty(window, property, { value: insets });
+        }, { property: SAFE_AREA_PROPERTY, insets: profile.insets });
+        const page = await context.newPage();
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.goto(url);
+        await gameUp(page);
+        await soak(page, profile);
+        assert.deepEqual(errors, [], `${profile.name} page errors`);
+        console.log(`${profile.name}: ${((performance.now() - began) / 1_000).toFixed(1)} s`);
+      } finally {
+        await context.close();
       }
-    } finally {
-      await browserServer.kill();
     }
   } finally {
-    await rooms.stop();
+    await browserServer.kill();
   }
 } finally {
   if (served) await stopServer(served.server);

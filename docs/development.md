@@ -42,7 +42,7 @@ x86-64 or Linux ARM can differ. Preserve the build's floating-point
 contraction settings (off outside fdlibm) when changing the implementation;
 see `.github/workflows/ci.yml` and `packages/brain-native/wasm.sh`.
 Apple host checks belong in [iOS](ios.md#checking-it) and
-[Apple TV](apple-tv.md#checking-it-1). Release automation and account setup
+[Apple TV](apple-tv.md#simulator-correctness-check). Release automation and account setup
 belong in [the release guide](release.md).
 
 ## Coverage and limits
@@ -54,18 +54,50 @@ belong in [the release guide](release.md).
 | Do browser/platform adapters work? | Driver and host unit tests use fakes; `npm run e2e` uses the real brain across play, pointer, built-web and room scenarios. |
 | Are resources bounded in long runs? | [Web soak](web-soak.md) defines checkpoints and tolerances; those do not prove unlimited-time or total GPU/native-memory bounds. |
 
+## Driving the app
+
+`scripts/play.ts` launches Chromium. It also starts Vite unless you supply
+an existing server with `--url`. Wait on the canvas's `data-*` state.
+These runs open Inside, rewind and select Garden table on the full Shelf.
+
+```sh
+node scripts/play.ts wait:screen=play,brain=running key:ArrowUp wait:depth=3.00 key:Space wait:rewind=true state
+node scripts/play.ts --edition full wait:screen=play,brain=running key:Escape wait:screen=shelf clickon:kit:place:picnic wait:place=picnic,moving= state
+```
+
+Use `--device "iPhone 15"` for touch. `tapon:tray:0` through
+`tapon:tray:4` choose Sugar through Ball, `tapon:depth:0` through
+`tapon:depth:4` go from Shelf to Eyes, and `tapon:trace` opens Rewind.
+The default browser edition has Lab bench only. Vite development and
+`npm run build -- --mode instrument-test` also accept `--edition full`
+or [`--edition rooms`](online.md#running-it-locally) through the driver.
+The production web build ignores the override.
+
+| Canvas state | Meaning |
+| --- | --- |
+| `data-edition`, `data-place`, `data-moving` | Edition, place ID and destination while changing places |
+| `data-screen`, `data-focus`, `data-at-root` | Current screen, focused widget and whether Back belongs to tvOS |
+| `data-controls`, `data-wallpaper`, `data-slot` | Play controls, Watch and selected Tray key |
+| `data-depth`, `data-scale`, `data-eyes-view`, `data-bench` | Continuous depth in play, scale label, eye view and split layout |
+| `data-trace`, `data-rewind`, `data-why`, `data-why-playing` | Latest summary, Rewind visibility, recorded action and playback. Rewind keeps `data-screen=play`. |
+| `data-brain`, `data-brain-download` | Driver status and download percentage when available. Play can start during download. |
+
 ## Remote and host
 
-The game reads the remote only as `packages/contracts/src/remote.ts` describes,
-and sets `window.__flyAtRoot` on Home and while loading. The Apple TV host
-handles Back at the root by leaving the app. The canvas reports
-`data-at-root` and `data-screen`. Once the brain wakes, the stack starts
-at Home → Play. In Play, `data-ring-open`, `data-slot` and `data-kinds`
-report the Ring and what's available in hand. A host that wraps the web build (the iPhone and iPad app)
-shows it edge to edge and says what its notch and home indicator cover by
-assigning `window.__flySafeArea` (`packages/contracts/src/screen.ts`) and
-dispatching a `resize`; otherwise CSS `env(safe-area-inset-*)` says. Arrow presses that arrive during a fast swipe are taken as the
-swipe's and ignored. In a browser the brain runs in a Web Worker: `packages/brain-native` as
+The host sends the keys and touch events in `packages/contracts/src/remote.ts`.
+An arrow with `code` of `Swipe` steps menu focus. In play or Rewind the
+continuous thumb movement already aims or scrubs, so that arrow is ignored.
+Physical arrow presses still change tools, depth or events. The game sets
+`window.__flyAtRoot` only on the Shelf after launch. Back there leaves
+the Apple TV app.
+
+On iPhone and iPad, `window.__flySafeArea` and a `resize` event tell
+the game what the notch and home indicator cover. The browser fallback
+uses CSS `env(safe-area-inset-*)`. The [accessible controls](web.md#accessibility)
+mirror the drawn interface. Use `npm run e2e:accessibility` for the browser
+checks and [Apple TV](apple-tv.md#accessibility) for native verification limits.
+
+In a browser the brain runs in a Web Worker: `packages/brain-native` as
 WebAssembly by default where supported, with `packages/brain` TypeScript as
 fallback (`?brain=wasm` or `?brain=typescript` selects explicitly)
 (`apps/web/src/brain/create.ts`; worker transport in
@@ -77,16 +109,18 @@ in the browser's cache where available (storage can fail or be evicted),
 checks each part's length and, when WebCrypto is
 available and succeeds, checks its recorded SHA-256
 (`scripts/webBuild.ts`; the dev server serves the same file). The page sleeps
-while hidden, requests a screen wake lock while visible in screensaver mode
+while hidden, requests a screen wake lock while Watch is visible
 where supported (requests can be refused), and recovers
 from a lost graphics context (`apps/web/src/page.ts`); `docs/web.md` has the
 rest. On the Apple TV it is `globalThis.__native.brain`
 (`apps/web/src/brain/native-driver.ts`), which reuses its buffers and decoded state during steady-state ticks;
 initialization and error handling can allocate.
-The settings, the saved framing, light and weather, and what the hints have taught are in
-`localStorage` (`apps/web/src/settings.ts`), and so is each fly's record
-(`apps/web/src/fly-record.ts`, [From launch to launch](simulation.md#from-launch-to-launch));
-from a save made by another build, or a broken one, only what this build can use is kept.
+The [saved fly](simulation.md#from-launch-to-launch), settings and light
+wheel use device storage (`apps/web/src/settings.ts`,
+`apps/web/src/save-store.ts`). Launch resets the tool to Sugar and the
+Fader to Fly. The light wheel's choice lasts for six hours across launches.
+Older saves can contain retired display, roster and room settings. Their
+presence in storage does not make them available in the app.
 
 <!-- docs-check: base apps/web/src -->
 

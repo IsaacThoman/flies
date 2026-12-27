@@ -7,7 +7,14 @@
 **/build
 **/generated
 packages/brain/data
+packages/body/data
+apps/ios/www
+apps/ios/*.xcodeproj
+apps/ios/Info.plist
+apps/ios/Flies.entitlements
 apps/tvos/www
 apps/tvos/*.xcodeproj
+apps/tvos/Info.plist
+apps/tvos/Flies.entitlements
 *.log
 .DS_Store

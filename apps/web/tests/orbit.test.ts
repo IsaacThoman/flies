@@ -9,8 +9,11 @@ import { CameraDirector, NEAREST, PITCH, PRESETS } from "../src/camera.ts";
 import type { View } from "../src/camera.ts";
 import { DRAG_ROUND, DRAG_UP, NOTCH_ZOOM, PlayControls } from "../src/controls.ts";
 import type { PlayTarget } from "../src/controls.ts";
+import { frameFor } from "../src/display.ts";
 import type { Gesture } from "../src/input.ts";
+import { cardLayout } from "../src/why/layout.ts";
 import { fakeBody, lengthOnScreen, middleOf, project, settle, sizeOnScreen } from "./camera-probe.ts";
+import { playRig } from "./shell-rig.ts";
 
 const world = createPicnic();
 const forward = (director: CameraDirector) => director.camera.getWorldDirection(new THREE.Vector3());
@@ -33,15 +36,12 @@ function cameraTarget(director: CameraDirector): PlayTarget {
     unaim: () => {},
     use: () => {},
     hud: () => {},
-    swipes: () => false,
-    stepKind: () => {},
     turn: (yaw, pitch) => director.turnBy(yaw, pitch),
     zoom: (factor) => director.zoomBy(factor),
     holdCamera: (held) => {
       director.held = held;
     },
     home: () => director.home(),
-    recentresOnWorld: () => true,
   };
 }
 
@@ -85,7 +85,7 @@ test("a drag of so many pixels turns the camera by exactly that much times one r
       const body = fakeBody(place, x, z, yaw, y);
       director.setView(view);
       settle(director, body, 2);
-      const controls = new PlayControls(() => ({ width: 854, height: 480 }));
+      const controls = new PlayControls();
       const target = cameraTarget(director);
       for (let k = 0; k < 2; k++) {
         const before = { yaw: director.yaw, pitch: director.pitch };
@@ -166,7 +166,7 @@ test("zooming changes only the distance: the same way round, the same field of v
   settle(director, body, 1);
   const looked = forward(director);
   const fov = director.camera.fov;
-  const controls = new PlayControls(() => ({ width: 854, height: 480 }));
+  const controls = new PlayControls();
   const target = cameraTarget(director);
   let size = lengthOnScreen(director.camera, body);
   let last = director.camera.position.clone();
@@ -242,7 +242,7 @@ test("a double click in the air, R or the pad's stick pressed in goes back to Fo
   director.zoomBy(3);
   settle(director, body, 1);
   const yaw = director.yaw;
-  const controls = new PlayControls(() => ({ width: 854, height: 480 }));
+  const controls = new PlayControls();
   const target = cameraTarget(director);
   for (const g of [{ type: "down", x: 0.5, y: 0.1, button: 0, touch: false }, { type: "up", x: 0.5, y: 0.1, tap: true, double: false }, { type: "down", x: 0.5, y: 0.1, button: 0, touch: false }, { type: "up", x: 0.5, y: 0.1, tap: true, double: true }] as Gesture[]) controls.gesture(g, target, true);
   settle(director, body, 2);
@@ -252,12 +252,12 @@ test("a double click in the air, R or the pad's stick pressed in goes back to Fo
   assert.equal(director.yaw, yaw, "the same way round");
 });
 
-test("every way of turning and zooming reaches the same rig: a mouse, a finger, two fingers, a trackpad", () => {
+test("mouse, trackpad and two fingers control the same camera and a single finger leaves it alone", () => {
   const body = fakeBody(world, -8, -8, 0.6);
   const run = (gestures: Gesture[], mouse: boolean) => {
     const director = new CameraDirector(world, 16 / 9, picnic.camera);
     settle(director, body, 1);
-    const controls = new PlayControls(() => ({ width: 854, height: 480 }));
+    const controls = new PlayControls();
     const before = { yaw: director.yaw, pitch: director.pitch, reach: director.reach };
     for (const g of gestures) controls.gesture(g, cameraTarget(director), mouse);
     settle(director, body, 1);
@@ -269,9 +269,9 @@ test("every way of turning and zooming reaches the same rig: a mouse, a finger, 
     assert.ok(close(mouse.yaw, -0.1 * DRAG_ROUND) && close(mouse.pitch, 0.1 * DRAG_UP), `button ${button}: ${JSON.stringify(mouse)}`);
   }
   const finger = run(dragGestures([0.5, 0.2], [0.6, 0.3], 5, true), false);
-  assert.ok(close(finger.yaw, -0.1 * DRAG_ROUND) && close(finger.pitch, 0.1 * DRAG_UP), `a finger: ${JSON.stringify(finger)}`);
+  assert.ok(close(finger.yaw, 0) && close(finger.pitch, 0), `a finger: ${JSON.stringify(finger)}`);
   const fromTable = run(dragGestures([0.5, 0.6], [0.6, 0.6], 5, true), false);
-  assert.ok(close(fromTable.yaw, -0.1 * DRAG_ROUND), `a finger from the table: ${JSON.stringify(fromTable)}`);
+  assert.ok(close(fromTable.yaw, 0) && close(fromTable.pitch, 0), `a finger from the table: ${JSON.stringify(fromTable)}`);
   const pinch = run([{ type: "pinch", scale: 2, dx: 0.05, dy: 0 }, { type: "pinchEnd" }], false);
   assert.ok(close(pinch.zoom, 0.5) && close(pinch.yaw, -0.05 * DRAG_ROUND), `two fingers: ${JSON.stringify(pinch)}`);
   const scroll = run([{ type: "wheel", x: 0.5, y: 0.5, dx: 30, dy: 0, notch: false, zoom: false }], true);
@@ -340,15 +340,47 @@ test("going into play from the screensaver eases from where its camera was into 
   director.startWallpaper();
   const out = watch(8);
   assert.ok(out.worst < 0.5 && out.turn < 0.05, `out to the screensaver smoothly: ${out.worst.toFixed(2)} mm, ${out.turn.toFixed(3)} rad in a frame`);
+  const lastYaw = placeOf(director, body).yaw;
+  assert.ok(Math.abs(wrap(lastYaw - mine.yaw)) > 0.1);
   director.stopWallpaper();
   const back = watch(3);
   assert.ok(back.worst < 1 && back.turn < 0.05, `back into play smoothly: ${back.worst.toFixed(2)} mm, ${back.turn.toFixed(3)} rad in a frame`);
+  assert.ok(Math.abs(wrap(director.yaw - lastYaw)) < 1e-6, "keeps Watch's last angle");
   assert.equal(director.reach, mine.reach, "at the player's distance");
   assert.equal(director.pitch, mine.pitch, "and pitch");
   const place = placeOf(director, body);
   assert.ok(Math.abs(place.distance / mine.reach - 1) < 0.01 && Math.abs(place.pitch - mine.pitch) < 0.01, `there: ${JSON.stringify(place)}`);
   const at = project(director.camera, middleOf(body));
   assert.ok(Math.abs(at.x) < 1e-3 && Math.abs(at.y) < 1e-3, "the fly in the middle again");
+});
+
+test("waking Watch at Place eases out from its last angle to the same view of the lab", () => {
+  const scene = SCENES.lab;
+  const place = new World(scene.place);
+  const { x, z, yaw, y } = scene.place.start;
+  const body = fakeBody(place, x, z, yaw, y);
+  const frame = frameFor(440, 956, undefined, true);
+  const director = new CameraDirector(place, frame.aspect, scene.camera);
+  const { tray, bench } = playRig(frame);
+  director.layoutDepth(frame, tray.bounds.y, bench);
+  director.turnBy(3, 0.3);
+  director.setDepth(1);
+  director.update(body, 1 / 60);
+  const { camera } = director;
+  const eye = camera.position.clone();
+  const whole = camera.quaternion.clone();
+  director.startWallpaper();
+  settle(director, body, 20, 1 / 30);
+  director.stopWallpaper();
+  const previous = new THREE.Quaternion();
+  for (let i = 0; i < 180; i++) {
+    previous.copy(camera.quaternion);
+    director.update(body, 1 / 60);
+    assert.ok(camera.quaternion.angleTo(previous) < 0.12);
+  }
+  settle(director, body, 5);
+  assert.ok(camera.position.distanceTo(eye) < 1e-6);
+  assert.ok(camera.quaternion.angleTo(whole) < 1e-4);
 });
 
 test("on every shape of screen the field of view is the same at every zoom and the fly stays in the middle", () => {
@@ -387,37 +419,51 @@ test("a place just arrived at is shown whole, then the camera goes back to the p
   assert.ok(Math.abs(director.pitch - before.pitch) < 1e-3);
 });
 
-test("sheets and lenses reframe the fly without taking over the player's orbit or raycasts", () => {
-  const director = new CameraDirector(world, 0.5, picnic.camera);
-  const body = fakeBody(world, -8, -8, 0.6);
+test("Rewind keeps the live fly and the hand together from Place, even when the screen turns", () => {
+  const scene = SCENES.lab;
+  const place = new World(scene.place);
+  const { x, z, yaw, y } = scene.place.start;
+  const body = fakeBody(place, x, z, yaw, y);
+  const director = new CameraDirector(place, 0.5, scene.camera);
+  const { camera, framing } = director;
   director.turnBy(0.65, 0.3);
-  director.zoomBy(3);
-  settle(director, body, 2);
+  director.setDepth(1);
   const before = { yaw: director.yaw, pitch: director.pitch, reach: director.reach };
-  const projection = director.camera.projectionMatrix.clone();
-  const eye = director.camera.position.clone();
-
-  const { framing } = director;
-  const safe = { left: 0, right: 0, top: 20, bottom: 10 };
-  framing.begin(300, 600, safe);
-  framing.cover({ x: 0, y: 10, w: 300, h: 190 });
-  framing.cover({ x: 5, y: 360, w: 290, h: 230 });
-  director.frameFor(300, 600);
-  director.update(body, 1 / 60);
-  const midway = project(director.camera, middleOf(body));
-  assert.ok(midway.y < 0.1, "opening eases in");
-  settle(director, body, 2);
-  const at = project(director.camera, middleOf(body));
-  assert.ok(Math.abs(at.x) < 0.01 && at.y > 0.04 && at.y < 0.22, "the fly is between the lens and the lower card");
-  assert.ok(director.camera.zoom > 1, "a wide orbit still makes the fly large enough to see");
-  assert.ok(director.camera.position.distanceTo(eye) < 0.01);
-  assert.deepEqual({ yaw: director.yaw, pitch: director.pitch, reach: director.reach }, before);
   const ray = new THREE.Raycaster();
-  ray.setFromCamera(new THREE.Vector2(at.x, at.y), director.camera);
-  assert.ok(ray.ray.distanceToPoint(new THREE.Vector3().copy(middleOf(body))) < 1e-5, "the hand and the camera use the same shifted projection");
-
-  framing.begin(300, 600, safe);
-  director.frameFor(300, 600);
-  settle(director, body, 2);
-  assert.ok(director.camera.projectionMatrix.equals(projection), "closing restores the full projection");
+  const portrait = frameFor(768, 1024, undefined, true);
+  const landscape = frameFor(1024, 768, undefined, true);
+  for (const frame of [portrait, landscape]) {
+    const { width, height } = frame.design;
+    const { tray, bench } = playRig(frame);
+    director.setAspect(frame.aspect);
+    director.layoutDepth(frame, tray.bounds.y, bench);
+    if (frame === portrait) director.update(body, 1 / 60);
+    framing.begin(width, height, frame.safe);
+    framing.cover(cardLayout(frame).bounds);
+    director.frameFor(width, height);
+    const free = framing.window;
+    const centre = new THREE.Vector2((2 * free.x + free.w) / width - 1, 1 - (2 * free.y + free.h) / height);
+    let gap = Infinity;
+    for (let i = 0; i < 30; i++) {
+      if (i >= 10) body.position.x += 0.1;
+      director.update(body, 1 / 60);
+      const at = project(camera, middleOf(body));
+      const next = Math.hypot(at.x - centre.x, at.y - centre.y);
+      assert.ok(next <= gap + 1e-6, "moves straight to the live window");
+      gap = next;
+      if (i >= 10 || frame === landscape) {
+        assert.ok(gap < 1e-6);
+        ray.setFromCamera(centre, camera);
+        assert.ok(ray.ray.distanceToPoint(new THREE.Vector3().copy(middleOf(body))) < 1e-5);
+      }
+    }
+  }
+  const eye = camera.position.clone();
+  const { width, height } = landscape.design;
+  framing.begin(width, height, landscape.safe);
+  director.frameFor(width, height);
+  director.update(body, 1 / 60);
+  assert.ok(camera.position.distanceTo(eye) < 1e-6);
+  assert.deepEqual({ yaw: director.yaw, pitch: director.pitch, reach: director.reach }, before);
+  assert.ok(camera.zoom <= 1, "back to the whole place");
 });

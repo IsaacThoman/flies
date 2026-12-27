@@ -36,6 +36,7 @@ type Bridge = (json: string) => Promise<string>;
 const LOCAL: SaveOpen = { ok: true, enabled: false, replica: "", device: "", status: "local", documents: {} };
 const OPT_IN = "flies.icloud";
 const REPLICA = "flies.icloud.replica";
+const LEGACY_OWNER = "flies.icloud.legacy-owner";
 
 export function icloudOptedIn(store: Storage | null = storage()): boolean {
   try { return store?.getItem(OPT_IN) === "1"; } catch { return false; }
@@ -102,6 +103,7 @@ export class SaveStore {
   #unread: SaveOpen | null = null;
   #lastDelivered = LOCAL;
   #refreshing: Promise<SaveOpen> | null = null;
+  #choice: { replica: string; saved: boolean } | null = null;
   #refreshAgain = false;
   #releasing = false;
   #nudge = false;
@@ -115,21 +117,63 @@ export class SaveStore {
   get native() { return !!this.#bridge; }
   get snapshot() { return this.#snapshot; }
 
+  /** A mode switch must survive relaunch before its UI can promise where the next save goes. */
+  setCloudPreference(enabled: boolean) {
+    const value = enabled ? "1" : "0";
+    try {
+      this.legacy?.setItem(OPT_IN, value);
+      if (this.legacy?.getItem(OPT_IN) !== value) return false;
+      if (!enabled) this.#choice = null;
+      return true;
+    } catch { return false; }
+  }
+
   /** Keep a changed iCloud account outside the current local profile until the player chooses it. */
   get active() {
+    // An account notification can queue another read during opt-in. Hold
+    // uploads until the last read agrees with the one the user chose.
+    return !this.#choice && this.#bound;
+  }
+
+  get #bound() {
     if (!this.#snapshot.enabled || !this.#snapshot.replica || !icloudOptedIn(this.legacy)) return false;
-    return savedReplica(this.legacy) === this.#snapshot.replica;
+    // A replica alone can be the first half of an interrupted binding.
+    // Don't create a new cloud fly while the local one is still unaccounted for.
+    try {
+      return this.legacy?.getItem(REPLICA) === this.#snapshot.replica && !!this.legacy.getItem(LEGACY_OWNER);
+    } catch { return false; }
   }
 
   /** Only the explicit opt-in flow can bind an installation to another account. */
   bind(replica: string) {
     if (!replica || this.#snapshot.replica !== replica || !this.#snapshot.enabled || !icloudOptedIn(this.legacy)) return false;
+    const store = this.legacy;
+    if (!store) return false;
     try {
-      this.legacy?.setItem(REPLICA, replica);
-      return this.active;
+      const previous = store.getItem(REPLICA);
+      // Try both markers on first use. If only one write gets through,
+      // the next account still cannot inherit this device's fly.
+      if (!previous) {
+        try { store.setItem(REPLICA, replica); } catch { /* Still pin the owner below. */ }
+      }
+      if (store.getItem(LEGACY_OWNER) === null) {
+        const owner = JSON.stringify({ replica: previous || replica });
+        store.setItem(LEGACY_OWNER, owner);
+        if (store.getItem(LEGACY_OWNER) !== owner) return false;
+      }
+      if (previous && previous !== replica) store.setItem(REPLICA, replica);
+      return this.#bound;
     } catch {
       return false;
     }
+  }
+
+  get ownsLegacy() {
+    if (!this.active) return false;
+    try {
+      const owner = this.legacy?.getItem(LEGACY_OWNER);
+      return !!owner && JSON.parse(owner)?.replica === this.#snapshot.replica;
+    } catch { return false; }
   }
 
   open(): Promise<SaveOpen> {
@@ -143,12 +187,35 @@ export class SaveStore {
     const opened = await this.#read("open");
     if (opened) {
       this.#snapshot = this.#lastDelivered = opened;
-      if (!savedReplica(this.legacy)) this.bind(opened.replica);
+      const previous = savedReplica(this.legacy);
+      // The preference alone doesn't say which account was chosen.
+      if (previous && previous === opened.replica) this.bind(opened.replica);
     }
     return this.#snapshot;
   }
 
   #invalidate = () => { void this.refresh(false); };
+
+  /** One press can authorize only the first account we see, even if the
+   * native refresh also reports another account before returning. */
+  async chooseAccount() {
+    if (this.#choice || !icloudOptedIn(this.legacy)) return null;
+    const choice = this.#choice = { replica: "", saved: false };
+    this.#bindFirstAccount();
+    const current = await this.refresh();
+    if (this.#choice !== choice) return null;
+    this.#choice = null;
+    if (!current.enabled) return null;
+    if (current.replica !== choice.replica) return "changed";
+    return choice.saved && this.active ? "bound" : "storage";
+  }
+
+  #bindFirstAccount() {
+    const choice = this.#choice;
+    if (!choice || choice.replica || !this.#snapshot.enabled || !this.#snapshot.replica) return;
+    choice.replica = this.#snapshot.replica;
+    choice.saved = this.bind(choice.replica);
+  }
 
   refresh(network = true): Promise<SaveOpen> {
     if (!this.#bridge) return Promise.resolve(LOCAL);
@@ -163,12 +230,16 @@ export class SaveStore {
 
   async #refresh() {
     await this.open();
+    this.#bindFirstAccount();
     do {
       this.#refreshAgain = false;
       const op = this.#nudge ? "refresh" : "open";
       this.#nudge = false;
       const current = await this.#read(op);
-      if (current) this.#snapshot = this.#unread = current;
+      if (current) {
+        this.#snapshot = this.#unread = current;
+        this.#bindFirstAccount();
+      }
     } while (this.#refreshAgain);
     this.#refreshing = null;
     return this.#snapshot;
@@ -234,7 +305,7 @@ export class SaveStore {
   }
 
   /** Keep a multi-key local import together if a browser rejects one of its writes. */
-  async writeLocal(changes: readonly LocalWrite[]): Promise<void> {
+  writeLocal(changes: readonly LocalWrite[]) {
     const store = this.legacy;
     if (!store) throw new Error("Local storage unavailable");
     const originals = new Map(changes.map(({ key }) => [key, store.getItem(key)]));
@@ -243,6 +314,7 @@ export class SaveStore {
       for (const { key, value } of changes) {
         store.setItem(key, value);
         written.add(key);
+        if (store.getItem(key) !== value) throw new Error("Import was not saved");
       }
     } catch (error) {
       for (const key of [...written].reverse()) {

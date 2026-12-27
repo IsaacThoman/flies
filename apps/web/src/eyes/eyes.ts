@@ -14,32 +14,10 @@ import * as THREE from "three";
 import type { EyeMap } from "@fly/brain";
 import { Adaptation, FACES, HEAD_AHEAD, HEAD_UP, FLY_LENGTH, createSampler, sample, standInEyes } from "@fly/body";
 import type { Sampler } from "@fly/body";
-import type { Frame } from "../display.ts";
 import type { Life } from "../life.ts";
 import type { EyesDetail } from "../settings.ts";
 import { NEAR } from "../stage.ts";
 import type { Stage } from "../stage.ts";
-import { RADIUS, frostedPane, roundedRect } from "@fly/ui";
-import { pictureDots } from "../ui/layout.ts";
-import type { HudLayout } from "../ui/layout.ts";
-
-/**
- * How the picture lays the facets out on the TV, in clip space: x from the
- * azimuth (all the way round is twice `azimuth`), y from the elevation
- * (straight up to straight down is twice `elevation`), raised by `lift`. On
- * other screens the HUD's layout places the panel and scales the dots
- * (ui/layout.ts, pictureDots), in the same proportions; so does the corner
- * inset (inset.ts).
- */
-export const PICTURE_LAYOUT = { azimuth: 0.76, elevation: 0.45, lift: 0.09 };
-
-/** A facet's colour from its light (0 to 1) and its eye (0 left, 1 right), in both pictures. */
-export const FACET_COLOR = /* glsl */ `
-vec3 facetColor(float light, float side) {
-  vec3 dark = mix(vec3(0.03, 0.07, 0.16), vec3(0.06, 0.04, 0.14), side);
-  vec3 lit = mix(vec3(0.85, 1.0, 0.92), vec3(1.0, 0.95, 0.85), side);
-  return mix(dark, lit, pow(light, 0.8));
-}`;
 
 /** The layer the eyes see. */
 export const EYE_LAYER = 1;
@@ -52,34 +30,6 @@ export const DETAIL = { low: { resolution: 16, hz: 20 }, high: { resolution: 32,
  * six to one in two).
  */
 export const URGENT_HZ = 60;
-
-const PICTURE_VS = /* glsl */ `
-attribute float light;
-attribute float side;
-uniform float size;
-uniform vec4 place;
-varying float vLight;
-varying float vSide;
-void main() {
-  vLight = light;
-  vSide = side;
-  // Azimuth and elevation (radians) to clip space: scaled, then moved.
-  gl_Position = vec4(position.xy * place.xy + place.zw, 0.0, 1.0);
-  gl_PointSize = size;
-}`;
-
-const PICTURE_FS = /* glsl */ `
-varying float vLight;
-varying float vSide;
-${FACET_COLOR}
-void main() {
-  vec2 p = gl_PointCoord * 2.0 - 1.0;
-  float r = dot(p, p);
-  if (r > 1.0) discard;
-  // Each facet a little lens: brightest in the middle.
-  float lens = 1.0 - r * 0.35;
-  gl_FragColor = vec4(facetColor(vLight, vSide) * lens, 1.0);
-}`;
 
 /** One fly's eyes: where it renders what it sees, the last complete picture of its facets, and how long since it looked. */
 class Sight {
@@ -119,6 +69,8 @@ export class Eyes {
    * this device lives, in order; -1 none): other flies are seen, never itself.
    */
   standIns: { hideFromEyes(index: number): void } | null = null;
+  firstAction: THREE.Mesh | null = null;
+  #firstLook = true;
   readonly #stage: Stage;
   /** The followed fly's eyes first, then each of the others this device lives. */
   readonly #sights: Sight[];
@@ -126,16 +78,6 @@ export class Eyes {
   #cameras = FACES.map(() => new THREE.PerspectiveCamera(90, 1, 0.3, 4000));
   #faceQ = FACES.map((f) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...f.right), new THREE.Vector3(...f.up), new THREE.Vector3(...f.forward).negate())));
   #sky: THREE.Mesh;
-  #glass: THREE.CanvasTexture | null = null;
-  #heading = 0;
-  #glassWidth = 0;
-  #glassHeight = 0;
-  picture: { scene: THREE.Scene; camera: THREE.Camera; points: THREE.Points; backing: THREE.Mesh; light: THREE.BufferAttribute; map: EyeMap } | null = null;
-  /** Where the picture goes: clip space per radian and its middle, its panel, and how big its dots are for their count. */
-  readonly #place = new THREE.Vector4(PICTURE_LAYOUT.azimuth / Math.PI, PICTURE_LAYOUT.elevation / (Math.PI / 2), 0, PICTURE_LAYOUT.lift);
-  /** The panel's middle and size in clip space: the TV's until laid out. */
-  readonly #panel = { x: 0, y: 0.16, w: 1.68, h: 1.24 };
-  #dotScale = 1;
   #head = new THREE.Vector3();
   #q = new THREE.Quaternion();
   #yaw = new THREE.Quaternion();
@@ -187,60 +129,6 @@ export class Eyes {
       const sight = k >= 0 ? sights.splice(k, 1)[0] : new Sight(life);
       sights.splice(i, 0, sight);
     }
-  }
-
-  /** Places the picture where the HUD's layout has it (between the caption and the tool's label). */
-  layout(frame: Frame, hud: HudLayout) {
-    const { width, height } = frame.design;
-    const dots = pictureDots(hud);
-    this.#place.set((dots.azimuth * 2) / width, (dots.elevation * 2) / height, (dots.x * 2) / width - 1, 1 - (dots.y * 2) / height);
-    const p = hud.picture;
-    this.#panel.x = ((p.x + p.w / 2) * 2) / width - 1;
-    this.#panel.y = 1 - ((p.y + p.h / 2) * 2) / height;
-    this.#panel.w = (p.w * 2) / width;
-    this.#panel.h = (p.h * 2) / height;
-    // Dots as big for the picture's size, in the frame's pixels, as on the TV.
-    this.#dotScale = ((dots.azimuth * 2 * Math.PI) / 649.04) * (frame.height / height);
-    this.#heading = hud.pictureHeading;
-    this.#glassWidth = p.w;
-    this.#glassHeight = p.h;
-    if (this.picture) {
-      this.#drawGlass();
-      this.#placePicture(this.picture);
-    }
-  }
-
-  #drawGlass() {
-    const texture = this.#glass ??= new THREE.CanvasTexture(document.createElement("canvas"));
-    const canvas = texture.image as HTMLCanvasElement;
-    const w = this.#glassWidth, h = this.#glassHeight;
-    const heading = this.#heading;
-    const width = Math.max(1, Math.ceil(w * 1.5)), height = Math.max(1, Math.ceil(h * 1.5));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-      texture.dispose();
-    }
-    texture.minFilter = texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = false;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const g = canvas.getContext("2d")!;
-    g.setTransform(width / w, 0, 0, height / h, 0, 0);
-    g.clearRect(0, 0, w, h);
-    frostedPane(g, 1, 1, w - 2, h - 2, RADIUS.control);
-    roundedRect(g, 8, heading - 2, w - 16, h - heading - 27, RADIUS.chip);
-    g.fillStyle = "#27393c";
-    g.fill();
-    texture.needsUpdate = true;
-  }
-
-  #placePicture(picture: NonNullable<Eyes["picture"]>) {
-    const p = this.#panel;
-    picture.backing.position.set(p.x, p.y, 0);
-    picture.backing.scale.set(p.w, p.h, 1);
-    picture.backing.updateMatrixWorld();
-    const n = picture.light.count;
-    (picture.points.material as THREE.ShaderMaterial).uniforms.size.value = Math.max(3, Math.min(15, 390 / Math.sqrt(n)) * this.#dotScale);
   }
 
   /** Marks things the eyes should see (the ball, the bubbles, food). */
@@ -312,17 +200,15 @@ export class Eyes {
   }
 
   /**
-   * Refreshes the eyes when due, and draws the picture over the frame when
-   * asked. Call after the world has been rendered. `forInset`: the corner
-   * picture (inset.ts) is up, so the followed fly's render even when not for
-   * its brain. One fly's eyes refresh a frame, never more: whichever is most
+   * Called after the world has rendered. The Eyes view can ask for a picture
+   * even if the brain has no eyes. One fly's eyes refresh a frame, the most
    * overdue (with several, each a little less often), or while something
    * comes at it fast (`urgent`), the followed fly's, every frame, and the
    * others' wait until it has passed.
    */
-  render(dt: number, showPicture: boolean, urgent = false, forInset = false) {
+  render(dt: number, watching: boolean, urgent = false) {
     const own = this.#sights[0];
-    this.active = this.#inUse(own) || showPicture || forInset;
+    this.active = this.#inUse(own) || watching;
     this.costMs = 0;
     this.costCalls = 0;
     const detail = DETAIL[this.detail === "high" ? "high" : "low"];
@@ -354,11 +240,11 @@ export class Eyes {
     }
     if (refreshed >= 0) this.#refresh(sights[refreshed], refreshed, detail.resolution);
     this.standIns?.hideFromEyes(-1);
-    if (showPicture) this.#drawPicture();
   }
 
   /** The graphics context was lost and given back: a read in flight then will never finish. */
   contextRestored() {
+    this.#firstLook = true;
     for (const sight of this.#sights) sight.pending = false;
   }
 
@@ -401,6 +287,13 @@ export class Eyes {
     target.viewport.set(0, 0, resolution * FACES.length, resolution);
     target.scissorTest = false;
     renderer.setRenderTarget(target);
+    // Queue the drop with the eyes' own lights and output colour space, only if they ever look.
+    if (this.#firstLook) {
+      this.#firstLook = false;
+      if (this.firstAction && renderer.extensions.has("KHR_parallel_shader_compile")) {
+        renderer.compile(this.firstAction, this.#cameras[0], stage.renderScene);
+      }
+    }
     renderer.clear(true, true, false);
     target.scissorTest = true;
     const far = stage.current.camera.reach ?? NEAR.far;
@@ -437,7 +330,6 @@ export class Eyes {
       sight.sinceSampled = 0;
       sight.hasLight = true;
       sight.updates++;
-      if (index === 0 && this.picture) this.#fillPicture();
       this.costMs += performance.now() - sampled;
     }).catch((error: unknown) => {
       console.warn("The fly's eye readback failed", error);
@@ -445,67 +337,6 @@ export class Eyes {
       sight.pending = false;
       if (sight.dropped) target.dispose();
     });
-  }
-
-  /** The picture of what the eyes take in: every facet a dot, both eyes laid out by where they look. */
-  #drawPicture() {
-    const map = this.map;
-    if (!this.picture || this.picture.map !== map) this.#buildPicture(map);
-    const picture = this.picture!;
-    this.#stage.renderer.render(picture.scene, picture.camera);
-  }
-
-  #buildPicture(map: EyeMap) {
-    const n = map.left.directions.length / 3 + map.right.directions.length / 3;
-    const positions = new Float32Array(n * 3);
-    const sides = new Float32Array(n);
-    let k = 0;
-    for (const [side, eye] of [[0, map.left], [1, map.right]] as const) {
-      const d = eye.directions;
-      for (let i = 0; i < d.length / 3; i++) {
-        const azimuth = Math.atan2(d[i * 3], d[i * 3 + 1]);
-        const elevation = Math.asin(Math.max(-1, Math.min(1, d[i * 3 + 2])));
-        // Equirectangular: placed in the panel, between its heading and its labels, by the shader.
-        positions[k * 3] = azimuth;
-        positions[k * 3 + 1] = elevation;
-        sides[k] = side;
-        k++;
-      }
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    const light = new THREE.BufferAttribute(new Float32Array(n), 1);
-    light.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute("light", light);
-    geometry.setAttribute("side", new THREE.BufferAttribute(sides, 1));
-    const points = new THREE.Points(geometry, new THREE.ShaderMaterial({ vertexShader: PICTURE_VS, fragmentShader: PICTURE_FS, uniforms: { size: { value: 2 }, place: { value: this.#place } }, depthTest: false, depthWrite: false, transparent: true }));
-    points.frustumCulled = false;
-    // Over the backing: both are in the transparent list, drawn in this order.
-    points.renderOrder = 1;
-    const scene = new THREE.Scene();
-    if (!this.#glass) this.#drawGlass();
-    const backing = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.#glass, transparent: true, depthTest: false, depthWrite: false }));
-    scene.add(backing, points);
-    scene.matrixWorldAutoUpdate = false;
-    points.updateMatrixWorld();
-    this.picture?.points.geometry.dispose();
-    if (this.picture) (this.picture.points.material as THREE.Material).dispose();
-    this.picture?.backing.geometry.dispose();
-    if (this.picture) (this.picture.backing.material as THREE.Material).dispose();
-    this.picture = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), points, backing, light, map };
-    this.#placePicture(this.picture);
-    this.#fillPicture();
-  }
-
-  #fillPicture() {
-    const picture = this.picture;
-    const own = this.#sights[0];
-    const light = own.light;
-    if (!picture || !light || picture.map !== own.map) return;
-    const array = picture.light.array as Float32Array;
-    array.set(light.left, 0);
-    array.set(light.right, light.left.length);
-    picture.light.needsUpdate = true;
   }
 }
 

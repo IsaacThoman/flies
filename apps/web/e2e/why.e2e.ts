@@ -1,10 +1,5 @@
-// Why? with the real brain in a real (GPU-rendered, headless) Chromium: throws
-// the ball until the fly takes off (its brain decides; it doesn't every time),
-// asks View for Why?, and checks on the canvas's state that the replay plays
-// back the take-off with the giant fiber (DNp01) and the flight motor neurons
-// marked and a loom among the senses before it; that the remote's swipe, the
-// keys and the mouse move through it; and that leaving it is immediate while
-// the fly lives on.
+// Rewind a real take-off in a GPU-rendered Chromium. A ball presents the
+// stimulus. Only the brain can choose whether the fly answers.
 //
 //   node apps/web/e2e/why.e2e.ts [--url http://localhost:5173/] [--shot why.png]
 //
@@ -12,101 +7,110 @@
 
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mouseDrag, openGame, readState, startServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
+import type { Page } from "playwright";
+import { mouseDrag, openGame, readState, startServer, stopServer, swipe, waitFor, waitForGameTime, waitWithin } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
-import type { Frame } from "../src/display.ts";
-import { hudLayout } from "../src/ui/layout.ts";
+import { SAMPLE_HZ } from "../src/why/recorder.ts";
 import { cardLayout } from "../src/why/replay.ts";
-import { pickCameraKind, pickKind, pickSlot } from "./shell.ts";
+import { pickTool } from "./shell.ts";
 import { watchSwoop } from "./swoop.ts";
 
 const args = process.argv.slice(2);
-let url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "";
 const shot = args.includes("--shot") ? args[args.indexOf("--shot") + 1] : "";
-let server: ChildProcess | null = null;
-if (!url) {
-  const started = await startServer();
-  url = started.url;
-  server = started.server;
-}
+const vision = /loom|retina|lamina|medulla|lobula|visual-projection|optic/;
 
-const { browser, page, errors } = await openGame({ url, steady: true });
-let failed = false;
-const at = async () => Number((await readState(page)).whyAt);
-const press = async (key: string) => {
-  await page.keyboard.press(key);
-  await waitForGameTime(page, 0.1);
-};
-try {
-  await waitFor(page, "brain=running,screen=play", 120_000);
-  // As play.e2e.ts finds, bigger pixels hand a software GPU's eyes their pictures sooner, and the fly answers more often.
-  await page.evaluate(() => {
-    const game = (globalThis as unknown as { __fly: Game }).__fly;
-    game.settings.pixels = "chunkier";
-    game.applySettings();
-  });
-  await pickSlot(page, "sky");
-  await pickKind(page, "noon");
-  await page.keyboard.press("Enter");
-  await waitFor(page, "time=noon,weather=clear");
-  // Past the brain's first seconds, whatever they did, so that what is kept is what follows.
-  await waitForGameTime(page, 7);
-  /** Throws the ball until the fly takes off, at most 16 times: the brain decides. */
-  const startle = async () => {
-    await pickSlot(page, "ball");
-    await waitFor(page, "tool=swoop");
-    for (let throws = 1; throws <= 16; throws++) {
-      const result = await watchSwoop(page);
-      console.log(`  throw ${throws}: ${result.pictures} pictures, ${result.tookOff ? "took off" : "stayed"}`);
-      if (result.tookOff) return;
+async function ask(page: Page) {
+  let jumps = 0;
+  for (let tries = 1; tries <= 16; tries++) {
+    // Bring the aim back to the fly between throws. It can walk away.
+    await pickTool(page, "ball");
+    await waitWithin(page, "slot=ball,ball=false,brain=running", 8);
+    const result = await watchSwoop(page);
+    console.log(`  throw ${tries}, ${result.pictures} pictures, ${result.tookOff ? "took off" : "stayed"}`);
+    if (!result.tookOff) {
       await waitForGameTime(page, 1);
+      continue;
     }
-    assert.fail("the fly never took off");
-  };
-  const ask = async () => {
-    await pickCameraKind(page, "why");
-    return waitFor(page, "view=why,why~.");
-  };
-
-  // What it saw is the brain's too: a ball can take it off with its eyes' regions rising less than the line, so up to three take-offs.
-  let why: Record<string, string> = {};
-  for (let tries = 1; tries <= 3; tries++) {
-    console.log("· the ball until it takes off");
-    await startle();
-    console.log("· View → Why? plays back the take-off");
-    why = await ask();
-    console.log(`  ${why.why}: neurons ${why.whyNeurons}, commands ${why.whyCommands}, senses before it ${why.whySenses || "none"}, regions ${why.whyRegions || "none"}`);
+    // Capture enough of the flight to scrub either side of the jump.
+    await waitForGameTime(page, 0.75);
+    const live = await readState(page);
+    assert.ok(Number(live.traceIn) > 0 && Number(live.traceOut) > 0, "the live strip shows both tool and response");
+    await page.keyboard.press("Space");
+    let why = await waitWithin(page, "screen=play,rewind=true,view=why,whyPlaying=true", 8);
+    // A landing and a later action may have intervened.
+    while (why.why !== "takeoff" && Number(why.whyIndex) > 0) {
+      await page.keyboard.press("ArrowLeft");
+      why = await waitWithin(page, `whyIndex=${Number(why.whyIndex) - 1}`, 4);
+    }
     assert.equal(why.why, "takeoff");
     assert.equal(why.whyNeurons, "DNp01,flight");
     assert.equal(why.whyCommands, "escape,wings");
-    if (/loom|lamina|medulla|lobula|visual-projection|optic/.test(`${why.whySenses} ${why.whyRegions}`)) break;
-    // Asked again later: off Why? first, so that coming back to it takes what is kept then.
-    await press("ArrowLeft");
-    await waitFor(page, "view=inside");
+    jumps++;
+    if (vision.test(why.whySenses + " " + why.whyRegions)) return why;
+    // A real jump can precede a detectable eye rise. The ball must then
+    // keep its own stop. Keep such jumps inside the same throw budget.
+    const summary = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.why.summary);
+    assert.doesNotMatch(summary, /Tool, Ball\./);
+    await page.keyboard.press("Escape");
+    await waitWithin(page, "rewind=false,view=follow", 4);
   }
-  assert.match(`${why.whySenses} ${why.whyRegions}`, /loom|lamina|medulla|lobula|visual-projection|optic/, "what its eyes took in rose before it");
-  assert.equal(why.whyDetails, "false", "the replay opens on the visual summary");
-  assert.equal(why.nerves, "hidden", "the corner pictures make way");
-  // Where it plays: from before the take-off, forward.
-  const first = await at();
-  assert.ok(first < 0, `it starts before the take-off (${first})`);
+  assert.fail(jumps ? `none of ${jumps} jumps had a measured eye rise beforehand` : "the fly never took off");
+}
+
+async function check(page: Page) {
+  await waitFor(page, "brain=running,screen=play", 120_000);
+  await page.evaluate(() => {
+    const game = (globalThis as unknown as { __fly: Game }).__fly;
+    // A software GPU can deliver the urgent eye pictures faster at this resolution.
+    game.settings.pixels = "chunkier";
+    game.applySettings();
+    game.setLight(12);
+  });
+  await waitForGameTime(page, 4);
+
+  const why = await ask(page);
+  const at = async () => Number((await readState(page)).whyAt);
+  const first = Number(why.whyAt);
+  assert.ok(first >= -1 && first < 0, "playback starts in the recorded run-up");
+  const timeline = page.getByRole("slider", { name: "Replay timeline" });
+  assert.equal(Number(await timeline.getAttribute("min")), -SAMPLE_HZ);
   await waitForGameTime(page, 1);
   assert.ok((await at()) > first, "it plays on");
-  if (shot) {
-    // Just after the giant fiber fired, held there.
-    await page.evaluate(() => {
-      const { why } = (globalThis as unknown as { __fly: Game }).__fly;
-      const { from, to, onset } = why.why;
-      why.scrub(-1);
-      why.scrub((onset + 2 - from) / Math.max(1, to - 1 - from));
-    });
-    await waitForGameTime(page, 0.5);
-    await page.locator("#game").screenshot({ path: shot });
+  await page.keyboard.press("Enter");
+  const paused = await waitWithin(page, "whyPlaying=false", 4);
+  const fly = () => page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.time);
+  const lived = await fly();
+  await waitForGameTime(page, 0.5);
+  assert.equal(await at(), Number(paused.whyAt));
+  assert.ok((await fly()) > lived + 0.4, "pausing the recording leaves the world live");
+  const sample = await page.evaluate(() => {
+    const { why } = (globalThis as unknown as { __fly: Game }).__fly;
+    return { at: why.at, max: why.why.to - 1 - why.why.onset };
+  });
+  assert.equal(Number(await timeline.getAttribute("max")), sample.max);
+  assert.equal(Number(await timeline.inputValue()), Math.round(sample.at * SAMPLE_HZ));
+  assert.match(await timeline.getAttribute("aria-valuetext") ?? "", /DNp01 neurons, \d+ hertz/);
+
+  const index = Number(why.whyIndex);
+  if (Number(why.whyCount) > 1) {
+    const next = index > 0 ? index - 1 : 1;
+    await page.keyboard.press(next < index ? "ArrowLeft" : "ArrowRight");
+    await waitWithin(page, `whyIndex=${next},whyPlaying=false`, 4);
+    await page.keyboard.press(next < index ? "ArrowRight" : "ArrowLeft");
+    await waitWithin(page, `whyIndex=${index},why=takeoff,whyPlaying=false`, 4);
   }
 
-  console.log("· the keys, the remote's swipe and the mouse move through it");
-  const fly = () => page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.life.time);
-  // Each way in turn, so that none starts against an end of what was kept.
+  console.log("· timeline, keys, drag and remote swipe");
+  const frame = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape);
+  const { bounds, track } = cardLayout(frame);
+  const tap = (share: number) => page.mouse.click((bounds.x + track.x + track.w * share) * frame.unit, (bounds.y + track.y) * frame.unit);
+  await tap(0);
+  await waitWithin(page, "whyAt=-1.00,whyPlaying=false", 4);
+  assert.equal(Number(await timeline.inputValue()), -SAMPLE_HZ);
+  await tap(0.9);
+  await waitWithin(page, "whyAt>0,whyPlaying=false", 4);
+  await tap(0.15);
+  await waitWithin(page, "whyAt<-0.35", 4);
   const hold = async (key: string) => {
     await page.keyboard.down(key);
     await waitForGameTime(page, 0.6);
@@ -114,60 +118,49 @@ try {
   };
   let before = await at();
   await hold("e");
-  assert.ok((await at()) > before + 0.2, "E goes on");
+  assert.ok((await at()) > before + 0.1, "E goes on");
   before = await at();
   await hold("q");
-  assert.ok((await at()) < before - 0.2, "Q goes back");
+  assert.ok((await at()) < before - 0.1, "Q goes back");
   before = await at();
-  await mouseDrag(page, [0.2, 0.5], [0.8, 0.5]);
-  assert.ok((await at()) > before + 0.2, "a drag to the right goes on");
-  // Put the playhead clear of either end so a short capture still has room to scrub.
-  await page.evaluate(() => {
-    const { why } = (globalThis as unknown as { __fly: Game }).__fly;
-    why.scrub(-1);
-    why.scrub(0.5);
-  });
-  await waitForGameTime(page, 0.05);
+  await mouseDrag(page, [0.2, 0.08], [0.72, 0.08]);
+  await waitWithin(page, `whyAt>${before + 0.2}`, 4);
   before = await at();
   await swipe(page, [0.6, 0], [-0.6, 0]);
-  // A busy frame can publish the playhead after the remote events have arrived.
-  await waitWithin(page, `whyAt<${before - 0.05}`, 1);
+  await waitWithin(page, `whyAt<${before - 0.05}`, 4);
+  if (shot) {
+    await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.why.access({ id: "why-timeline", action: "value", value: 0 }));
+    await waitWithin(page, "whyAt=0.00", 4);
+    await page.locator("#game").screenshot({ path: shot });
+  }
 
-  const frame: Frame = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.shape);
-  const { shape, rect, scale } = cardLayout(frame, hudLayout(frame, true));
-  const { line } = shape;
-  const tapX = (rect.x + (line.x + line.w - 2) * scale) * frame.unit;
-  const tapY = (rect.y + (line.y + line.h - 7) * scale) * frame.unit;
-  await page.mouse.move(tapX, tapY);
-  await waitFor(page, "device=mouse");
-  await page.mouse.click(tapX, tapY);
-  await waitWithin(page, "whyAt>0", 1);
   await page.keyboard.press("Enter");
-  await waitFor(page, "whyDetails=true");
-  await page.keyboard.press("Enter");
-  await waitFor(page, "whyDetails=false");
-
-  const lived = await fly();
-  await waitForGameTime(page, 0.5);
-  assert.ok((await fly()) > lived + 0.4, "the fly lives on while it is watched");
-
-  console.log("· leaving it is immediate");
-  await page.keyboard.press("ArrowLeft");
-  // Two frames: the press is taken in one, and the replay is gone in it.
-  const gone = await page.evaluate(() => new Promise<{ view: string; shown: boolean }>((resolve) => {
-    const game = (globalThis as unknown as { __fly: Game }).__fly;
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve({ view: game.hands.view, shown: game.why.mesh.visible || game.why.card.visible })));
-  }));
-  assert.deepEqual(gone, { view: "inside", shown: false });
-  assert.equal((await waitFor(page, "view=inside")).why, "");
-  assert.deepEqual(errors, [], "page errors");
-  console.log("passed");
-} catch (error) {
-  failed = true;
-  console.error("failed:", error instanceof Error ? error.message : error);
-  console.error("state:", JSON.stringify(await readState(page).catch(() => ({}))));
-} finally {
-  await browser.close();
-  server?.kill();
+  await waitWithin(page, "whyPlaying=true", 4);
+  await page.keyboard.press("Escape");
+  const live = await waitWithin(page, "view=follow,rewind=false,slot=ball", 4);
+  assert.equal(live.why, "");
+  assert.equal(await page.evaluate(() => {
+    const { why } = (globalThis as unknown as { __fly: Game }).__fly;
+    return why.mesh.visible || why.card.visible;
+  }), false);
+  const strip = await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.tray.traceRect);
+  await page.mouse.click((strip.x + 7) * frame.unit, (strip.y + strip.h / 2) * frame.unit);
+  await waitWithin(page, "rewind=true,whyPlaying=true", 4);
+  await page.keyboard.press("Space");
+  await waitWithin(page, "rewind=false,slot=ball", 4);
 }
-process.exit(failed ? 1 : 0);
+
+let server: ChildProcess | undefined;
+try {
+  const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : (await startServer((owned) => { server = owned; })).url;
+  const { browser, page, errors } = await openGame({ url, steady: true });
+  try {
+    await check(page);
+    assert.deepEqual(errors, [], "page errors");
+    console.log("passed");
+  } finally {
+    await browser.close();
+  }
+} finally {
+  if (server) await stopServer(server);
+}

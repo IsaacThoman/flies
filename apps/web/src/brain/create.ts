@@ -89,7 +89,7 @@ export const NATIVE_MOST = 3;
 
 const seed = () => (Math.random() * 0x7fffffff) | 0;
 
-export function createBrains(): Brains {
+export function createBrains(prepared?: BrainSource): Brains {
   const bridge = nativeBridge();
   if (bridge) {
     // An Apple TV host from before it could run more than one brain runs one fly.
@@ -98,16 +98,27 @@ export function createBrains(): Brains {
     const restart = typeof (globalThis as { __fliesSave?: unknown }).__fliesSave === "function" ? another ?? undefined : undefined;
     return { first: restart ? restart() : new NativeBrainDriver(bridge, { seed: seed() }), another, most: spawn ? NATIVE_MOST : 1, restart };
   }
+  const source = prepared ?? prepareBrain();
+  const worker = () => new WorkerBrainDriver({ createWorker, source });
+  return { first: worker(), another: worker, most: MAX_OWN, restart: worker };
+}
+
+/** Start the first browser load without starting a worker or waiting for the game. */
+export function prepareBrain(signal?: AbortSignal): BrainSource {
+  if (!BRAIN_FILE) return missing;
   const env = {
+    signal,
     fetch: (...args: Parameters<typeof fetch>) => fetch(...args),
-    caches: typeof caches === "undefined" ? null : caches,
+    // The signed app has these bytes in its bundle. WebKit cannot cache
+    // responses to its custom scheme and would still copy the entire file.
+    caches: location.protocol === "fly:" || typeof caches === "undefined" ? null : caches,
     subtle: globalThis.crypto?.subtle ?? null,
     online: () => navigator.onLine !== false,
   };
   const module = BRAIN_MODULE && workerEngine(location.search) === "wasm" ? new BrainDownload(BRAIN_MODULE, document.baseURI, env, BRAIN_MODULE_CACHE) : null;
-  const source = BRAIN_FILE ? new InTurn(new BrainFiles(new BrainDownload(BRAIN_FILE, document.baseURI, env), module)) : missing;
-  const worker = () => new WorkerBrainDriver({ createWorker, source });
-  return { first: worker(), another: worker, most: MAX_OWN, restart: worker };
+  const offlineFallback = () => !!env.caches && !env.online() && new URLSearchParams(location.search).get("brain") !== "wasm";
+  const overlap = !!module && (location.protocol === "https:" || location.protocol === "http:") && env.online();
+  return new InTurn(new BrainDownload(BRAIN_FILE, document.baseURI, env), module, offlineFallback, overlap);
 }
 
 /**
@@ -115,37 +126,35 @@ export function createBrains(): Brains {
  * after the first finds the files kept from it (or fetches them again where
  * nothing can be kept), and none is downloaded twice at once.
  */
-class InTurn implements BrainSource {
-  readonly #source: BrainSource;
-  #turn: Promise<unknown> = Promise.resolve();
+export class InTurn extends BrainFiles {
+  #first: BrainFiles["load"] | null;
+  #turn: Promise<void>;
 
-  constructor(source: BrainSource) {
-    this.#source = source;
+  constructor(connectome: BrainDownload, module: BrainDownload | null, offlineFallback?: () => boolean, overlap = false) {
+    super(connectome, module, offlineFallback);
+    let progress: (() => void) | undefined;
+    const first = super.load(() => progress?.(), overlap);
+    this.#first = (onProgress) => {
+      progress = onProgress;
+      return first;
+    };
+    this.#turn = settled(first);
   }
 
-  get received() {
-    return this.#source.received;
-  }
-
-  get total() {
-    return this.#source.total;
-  }
-
-  get from() {
-    return this.#source.from;
-  }
-
-  get storageFull() {
-    return this.#source.storageFull;
-  }
-
-  load(onProgress: () => void) {
-    const loaded = this.#turn.then(() => this.#source.load(onProgress));
-    this.#turn = loaded.catch(() => {});
+  override load(onProgress?: () => void) {
+    if (this.#first) {
+      const first = this.#first;
+      this.#first = null;
+      return first(onProgress);
+    }
+    const loaded = this.#turn.then(() => super.load(onProgress));
+    this.#turn = settled(loaded);
     return loaded;
   }
+}
 
-  discard() {
-    return this.#source.discard();
-  }
+// Observe a failure even before a driver is attached, without swallowing its
+// own rejection or retaining the bytes in the queue if graphics never start.
+function settled(load: Promise<unknown>) {
+  return load.then(() => {}, () => {});
 }

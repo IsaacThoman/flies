@@ -2,279 +2,227 @@
 
 [Documentation index](../README.md#documentation).
 
-The place catalog includes Picnic table, Windowsill, Lab bench,
-Greenhouse, Restaurant and Kitchen counter (`apps/web/src/places/catalog.ts`). Greenhouse adds
-a bench with pots, seed trays, fruit and a water saucer of plain water
-(`packages/world/src/greenhouse.ts`).
+A new fly starts on the Lab bench. Choose a postcard on the
+[Shelf](playing.md#the-shelf) to move the same fly, with its brain still
+running. Watch stays in the current place. The [place guide](places.md)
+covers how the world and drawing fit together.
 
-Home → Places shows the six places the fly can live in (`docs/places.md`),
-all available from launch. Choose a postcard and select Travel to carry the
-fly there, or Make home to set where it starts next time. Go home takes it
-straight back to its home place. To visit another place online, open Home → Visit and choose
-that place's room. Everyone rotates places by its clock, and rooms players
-create use the place chosen when they are made. [Online](online.md#playing)
+| Place | Saved id | Available on |
+| --- | --- | --- |
+| [Lab bench](#lab-bench) | `lab` | Browser, Apple TV, iPhone and iPad |
+| [Garden table](#garden-table) | `picnic` | Apple TV, iPhone and iPad |
+| [Windowsill](#windowsill) | `windowsill` | Apple TV, iPhone and iPad |
+| [Café table](#café-table) | `restaurant` | iPhone and iPad |
 
-Settings → Screensaver → Places tour chooses what the screensaver does.
-Home only (the default) stays where the fly is. Each in turn carries it to
-the next place after 20 minutes watched in one (`apps/web/src/places/tour.ts`),
-counting only solo screensaver time. Waking it returns the fly to its solo
-destination. A save from before the fly had a home lived each in turn, then the
-default: it lives where it was last and keeps going round in the screensaver.
-It is the same fly, its brain running on; the world fades out, the place is
-built behind the veil, and it is set down there.
+The [private rooms harness](online.md) uses Lab bench, Garden table and
+Windowsill alongside [three older worlds](#private-room-fixtures).
+Its [Restaurant](#restaurant) shares the Café table id but has a different
+floor and coordinates.
 
-## Picnic
+The fly's eyes sample the objects each scene puts in `SceneSet.seen`,
+with a simple sky and ground beyond them. The detailed backdrops belong
+to the player's view. A change of light can still reach the fly through
+the surfaces it sees.
 
-The first place is the picnic: a round café table by a lake: lemonade, a jam
-jar, a strawberry and a half, cherries, a slice of orange, a green apple,
-sugar cubes, a drip of honey, a smear of jam, dew. The lemonade jar stands in
-a saucer: up a gentle slope, a rounded rim to walk along, and down into a moat
-where lemonade has dripped and pooled; drops from the jar, and the fly's own
-feet, set rings spreading on the pool. Its lid is pressed with a rolled rim
-and a raised ring and knurled round its side, and the straw goes through it by
-a grommet. The whole strawberry spreads at its foot so a fly can walk up and
-over it, and there is juice on top; its seeds sit in little pits. At the fly's
-own scale there are biscuit crumbs (the big ones are boulders it can climb),
-two lemon pips, specks and grains of spilt sugar, and the napkin and the jam
-jar's cover are woven thread by thread, the napkin with a stitched hem and the
-creases where it was folded, so they stay crisp however close the camera
-comes. The table's white enamel shows its use: spots where dew dried, arcs
-where it was wiped that catch the low sun, hairline scratches, pollen, a chip
-or two at the rim, and the sticky ring a jar of lemonade once left. The apple
-is freckled and streaked with blush, russet round its stalk; the orange's
-segments are packed with juice sacs; the jam has pieces of fruit and seeds in
-it, behind glass that brightens at its edge; the sugar cubes are pressed from
-crystals that glint. Drops of water are clear in the middle and bright at the
-edge, and focus the sun into a spot on the table. On the lawn below, the table
-casts its shadow, and the grass is mown in stripes. Everything is built in
-code.
+## Lab bench
 
-Soap bubbles drift over the table on the breeze, and a few small ones bob
-low past the fly; one that touches the table or anything standing on it
-pops. A bubble that reaches the fly, or that it walks into,
-bursts on it, and it feels the film break ([touch](simulation.md#the-flys-senses)). A bubble has no
-light of its own: its film shows the sky's light and its glints the sun's or
-the moon's, so at night it is faint, to the player and to the fly's eyes alike
-(drawn as bright as by day, each one drifting past set the fly off now and
-then with nothing thrown at it). At dusk and at
-night fireflies drift round the table and blink.
+The fly starts beside a millimetre scale on an 880 × 540 mm epoxy bench,
+facing the spilt food and an open vial. Walking straight ahead takes it
+across the scale to one of three drips of cornmeal and molasses food.
+The printed scale stays fixed on the bench. The Fader's scale bar measures
+distance at the fly.
 
-The sky follows the clock unless you choose a time (the **Sky** tool's time of day):
-between each place's five palettes the colours ease with the hour, the sun
-rises out of the morning's side, crosses through each palette's place and
-sets, and the moon rises after it (indoors, where a lamp lights the evening,
-it comes on and stays), so dawn and dusk come over half an hour or more. A
-room sees less of the weather than the open air (`docs/places.md`). By day a
-cloud now and then passes over the sun and the light dims by a
-fifth for a few seconds. The hours are a fixed summer day's (sunrise about
-5:40, sunset about 20:10), unless the Apple TV can tell the real sunrise and
-sunset (the weather outside, below).
+The other food is grape-juice agar. A fly can land on it and walk over
+the dish's low lip to drop back to the bench. It can also land on the
+microscope base and fly pad, climb the dried crumbs and crumpled wipe,
+walk along the forceps, pass under the brush tip and step onto the open
+notebook. A water drop magnifies the writing on the page. The drop can
+wet a foot, but the pantry has no water patch here.
 
-Indoors the clocks (the alarm clock on the windowsill, the one on the
-kitchen wall and the lab's on its wall) tell the real
-time, whatever light you have chosen: a clock that showed another time would be a
-broken one, and a twelve-hour dial can't tell three in the afternoon from
-three in the morning, so it never looks wrong under the night's light. Its
-hands are drawn in its dial's shader, turned by the time each frame, so they
-cost no draw and stay sharp however close the camera comes.
+The fly's eyes see the bench, the paper, the larger equipment and the
+food drips. Finer details such as the cornmeal grains and eggs on the
+agar are for the player. By day fluorescent panels light the lab and
+the window frames and blinds cast shadows across the bench. The glossy
+surfaces reflect the windows and panels. At dusk the desk lamp takes
+over, lighting the bench for the fly's eyes too.
 
-So does the weather, unless you choose one (the **Sky** tool's weather): clear,
-overcast, mist, light or heavy rain, thunderstorm, snow or sleet. On "Now" it follows a forecast worked out from
-the clock, the same for the same local date and hour and on any restart: spells
-of a few hours each, changing over an hour, in systems a day or two long, so
-some days are fine and some grey. Mist forms only in the early morning and
-burns off before noon; clouds gather before rain and clear after it.
-Overcast greys every place's sky and reduces direct sunlight, and mist
-whitens the distance. At the picnic rain falls past the camera, splashes on
-the table, the fruit and the lemonade's pool (crowns of droplets, rings in
-the wet), beads the table and the fruit, soaks the napkin darker, speckles
-the lake; the table dries over the next half hour or so, and if the sun
-comes out low while it is wet, a rainbow can stand opposite it. Rain bursts the bubbles, and the fireflies shelter from it. A
-drop landing on the fly is felt (`touch`). Heavy rain thickens into windblown
-sheets; storm gusts enter through the same wind sense. Thunderstorms are
-silent: lightning brightens actual scene lights and the eyes, with an
-occasional distant fork. The retinal model now includes L1-mediated brightening input as well as
-darkening input; either can reach the escape pathway. No startle
-command is manufactured.
+## Garden table
 
-Snow drifts past the picnic and through indoor views, dusts exposed picnic
-surfaces, and gradually melts into wetness. The layer is cosmetic and thinner
-than 0.35 mm, with no changed collision surface. Lab and windowsill panes
-frost at their edges; the restaurant receives the shared weather light.
-Cold itself is not modelled in the brain and no sluggishness is imposed.
-A possible labelled stand-in is a proposal requiring owner approval, not an
-active behavior ([weather details](places.md#storms-and-winter-precipitation)).
-The invented forecast assumes northern temperate seasons: winter snow and
-summer storms. Shared tables use protocol 5 so clients agree on that forecast.
+The round enamel table by the lake is 640 mm across. The fly starts on
+a striped linen napkin near crumbs, lemon pips and spilt sugar. The weave
+is drawn on the level tabletop. The larger crumbs and pips are solid.
+The fly can taste juice on the cut strawberry and climb the whole one
+to a juicy bruise on top. It can walk under the edges of the cherries
+and apple and under the overhang of the top sugar cube.
+The orange slice, sugar cubes, loose sugar, honey and jam smear are food.
+The jam jar has a brass lid.
 
-## Outside weather
+An open, fluted tumbler stands in a saucer. The fly can land on the
+lemonade at the lip or walk over the saucer's rounded rim to a spill at
+the foot of the glass. Each is a separate pool. Rain and the fly can
+start rings on either one. Condensation drips into the saucer.
 
-**The weather outside.** An Apple TV app built with WeatherKit
-([docs/apple-tv.md](apple-tv.md#the-weather-outside)) follows the real
-weather instead (`apps/web/src/scene/outside.ts`). The first time, once the
-game enters Play, the TV asks whether the app may know where it is; from then on,
-while the app is open, Apple Weather is asked for conditions and the day's sunrise and sunset.
-While continuously active, after a successful answer the next timed request waits 20 minutes to an hour,
-following its expiration date; failures retry sooner. The Weather
-tool's "Now" then says "Outside" and is the real weather, as near as the
-game can show it: cloud cover is the cloud; fog, or seeing less than a
-kilometre, is mist, fading out by eight kilometres, and haze is some. Heavy rain and
-thunderstorm conditions retain their intensity and lightning; snow and
-flurries fall as snow, while sleet and wintry mix combine rain and snow.
-Freezing rain and hail use rain as a visual approximation; no ice impact
-or cold physiology is modelled. The real wind speed is how windy the day is, a
-fresh breeze (10 m/s) the windiest, so the picnic's gusts come more often and
-harder on a windy day and the trees and the lake move more. The Sky's time
-of day "Now" stretches or squeezes the clock's day so that its sun comes up at the
-real sunrise and goes down at the real sunset, each colour of the day keeping
-its place between: on a winter afternoon it is dark at five. Where the sun
-doesn't set that day, the light swings slowly between high noon and a low
-golden sun, highest at the real noon; where it doesn't rise, between before
-dawn and deep night. A new observation comes in over ten minutes, and the
-switch between the real weather and the made-up one over a minute. With no
-answer (no permission, no network, WeatherKit refusing the app) or one more
-than two hours old (two days for sunrise and sunset, which move by minutes a
-day), it is the forecast and the summer day as before, and the tool says
-"Now". Settings → Screensaver → Real weather turns it off. Apple Weather's attribution is in
-About the fly. Weather conditions reach the fly through what it sees, the wind it feels
-and rain touching its body. Retained sunrise and sunset also inform its
-internal daily rhythm, described in the [retained sleep reference](../README.md#sleep-and-the-daily-rhythm).
+Leaf shadows move across the table. Soap bubbles drift on the breeze,
+reflecting the sky and catching the sun or moon, so they look faint at
+night to both player and fly. They burst against the table, its objects
+or the fly, which [feels the contact](simulation.md#the-flys-senses).
+At dusk and at night the player can see fireflies blink over the table.
 
-While nobody is using the remote (the screensaver, or a minute of play without
-a press), the picnic has its own goings-on, about ten an hour, never two
-starting within 45 s of each other, each only when the time of day and the
-weather allow it: a gust (the fly feels it as `wind`; the bubbles are blown
-on, the table's leaf lifts, ripples run over the napkin, the trees sway and it
-runs across the grass and the lake), a gull gliding high over
-whose shadow sweeps the table (the fly's eyes see it darken), a leaf coming
-down on a gust to lie where it lands until another blows it off the table, a
-butterfly that flutters over and may settle on the fruit a while, a ladybird
-that walks across and around anything standing, a sailboat crossing the lake,
-and now and then something new to find: a drop of juice seeping from a
-strawberry, or a crumb blown in on a gust, put out in the pantry for the fly
-to find by walking and tasting. The butterfly and ladybird are in the fly's world as things it sees
-(and, without eye input, things that can loom); they keep clear of whichever
-fly is nearest. A falling leaf can also brush any fly with touch input, and the scheduler does not force a neural response: what each fly does about
-these events follows its brain commands and the documented body stand-ins.
+### Garden visitors
 
-## Kitchen counter
+In Watch or after a minute without input, the Garden table starts
+counting quiet time. The first visit needs at least 50 seconds of it.
+When light and weather allow, there are roughly ten events an hour,
+at least 45 seconds apart (`packages/world/src/pace.ts`).
 
-The kitchen counter is a metre-wide stone worktop with a glazed ceramic
-fruit bowl, spotty bananas and purple grapes, a cut peach on a scarred wooden
-chopping board, toast crumbs, a tumbler of orange juice with a splash spilt
-beside it, a honey jar and a spill, and a compost caddy with its lid ajar. A checked tea
-towel hangs over one corner and a wall dial tells the real time. The fly begins
-on the peach's cut face. Split fruit, peach flesh, grape juice,
-honey and orange juice are food; feet disturb the liquid pools. A tiled splashback
-and a window frame the worktop, with cabinets and the kitchen beyond; warm
-pendant light takes over from window daylight at dusk. The garden in the
-window is a stylised backdrop, not a simulated outdoor place. Heavy rain
-runs faster down the pane, storm flashes light the room, and snow falls
-outside, dusting the garden and frosting the foot of the pane.
+A gust blows the bubbles along, lifts a leaf and ripples the napkin.
+A falling leaf can brush the fly. The fly can see a passing gull's
+shadow on the table, a butterfly settling on fruit or a ladybird
+walking around it. Both insects steer clear of the nearest fly. A
+sailboat crosses the lake in the backdrop. A strawberry can leak juice
+and a gust can bring a biscuit crumb. These finds enter the pantry
+and disappear when eaten or when their time runs out.
 
 ## Windowsill
 
-The windowsill is the deep sill of a cottage kitchen window, painted cream
-over sage over pine, its old gloss crazed where the sun bakes it and chipped
-along its front edge, its bottom rail flaking and tide-marked where
-condensation runs down the glass. The light comes in through the panes of a
-casement window, so the frame, the mullion and the glazing bars lay their
-shadows across the sill and the kitchen and swing round with the day; by day
-the room throws some of it back, and from dusk the lamp over the kitchen table
-lights it and the glass turns to a dark mirror with the lamp in it. The white
-tiles round the window turn into its reveals. On the sill: a red enamel
-wind-up alarm clock with two bells and its alarm set for half past six, which
-a fly can land on and walk across; a spongeware bowl with a peach and two
-plums, whose side a fly can walk up, round its rim and down to where plum
-juice has run; an overripe, freckled banana it can climb from its tip, split
-near the stalk; half a peach on a plate with its stone; a pot of basil in a
-saucer with water round the pot's foot, a bushy mound of broad, glossy, veined
-leaves in opposite pairs, coming into flower, that a fly can land on; a glass
-bottle of orange juice that has dripped a pool on the sill, where drips and the fly's
-feet set rings spreading, as they do on the saucer's water; a teaspoon with
-honey in it and the jar it came from, glowing when the sun is behind it;
-crumbs of toast and spilt sugar, drops from watering the basil, pebbles,
-shells and a piece of sea glass from the beach along the back, a postcard of a
-lighthouse propped at the end, and a linen tea towel woven thread by thread in
-its shader. A fly can stand on the rail at the foot of the glass but never get
-through it, and nor can the ball, which comes round from where it has room.
-Across the kitchen are the dresser with its plates and cups, the range in its
-chimney breast with pans and tins on the mantel and the kitchen clock over it,
-a doorway and the fridge. Outside are a garden with a striped lawn, an apple
-tree and washing moving in the breeze, a picket fence with hollyhocks and
-foxgloves, and the backs of a little street of houses with smoke from their
-chimneys, a church spire, clouds and passing birds; at night their windows
-light up and the stars and the moon come out. Under a grey sky the window's
-shadows go soft; on cold mornings and damp days the glass mists at its foot;
-in mist the houses fade to ghosts; in the rain it falls across the garden,
-drops bead on the pane and run down it, and it stays streaked as it dries.
-There are no bubbles or fireflies indoors.
+The fly starts on the painted sill, 640 × 250 mm, between a small
+potted succulent and a red wind-up clock. It can land on individual
+leaves, fly under their tips and walk over the saucer rim to the
+water beneath them. The fly can walk between the clock's two feet
+or land on the curved case or either bell. The brass alarm hand
+points to 6:30.
 
-## Greenhouse
+A plate holds half a peach and a slice of banana. The fly can walk
+over the plate's rim and under the peach's overhang. On the cut face
+there's juice beside the raised stone. The banana, spilt sugar, honey,
+plum juice and a pool of orange juice are also food. The fly can disturb
+both the orange juice and the water in the saucer. The pot sometimes
+drips into the water. Crumbs, a pebble, a shell and sea glass are low
+enough to climb.
 
-The greenhouse is a weathered wooden potting bench behind rain-streaked glass,
-with a garden beyond its green glazing bars. Filled terracotta pots hold solid
-leafy crowns, and a twelve-cell seed tray sits beside an old green watering can.
-A trowel, flat plant labels, coiled string and scattered soil keep their human
-scale beside the 2.5 mm fly. Fallen overripe tomatoes and an opened fig provide
-food on their surfaces and in a little juice on the wood; the water in a
-terracotta saucer responds with rings to the fly's feet and a roof leak. The
-fly is set down on the fig's flesh, so the shared close views begin among its
-seeds rather than on an empty part of the bench. The
-leak starts only during quiet rainy spells, at a fixed point on the roof, and reaches
-the fly through touch alone. Glazing bars lay moving shadows over the grain;
-the wood darkens when damp, rain beads and runs down the panes, and condensation
-clouds their lower edges at dawn. Storms send faster runoff down the glass and
-lightning brightens it; snow and sleet frost the glazing bars while flakes fall
-in the garden beyond. Weather reaches 70% of its light. The garden
-backdrop is shared with the windowsill; there are no bubbles, and fireflies
-appear at dusk. Plant crowns are solid approximations, with leaf veins drawn
-in their surfaces rather than air beneath individual leaves.
+The fly can land on the bottom window rail. The glass and frame block
+the fly and the camera. The fly's eyes see simplified shapes for the room,
+frame and larger objects on the sill. The player can see the garden,
+washing line and houses beyond. The frame's shadows swing across the
+sill with the sun and soften under cloud. Rain runs down the pane and
+leaves streaks as it dries. At dusk the kitchen lamp lights the sill
+and the glass reflects the room.
 
-The lab bench is the bench of a fruit-fly lab, a quiet nod to where this fly's
-wiring was traced: a stereo microscope with a fly pad on its stage (its base
-and pillar are solid; a fly can land on it), a rack of plugged vials with
-pupae up their walls, a vial with its foam plug pulled half out and cornmeal
-food at the bottom, a foil-capped beaker, a wash bottle, a box of pipette
-tips, a lab timer and a desk lamp. The fly can eat from a dish of grape-juice
-agar poured to the brim (land on it, walk off over the rim) and from drips of
-food spilt when the vials were filled. At its own scale there are dried crumbs
-of food to climb, grains of cornmeal, forceps whose arms it can walk along, a
-fine paintbrush, a crumpled wipe to climb, and an open notebook, thin enough
-to step onto, written in squiggles with a cross, a tally of counts and a
-sketch of a fly; a drop of water on the page magnifies the writing under it.
-The epoxy's flecks, the foam's open pores, the cornmeal's grains and the ink
-are worked out in the shaders, crisp however close the camera comes, and the
-satin bench and the glossy things show the windows, in the colour of the sky
-outside, and the ceiling's panels in them. Between two of the windows hangs a
-wall clock that tells the real time, its red second hand sweeping round. Round
-the room are shelves of fly stocks, boxes of gloves, an incubator, a
-centrifuge and a water bath, a sink, a whiteboard, and a spider plant on the
-sill trailing its runners. By day fluorescent panels light the room evenly and
-the sun comes in at the windows behind the bench, laying their shapes, frames
-and blinds across the bench and the floor, long and warm at golden hour; from
-dusk the panels are off, a desk lamp pools warm light on the bench, and the
-room is dark round it but for lit windows across the way. Under a grey sky the
-view outside goes flat and grey, in mist it fades to a pale veil, and in the
-rain it falls past the windows. There are no bubbles or fireflies indoors.
+## Café table
+
+The fly starts on bare marble between spilt sugar and drops of plain
+espresso. Both are a short walk away. Each spill shrinks as the fly
+feeds and grows back independently. The sugar packet rises in a shallow
+arch. There is space under the saucer's edge, beneath the cup's curved
+side and through its handle. The fly can land inside either rim and
+taste espresso in the cup or water in the glass.
+
+The tabletop is 660 mm across (`packages/world/src/cafe.ts`). The rest
+of the café and the street outside are scenery. At dusk a street lamp
+lights part of the table. Passing headlights sweep across the same
+marble the fly sees. The fine grains of spilt sugar are drawn only for
+the player. During quiet spells the ventilation can start a draught
+towards the window, which the fly feels as wind.
+
+## Light and weather
+
+On the Shelf, set **Light** to an hour or return to **Now** to follow
+the clock. Each place blends five palettes through the day. Outdoors
+the sun sets and the moon rises. Indoors a lamp can take over and stay
+lit. [Weather affects the light](places.md#the-scene) more outdoors
+than indoors. A passing cloud can dim the direct light by a fifth for
+a few seconds.
+
+The default summer day has sunrise at about 5:40 and sunset at 20:10.
+**Now** follows local sunrise and sunset when the Apple TV supplies them.
+Whatever hour you choose, the fly's daily rhythm and the hands of the
+lab and kitchen clocks still follow device time. The dial shaders draw
+the hands without an extra draw call.
+
+Weather follows [outside conditions](#outside-weather) where available.
+Otherwise a forecast based on local date and hour gives the same weather
+across restarts. Spells last a few hours and blend over an hour. Morning
+mist burns off before noon. Clouds gather before rain and clear after it.
+
+At the Garden table rain splashes on the fruit and rings both pools of
+lemonade. It beads on the enamel, darkens the linen and speckles the
+lake. As the table dries, a rainbow can appear opposite a low sun. Rain
+bursts bubbles and sends the fireflies to shelter. A drop hitting the
+fly reaches it through touch. Storm gusts reach it through wind.
+Lightning brightens the scene and can register in an eye sample. Both
+brightening and darkening can reach the escape pathway. The weather
+itself issues no startle command.
+
+The forecast assumes northern temperate seasons, with winter snow and
+summer storms. Snow dusts the Garden table and the garden outside the
+kitchen window. The layer is thinner than 0.35 mm and melts into wetness
+without changing the walking surface. Frost forms at the edges of the
+lab and kitchen panes. Snow sends no raindrop touch, and the game sends
+no [temperature input](simulation.md#the-flys-senses) to the brain.
+See [storms and winter precipitation](places.md#storms-and-winter-precipitation).
+
+## Outside weather
+
+An [Apple TV build with WeatherKit](apple-tv.md#the-weather-outside)
+can follow real conditions (`apps/web/src/scene/outside.ts`). **Real weather**
+is off on a fresh install. The first time you turn it on from the Shelf,
+the TV asks for location access. While enabled and in use, the app asks
+Apple Weather for conditions and the day's sunrise and sunset.
+While the app stays active, the next timed request follows the answer's
+expiry, between 20 minutes and an hour later. Failures retry sooner.
+Apple Weather attribution appears in **About**.
+
+The scene uses observed cloud cover. Fog or visibility below one
+kilometre gives full mist, fading out by eight kilometres. Haze adds
+mist too. Heavy rain and thunderstorms bring denser rain, with lightning
+in storms. Snow and flurries fall as snow. Sleet and wintry mix combine
+rain and snow. Freezing rain and hail look like rain. Wind speed up to
+10 m/s sets how windy the day is. At the Garden table stronger wind
+brings more frequent, harder gusts and moves the trees and lake more.
+
+With **Light** at **Now**, the scene fits its daylight to local sunrise
+and sunset. In polar daylight the light moves between noon and a low
+golden sun, and in polar night between predawn and deep night. When
+available, sunrise and sunset also inform the fly's
+[daily rhythm](../README.md#sleep-and-the-daily-rhythm).
+
+New observations blend in over ten minutes. Switching between observed
+weather and the forecast takes a minute. Without a fresh answer the scene
+falls back to the forecast after two hours and the fixed summer day after
+two days. Turning **Real weather** off selects both fallbacks. The canvas
+reports the sources separately in `data-weather-from` and `data-sun-from`.
 
 ## Food
 
-Dropped Sugar and Bitter sugar are shallow spreads of loose crystals. They
-cover the pantry's 0.9 mm taste radius and thin as the fly feeds, so it can
-reach the sugar from the surface without standing on a cube. The eyes see
-the smaller silhouette too. The same support, taste, amount and mouth reach
-still decide contact.
+Each place's own food grows back over 90 seconds from empty. The pantry
+also keeps up to six landed drops, replacing the oldest when a seventh
+lands. Drops and Garden finds disappear when eaten. Changing places
+resets the pantry (`packages/world/src/pantry.ts`).
 
-Each place has food of its own, eaten down and slowly coming back, and Feed
-drops more (`packages/world/src/pantry.ts`). Every food tastes of sugar,
-plain water or bitterness, each 0 to 1, which reach the brain as `sweet`,
-`water` and `bitter` ([the fly's senses](simulation.md#the-flys-senses)):
-each drives its taste neurons at that fraction of their most
-([the brain's senses](../packages/brain/README.md#senses)). So each food's
-taste is how hard a fly's taste neurons answer it, as a fraction of the most
-they answer, worked out the same way for every food from what it is made of
-(`packages/world/src/tastes.ts`):
+The Tray offers **Sugar** and **Bitter**, both loose crystals the fly can
+reach from the ground. Each patch keeps a taste radius of 0.9 mm as the
+crystals dwindle. The fly sees the shrinking pile. The tightening shadow,
+brief hop and landing ring are for the player (`apps/web/src/tools/contact.ts`).
+
+While the fly stands, the body samples taste underfoot and at the
+mouthparts. Each sample follows the surface supporting the food, even on
+a slope. Food on a plate can't be tasted through it. Where patches overlap,
+the sweetest at each sample wins. The brain receives the stronger of the
+two samples for each taste. A bite needs a feeding command and food with
+sugar or water in reach of the mouth. Food there takes priority even if
+the feet taste something sweeter. Landing, moving or feeding in a pool
+can start rings on its surface.
+
+The tables retain the experiment's labels. **Feed** means a drop on a
+bare surface, including test foods unavailable on the Tray. **Bitter sugar**
+is the Tray's Bitter. **Picnic** means Garden table and **Restaurant**
+means the older full-room fixture. The Café table uses plain espresso,
+matching the Coffee row, and plain water.
+
+Each [taste](simulation.md#the-flys-senses) reaches the brain as a
+fraction of the [taste neurons' maximum response](../packages/brain/README.md#senses),
+from 0 to 1. The model derives `sweet`, `water` and `bitter` from the
+food's contents (`packages/world/src/tastes.ts`).
 
 - **What it holds.** Its water, sugars and caffeine in 100 g, from USDA
   FoodData Central (each entry's ID is in `packages/world/src/tastes.ts`). Where an entry doesn't
@@ -283,8 +231,8 @@ they answer, worked out the same way for every food from what it is made of
   past 1 M (jam, hard sweets), which changes nothing (below). Foods made of
   others are mixed from them: the coulis is raspberry purée with sugar, the
   lab's fly food the stock center's cornmeal and molasses recipe, its agar a
-  published grape juice agar, the espresso dregs and Bitter sugar sugar soaked
-  in espresso. The syrups are maple syrup (FoodData Central has no coffee
+  published grape juice agar. The older restaurant’s dregs and the
+  Tray’s Bitter are sugar soaked in espresso. The syrups are maple syrup (FoodData Central has no coffee
   syrup), the tart's pastry and the picnic's biscuit shortbread.
 - **What the fly tastes it in.** A fly tastes what is dissolved, with sensilla
   at the tips of its labellum and feet, so a food is its sugar dissolved in its
@@ -385,10 +333,10 @@ What it leaves out, and where it could be wrong:
 - **How well a food feeds** (hunger) still follows its `sweet`, a game unit
   (`packages/body/src/hunger.ts`).
 
-Whether the fly eats is the brain's. `node scripts/foods.ts` sets a fly down
-with its mouth on each food (each place's own as it lies, Feed's on a bare
-table), at a new fly's hunger and starved, and watches ten seconds, seeds 1
-to 3:
+The feeding results below are [historical measurements](measurements.md)
+at `56d9f3b`. `node scripts/foods.ts` uses the six room worlds and a bare
+table for drops. It sets the fly down with its mouth on each food and
+watches for ten seconds at each hunger level, using seeds 1 to 3.
 
 - **Eaten as before**: sugar, honey, jam, the syrups, cake, tart and figs,
   every time, 7.6 to 10 s of the ten; and never plain water, Coffee, Bitter
@@ -457,8 +405,8 @@ to 3:
 | kitchen: honey | 3/3, 8.5–9.3 s → 3/3, 7.6–8.7 s | 3/3, 8.5–9.8 s → 3/3, 8.7–9.7 s |
 | kitchen: crumbs | 0/3, 0.0 s → 3/3, 7.1–8.9 s | 0/3, 0.0 s → 3/3, 7.9–9.7 s |
 
-(Before: the hand-set tastes, at the commit before these; now: these, on
-`56d9f3b`. "3/3" with 0.0 s means a bite in the last frame.)
+“Before” used hand-set tastes. “Now” used the model above. “3/3” with
+0.0 s means a bite in the last frame.
 
 ### Smell
 
@@ -480,7 +428,7 @@ smell (none of the five) a food doesn't give off here.
 | Ripe fruit and its juice, the coulis and the grape agar | ethyl acetate and ethanol, 0.1 each | ripe fruit makes ethanol and ethyl acetate, more as it goes off (strawberries kept short of air: Larsen and Watkins, known from abstracts only; in overripe mango ethanol and acetic acid are among what flies' antennae answer: Zhu, Park & Baker 2003, J Chem Ecol 29:899, abstract). A fresh fruit's own esters, its butanoates and hexanoates, aren't among the five: a trace (chosen) |
 | Sugar, honey, syrup, jam, sweets, cake, biscuit, bread and toast, coffee, water, a dried juice ring | nothing | sugar isn't volatile; what the others smell of (honey's, coffee's and baked bread's aromas, cooked fruit's) isn't among the five, or how much of it reaches the air (coffee's acetic acid) wasn't found |
 
-Feed includes jam, banana and scent drops from the first launch. Scent drops
+The food experiment also tests jam, banana and scent drops. Scent drops
 are beads that release banana, ripe fruit, vinegar (ketchup's odour), fly
 food or soda through the same plume as their food sources. The fly can smell
 the bead while tasting sugar beside it. The bead has no taste, yields no
@@ -501,52 +449,95 @@ channel, in order: ethyl acetate, acetic acid, ethanol, isoamyl acetate, CO₂.
 | Fly food scent | 1, 1, 1, 1, 1 | 327,212 | 462 |
 | Soda scent | 0, 0, 0, 0, 0.3 | 12,000 | 74 |
 
-The air carries it as the steady solution of advection and diffusion from a
-point on a floor in uniform air, normalised to the food's edge:
-C = min(1, (r₀/r) · exp(−U(r − x)/2D)), r the distance from the food's centre
-to the antenna, x its part downwind, r₀ the food's radius, D 10 mm²/s (about
-these volatiles' diffusivity in air), U the air's own speed where the fly is:
-a gust, the restaurant's draught, a puff. In still air, most of the time, it
-is diffusion's r₀/r, the same every way. Each odorant is the food's strength
-times C, summed over every food and held at 1; it fades with the food's taste
-over its last quarter, and under 0.01 it is none, so a fly away from food
-smells nothing and its brain runs as it did. What it leaves out: turbulence
-and the patchiness of real plumes, the time a smell takes to spread, walls
-and lids in its way. Each device works out the smell of a shared table's food
-itself, from what it is; nothing about smell crosses the wire.
-[The protocol](smell-protocol.md) fixed all of this before anything was
-measured.
+The model uses steady advection and diffusion from a point on a floor in
+uniform air. Within the food's radius r₀ the concentration C is 1. Outside,
+C = min(1, (r₀/r) · exp(−U(r − x)/2D)), where r is the distance from the
+food's centre to the antenna, x its component downwind, D 10 mm²/s and U
+the horizontal air speed at the fly. A gust, a draught or a puff can carry
+the smell. In still air C falls as r₀/r. Each source contributes its
+strength times C, fading with taste over the last quarter of the food.
+Each antenna sums those contributions per odorant, caps the total at 1
+and ignores totals below 0.01. The [model](smell-protocol.md) leaves out
+turbulence, travel time and barriers such as walls and lids. In room
+tests each device calculates smell locally from the shared food.
 
-In still air the places' fruit leaves a trace over most of each table: at each
-place's start the strongest odorant is about 0.01 (the restaurant) to 0.13
-(the greenhouse's tomatoes and fig, the kitchen's banana); at the lab, beside
-its vials of fermenting food, 0.16 to 0.2 of all five. What the fly does with
-it is measured in [the brain's Smell](../packages/brain/README.md#smell): it
-turns toward a smell at one antenna, but fermenting food 12 mm upwind doesn't
-bring it there detectably sooner, and beside such food it sleeps a little less
+In still air the fly starts at the Lab bench smelling all five odorants
+from the spilt food. At the Garden table it smells a trace of fruit, and
+on the Windowsill it also picks up the banana's isoamyl acetate. The
+Café table's sugar, espresso and water give off none of the five.
+In [smell tests](../packages/brain/README.md#smell) the fly turns towards
+a smell at one antenna. Fermenting food 12 mm upwind doesn't bring it
+there detectably sooner, and beside such food it sleeps a little less
 at night.
 
 ## Footprints
 
-Wherever it lives, a fly that has stood in something sticky or wet leaves
-footprints (`apps/web/src/scene/prints.ts`): faint prints of the two pads of
-its feet, each where its gait set that foot down, lying on whatever it walks
-on (the table, a fruit, a jar's rim, the sill). Honey and plain syrup leave them amber; jam,
-raspberry red; the juices, lemonade, the agar and the
-lab's fly food their own colours; Bitter sugar, the espresso's dregs' brown. Water (dropped, the basil's saucer, a drop
-or dew) and Coffee leave darker wet prints that dry in about half a minute; sticky ones
-fade over a minute and a half. A foot carries only a little: the first steps
-off the food print clearly, the next fainter and then only now and then, and
-after ten or so it is clean, until it walks back into food. Sugar and crumbs
-are dry and leave nothing. There are none on a drink or
-anything drawn rougher than the fly feels it. Changing place clears the
-prints and cleans its feet. They are only drawn: the fly doesn't taste or
-feel its own prints, they aren't food, and nothing about them reaches its
-brain.
+Each foot can pick up colour where the gait plants it
+(`apps/web/src/scene/prints.ts`). A foot in food leaves no print there.
+On leaving, it can mark the surface with its two pads. The first steps
+print clearly, then more faintly and less often. After about a dozen
+steps the foot is clean. Dry sugar and crumbs neither load nor clean it.
 
-## Restaurant
+Water from the succulent's saucer, the Café glass, dew or a water drop
+leaves dark prints that dry in 35 seconds. Test drops of Coffee dry as
+quickly. Honey, jam, juices, lemonade, agar and fly food leave tinted
+prints that fade over 100 seconds. The Tray's Bitter, the Café's plain
+espresso and the private Restaurant's sugared dregs all leave sticky
+brown prints.
 
-The restaurant is a whole room, not a tabletop: a small city bistro, closed
+The renderer skips prints on some uneven surfaces, including the wipe
+and brush tip, and keeps up to 128 prints in one draw. Changing places
+clears the prints and cleans the feet. Only the player sees them. They
+have no taste, smell or effect on the fly.
+
+## Private room fixtures
+
+These three places belong to the [room tests](online.md). The six-world
+registry in `packages/world/src/places.ts` pairs with
+`apps/web/src/places/index.ts`. The shipping apps select their scenes in
+`apps/web/src/places/edition.ts`.
+
+### Kitchen counter
+
+The kitchen counter is a metre-wide stone worktop with a glazed ceramic
+fruit bowl, spotty bananas and purple grapes, a cut peach on a scarred wooden
+chopping board, toast crumbs, a tumbler of orange juice with a splash spilt
+beside it, a honey jar and a spill, and a compost caddy with its lid ajar.
+A checked tea towel hangs over one corner and a wall dial tells the real
+time. The fly begins on the peach's cut face. It can taste banana, peach
+and grape juice, honey, orange juice and toast crumbs. Its feet disturb
+the liquid pools.
+
+A tiled splashback and a window frame the worktop, with cabinets and the
+kitchen beyond. Warm pendant light takes over from window daylight at
+dusk. The garden in the window is a stylised backdrop. Heavy rain
+runs faster down the pane, storm flashes light the room, and snow falls
+outside, dusting the garden and frosting the foot of the pane.
+
+### Greenhouse
+
+The greenhouse is a weathered wooden potting bench behind rain-streaked glass,
+with a garden beyond its green glazing bars. Filled terracotta pots hold solid
+leafy crowns, and a twelve-cell seed tray sits beside an old green watering can.
+A trowel, flat plant labels, coiled string and scattered soil keep their human
+scale beside the 2.5 mm fly. Fallen overripe tomatoes and an opened fig provide
+food on their surfaces and in a little juice on the wood; the water in a
+terracotta saucer responds with rings to the fly's feet and a roof leak. The
+fly is set down on the fig's flesh, so the shared close views begin among its
+seeds rather than on an empty part of the bench. The
+leak starts only during quiet rainy spells, at a fixed point on the roof, and reaches
+the fly through touch alone. Glazing bars lay moving shadows over the grain;
+the wood darkens when damp, rain beads and runs down the panes, and condensation
+clouds their lower edges at dawn. Storms send faster runoff down the glass and
+lightning brightens it; snow and sleet frost the glazing bars while flakes fall
+in the garden beyond. Weather reaches 70% of its light. The garden
+backdrop is shared with the windowsill; there are no bubbles, and fireflies
+appear at dusk. Plant crowns are solid approximations, with leaf veins drawn
+in their surfaces rather than air beneath individual leaves.
+
+### Restaurant
+
+The original restaurant spans a small city bistro, closed
 for the night. The fly starts on a round marble table in the window, between
 a glass caddy of sugar packets and a tumbler with orange juice left in it, a rose
 in a bud vase and an unlit votive beside them, a torn sugar packet spilt
@@ -574,8 +565,7 @@ shape in and the tables' shadows back, passing cars sweep their headlamps
 across the ceiling, the pendant pools warm light on the zinc, and in the rain
 water runs down the glass. Now and then, while nobody plays, the ventilation
 comes on and a slow draught falls from its diffusers. The room is drawn in
-areas, each in detail only while the camera is near it (`docs/places.md`, "A
-large place"). There are no bubbles or fireflies indoors.
+areas, each in detail only while the camera is near it ([A large place](places.md#a-large-place)). There are no bubbles or fireflies indoors.
 
 <!-- docs-check: base apps/web/src -->
 

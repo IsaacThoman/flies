@@ -216,7 +216,7 @@ export class Toggle extends Row {
     this.#value = options.value;
     this.#track.shadow = 0.35;
     this.layer.add(this.#track, this.root);
-    this.#knob.tint(1, 1, 1);
+    this.#knob.tint(...GLASS.body);
     this.#knob.shadow = 0.45;
     this.layer.add(this.#knob, this.root);
     this.#knob.motion().dx.tune(MOTION.spring.response, MOTION.spring.damping);
@@ -256,7 +256,7 @@ export class Toggle extends Row {
   }
 
   #style() {
-    this.#track.tint(...(this.#value ? GLASS.chosen : GLASS.body));
+    this.#track.tint(...(this.#value ? GLASS.chosen : GLASS.housing));
     this.#knob.motion().dx.to(this.#value ? this.#travel : 0);
   }
 }

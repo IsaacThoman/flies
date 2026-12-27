@@ -7,11 +7,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RESTAURANT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
+import { GREENHOUSE, KITCHEN, RESTAURANT, SUCCULENT_POT, WINDOW, WINDOWSILL, World, createPicnic, SOLIDS } from "@fly/world";
 import type { Place, Solid } from "@fly/world";
 import { DINER } from "../../world/tests/diner.ts";
-import { checkBody, checkReach } from "../../../scripts/fuzz/body.ts";
-import { FlyBody, WALL_PATIENCE, createIntent } from "../src/index.ts";
+import { checkBody, checkReach, checkRecovery } from "../../../scripts/fuzz/body.ts";
+import { FLY_HEIGHT, FlyBody, WALL_PATIENCE, createIntent } from "../src/index.ts";
 import type { Forces, Intent } from "../src/index.ts";
 
 const DT = 1 / 60;
@@ -59,6 +59,173 @@ test("flying into the corner of the windowsill's pane and a mullion, it is kept 
   run(body, world, intent({ wings: 0.6 }), 2, { ...still, air: { x: 300, y: 0, z: -400 } });
 });
 
+test("descending between two succulent leaves, clearing its abdomen keeps its thorax out of the other leaf", () => {
+  // Windowsill seed 1, step 64988. The sides close in below the fly.
+  const world = new World(WINDOWSILL);
+  const body = airborne(world, -212.995, 104.814, -29.15, 2.382, { x: -4.749, y: -37.534, z: 8.349 });
+  checkReach(body, world);
+  body.step(intent({ wings: 0.468, airYawRate: 4.738 }), { ...still, air: { x: -368.046, y: -32.538, z: 38.815 } }, 0.01082);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.events.hit > 0);
+  run(body, world, intent(), 0.25);
+  assert.ok(body.onFeet, "it settles with its wings stopped");
+});
+
+test("backing and turning on the succulent stem, it keeps its head clear even where its legs cannot fit", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -191.19, y: 108, z: -24.72, yaw: -0.31 });
+  checkReach(body, world);
+  body.step(intent({ speed: -4, yawRate: 2 }), still, 0.009);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.onFeet);
+});
+
+test("jumping uphill under a low leaf, it bounces off the underside clear of the pot rim", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -148.96, y: 79.2, z: -40.56, yaw: Math.PI / 2 });
+  checkReach(body, world);
+  body.step(intent({ takeOff: 1 }), still, 1 / 120);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.events.jumped && body.events.hitFrom.y < 0 && body.velocity.y < 0);
+});
+
+test("a jump pinched between leaves can come straight back down on the same foothold", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -197.82, y: 107.2, z: -19.12, yaw: -1.96 });
+  const start = { ...body.position };
+  checkBody(body, world);
+  checkReach(body, world);
+  body.step(intent({ takeOff: 1 }), still, DT);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.events.hit > 0 && body.events.landed && body.onFeet);
+  assert.deepEqual(body.velocity, { x: 0, y: 0, z: 0 });
+  run(body, world, intent(), 0.25);
+  assert.deepEqual(body.position, start);
+});
+
+test("at rest between leaves, a failed push cannot dislodge the fly from a clear stance", () => {
+  const world = new World(WINDOWSILL);
+  for (const start of [
+    { x: -183.71, y: 88.86, z: -51.49, yaw: -2.86 },
+    { x: -163.75, y: 93.54, z: -17.34, yaw: 1.7 },
+  ]) {
+    const body = new FlyBody(world, start);
+    const before = { ...body.position };
+    checkBody(body, world);
+    checkReach(body, world);
+    run(body, world, intent(), 0.25);
+    assert.deepEqual(body.position, before);
+    assert.equal(body.mode, "standing");
+  }
+});
+
+test("a braced fly skips repeated fitting only at rest, waking for motion, placement and moving solids", (t) => {
+  const world = new World(WINDOWSILL);
+  const tip = { kind: "circle" as const, x: -180, z: -19, r: 0.1 };
+  world.addMoving([{ name: "tip", footprint: tip, bottom: 107.9, top: { kind: "flat", y: 109 } }]);
+  const gather = t.mock.method(world, "gather");
+  const start = { x: -197.82, y: 107.2, z: -19.12, yaw: -1.96 };
+  const body = new FlyBody(world, start);
+  function settle() {
+    gather.mock.resetCalls();
+    body.place(start.x, start.z, start.yaw, start.y);
+    run(body, world, intent(), DT);
+    assert.ok(gather.mock.callCount() > 0, "a fresh placement checks the surroundings");
+    gather.mock.resetCalls();
+    run(body, world, intent(), 0.1);
+    assert.equal(gather.mock.callCount(), 0, "no repeated contact searches");
+  }
+  settle();
+  settle(); // Replacing it even at the same coordinates invalidates the result.
+  run(body, world, intent({ speed: 10, walking: true }), DT);
+  assert.ok(body.position.x < start.x);
+  settle();
+  run(body, world, intent({ yawRate: 1 }), DT);
+  assert.ok(body.yaw > start.yaw);
+  settle();
+  run(body, world, intent({ takeOff: 1 }), DT);
+  assert.ok(body.events.jumped && body.events.hit > 0);
+  settle();
+  const abdomen = body.point(-0.5, 0, 0, { x: 0, y: 0, z: 0 });
+  tip.x = abdomen.x;
+  tip.z = abdomen.z;
+  world.moved();
+  assert.throws(() => checkReach(body, world), /into tip/);
+  run(body, world, intent(), DT);
+  assert.ok(body.position.x < start.x);
+});
+
+test("with wings stopped it settles between the leaves or slides off a steep tip without hovering", () => {
+  const world = new World(WINDOWSILL);
+  for (const [x, z, yaw] of [[-198, -29, -3], [-197, -26, 1], [-195, -47, -Math.PI / 2], [-228, 13, 0]]) {
+    const body = airborne(world, x, 135, z, yaw);
+    checkBody(body, world);
+    checkReach(body, world);
+    run(body, world, intent(), 0.5);
+    assert.ok(body.onFeet, `still in the air from (${x}, ${z})`);
+  }
+});
+
+test("falling beside a box-shaped dome or either slope of a tray, its abdomen slides clear", () => {
+  const dome = { kind: "dome", base: 0, height: 10, power: 1 } as const;
+  const dish = { kind: "dish", well: 1, rim: 6, inner: 0.5, lip: 0.8 } as const;
+  for (const [top, y, z, yaw] of [[dome, 9.25, 6, 0], [dish, 5.5, 9.7, 0], [dish, 4, 5, Math.PI]] as const) {
+    const world = new World(room([{ name: top.kind, footprint: box(0, 0, 10, 10), top }]));
+    const body = airborne(world, 0, y, z, yaw);
+    checkBody(body, world);
+    checkReach(body, world);
+    run(body, world, intent(), DT);
+    assert.ok(body.position.y < y);
+    run(body, world, intent(), 0.25);
+    assert.ok(body.onFeet);
+  }
+});
+
+test("between seedling crowns it can slip down beside a failed landing at the same tray height", () => {
+  const world = new World(GREENHOUSE);
+  const body = airborne(world, 129.63, 40, -102.12, 0.87);
+  checkBody(body, world);
+  checkReach(body, world);
+  run(body, world, intent(), 0.5);
+  assert.ok(body.onFeet);
+  assert.equal(world.solids[body.surface.solid].name, "seed tray");
+});
+
+test("walking through a gap between leaves, it can progress even with its legs braced against both sides", () => {
+  const world = new World(WINDOWSILL);
+  const body = new FlyBody(world, { x: -192.55, y: 106.59, z: -36.22, yaw: 2.65 });
+  checkReach(body, world);
+  const start = body.position.z;
+  run(body, world, intent({ speed: 16, walking: true }), 0.25);
+  assert.ok(body.onFeet && start - body.position.z > 3);
+});
+
+test("walking across the succulent's sloping tip, it can get out from under the leaf above", () => {
+  // Windowsill seed 44, from both the high start and the sill.
+  const world = new World(WINDOWSILL);
+  for (const [x, z] of [[-197.87, 10.67], [-197.85, 10.87]]) {
+    const body = new FlyBody(world, { x, y: 93, z, yaw: 1.75 });
+    checkBody(body, world);
+    checkReach(body, world);
+    checkRecovery(body, world);
+    run(body, world, intent({ speed: 16, walking: true }), 0.25);
+    assert.ok(body.onFeet && body.position.x - x > 3);
+  }
+});
+
+test("falling between the bananas, it reaches the bowl with its wings stopped", () => {
+  const world = new World(KITCHEN);
+  const body = airborne(world, -129.74, 48.46, -78.14, -1.34, { x: -28, y: -89, z: -42 });
+  checkReach(body, world);
+  run(body, world, intent(), 0.25);
+  assert.ok(body.onFeet);
+  assert.equal(world.solids[body.surface.solid].name, "kitchen bowl");
+});
+
 test("at the restaurant's shop front and walls, a fly blown at them at speed stays out of the glass, the mullions and the plaster", () => {
   const world = new World(RESTAURANT);
   // Each a few millimetres in front of its face, facing it, over the window's ledge and the banquette's back:
@@ -81,6 +248,17 @@ test("a pane thinner than its head, flown at fast from any heading, never has it
     const hits = run(body, world, intent({ wings: 1 }), 1.5, { ...still, air: { x: 0, y: 0, z: 600 } });
     assert.ok(hits > 0);
     for (const ahead of [0.5, -0.5]) assert.ok(body.point(ahead, 0.32, 0, { x: 0, y: 0, z: 0 }).z < -0.15, "on its own side");
+  }
+});
+
+test("a long stride cannot cross a thin rail above a step unless the whole body fits under it", () => {
+  for (const bottom of [1.1, FLY_HEIGHT]) {
+    const world = new World(room([{ name: "rail", footprint: box(0, 0, 10, 0.01), bottom, top: { kind: "flat", y: 3 } }]));
+    const body = new FlyBody(world, { x: 0, z: -2, yaw: 0 });
+    // Four millimetres in one step, so the fly is clear of the rail at either end.
+    run(body, world, intent({ speed: 240, walking: true }), DT);
+    assert.ok(body.onFeet);
+    assert.equal(body.position.z, bottom < FLY_HEIGHT ? -2 : 2);
   }
 });
 
@@ -108,12 +286,29 @@ test("walking into a wall head on it stops with its front feet at it, and still 
 
 test("landing by a wall, facing it, it comes down with its head and legs out of the wall", () => {
   const world = new World(WINDOWSILL);
-  const jar = WINDOWSILL.solids.find((s) => s.name === "honey jar")!.footprint as { x: number; z: number; r: number };
-  // Just off the jar's side, facing into it, coming down.
-  const body = airborne(world, jar.x, 6, jar.z + jar.r + 0.3, Math.PI, { x: 0, y: -100, z: -20 });
+  const pot = SUCCULENT_POT;
+  // Just off the pot's side, facing into it, coming down into the saucer.
+  const body = airborne(world, pot.x, 6, pot.z + pot.r + 0.3, Math.PI, { x: 0, y: -100, z: -20 });
   run(body, world, intent(), 1);
   assert.ok(body.onFeet);
-  assert.ok(Math.hypot(body.position.x - jar.x, body.position.z - jar.z) > jar.r + 1.2);
+  assert.ok(Math.hypot(body.position.x - pot.x, body.position.z - pot.z) > pot.r + 1.2);
+});
+
+test("falling into a slot narrower than its thorax, it lands on the lip even with the floor far below", () => {
+  const world = new World(room([
+    { name: "left", footprint: box(-5.25, 0, 5, 5), top: { kind: "flat", y: 10 } },
+    { name: "right", footprint: box(5.25, 0, 5, 5), top: { kind: "flat", y: 10 } },
+  ]));
+  const body = airborne(world, 0, 10.1, 0, Math.PI / 2);
+  checkReach(body, world);
+  body.step(intent(), still, DT);
+  checkBody(body, world);
+  checkReach(body, world);
+  assert.ok(body.onFeet && body.events.landed && !body.events.tookOff);
+  assert.equal(body.position.y, 10);
+  assert.ok(body.events.hit > 0 && body.velocity.y === 0);
+  run(body, world, intent(), 0.25);
+  assert.ok(body.onFeet);
 });
 
 test("landed between two things closer than its legs reach, its body is kept out of both, its legs left between them, and it can fly off", () => {

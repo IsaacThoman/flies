@@ -1,350 +1,281 @@
-// What its eyes see, small in a corner over the camera's picture, so the
-// wallpaper shows the fly and what it sees at once. The same facets as View →
-// Fly's eyes (eyes.ts) in the same proportions, left eye on the left, and
-// labelled for what it is: what the brain is being sent, or else a picture.
-//
-// One draw: an instanced quad whose first instance is the glass panel (a
-// small canvas drawn with the menu kit) and the rest a dot for each facet,
-// snapped to the frame's pixels so it stays crisp in a chunky frame. It is
-// drawn with the overlay, under the menus and hints, but fades by itself:
-// the wallpaper fades those out, and this is meant to stay. On a narrow
-// screen it is smaller, and its top corners are under the caption.
-//
-// It is the first picture in its corner; where the corner is, and how it
-// keeps moving so that it never burns into a screen, is ui/corners.ts.
+// One UI draw for both maps, their quiet field and the names. The geometry
+// changes only with the eye map. Moving the Fader, including backwards, changes
+// uniforms. Each completed readback replaces just the two runs of brightness.
 
 import * as THREE from "three";
 import type { EyeMap } from "@fly/brain";
-import { TYPE, drawIcon, frostedPane, roundedRect, write } from "@fly/ui";
-import { TV_DESIGN_HEIGHT, TV_DESIGN_WIDTH, TV_FRAME, pixelsPerUnit } from "../display.ts";
+import type { FlyModelWithRig } from "@fly/fly";
+import { instrumentTheme } from "@fly/ui";
+import { TV_FRAME, pixelsPerUnit } from "../display.ts";
 import type { Frame, Pixels } from "../display.ts";
-import type { ShowWhen } from "../settings.ts";
-import { CORNERS, CornerPlacement, cornerBounds } from "../ui/corners.ts";
-import type { Corner, CornerDeck, CornerWanted } from "../ui/corners.ts";
-import { hudLayout } from "../ui/layout.ts";
-import type { HudLayout } from "../ui/layout.ts";
-import { FACET_COLOR, PICTURE_LAYOUT } from "./eyes.ts";
+import { NervesBench, benchMode } from "../nerves/panel.ts";
+import { drawEyesLabels } from "../ui/eyes-labels.ts";
 import type { Eyes } from "./eyes.ts";
+import { FIRST_FACET, eyesLayout, facetGrid } from "./map.ts";
+import type { FacetGrid } from "./map.ts";
 
-/** The panel, in design units (as the overlay), at its full size: about a fifth of the TV's width. */
-export const INSET_PANEL = { width: 176, height: 92, radius: 14, margin: 16 };
-/** Where the dots go in the panel, in design units. */
-export const INSET_PICTURE = { x: 10, y: 27, width: 156, height: 56 };
-const PICTURE_ONLY = { size: TYPE.min, ink: "soft" } as const;
-/** A facet's dot, in frame pixels, and the widest it gets toward the poles. */
-const DOT = 3;
-const DOT_WIDEST = 8;
+export { benchMode };
 
-/** Its size and corners on a screen: in design units, and in the frame's whole pixels (so the panel's texels and the dots land on pixels). */
-export type InsetLayout = {
-  /** Its size, as a share of the full size. */
-  scale: number;
-  rects: Record<Corner, { x: number; y: number; width: number; height: number }>;
-  origins: Record<Corner, { x: number; y: number }>;
-  panel: { width: number; height: number };
-  /** Frame pixels per design unit. */
-  ppu: { x: number; y: number };
-};
+/** At the midpoint the maps are readable and the tracts clear of the incoming words. */
+const BENCH_COVERED = 0.5;
 
-/**
- * The most a picture in a corner may be, as a share of its full size, at a
- * size from Settings (1 is the full size): that size, but at most about two
- * fifths of the safe area's width at the full size, and half of it larger,
- * so that there is room across the screen for the stats.
- */
-export const cornerScale = (a: { w: number }, width: number, size: number) => Math.min(size, (a.w * Math.min(0.5, 0.42 * size)) / width);
-
-/**
- * Where its corners are: in from the safe area's edges, clear of the fly
- * badge and the Home button at the top and of what's in hand at the bottom
- * (over it, where it reaches under the corner), so the one it keeps to while
- * playing covers nothing.
- * `size` is Settings' (OVERLAY_SIZES).
- */
-export function insetLayout(frame: Frame, hud: HudLayout = hudLayout(frame), size = 1): InsetLayout {
-  const a = cornerBounds(frame);
-  const { margin } = INSET_PANEL;
-  let scale = cornerScale(a, INSET_PANEL.width, size);
-  // Larger, on a short screen it would reach down to what's in hand.
-  scale = Math.min(scale, (hud.handZone.y - 8 - Math.max(a.y + margin, hud.topClear)) / INSET_PANEL.height);
-  const width = INSET_PANEL.width * scale;
-  const height = INSET_PANEL.height * scale;
-  const under = hud.handZone.x > a.x + margin + width;
-  const bottom = under ? a.y + a.h - margin - height : hud.handZone.y - 8 - height;
-  const ppu = pixelsPerUnit(frame);
-  const rects = {} as InsetLayout["rects"];
-  const origins = {} as InsetLayout["origins"];
-  for (const c of CORNERS) {
-    const top = Math.max(a.y + margin, c === "top-left" ? hud.topLeft : hud.topRight);
-    const r = { x: c.endsWith("left") ? a.x + margin : a.x + a.w - margin - width, y: c.startsWith("top") ? top : bottom, width, height };
-    rects[c] = r;
-    origins[c] = { x: Math.round(r.x * ppu.x), y: Math.round(r.y * ppu.y) };
+/** Travel, field opacity, facet opacity, caption opacity. The camera owns the first 35%. */
+export function eyesProgress(e: number, fade: boolean, alpha: number, out: THREE.Vector4, bench = false) {
+  const smooth = THREE.MathUtils.smoothstep;
+  if (bench) {
+    return out.set(1, smooth(e, 0, BENCH_COVERED) * alpha, smooth(e, 0, 1) * alpha, smooth(e, BENCH_COVERED, 1) * alpha);
   }
-  return { scale, rects, origins, panel: { width: Math.round(width * ppu.x), height: Math.round(height * ppu.y) }, ppu };
-}
-
-/** The panel's place at a corner, in design units. */
-export function insetRect(corner: Corner, frame: Frame = TV_FRAME) {
-  return insetLayout(frame).rects[corner];
-}
-
-/**
- * Whether it should be up. Never on the loading screen, the title or a menu,
- * nor while the full picture is up (the same picture, large). Those go at
- * once, as the overlay changes at once; when the controls come back and it is
- * only wanted in the wallpaper, it fades with them.
- *
- * With the eyes off in Settings it doesn't show. That setting is how the TV is
- * spared the eyes' cost (some 45 draws and a read-back every refresh), and
- * rendering them for this picture alone would bring the cost back unasked;
- * the picture would no longer be what the brain is sent, either. (A brain
- * without eyes still gets the picture: its eyes are rendered for it alone,
- * and it is labelled as a picture.)
- */
-export function insetWanted(setting: ShowWhen, screen: string, wallpaper: boolean, fullPicture: boolean, eyesOff: boolean): CornerWanted {
-  if (setting === "off" || screen !== "play" || fullPicture || eyesOff) return "hide";
-  return setting === "always" || wallpaper ? "show" : "fade";
-}
-
-/**
- * Each facet's dot as an instance offset (x, y: its top left in frame
- * pixels from the panel's; z: 0 the left eye, 1 the right, 2 the panel; w:
- * its width), after a first instance for the panel itself. Placed as the full
- * picture places them, scaled to fill the inset's picture. Toward the top and
- * bottom, where a degree of azimuth spans less of the view, the facets spread
- * apart across the picture, and at this size the gaps read as noise; so each
- * dot is as wide as its facet's share of the view there, wider by
- * 1/cos(elevation).
- */
-export function layoutFacets(map: EyeMap, layout: InsetLayout = insetLayout(TV_FRAME)): Float32Array {
-  const eyes = [map.left.directions, map.right.directions];
-  const n = (eyes[0].length + eyes[1].length) / 3;
-  const angles = new Float32Array(n * 2);
-  let az0 = Infinity;
-  let az1 = -Infinity;
-  let el0 = Infinity;
-  let el1 = -Infinity;
-  let k = 0;
-  for (const d of eyes) {
-    for (let i = 0; i < d.length; i += 3, k++) {
-      const az = Math.atan2(d[i], d[i + 1]);
-      const el = Math.asin(Math.max(-1, Math.min(1, d[i + 2])));
-      angles[k * 2] = az;
-      angles[k * 2 + 1] = el;
-      az0 = Math.min(az0, az);
-      az1 = Math.max(az1, az);
-      el0 = Math.min(el0, el);
-      el1 = Math.max(el1, el);
-    }
+  if (fade) {
+    const opacity = smooth(e, 0, 1) * alpha;
+    return out.set(1, opacity, opacity, opacity);
   }
-  // Design units per radian in the TV's full picture, and the scale that fits this one.
-  const across = (PICTURE_LAYOUT.azimuth / Math.PI) * (TV_DESIGN_WIDTH / 2);
-  const up = (PICTURE_LAYOUT.elevation / (Math.PI / 2)) * (TV_DESIGN_HEIGHT / 2);
-  const size = layout.scale;
-  const p = { x: INSET_PICTURE.x * size, y: INSET_PICTURE.y * size, width: INSET_PICTURE.width * size, height: INSET_PICTURE.height * size };
-  const px = layout.ppu.x;
-  const py = layout.ppu.y;
-  const scale = Math.min(p.width / Math.max(1e-6, (az1 - az0) * across), p.height / Math.max(1e-6, (el1 - el0) * up));
-  const cx = p.x + p.width / 2 - ((az0 + az1) / 2) * across * scale;
-  const cy = p.y + p.height / 2 + ((el0 + el1) / 2) * up * scale;
-  // The picture's space in frame pixels: a widened dot at its edge stays inside it.
-  const x0 = Math.round(p.x * px);
-  const x1 = Math.round((p.x + p.width) * px);
-  const y0 = Math.round(p.y * py);
-  const y1 = Math.round((p.y + p.height) * py);
-  const offsets = new Float32Array((n + 1) * 4);
-  offsets[2] = 2;
-  const left = eyes[0].length / 3;
-  for (let i = 0; i < n; i++) {
-    const el = angles[i * 2 + 1];
-    const width = Math.min(DOT_WIDEST, Math.max(DOT, Math.round(DOT / Math.cos(el))));
-    const x = (cx + angles[i * 2] * across * scale) * px;
-    const y = (cy - el * up * scale) * py;
-    const o = (i + 1) * 4;
-    offsets[o] = Math.max(x0, Math.min(x1 - width, Math.round(x - width / 2)));
-    offsets[o + 1] = Math.max(y0, Math.min(y1 - DOT, Math.round(y - DOT / 2)));
-    offsets[o + 2] = i < left ? 0 : 1;
-    offsets[o + 3] = width;
-  }
-  return offsets;
+  return out.set(smooth(e, 0.45, 0.9), smooth(e, 0.35, 0.45) * alpha, smooth(e, 0.45, 0.54) * alpha, smooth(e, 0.9, 1) * alpha);
 }
 
-const INSET_VS = /* glsl */ `
-attribute vec4 offset;
+const VERTEX = /* glsl */ `
+attribute vec3 offset;
 attribute float light;
-uniform vec2 origin;
-uniform vec2 panelSize;
 uniform vec2 frame;
+uniform vec4 field;
+uniform vec4 labels;
+uniform vec4 maps;
+uniform vec4 origins;
+uniform vec4 progress;
 varying vec2 vUv;
-varying float vLight;
 varying float vKind;
+varying float vLight;
 void main() {
-  vec2 size = offset.z > 1.5 ? panelSize : vec2(offset.w, ${DOT.toFixed(1)});
-  vec2 px = origin + offset.xy + position.xy * size;
-  gl_Position = vec4(px.x / (frame.x * 0.5) - 1.0, 1.0 - px.y / (frame.y * 0.5), 0.0, 1.0);
-  vUv = vec2(position.x, 1.0 - position.y);
-  vLight = light;
   vKind = offset.z;
+  vLight = light;
+  vUv = position.xy;
+  vec2 at;
+  if (vKind < -1.5) {
+    at = vec2(field.x, 0.0) + position.xy * field.yz;
+  } else if (vKind < -0.5) {
+    at = labels.xy + position.xy * labels.zw;
+  } else {
+    // The tiny initial patch scales with the distance between the fly's eyes.
+    // Fold only in screen space. No moving camera or fabricated scene samples.
+    vec2 eye = mix(origins.xy, origins.zw, vKind);
+    vec2 map = vec2(mix(maps.x, maps.y, vKind), maps.z);
+    float pitch = mix(min(maps.w * 0.25, distance(origins.xy, origins.zw) / 64.0), maps.w, progress.x);
+    vUv = (position.xy - 0.5) * 1.25;
+    at = mix(eye, map, progress.x) + (offset.xy + vUv) * pitch;
+  }
+  gl_Position = vec4(at / frame * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
 }`;
 
-const INSET_FS = /* glsl */ `
-uniform sampler2D panel;
-uniform float alpha;
+const FRAGMENT = /* glsl */ `
+uniform vec3 matte;
+uniform vec3 ink;
+uniform vec4 field;
+uniform vec3 opening;
+uniform vec4 progress;
+uniform sampler2D names;
 varying vec2 vUv;
-varying float vLight;
 varying float vKind;
-${FACET_COLOR}
+varying float vLight;
 void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  // Each facet a little lens, as in the full picture.
-  vec4 c = vKind > 1.5 ? texture2D(panel, vUv) : vec4(facetColor(vLight, vKind) * (1.0 - dot(p, p) * 0.14), 1.0);
-  gl_FragColor = vec4(c.rgb, c.a * alpha);
+  if (vKind < -1.5) {
+    // The bench is opaque to the edge. Over the fly the field falls away below the names.
+    float cover = field.w >= 1.0 ? 1.0 : 0.92 * (1.0 - smoothstep(field.w, 1.0, vUv.y));
+    // In short landscape keep the field behind the maps, clear between them.
+    if (opening.x > 0.0) {
+      float center = 1.0 - smoothstep(opening.x * 0.3, opening.x * 0.9, abs(vUv.x - 0.5));
+      cover *= 1.0 - center * smoothstep(opening.y, opening.z, vUv.y);
+    }
+    gl_FragColor = vec4(matte, cover * progress.y);
+  } else if (vKind < -0.5) {
+    vec4 label = texture2D(names, vec2(vUv.x, 1.0 - vUv.y));
+    gl_FragColor = vec4(label.rgb, label.a * progress.w);
+  } else {
+    vec2 p = abs(vUv);
+    float edge = max(p.y, dot(p, vec2(0.8660254, 0.5)));
+    float aa = clamp(fwidth(edge) * 0.5, 0.001, 0.24);
+    float seam = smoothstep(0.46 - aa, 0.46 + aa, edge);
+    // The stand-in grid has uneven spacing. Keep the rim from darkening
+    // the next facet's centre even in the TV's smallest buffer.
+    float cover = 1.0 - smoothstep(0.5, 0.5 + min(aa, 0.04), edge);
+    // One neutral scale for both eyes. Equal light always produces equal ink.
+    gl_FragColor = vec4(mix(mix(matte * 0.28, ink, vLight), matte, seam), cover * progress.z);
+  }
 }`;
 
-export class EyesInset {
-  readonly placement = new CornerPlacement();
-  /** Drawn with the overlay (the game adds it to the overlay's scene), before the menus and hints. */
-  readonly mesh: THREE.Mesh;
-  /** It is, or is about to be, on screen: the eyes must render, even for a brain that has none of its own. */
+type Readings = Pick<Eyes, "map" | "light" | "updates" | "inUse">;
+type Fly = Pick<FlyModelWithRig, "anchor" | "nerves">;
+type ViewState = "hidden" | "bench" | "unfold" | "fade" | "eyes";
+
+const night = instrumentTheme(true);
+const onScreen = (p: THREE.Vector3) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && Math.abs(p.z) <= 1;
+
+export class EyesView {
+  readonly mesh = new THREE.Group();
+  /** A picture is requested even before the first readback, or with a brain that has no eyes. */
   watching = false;
-  readonly #eyes: Eyes;
-  readonly #material: THREE.ShaderMaterial;
-  readonly #canvas: HTMLCanvasElement;
-  readonly #g: CanvasRenderingContext2D;
-  readonly #texture: THREE.CanvasTexture;
+  state: ViewState = "hidden";
+  readonly #eyes: Readings;
+  readonly #fly: Fly;
+  readonly #point = new THREE.Vector3();
+  readonly #uniforms = {
+    frame: { value: new THREE.Vector2() },
+    field: { value: new THREE.Vector4() },
+    opening: { value: new THREE.Vector3() },
+    labels: { value: new THREE.Vector4() },
+    maps: { value: new THREE.Vector4() },
+    origins: { value: new THREE.Vector4() },
+    progress: { value: new THREE.Vector4() },
+    matte: { value: new THREE.Color(night.housing).convertLinearToSRGB() },
+    ink: { value: new THREE.Color(night.ink).convertLinearToSRGB() },
+    names: { value: null as THREE.CanvasTexture | null },
+  };
+  readonly #maps: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  #bench: NervesBench | null = null;
+  #frame = TV_FRAME;
+  #pixels: Pixels = TV_FRAME;
+  #trayTop = TV_FRAME.design.height - TV_FRAME.safe.bottom - 100;
+  #faderLeft = TV_FRAME.design.width - TV_FRAME.safe.right - 36;
+  #faderTop = 0;
   #map: EyeMap | null = null;
-  #light: THREE.InstancedBufferAttribute | null = null;
+  #grid: FacetGrid | null = null;
+  #brightness: THREE.InstancedBufferAttribute | null = null;
   #seen = -1;
-  /** What the label says now: true, what the brain is sent; false, a picture; null, not drawn yet. */
-  #sent: boolean | null = null;
-  #layout: InsetLayout = insetLayout(TV_FRAME);
+  #source: Eyes["light"] = null;
+  #captionOnly: boolean | null = null;
 
-  constructor(eyes: Eyes) {
+  constructor(eyes: Readings, fly: Fly) {
     this.#eyes = eyes;
-    this.#canvas = document.createElement("canvas");
-    this.#canvas.width = this.#layout.panel.width;
-    this.#canvas.height = this.#layout.panel.height;
-    const g = this.#canvas.getContext("2d");
-    if (!g) throw new Error("No 2D canvas for the eyes' inset");
-    this.#g = g;
-    this.#texture = new THREE.CanvasTexture(this.#canvas);
-    this.#texture.minFilter = THREE.LinearFilter;
-    this.#texture.magFilter = THREE.LinearFilter;
-    this.#texture.generateMipmaps = false;
-    this.#material = new THREE.ShaderMaterial({
-      vertexShader: INSET_VS,
-      fragmentShader: INSET_FS,
-      uniforms: {
-        panel: { value: this.#texture },
-        alpha: { value: 0 },
-        origin: { value: new THREE.Vector2() },
-        panelSize: { value: new THREE.Vector2(this.#layout.panel.width, this.#layout.panel.height) },
-        frame: { value: new THREE.Vector2(TV_FRAME.width, TV_FRAME.height) },
-      },
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      side: THREE.DoubleSide,
+    this.#fly = fly;
+    const material = new THREE.ShaderMaterial({
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.#uniforms,
+      transparent: true, depthTest: false, depthWrite: false,
     });
-    this.mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), this.#material);
-    this.mesh.frustumCulled = false;
+    this.#maps = new THREE.Mesh(new THREE.InstancedBufferGeometry(), material);
+    this.#maps.frustumCulled = false;
+    this.#maps.visible = false;
+    this.#maps.renderOrder = -1;
+    this.mesh.add(this.#maps);
     this.mesh.visible = false;
-    // Under the overlay's quad: both are in the transparent list, drawn in this order.
-    this.mesh.renderOrder = -1;
   }
 
-  /** The screen changed shape, or the pictures' size: its size and corners follow, its panel is drawn again and its dots laid out again. */
-  layout(frame: Frame, hud: HudLayout, size: number, pixels: Pixels) {
-    const layout = insetLayout(frame, hud, size);
-    this.#layout = layout;
-    const { width, height } = layout.panel;
-    const across = Math.max(1, Math.round(width * pixels.width / frame.width));
-    const down = Math.max(1, Math.round(height * pixels.height / frame.height));
-    if (this.#canvas.width !== across || this.#canvas.height !== down) {
-      this.#canvas.width = across;
-      this.#canvas.height = down;
-      // A texture's storage is its first size: a new one for the new size.
-      this.#texture.dispose();
+  /** True only while showing a picture the followed brain is not being sent. */
+  get pictureOnly() {
+    return this.mesh.visible && this.#maps.visible && this.#captionOnly === true;
+  }
+
+  /** Called on a screen or type change, using the controls' resting edges even while they fade. */
+  layout(frame: Frame, trayTop: number, pixels: Pixels = frame, faderLeft = frame.design.width - frame.safe.right - 44, faderTop = 0) {
+    this.#frame = frame;
+    this.#pixels = pixels;
+    this.#trayTop = trayTop;
+    this.#faderLeft = faderLeft;
+    this.#faderTop = faderTop;
+    this.#captionOnly = null;
+    if (benchMode(frame)) {
+      if (!this.#bench) {
+        this.#bench = new NervesBench(this.#fly.nerves);
+        this.mesh.add(this.#bench.mesh);
+      }
+      this.#bench.layout(frame, pixels);
+    } else this.#bench?.show(0);
+  }
+
+  /** After the world pass, before Eyes.render. Only the screen's visibility affects alpha, never the idle Tray. */
+  update(e: number, fallback: boolean, camera: THREE.Camera, alpha = 1) {
+    const bench = benchMode(this.#frame);
+    const fade = fallback || bench;
+    this.watching = alpha > 0 && e > 0;
+    const light = this.watching ? this.#eyes.light : null;
+    const show = light !== null && (fade || e > 0.35);
+    const anatomy = bench && alpha > 0 && (!show || e < BENCH_COVERED);
+    // The opaque bench remains behind the crossfade so no world leaks through it.
+    this.#bench?.show(anatomy ? alpha : 0);
+    this.#maps.visible = show;
+    this.mesh.visible = anatomy || show;
+    if (!show || !light) {
+      this.state = anatomy ? "bench" : "hidden";
+      return;
     }
-    const uniforms = this.#material.uniforms;
-    (uniforms.panelSize.value as THREE.Vector2).set(width, height);
-    (uniforms.frame.value as THREE.Vector2).set(frame.width, frame.height);
-    this.#sent = null;
-    this.#map = null;
-  }
+    this.state = e >= 1 ? "eyes" : fade ? "fade" : "unfold";
 
-  /** Where it is: its corner, or "hidden". */
-  get state(): Corner | "hidden" {
-    return this.mesh.visible ? this.placement.corner : "hidden";
-  }
-
-  /** Where it is with the deck at a corner. */
-  at(corner: Corner) {
-    return this.#layout.rects[corner];
-  }
-
-  /** Once a frame, after the corner deck and before the eyes render and the overlay is drawn; `opacity` is Settings'. */
-  update(dt: number, wanted: CornerWanted, deck: CornerDeck, opacity: number) {
     const eyes = this.#eyes;
-    const light = eyes.light;
-    this.watching = wanted === "show";
-    // It fades in once there is a picture to show. It is first in the corner.
-    this.placement.update(dt, wanted === "show" && !light ? "fade" : wanted, deck.goal, 0);
-    this.mesh.visible = this.placement.alpha > 0 && light !== null;
-    if (!light || !this.mesh.visible) return;
-    if (eyes.map !== this.#map) this.#build(eyes.map);
-    const sent = eyes.inUse;
-    if (sent !== this.#sent) this.#drawPanel(sent);
-    if (eyes.updates !== this.#seen) {
+    if (this.#map !== eyes.map) this.#build(eyes.map);
+    const pictureOnly = !eyes.inUse;
+    if (this.#captionOnly !== pictureOnly) this.#place(pictureOnly);
+    if (this.#seen !== eyes.updates || this.#source !== light) {
       this.#seen = eyes.updates;
-      const values = this.#light!.array as Float32Array;
-      values.set(light.left, 1);
-      values.set(light.right, 1 + light.left.length);
-      this.#light!.needsUpdate = true;
+      this.#source = light;
+      const brightness = this.#brightness!;
+      const values = brightness.array as Float32Array;
+      values.set(light.left, FIRST_FACET);
+      values.set(light.right, FIRST_FACET + light.left.length);
+      brightness.needsUpdate = true;
     }
-    const uniforms = this.#material.uniforms;
-    uniforms.alpha.value = this.placement.alpha * opacity;
-    const origin = this.#layout.origins[this.placement.corner];
-    (uniforms.origin.value as THREE.Vector2).set(origin.x, origin.y);
+    const u = this.#uniforms;
+    const progress = eyesProgress(e, fade, alpha, u.progress.value, bench);
+    if (progress.x > 0 && progress.x < 1) {
+      const { width, height } = this.#frame.design;
+      const p = this.#fly.anchor("leftEye", this.#point).project(camera);
+      const visible = onScreen(p);
+      const left = (p.x + 1) * width / 2, top = (1 - p.y) * height / 2;
+      this.#fly.anchor("rightEye", p).project(camera);
+      const right = (p.x + 1) * width / 2;
+      if (visible && onScreen(p) && left < right) u.origins.value.set(left, top, right, (1 - p.y) * height / 2);
+      else {
+        // The fly can turn around or leave the locked shot before we fold
+        // back. Keep the maps in place instead of crossing them in flight.
+        progress.z *= progress.x;
+        progress.x = 1;
+        this.state = "fade";
+      }
+    }
   }
 
   #build(map: EyeMap) {
-    const offsets = layoutFacets(map, this.#layout);
-    const count = offsets.length / 4;
+    this.#map = map;
+    this.#grid = facetGrid(map);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]), 3));
     geometry.setIndex([0, 2, 1, 2, 3, 1]);
-    geometry.setAttribute("offset", new THREE.InstancedBufferAttribute(offsets, 4));
-    const light = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
-    light.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute("light", light);
-    geometry.instanceCount = count;
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = geometry;
-    this.#light = light;
-    this.#map = map;
+    geometry.setAttribute("offset", new THREE.InstancedBufferAttribute(this.#grid.offsets, 3));
+    geometry.instanceCount = this.#grid.offsets.length / 3;
+    this.#brightness = new THREE.InstancedBufferAttribute(new Float32Array(geometry.instanceCount), 1);
+    this.#brightness.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute("light", this.#brightness);
+    this.#maps.geometry.dispose();
+    this.#maps.geometry = geometry;
     this.#seen = -1;
+    this.#captionOnly = null;
   }
 
-  /** The glass and the label, drawn in design units as the overlay draws. */
-  #drawPanel(sent: boolean) {
-    const g = this.#g;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    const { width, height } = this.#canvas;
-    g.clearRect(0, 0, width, height);
-    g.setTransform(width / INSET_PANEL.width, 0, 0, height / INSET_PANEL.height, 0, 0);
-    frostedPane(g, 1, 1, INSET_PANEL.width - 2, INSET_PANEL.height - 2, INSET_PANEL.radius);
-    const p = INSET_PICTURE;
-    // The small facets need a quiet, even background.
-    roundedRect(g, p.x - 2, p.y - 2, p.width + 4, p.height + 4, 6);
-    g.fillStyle = "#283f59";
-    g.fill();
-    g.save();
-    g.translate((sent ? INSET_PANEL.width - 25 : 64) / 2, 1);
-    drawIcon(g, "view-eyes", 25);
-    g.restore();
-    if (!sent) write(g, "Picture only", 58, 14, PICTURE_ONLY);
-    this.#texture.needsUpdate = true;
-    this.#sent = sent;
+  #place(pictureOnly: boolean) {
+    const f = this.#frame;
+    const layout = eyesLayout(f, this.#trayTop, this.#faderLeft, this.#grid!, pictureOnly, this.#faderTop);
+    const { split, cx, cy, pitch, apart, span, labelY, caption, fadeFrom, fieldBottom, clearAt } = layout;
+    const u = this.#uniforms;
+    u.frame.value.set(f.design.width, f.design.height);
+    u.field.value.set(split, f.design.width - split, fieldBottom, split ? 1 : fadeFrom / fieldBottom);
+    if (clearAt) {
+      const from = (pictureOnly ? labelY : f.safe.top) + caption;
+      u.opening.value.set(apart / (2 * f.design.width), from / fieldBottom, clearAt / fieldBottom);
+    } else u.opening.value.setScalar(0);
+    u.maps.value.set(cx - apart / 2, cx + apart / 2, cy, pitch);
+    u.labels.value.set(cx - span / 2, labelY, span, caption);
+    const tex = u.names.value ??= new THREE.CanvasTexture(document.createElement("canvas"));
+    const canvas = tex.image as HTMLCanvasElement;
+    const ppu = pixelsPerUnit(f, this.#pixels);
+    const width = Math.max(1, Math.ceil(span * ppu.x)), height = Math.max(1, Math.ceil(caption * ppu.y));
+    if (canvas.width !== width || canvas.height !== height) {
+      tex.dispose();
+      canvas.width = width;
+      canvas.height = height;
+    }
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    const g = canvas.getContext("2d")!;
+    g.setTransform(width / span, 0, 0, height / caption, 0, 0);
+    g.clearRect(0, 0, span, caption);
+    drawEyesLabels(g, layout, pictureOnly);
+    tex.needsUpdate = true;
+    this.#captionOnly = pictureOnly;
   }
 }

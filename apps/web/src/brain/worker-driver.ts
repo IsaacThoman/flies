@@ -90,10 +90,11 @@ export class WorkerBrainDriver implements BrainDriver {
   #pendingMs = 0;
   #disposed = false;
   readonly #tickRequest: Extract<BrainRequest, { type: "tick" }> = { type: "tick", dtMs: 0, senses: RESTING_SENSES };
-  // Answers awaited from the worker, in the order asked (it answers in order), and memories given before it was running.
+  // The worker answers in order. A retry needs the last confirmed memory and
+  // every import it hadn't answered yet: a later one might be refused.
   #memories: ((memory: Uint8Array | null) => void)[] = [];
-  #remembering: ((taken: boolean) => void)[] = [];
-  #toRemember: { memory: Uint8Array; taken: (taken: boolean) => void }[] = [];
+  #lastMemory: Uint8Array | null = null;
+  #remembering: { memory: Uint8Array; taken?: (taken: boolean) => void }[] = [];
 
   constructor({ createWorker, source, now = () => performance.now() }: { createWorker: BrainWorkerFactory; source: BrainSource; now?: () => number }) {
     this.#createWorker = createWorker;
@@ -124,7 +125,8 @@ export class WorkerBrainDriver implements BrainDriver {
   }
 
   #start() {
-    const attempt = ++this.#attempt;
+    if (this.#disposed) return;
+    const attempt = this.#attempt;
     this.#buildingMs = 0;
     this.source.load(() => {}).then(
       ({ data, module }) => {
@@ -213,26 +215,41 @@ export class WorkerBrainDriver implements BrainDriver {
   importMemory(memory: Uint8Array): Promise<boolean> {
     if (this.status === "failed" || this.#disposed) return Promise.resolve(false);
     return new Promise((taken) => {
-      if (this.status === "running") this.#remember(memory, taken);
-      else this.#toRemember.push({ memory, taken });
+      const snapshot = new Uint8Array(memory);
+      this.#remembering.push({ memory: snapshot, taken });
+      if (this.status === "running") this.#remember(snapshot);
     });
   }
 
-  #remember(memory: Uint8Array, taken: (taken: boolean) => void) {
+  #remember(memory: Uint8Array) {
     const copy = memory.slice().buffer;
-    this.#remembering.push(taken);
     this.#worker!.post({ type: "remember", memory: copy }, [copy]);
   }
 
-  // Everything still awaited ends unanswered: no memory, nothing taken.
+  // A running brain can be saved immediately. Wait for the worker to take
+  // back the fly's learning before it can export its initial weights.
+  #finishLoading() {
+    const next = this.#remembering[0];
+    if (next) this.#remember(next.memory);
+    else {
+      this.status = "running";
+      this.phase = "done";
+    }
+  }
+
+  // Finish the calls for this attempt without losing the bytes for a retry.
   #abandon() {
     for (const resolve of this.#memories.splice(0)) resolve(null);
-    for (const taken of this.#remembering.splice(0)) taken(false);
-    for (const { taken } of this.#toRemember.splice(0)) taken(false);
+    for (const pending of this.#remembering) {
+      pending.taken?.(false);
+      pending.taken = undefined;
+    }
   }
 
   dispose(): void {
     this.#abandon();
+    this.#remembering.length = 0;
+    this.#lastMemory = null;
     this.#disposed = true;
     this.#worker?.terminate();
     this.#worker = null;
@@ -249,16 +266,23 @@ export class WorkerBrainDriver implements BrainDriver {
         this.eyes = response.eyes;
         this.engine = response.engine;
         this.buildMs = this.#now() - this.#postedAt;
-        this.status = "running";
-        this.phase = "done";
-        for (const { memory, taken } of this.#toRemember.splice(0)) this.#remember(memory, taken);
+        this.#finishLoading();
         break;
-      case "memory":
-        this.#memories.shift()?.(new Uint8Array(response.memory));
+      case "memory": {
+        const resolve = this.#memories.shift();
+        if (!resolve) return;
+        this.#lastMemory = new Uint8Array(response.memory);
+        resolve(this.#lastMemory.slice());
         break;
-      case "remembered":
-        this.#remembering.shift()?.(response.refused === null);
+      }
+      case "remembered": {
+        const pending = this.#remembering.shift();
+        if (!pending) return;
+        if (response.refused === null) this.#lastMemory = pending.memory;
+        pending.taken?.(response.refused === null);
+        if (this.status === "loading") this.#finishLoading();
         break;
+      }
       case "state":
         if (!this.#inFlight) return;
         this.#inFlight = false;
@@ -274,7 +298,13 @@ export class WorkerBrainDriver implements BrainDriver {
 
   #fail(message: string, failure: BrainFailure = failureOf(message, this.phase === "build")) {
     if (this.#disposed) return;
+    // Late replies are stale even while retry waits for a damaged file to be discarded.
+    this.#attempt++;
     this.#abandon();
+    if (this.#lastMemory) {
+      this.#remembering.unshift({ memory: this.#lastMemory });
+      this.#lastMemory = null;
+    }
     this.#worker?.terminate();
     this.#worker = null;
     this.#inFlight = false;

@@ -24,6 +24,23 @@ test("two devices looking at different frame rates blow the same bubbles in the 
   }
   // And many have come and gone in ten minutes.
   assert.ok(a.slots.reduce((n, s) => n + s.cycle, 0) > 40);
+  assert.deepEqual(a.snapshot(), b.snapshot());
+});
+
+test("a burst between frames is timed from the bubble's birth and never reported early", () => {
+  const start = 864_000.013;
+  const room = new TableBubbles(1, world, 1, start);
+  const device = new TableBubbles(1, world, 1);
+  device.restore(room.snapshot());
+  room.rain = device.rain = 1;
+  // This bubble is high above the table when its share of rain runs out.
+  const at = start + 2 * room.slots[0].rainClock;
+  device.update(at - 0.001);
+  assert.equal(device.slots[0].poppedAt, -1);
+  device.update(at + 0.001);
+  room.update(at + 0.05);
+  assert.ok(device.slots[0].poppedAt >= at && device.slots[0].poppedAt <= at + 1e-4);
+  assert.deepEqual(device.snapshot(), room.snapshot());
 });
 
 test("a newcomer takes up the room's bubbles as they stand and goes on with them", () => {

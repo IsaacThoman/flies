@@ -7,6 +7,7 @@
 #import "KeyboardBridge.h"
 #import "Remote.h"
 #import "SocketBridge.h"
+#import "VoiceOverBridge.h"
 #import "WeatherBridge.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <ImageIO/ImageIO.h>
@@ -69,6 +70,7 @@ std::shared_ptr<DecodedImage> Payloads::image(int h) {
 void Payloads::releaseImage(int h) { std::lock_guard<std::mutex> g(lock_); images_.erase(h); }
 
 static constexpr size_t kFrameRing = 4096;
+void FrameStats::trackDraws() { jsThroughFrame_.resize(kFrameRing); }
 void FrameStats::beginFrame(double start) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty()) records_.resize(kFrameRing);
@@ -76,9 +78,17 @@ void FrameStats::beginFrame(double start) {
   records_[frame_ % kFrameRing] = FrameRecord();
   records_[frame_ % kFrameRing].start = start;
 }
-void FrameStats::js(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].jsMs = ms; }
+void FrameStats::js(double ms) {
+  std::lock_guard<std::mutex> g(lock_);
+  if (records_.empty()) return;
+  records_[frame_ % kFrameRing].jsMs = ms;
+  if (trackingDraws()) {
+    totalJsMs_ += ms;
+    jsThroughFrame_[frame_ % kFrameRing] = totalJsMs_;
+  }
+}
 void FrameStats::submitted(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].submitMs = ms; }
-void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes) {
+void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes, double presentedAt) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty() || frame + kFrameRing <= frame_) return;
   FrameRecord &r = records_[frame % kFrameRing];
@@ -87,6 +97,12 @@ void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, do
   r.bitmapUploadBytes += bitmapUploadBytes;
   r.completedAt = NowMs();
   if (gpuMs >= 0) r.gpuMs = gpuMs;
+  // JavaScript may already be ahead. Publish the cost only through the frame that made it to GL.
+  if (presentedAt > 0 && frame && trackingDraws()) {
+    drawn_++;
+    drawnAt_ = presentedAt;
+    drawnJsMs_ = jsThroughFrame_[frame % kFrameRing];
+  }
 }
 /** The process's memory as jetsam counts it (phys_footprint), in MB. */
 static double PhysFootprintMB() {
@@ -174,6 +190,7 @@ NSString *FrameStats::summary(double fromMs, double toMs) {
   NSDictionary *d = @{ @"memMB": @(std::round(PhysFootprintMB() * 10) / 10), @"frames": @(js.size()), @"jsMs": Stat(js), @"submitMs": Stat(submit), @"execMs": Stat(exec),
                        @"gpuFinishMs": gpu.empty() ? [NSNull null] : Stat(gpu), @"copyMs": Stat(copy), @"presentMs": Stat(present), @"wordsPerFrame": Stat(words), @"intervalMs": Stat(interval),
                        @"completedIntervalMs": Stat(completedInterval), @"bitmapUploadBytes": @(bitmapUploadBytes),
+                       @"nativeDrawn": @(drawn_), @"nativeDrawnAt": @(drawnAt_), @"nativeJsMs": @(drawnJsMs_),
                        @"thermalState": @(NSProcessInfo.processInfo.thermalState), @"cpu": ThreadCpu() };
   NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
@@ -425,6 +442,20 @@ NATIVE(N_setAtRoot) {
   gHost.atRoot = argc && JSValueToBoolean(ctx, argv[0]);
   return JSValueMakeUndefined(ctx);
 }
+NATIVE(N_publishVoiceOver) {
+  if (!argc || !JSValueIsString(ctx, argv[0])) return JSValueMakeUndefined(ctx);
+  NSData *json = [ToNS(ctx, argv[0]) dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *screen = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+  if (![screen isKindOfClass:NSDictionary.class]) return JSValueMakeUndefined(ctx);
+  NSString *announcement = argc > 1 && JSValueIsString(ctx, argv[1]) ? ToNS(ctx, argv[1]) : nil;
+  NSString *adjustedId = argc > 2 && JSValueIsString(ctx, argv[2]) ? ToNS(ctx, argv[2]) : nil;
+  BOOL focusEcho = argc > 3 && JSValueToBoolean(ctx, argv[3]);
+  JSHost *host = gHost;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [host.voiceOver publish:screen announcement:announcement adjustedId:adjustedId focusEcho:focusEcho];
+  });
+  return JSValueMakeUndefined(ctx);
+}
 // thermalState(): how hot the device is, as tvOS says (ProcessInfo.thermalState): 0 nominal, 1 fair, 2 serious, 3
 // critical; or as the launch config's "thermal" says, to check what the game does as a device warms.
 static NSNumber *gPretendThermal;
@@ -458,7 +489,7 @@ NATIVE(N_input) {
   dispatch_async(dispatch_get_main_queue(), ^{
     Remote *remote = gHost.remote;
     if ([kind isEqual:@"press"]) [remote scriptedPress:key holdMs:hold];
-    else if ([kind isEqual:@"swipe"]) [remote tap:key];
+    else if ([kind isEqual:@"swipe"]) [remote swipe:key];
     else if ([kind isEqual:@"touch"]) [remote touchAtX:a y:b touching:touching];
   });
   return JSValueMakeUndefined(ctx);
@@ -628,6 +659,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   // A table's line to its room, and tvOS's keyboard for typing its code.
   Define(ctx, native, "socket", MakeSocketBridge(ctx));
   Define(ctx, native, "keyboard", MakeKeyboardBridge(ctx, self.config[@"typed"]));
+  JSObjectRef voiceOver = JSObjectMake(ctx, nullptr, nullptr);
+  Define(ctx, native, "voiceOver", voiceOver);
+  Define(ctx, voiceOver, "session", JSValueMakeNumber(ctx, 0));
+  Define(ctx, voiceOver, "publish", JSObjectMakeFunctionWithCallback(ctx, nullptr, N_publishVoiceOver));
   NSData *json = [NSJSONSerialization dataWithJSONObject:self.config options:0 error:nil];
   Define(ctx, native, "config", MakeString(ctx, [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]));
   Define(ctx, JSContextGetGlobalObject(ctx), "__native", native);
@@ -646,6 +681,7 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   self.runLoop = CFRunLoopGetCurrent();
   NSDictionary *c = self.config;
   int mode = c[@"mode"] ? [c[@"mode"] intValue] : 2;
+  if ([c[@"stats"] doubleValue] > 0) gFrameStats.trackDraws();
   // The simulator renders in software, with no GPU for a read to wait for: it reads at once, as a device did before.
   bool deferReads = c[@"deferReads"] ? [c[@"deferReads"] boolValue] : !TARGET_OS_SIMULATOR;
   _renderer = std::make_unique<Renderer>(mode, self.display, [c[@"gpuTiming"] boolValue], [c[@"glDebug"] boolValue], deferReads);
@@ -687,8 +723,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
     [self callHost:"frame" args:&ts count:1];
   }
   double t1 = NowMs();
+  // Even the threaded renderer can finish the presentation before endFrame returns.
+  if (frame) gFrameStats.js(t1 - t0);
   [self callHost:"endFrame" args:nullptr count:0];
-  if (frame) { gFrameStats.js(t1 - t0); gFrameStats.submitted(NowMs() - t1); }
+  if (frame) gFrameStats.submitted(NowMs() - t1);
 }
 
 - (void)wakeAfter:(double)ms {

@@ -1,22 +1,21 @@
-// The camera, and who has it. In play it is the player's: a plain orbit round
-// the fly that moves only when they move it (orbit.ts). Behind the loading
-// screen and the title, and in the screensaver, it moves itself, filming the
-// fly as a patient nature cameraman would (cameraman.ts). Each takes the
-// camera from wherever the other left it and eases on from there, so going
-// into play and out of it is one smooth move, never a cut.
+// The player's orbit follows the fly even behind the Shelf. Only Watch
+// hands the camera to the cameraman. Each picks up where the other left it.
 
 import * as THREE from "three";
-import { FLY_LENGTH } from "@fly/body";
+import { FEET_REACH, FLY_HEIGHT, FLY_LENGTH, STEP_UP } from "@fly/body";
 import type { FlyBody } from "@fly/body";
 import { uiPreferences } from "@fly/ui";
-import { createSurface } from "@fly/world";
+import { createSurface, prismSpan } from "@fly/world";
 import type { RayHit, World } from "@fly/world";
 import { Framing } from "./framing.ts";
 import type { SceneCamera } from "./places/types.ts";
 import { Cameraman } from "./cameraman.ts";
 import type { Shot, WallpaperStyle } from "./cameraman.ts";
-import { OrbitRig } from "./orbit.ts";
+import { NEAREST, OrbitRig } from "./orbit.ts";
 import type { View } from "./orbit.ts";
+import type { Frame } from "./display.ts";
+import { FLY_DISTANCE, INSIDE_DISTANCE, depthLayout } from "./depth.ts";
+import { FLY_MIDDLE } from "./tools/aim.ts";
 
 export { FOLLOW, WALLPAPER } from "./cameraman.ts";
 export type { Shot, WallpaperStyle } from "./cameraman.ts";
@@ -25,55 +24,96 @@ export type { View } from "./orbit.ts";
 
 /** How quickly (the time constant, s) Play's camera eases round when the game turns it for the player. */
 const LOOK_EASE = 0.45;
+// Finish the move just before the Rewind card becomes opaque at 180 ms.
+const REWIND_EASE = 0.16;
+
+// A wing can reach just over a body length from the middle in a bank.
+const WING_REACH = 1.05 * FLY_LENGTH;
+
+// The fly turns independently of the orbit. Fit the circle traced by its
+// furthest foot, so the lens doesn't breathe every time the fly changes tack.
+let footRadius = 0;
+for (let i = 0; i < FEET_REACH.length; i += 2) {
+  footRadius = Math.max(footRadius, FLY_LENGTH * Math.hypot(FEET_REACH[i], FEET_REACH[i + 1]));
+}
 
 export class CameraDirector {
   readonly camera: THREE.PerspectiveCamera;
-  /** The screensaver (and behind the title, which is the screensaver's camera with the title's own shot) has the camera, not the player. */
+  /** Watch has the camera. */
   wallpaper = false;
   /** A finger, a button, a key or a stick is on the camera: the screensaver stays away. */
   held = false;
   /** Pins the camera (for screenshots and art): eye and target, or null to let it move. */
   pinned: { eye: THREE.Vector3Like; target: THREE.Vector3Like; fov?: number } | null = null;
-  /**
-   * Where the screens leave room for the fly, from their layout: in the
-   * title's shot, its place across and down the picture (as a Shot's
-   * `across` and `low`); playing, how much lower than the middle, and how
-   * much wider the field of view (the tangent of half of it, over 1).
-   */
-  readonly room = { across: -0.56, low: 0.1, lower: 0, wider: 1 };
   readonly framing = new Framing();
   #screenWidth = 1;
   #screenHeight = 1;
-  #covered = false;
-  #frameWeight = 0;
-  #frameX = 0;
-  #frameY = 0;
-  #frameZoom = 1;
+  #rewind = false;
+  #lensTime = 0;
+  readonly #lensFrom = { x: 0, y: 0, scale: 0 };
   readonly #flyEye = new THREE.Vector3();
   readonly #world: World;
   readonly #sight = new THREE.Vector3();
   readonly #direction = new THREE.Vector3();
   readonly #under = createSurface();
+  readonly #span: [number, number] = [0, 0];
   readonly #hit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, solid: -1, t: 0 };
   readonly #rig: OrbitRig;
   readonly #cameraman: Cameraman;
   /** Who takes the camera from the other on the next frame, if anyone. */
   #handing: "rig" | "cameraman" | null = null;
   #started = false;
-  #keepOrbit = false;
+  #bench = false;
+  #depthRoom: { width: number; height: number; x: number; halfWidth: number; top: number; bottom: number } | null = null;
+  /** Horizontal design units per millimetre at the fly, in the final projection. */
+  duPerMm = 0;
 
   constructor(world: World, aspect: number, scene: SceneCamera) {
     this.#world = world;
     this.camera = new THREE.PerspectiveCamera(30, aspect, 0.5, 4000);
     this.#rig = new OrbitRig(this.camera, scene);
-    this.#cameraman = new Cameraman(world, this.camera, scene, this.room);
+    this.#cameraman = new Cameraman(world, this.camera, scene);
     this.useScene(scene);
   }
 
   frameFor(width: number, height: number) {
     this.#screenWidth = width;
     this.#screenHeight = height;
-    this.#covered = this.framing.finish();
+    const rewind = this.framing.finish() && !this.wallpaper;
+    if (rewind === this.#rewind) return;
+    this.#rewind = rewind;
+    if (rewind) this.#startLens();
+    else this.#lensTime = 0;
+  }
+
+  layoutDepth(frame: Frame, trayTop: number, bench: boolean) {
+    const { width, height } = frame.design;
+    const rail = depthLayout(frame, trayTop, bench);
+    const left = frame.safe.left + 8, right = rail.x - 8;
+    // On a narrow phone lend the rail half its width. On the bench the
+    // right two fifths are for the live anatomy or the eye maps.
+    const x = bench ? width * 0.3 : Math.min(width / 2, (left + right) / 2 + Math.max(0, (width - height) / 4));
+    this.#bench = bench;
+    this.#depthRoom = {
+      width, height, x, halfWidth: Math.max(1, Math.min(x - left, right - x)),
+      top: frame.safe.top + 8, bottom: Math.min(height - frame.safe.bottom, trayTop) - 10,
+    };
+  }
+
+  setDepth(depth: number) {
+    this.#rig.setDepth(depth);
+  }
+
+  depthAfterZoom(depth: number, factor: number) {
+    return this.#rig.depthAfterZoom(depth, factor);
+  }
+
+  get currentDistance() {
+    return this.#rig.currentDistance;
+  }
+
+  get eyesFallback() {
+    return this.#rig.eyesFallback;
   }
 
   /** The screen changed shape. */
@@ -89,6 +129,7 @@ export class CameraDirector {
     this.#rig.useScene(scene);
     this.#cameraman.useScene(scene);
     this.#handing = null;
+    this.#lensTime = 0;
     this.camera.far = scene.reach ?? 4000;
     this.camera.updateProjectionMatrix();
   }
@@ -111,23 +152,6 @@ export class CameraDirector {
     return this.#rig.distance;
   }
 
-  get title() {
-    return this.#cameraman.title;
-  }
-
-  set title(title: boolean) {
-    this.#cameraman.title = title;
-  }
-
-  /** The launch's shots: the whole place (the first launch's opening), then the fly, near; null for the others. From one to the next the camera eases, never cuts. */
-  get launch() {
-    return this.#cameraman.launch;
-  }
-
-  set launch(shot: "wide" | "near" | null) {
-    this.#cameraman.launch = shot;
-  }
-
   get wallpaperStyle(): WallpaperStyle {
     return this.#cameraman.style;
   }
@@ -141,7 +165,7 @@ export class CameraDirector {
     return this.#cameraman.shotChanges;
   }
 
-  /** The screensaver's (or the title's) shot. */
+  /** The current Watch shot. */
   get shot(): Shot {
     return this.#cameraman.shot;
   }
@@ -182,15 +206,14 @@ export class CameraDirector {
     this.#rig.zoomBy(factor);
   }
 
-  /** The screensaver (or the title) takes the camera, or moves on to its next shot. */
-  startWallpaper(keepOrbit = false) {
-    this.#keepOrbit = keepOrbit;
+  /** Watch takes the camera, or moves on to its next shot. */
+  startWallpaper() {
     const was = this.wallpaper;
     this.wallpaper = true;
     this.held = false;
     this.#cameraman.start();
     // The whole place cuts straight to its shot.
-    if (!was && this.#started && (this.title || this.#cameraman.style !== "whole")) this.#handing = "cameraman";
+    if (!was && this.#started && this.#cameraman.style !== "whole") this.#handing = "cameraman";
   }
 
   /** The player has the camera again, from where the screensaver left it. */
@@ -204,7 +227,6 @@ export class CameraDirector {
   update(body: FlyBody, dt: number, inside = false) {
     const cam = this.camera;
     if (this.pinned) {
-      this.#projection(0, 0, 1);
       cam.position.copy(this.pinned.eye);
       cam.lookAt(this.pinned.target.x, this.pinned.target.y, this.pinned.target.z);
       if (this.pinned.fov && cam.fov !== this.pinned.fov) {
@@ -212,71 +234,139 @@ export class CameraDirector {
         cam.updateProjectionMatrix();
       }
       cam.updateMatrixWorld();
+      this.#frame(body, Infinity);
       return;
     }
+    // Watch fills the screen. Carry the bench's framing and Inside's
+    // wider lens along with the orbit when handing over in either direction.
+    if (this.#handing && !this.#rewind) this.#startLens();
     if (this.wallpaper) {
       if (this.#handing === "cameraman") this.#cameraman.enter(body);
       this.#cameraman.update(body, dt);
     } else {
-      if (this.#handing === "rig") this.#rig.enter(body, this.#keepOrbit);
-      this.#rig.update(body, dt, this.room.lower, this.room.wider);
-      if (inside) this.#clearInside(body);
+      if (this.#handing === "rig") this.#rig.enter(body);
+      this.#rig.update(body, dt, this.#bench, this.#rewind);
+      // Ease out from behind nearby scenery on the way to Fly. Waiting
+      // until the first sliver of glass would cut straight through a wall.
+      if (inside) this.#clearInside(body, 1);
+      else if (this.#rig.depth && this.currentDistance < 2 * FLY_DISTANCE) {
+        this.#clearInside(body, 1 - THREE.MathUtils.smoothstep(this.currentDistance, FLY_DISTANCE, 2 * FLY_DISTANCE));
+      }
     }
     this.#handing = null;
     this.#started = true;
-    this.#frameFly(body, dt);
+    this.#frame(body, dt);
   }
 
-  #frameFly(body: FlyBody, dt: number) {
-    const covered = this.#covered;
-    if (!covered && this.#frameWeight === 0) return;
-    const step = uiPreferences.reduceMotion ? 1 : 1 - Math.exp(-dt / 0.16);
-    const weight = covered ? 1 : 0;
-    this.#frameWeight += (weight - this.#frameWeight) * step;
-    if (Math.abs(weight - this.#frameWeight) < 0.001) this.#frameWeight = weight;
+  #frame(body: FlyBody, dt: number) {
     const cam = this.camera;
     const p = body.position;
-    const eye = this.#flyEye.set(p.x, p.y + 0.3 * FLY_LENGTH, p.z).applyMatrix4(cam.matrixWorldInverse);
-    let zoom = 1, x = 0, y = 0;
-    if (covered && -eye.z > cam.near) {
-      const free = this.framing.window;
-      const width = this.#screenWidth, height = this.#screenHeight;
-      const pixels = height / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * -eye.z);
-      const size = FLY_LENGTH * pixels;
-      const span = Math.min(free.w, free.h);
-      const stationary = this.wallpaper && uiPreferences.reduceMotion;
-      const preferred = Math.max(32, Math.min(stationary ? 40 : 95, span * 0.37));
-      // Cap the fly's size for tight spaces, with room for wings.
-      const fit = span * 0.62 / size;
-      const flyX = eye.x * pixels;
-      const flyY = eye.y * pixels;
-      zoom = Math.min(16, fit, Math.max(1, preferred / size));
-      const cx = (2 * free.x + free.w) / width - 1;
-      const cy = 1 - (2 * free.y + free.h) / height;
-      if (stationary && this.#frameWeight === 1) {
-        const actualX = flyX * this.#frameZoom + this.#frameX * width / 2;
-        const actualY = flyY * this.#frameZoom + this.#frameY * height / 2;
-        const radius = size * this.#frameZoom * 0.6;
-        // Keep the stationary menu shot still while its subject can roam in the open space.
-        if (Math.abs(actualX - cx * width / 2) + radius < free.w / 2 &&
-            Math.abs(actualY - cy * height / 2) + radius < free.h / 2 &&
-            this.#frameZoom >= zoom * 0.8) return;
-      }
-      x = cx - 2 * (flyX * zoom) / width;
-      y = cy - 2 * (flyY * zoom) / height;
-    }
-    this.#frameX += (x - this.#frameX) * step;
-    this.#frameY += (y - this.#frameY) * step;
-    this.#frameZoom *= Math.pow(zoom / this.#frameZoom, step);
-    if (this.#frameWeight === 0) {
-      this.#frameX = this.#frameY = 0;
-      this.#frameZoom = 1;
-    }
-    this.#projection(this.#frameX, this.#frameY, this.#frameZoom);
+    const eye = this.#flyEye.set(p.x, p.y + FLY_MIDDLE, p.z).applyMatrix4(cam.matrixWorldInverse);
+    if (this.pinned || this.wallpaper) this.#projection(0, 0, 1, dt);
+    else if (this.#rewind) this.#frameRewind(dt);
+    else if (this.#rig.depth && this.#depthRoom) this.#frameDepth(dt);
+    else this.#projection(0, 0, 1);
+    if (!this.#depthRoom) return;
+    this.duPerMm = -eye.z > cam.near ? this.#depthRoom.width * cam.projectionMatrix.elements[0] / (-2 * eye.z) : 0;
   }
 
-  #projection(x: number, y: number, zoom: number) {
+  #frameDepth(dt: number) {
     const cam = this.camera;
+    const { width, height, x, halfWidth, top, bottom } = this.#depthRoom!;
+    // A fade keeps the orbit still. Its maps still need the top half of
+    // the world whenever they aren't in the bench's separate right pane.
+    const fallback = this.#rig.eyesFallback && !this.#bench;
+    const eyes = fallback ? 1 : this.#rig.eyes;
+    const h = Math.max(1, bottom - top);
+    const distance = cam.position.distanceTo(this.#rig.focus);
+    const focal = height / (2 * Math.tan(cam.fov * Math.PI / 360));
+    // At macro range the foot nearest the camera projects much further
+    // down than a foot directly under the body. Project its near tangent
+    // and the top of the wings, allowing for an orbit up to overhead.
+    const sin = cam.matrixWorld.elements[9], cos = cam.matrixWorld.elements[5];
+    const d = Math.max(NEAREST, Math.min(INSIDE_DISTANCE, distance));
+    const high = FLY_HEIGHT - FLY_MIDDLE;
+    const down = d * (FLY_MIDDLE * cos + footRadius * sin) / (d + FLY_MIDDLE * sin - footRadius * cos);
+    const up = d * (high * cos + footRadius * sin) / (d - high * sin + footRadius * cos);
+    const side = footRadius / Math.sqrt(1 - (footRadius / d) ** 2);
+    // Lend the feet a little more of the frame. Ease the widening over the
+    // zoom so the last part of the peel still brings the fly closer.
+    const lift = 0.35 * (down - up);
+    const fit = Math.min(halfWidth / side, h / (2 * Math.max(down - lift, up + lift)));
+    // A wall can push the eye in. Keep the zoom under the player's thumb
+    // even when the eye can travel no further.
+    const orbit = Math.max(distance, this.currentDistance);
+    const magnification = Math.min(focal / orbit, fit * Math.sqrt(INSIDE_DISTANCE / orbit));
+    const belowMaps = Math.min(h * 0.31 / down, h * 0.17 / up);
+    const size = magnification + (Math.min(magnification, belowMaps) - magnification) * eyes;
+    // In portrait the Inside detent and its name sit just below the legs.
+    const raise = width < height ? Math.min(20, Math.max(0, h / 2 - (up + lift) * size)) : 0;
+    const y = top + h * (0.5 + 0.18 * eyes) - (1 - eyes) * (lift * size + raise);
+    this.#projection(2 * x / width - 1, 1 - 2 * y / height, size * distance / focal, dt);
+  }
+
+  #frameRewind(dt: number) {
+    const cam = this.camera;
+    const eye = this.#flyEye;
+    const depth = -eye.z;
+    if (depth <= cam.near) {
+      this.#projection(0, 0, 1);
+      return;
+    }
+    const free = this.framing.window;
+    const width = this.#screenWidth, height = this.#screenHeight;
+    const span = Math.min(free.w, free.h);
+    const scale = 1 / (Math.tan(cam.fov * Math.PI / 360) * depth);
+    const pixels = height * scale / 2;
+    // Fit the tangent of the wing sweep. A wall can push the camera
+    // so close that the widest visible slice is on the near plane.
+    const tangent = Math.max(cam.near, depth - WING_REACH ** 2 / depth);
+    const radius = Math.sqrt(WING_REACH ** 2 - (depth - tangent) ** 2);
+    const fit = span * tangent / (2 * radius * depth * pixels);
+    const preferred = Math.max(32, Math.min(95, span * 0.37));
+    const zoom = Math.min(fit, Math.max(1, preferred / (FLY_LENGTH * pixels)));
+    const x = (2 * free.x + free.w) / width - 1;
+    const y = 1 - (2 * free.y + free.h) / height;
+    this.#projection(x, y, zoom, dt, scale);
+  }
+
+  #startLens() {
+    const from = this.#lensFrom;
+    const projection = this.camera.projectionMatrix.elements;
+    this.#lensTime = this.#rewind ? REWIND_EASE : LOOK_EASE;
+    from.x = -projection[8];
+    from.y = -projection[9];
+    from.scale = projection[5];
+    if (this.#rewind) {
+      // Keep the fly's last screen position and size. When the Fader is
+      // still moving from Place, its depth can change severalfold during
+      // the opening move. Zooming about the lens would fling it out of shot.
+      const eye = this.#flyEye;
+      if (-eye.z <= this.camera.near) {
+        this.#lensTime = 0;
+        return;
+      }
+      from.x += eye.x * projection[0] / -eye.z;
+      from.y += eye.y * projection[5] / -eye.z;
+      from.scale /= -eye.z;
+    }
+  }
+
+  #projection(x: number, y: number, zoom: number, dt = Infinity, flyScale = 0) {
+    const cam = this.camera;
+    if (dt < this.#lensTime && !uiPreferences.reduceMotion) {
+      this.#lensTime -= dt;
+      const keep = (this.#lensTime / (flyScale ? REWIND_EASE : LOOK_EASE)) ** 3;
+      const from = this.#lensFrom;
+      const scale = flyScale || cam.projectionMatrix.elements[5] / cam.zoom;
+      x += (from.x - x) * keep;
+      y += (from.y - y) * keep;
+      zoom *= (from.scale / (scale * zoom)) ** keep;
+    } else this.#lensTime = 0;
+    if (flyScale) {
+      x -= this.#flyEye.x * flyScale * zoom / cam.aspect;
+      y -= this.#flyEye.y * flyScale * zoom;
+    }
     if (x === 0 && y === 0 && zoom === 1) {
       if (cam.view?.enabled || cam.zoom !== 1) {
         cam.zoom = 1;
@@ -284,32 +374,60 @@ export class CameraDirector {
       }
       return;
     }
-    cam.zoom = zoom;
     // Three keeps the inverse projection in sync for the hand's raycasts.
     const aspect = cam.aspect;
-    cam.setViewOffset(aspect, 1, -x * aspect / 2, y / 2, aspect, 1);
+    const view = cam.view;
+    const offsetX = -x * aspect / 2, offsetY = y / 2;
+    if (view?.enabled && view.fullWidth === aspect && view.offsetX === offsetX && view.offsetY === offsetY && cam.zoom === zoom) return;
+    cam.zoom = zoom;
+    cam.setViewOffset(aspect, 1, offsetX, offsetY, aspect, 1);
   }
 
-  #clearInside(body: FlyBody) {
+  #clearInside(body: FlyBody, weight: number) {
     const cam = this.camera, world = this.#world, eye = cam.position;
     const p = body.position;
-    const focus = this.#sight.set(p.x, p.y + 0.3 * FLY_LENGTH, p.z);
+    const focus = this.#rig.depth ? this.#rig.focus : this.#sight.set(p.x, p.y + FLY_MIDDLE, p.z);
     const ray = this.#direction.copy(eye).sub(focus);
     const reach = ray.length();
     if (reach < 1e-6) return;
     ray.divideScalar(reach);
     // At macro distances a wall just in front of the near plane can fill the frame.
     const clearance = 1.1;
+    let moved = false;
+    let s = world.surface(eye.x, eye.z, this.#under, eye.y);
+    // A low step under the eye can hide the fly's legs even when the ray
+    // to its middle passes over it. Keep the same clearance at the step's
+    // leading edge, pitching up on the player's orbit before testing walls.
+    const step = s.y + FLY_MIDDLE - focus.y;
+    if (s.solid >= 0 && step > 0 && step <= STEP_UP) {
+      const ledge = world.solids[s.solid];
+      const span = ledge.top.kind === "flat" && prismSpan(ledge.footprint, focus.x, focus.z, ray.x, ray.z, this.#span);
+      // Straddling the edge, don't tip all the way overhead. Let the
+      // correction die away as the focus follows the fly up the step.
+      const rise = (s.y + clearance - focus.y) * Math.min(1, step / FLY_MIDDLE);
+      const slope = span ? rise / Math.max(clearance, Math.abs(span[0])) : ray.y;
+      if (slope > ray.y) {
+        ray.y += (slope - ray.y) * weight;
+        eye.copy(focus).addScaledVector(ray.normalize(), reach);
+        moved = true;
+      }
+    }
     const hit = world.raycast(focus, ray, this.#hit, reach + clearance);
-    if (hit) {
+    // Pulling in for that last sliver of the step would enter the fly.
+    if (hit && (!moved || hit.solid !== s.solid)) {
       const normal = hit.normal;
       const clearanceAlongRay = clearance / Math.max(0.28, -(ray.x * normal.x + ray.y * normal.y + ray.z * normal.z));
       const free = Math.max(hit.t * 0.5, hit.t - clearanceAlongRay);
-      if (free < reach) eye.copy(focus).addScaledVector(ray, free);
+      if (free < reach) {
+        eye.addScaledVector(ray, (free - reach) * weight);
+        moved = true;
+      }
     }
-    const s = world.surface(eye.x, eye.z, this.#under, eye.y);
-    eye.y = s.underside - s.y < 2 * clearance ? (s.y + s.underside) / 2
+    if (moved) s = world.surface(eye.x, eye.z, this.#under, eye.y);
+    const y = s.underside - s.y < 2 * clearance ? (s.y + s.underside) / 2
       : Math.max(s.y + clearance, Math.min(s.underside - clearance, eye.y));
+    if (!moved && y === eye.y) return;
+    eye.y += (y - eye.y) * weight;
     cam.lookAt(focus);
     cam.updateMatrixWorld();
   }

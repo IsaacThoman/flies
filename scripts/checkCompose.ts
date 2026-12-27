@@ -75,7 +75,7 @@ try {
   for (const team of ["", "ABCDE12345", "0"]) {
     for (const coolify of [true, false]) {
       assert.equal(config(coolify, { APPLE_TEAM_ID: team }).services.web.build?.args?.APPLE_TEAM_ID, team,
-        "the team override or opt-out must reach the build, with the default left to the script");
+        "the optional legacy association must reach the web build");
     }
   }
   const runtime = config(true, { TRUSTED_PROXIES: trusted, ROOMS_PORT: "3100" }).services;

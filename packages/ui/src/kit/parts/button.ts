@@ -1,12 +1,10 @@
-// A jelly pill button: the primary action in aqua jelly, anything else in
-// clear glass. A few words and, if it helps, an icon before them, or only an
-// icon (a chevron to go on).
+// A dark cap marks the primary action. A label and an optional icon share its face.
 
 import { Glass, Sprite } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import type { IconId } from "../../icons/index.ts";
 import { fit, measure, write } from "../type.ts";
-import { GLASS, SIZE, SPACE, TYPE } from "../tokens.ts";
+import { GLASS, RADIUS, SIZE, SPACE, TYPE } from "../tokens.ts";
 import { Widget } from "../widget.ts";
 import type { Kit, Surface } from "../widget.ts";
 
@@ -86,9 +84,9 @@ export class Button extends Widget {
   }
 
   protected layout(w: number, h: number) {
-    this.ringRadius = h / 2;
+    this.ringRadius = RADIUS.control;
     this.glass.place(0, 0, w, h);
-    this.glass.radius = h / 2;
+    this.glass.radius = this.ringRadius;
     this.resize(this.#card, w, h);
     this.#card.place(0, 0, w, h);
     this.#placeIcon(w, h);
@@ -96,6 +94,10 @@ export class Button extends Widget {
 
   #placeIcon(w: number, h: number) {
     if (!this.#iconId || !this.#icon || w <= 0) return;
+    if (this.primary) {
+      this.#icon.silhouette = true;
+      this.#icon.tint(...GLASS.body);
+    }
     const d = this.#iconSize;
     const g = this.kit.g;
     const text = this.#label ? fit(g, this.#label, this.#textWidth(w), this.#labelSize) : "";

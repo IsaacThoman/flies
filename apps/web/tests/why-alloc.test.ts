@@ -1,4 +1,4 @@
-// Keeping the last seconds for Why? goes on every frame, so it must leave
+// Keeping the last seconds for Rewind goes on every frame, so it must leave
 // nothing for the collector. Alone in its own process: objects other tests
 // make in the same shapes change how V8 stores their numbers, and a frame's
 // objects here are shaped as the game's are, once.

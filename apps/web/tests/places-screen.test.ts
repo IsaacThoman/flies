@@ -1,87 +1,82 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Kit, UiLayer } from "@fly/ui";
-import { frameFor, TV_FRAME, uiPageSize, uiPixelsFor } from "../src/display.ts";
+import { frameFor, TV_FRAME } from "../src/display.ts";
+import { availablePlaces } from "../src/instrument.ts";
 import { PLACES } from "../src/places/catalog.ts";
 import type { PlaceId } from "../src/places/catalog.ts";
-import { placeCards, placesLayout } from "../src/ui/screens/places-model.ts";
-import { PlacesScreen, openPlaces } from "../src/ui/screens/places.ts";
-import { blankCanvas } from "./canvas.ts";
+import { screenRig } from "./shell-rig.ts";
 
-test("all places are immediately available and mark home and current location", () => {
-  const cards = placeCards("greenhouse", "picnic");
-  assert.deepEqual(cards.map(({ id }) => id), PLACES.map(({ id }) => id));
-  assert.equal(cards.find(({ home }) => home)?.id, "greenhouse");
-  assert.equal(cards.find(({ here }) => here)?.id, "picnic");
-});
+const photo = { width: 320, height: 180 } as HTMLImageElement;
 
-function setup(shape = TV_FRAME) {
-  const events: string[] = [];
-  const host = {
-    shape, glyphs: true, placesAvailable: true,
-    settings: { place: "picnic" as PlaceId }, here: "picnic" as PlaceId,
-    travelTo: (id: PlaceId) => events.push(`travel:${id}`),
-    makeHome: (id: PlaceId) => { host.settings.place = id; events.push(`home:${id}`); },
-    back: () => events.push("back"),
+test("each edition loads only its own postcards and rejects stale commands for unavailable places", () => {
+  const editions = {
+    web: ["lab"],
+    tv: ["lab", "picnic", "windowsill"],
+    full: ["lab", "picnic", "windowsill", "restaurant"],
   };
-  const make = (width: number, height: number) => ({ width, height, getContext: blankCanvas });
-  const layer = new UiLayer(make);
-  const pixels = shape === TV_FRAME ? { width: 1280, height: 720 }
-    : uiPixelsFor(shape, shape.design.width * shape.unit, shape.design.height * shape.unit, 2);
-  const page = uiPageSize(pixels);
-  layer.resize(shape.design.width, shape.design.height, pixels.width, pixels.height, page.width, page.height);
-  const screen = new PlacesScreen(new Kit(layer, make), host, async () => new Promise(() => {}));
-  const paint = () => { screen.update(1 / 60); layer.update(1 / 60); };
-  screen.enter();
-  const state: DOMStringMap = {};
-  const focus = () => { screen.publish(state); return state.placesFocus; };
-  for (let i = 0; i < 90; i++) paint();
-  return { screen, host, paint, focus, events };
-}
-
-test("place focus opens travel and home actions for every place and returns to the postcard on Back", () => {
-  const { screen, paint, focus, events, host } = setup();
-  openPlaces({ open: (id) => assert.equal(id, screen.id) });
-  assert.equal(focus(), "places:picnic");
-  screen.press("right", false);
-  assert.equal(focus(), "places:windowsill");
-  screen.press("select", false);
-  assert.equal(focus(), "places:travel");
-  assert.match(screen.accessBody ?? "", /Windowsill/i);
-  assert.deepEqual(screen.accessSurface.describe().map(({ name }) => name), ["Close postcard", "Travel", "Make home"]);
-  for (let i = 0; i < 90; i++) paint();
-  screen.press("back", false);
-  assert.equal(focus(), "places:windowsill");
-  for (let i = 0; i < 90; i++) paint();
-  screen.press("right", false);
-  assert.equal(focus(), "places:lab");
-  screen.press("select", false);
-  assert.equal(focus(), "places:travel");
-  assert.deepEqual(screen.accessSurface.describe().map(({ name }) => name), ["Close postcard", "Travel", "Make home"]);
-  for (let i = 0; i < 90; i++) paint();
-  screen.press("back", false);
-  assert.equal(focus(), "places:lab");
-  assert.deepEqual(events, []);
-  screen.press("left", false);
-  screen.press("select", false);
-  for (let i = 0; i < 90; i++) paint();
-  screen.press("left", false);
-  assert.equal(focus(), "places:make-home");
-  screen.press("select", false);
-  assert.deepEqual(events, ["home:windowsill"]);
-  assert.equal(host.settings.place, "windowsill");
+  for (const edition of ["web", "tv", "full"] as const) {
+    const requested: PlaceId[] = [];
+    const choices: PlaceId[] = [];
+    const screen = screenRig(TV_FRAME, { here: "greenhouse" }).shelf(edition, {
+      loadPostcard: async (place) => { requested.push(place); return photo; },
+      choose: (place) => choices.push(place),
+    });
+    assert.deepEqual(requested, editions[edition]);
+    assert.equal(screen.focusId, "place:lab");
+    for (const { id } of PLACES) if (!editions[edition].includes(id)) {
+      assert.equal(screen.access({ action: "activate", id: "place:" + id }), false);
+    }
+    screen.press("select", false);
+    assert.deepEqual(choices, ["lab"]);
+  }
+  assert.deepEqual([...availablePlaces("rooms")].sort(), PLACES.map(({ id }) => id).sort());
 });
 
-test("the phone grid turns at the edge and sizes within safe areas", () => {
-  const shape = frameFor(390, 844, { top: 48, bottom: 34, left: 0, right: 0 }, true);
-  const layout = placesLayout(shape);
-  assert.equal(layout.columns, 1);
-  assert.ok(layout.y > shape.safe.top);
-  assert.ok(layout.y + layout.h < shape.design.height - shape.safe.bottom);
-  const { screen, focus } = setup(shape);
-  assert.equal(focus(), "places:picnic");
+test("a failed photograph leaves its postcard usable and only that image retries on return", async () => {
+  const requested: PlaceId[] = [];
+  const choices: PlaceId[] = [];
+  const { shelf, step } = screenRig();
+  const screen = shelf("full", {
+    loadPostcard: async (id) => {
+      const first = !requested.includes(id);
+      requested.push(id);
+      if (first && id === "picnic") throw new Error("offline");
+      return photo;
+    },
+    choose: (place) => choices.push(place),
+  });
+  const places = availablePlaces("full");
+  screen.enter();
+  assert.deepEqual(requested, places, "re-entering while the pictures are pending keeps the same requests");
+  await Promise.resolve();
+  step(screen);
   screen.press("right", false);
-  assert.equal(focus(), "places:lab");
-  screen.press("left", false);
-  assert.equal(focus(), "places:picnic");
+  screen.press("select", false);
+  assert.deepEqual(choices, ["picnic"]);
+  screen.enter();
+  assert.deepEqual(requested, [...places, "picnic"]);
+  await Promise.resolve();
+  step(screen);
+  screen.enter();
+  assert.deepEqual(requested, [...places, "picnic"]);
+});
+
+test("rapid arrows on a narrow phone choose the intended print before its scroll settles", () => {
+  const frame = frameFor(320, 568, undefined, true);
+  const places = availablePlaces("full");
+  for (const [from, here] of places.entries()) {
+    const choices: PlaceId[] = [];
+    const { shelf, step, tap } = screenRig(frame, { here, glyphs: "remote" });
+    const screen = shelf("full", { choose: (place) => choices.push(place) });
+    for (const [to, place] of places.entries()) {
+      screen.enter();
+      for (let i = 0; i < Math.abs(to - from); i++) screen.press(to > from ? "right" : "left", i > 0);
+      assert.equal(screen.focusId, "place:" + place);
+      screen.press("select", false);
+      assert.deepEqual(choices.splice(0), [place]);
+      step(screen, 60);
+      tap(screen, "place:" + place);
+      assert.deepEqual(choices.splice(0), [place]);
+    }
+  }
 });

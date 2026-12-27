@@ -1,9 +1,14 @@
 # Headless life fuzzing
 
-The harness drives the existing worlds without drawing. It never supplies an
-extra decision to the live brain. Recovery probes run separate copies of the
-body, with deliberately chosen intents, to ask whether physics permits an
-escape.
+The harness drives all four public places and the six [private room
+worlds](world.md#private-room-fixtures) without drawing. Three places are
+shared. Use `--place cafe` for Café table and `--place restaurant` for
+the original Restaurant with tables, bar and floor. The app uses the same
+ID for these two scenes, so the harness names each geometry separately.
+
+The harness never supplies an extra decision to the live brain. Recovery
+probes run separate copies of the body, with deliberately chosen intents,
+to ask whether physics permits an escape.
 
 ```sh
 npm run --silent fuzz -- --kind body --place all --seeds 1,2,3 --duration 21600
@@ -13,7 +18,7 @@ npm run --silent fuzz -- --kind body --place restaurant --seeds 1,2,3 --duration
 
 - `--kind body|life|both` (default `both`). Body runs need no connectome;
   life runs need the packed connectome (`npm run brain:fetch` if absent).
-- `--place all|picnic|windowsill|lab|restaurant|greenhouse|kitchen` (default `all`).
+- `--place all|picnic|windowsill|lab|cafe|restaurant|greenhouse|kitchen` (default `all`).
 - `--seeds 1,2,3` lists actual unsigned 32-bit seeds, not a seed count.
 - `--duration 3600` is simulated **seconds per seed per place**, default one
   hour. Thus three seeds at 21600 seconds give 18 hours per place for
@@ -55,22 +60,39 @@ against sides and slopes too steep to stand on, stepping over low rises with
 at most eight stair advances per ray. These reach checks allow 0.02 mm of
 overlap. Leg overlap is also allowed when sampled nearby sides face each other
 and prevent clearance on both sides. These are sampled checks, not a test of
-the full drawn body. Straight grounded motion with an unchanged heading is
-also ray-checked for tunneling when displacement aligns with the heading; bent
-sliding paths cannot be checked using their chord. Dedicated regressions cover
-thin walls and a grazing box corner in `packages/body/tests/motion.test.ts`,
+the full drawn body.
+
+For a straight walk aligned with an unchanged heading, `checkWalkSweep` uses
+one level ray to sweep from just above step height to the top of the body.
+This catches walls and low overhangs. A bent slide cannot be checked using
+its chord. Measuring from the higher endpoint can make the ray hit a slab
+the fly walked under on lower ground, even if both ends of a dip are at the
+same height. In that case the check replays the walk at the body's substep
+interval. The replay must stay grounded, change height, clear every segment
+and arrive at exactly the same point. Tests cover the cherry overhang, a
+rail with exactly enough clearance and walks on slopes in
+`packages/body/tests/fuzz.test.ts`, thin walls and a grazing box corner in
+`packages/body/tests/motion.test.ts`,
 and panes, walls, corners, a card thinner than the head, a slab's edge and a
 gap narrower than the legs in `packages/body/tests/reach.test.ts`.
 
 From the first step and then every 30 simulated seconds, recovery probes
 remove wind and wings, require a landing within 20 seconds, then try up to
 eight walking headings (up to 3 seconds each), stopping at success, and up to
-eight take-off headings. At least one walking heading must travel more than 3
-mm and at least one launch must rise more than 2 mm, except under something
-lower than that over its body, where the launch requirement is waived, and in
-a pocket whose sampled ways out within those 3 mm are narrower than its body,
-where the walking requirement is waived. These checks sample recovery; they
-are not an exhaustive proof of every point in the world.
+eight take-off headings. At least one launch must rise more than 2 mm unless
+the clearance above the body is less than that. At least one walking heading
+must travel more than 3 mm unless an independent geometry check finds a pocket.
+
+The pocket check samples straight headings half a degree apart. Every 0.05 mm along the 3 mm
+walk it finds the highest surface no more than one step above the previous
+foot height. It checks the standing fly's reach in that heading, including
+feet which a wall could push off a ledge, and room over any step at its
+head. Three parallel rays check clearance out to the head's reach, one
+along the centre and one on each side of the thorax.
+All 720 headings must be blocked to waive the walk.
+On the Windowsill, for example, a level ray from the start can pass above
+a leaf that stands too high to step onto after the stem slopes down.
+These samples cannot prove recovery at every point in the world.
 
 The life fuzzer uses `InProcessBrain`, a synchronous `BrainDriver` backed by
 `createBrain`, sharing the same senses/commands contract as the worker and
@@ -78,9 +100,10 @@ native drivers. Time goes through the brain rather than being skipped, and no
 `light` is sent, so hand-wired looming remains enabled. Random events drop
 food near and far, stroke the fly, blow air, move a looming sphere, and carry
 the fly to another place and back. Excursions are instantaneous so the
-reported time belongs to the named place. Carries go to any of the other
-places, preserve the brain, set the fly at the new start (on the surface its
-`y` names) standing still, and replace all food with the new patches. Food
+reported time belongs to the named place. Café table sends the fly to one of the other three public places.
+In each of the six rooms the destinations retain their original order
+so earlier seeds still replay. Carries preserve the brain, set the fly
+standing still on the new starting surface and replace the food patches. Food
 dropped at the fly or a random start lies on the surface at or below that
 height, rather than an overhead surface. Commands, readout/region rates,
 stats, senses and food amounts are checked, along with the shared body-state
@@ -120,10 +143,12 @@ domain. The high-start seed is retained as a regression in
 npm run --silent fuzz -- --kind body --place windowsill --seeds 4 --duration 2017 --high-starts
 ```
 
-The basil uses collision crowns rather than individual leaf colliders
-(`packages/world/src/windowsill.ts`). Main foliage is held to those crowns
-with a small drawing allowance; flowering-tip bracts use their own columns
-(`apps/web/src/places/windowsill/sill.ts`).
+On the Windowsill each succulent leaf has its own stack of elliptical
+slabs and a domed tip (`packages/world/src/windowsill.ts`). A fly can
+land on a leaf or pass beneath it. The water lies lower still, in the
+saucer under the pot's rim. The alarm clock's sloping strips leave room
+to walk between its feet. `packages/world/tests/windowsill.test.ts`
+checks these surfaces and the gaps beneath them.
 
 The restaurant's pass is open through the back wall above its shelf. The
 kitchen behind it now has a bench and side walls, defined by `PASS.kitchen` in

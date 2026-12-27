@@ -2,11 +2,11 @@
 // show: drops falling round the camera as streaks (all worked out in the
 // shader from the time), splashes where they land (a crown of droplets and a
 // ring spreading in the wet), and beads of water left lying on the fruit and
-// the lid, gathering as things get wet and going as they dry (the table's
+// the jam lid, gathering as things get wet and going as they dry (the table's
 // own are in its shader, table.ts).
 
 import * as THREE from "three";
-import { PICNIC, SOLIDS, World, createSurface } from "@fly/world";
+import { PICNIC, PICNIC_OBJECTS, World, createSurface } from "@fly/world";
 import { random } from "../../scene/build.ts";
 import type { Daylight } from "../../scene/light.ts";
 import { shaded } from "../../scene/shade.ts";
@@ -31,7 +31,7 @@ const HEAVY_DROPS = 5600;
 const SPLASHES = 56;
 /** Seconds a splash's ring takes to spread and fade; its crown is quicker. */
 export const SPLASH_LIFE = 0.6;
-/** Beads of water left lying on the fruit, the saucer and the lid when it is wet. */
+/** Beads of water left lying on the fruit, the saucer and the jam lid when it is wet. */
 const BEADS = 90;
 
 const STREAK_VS = /* glsl */ `
@@ -157,11 +157,11 @@ void main() {
 }`;
 
 /** Water: clear where you look straight through it, mirror-bright at its edge, with the dark band a lens makes (as the dew on the table). */
-const BEAD_FRAGMENT = /* glsl */ `float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+export const BEAD_FRAGMENT = /* glsl */ `float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
 float edge = pow(1.0 - facing, 2.0);
 float lens = smoothstep(0.25, 0.55, 1.0 - facing) * (1.0 - smoothstep(0.75, 0.97, 1.0 - facing));
 outgoingLight *= 1.0 - lens * 0.45;
-outgoingLight += vec3(0.08, 0.1, 0.12) * (1.0 - edge);
+outgoingLight *= 1.0 + 0.17 * (1.0 - edge);
 diffuseColor.a = clamp(0.18 + edge * 0.85 + lens * 0.25 + dot(outgoingLight, vec3(0.3)) * 0.15, 0.0, 1.0);
 #include <opaque_fragment>`;
 
@@ -206,7 +206,7 @@ export class Rain {
     }
     streaks.setAttribute("drop", new THREE.InstancedBufferAttribute(drops, 4));
     streaks.instanceCount = BASE_DROPS;
-    const jars = SOLIDS.filter((s) => s.name === "lemonade" || s.name === "jam");
+    const jars = PICNIC_OBJECTS.filter((s) => s.name === "lemonade" || s.name === "jam");
     jars.forEach((jar, i) => {
       const f = jar.footprint as { x: number; z: number; r: number };
       this.#streakUniforms.uJars.value[i].set(f.x, f.z, f.r + 1, (jar.top as { y: number }).y);
@@ -296,14 +296,14 @@ export class Rain {
   }
 }
 
-/** Beads of water on the fruit, the saucer and the lid, each appearing at its own wetness. */
+/** Beads of water on the fruit, the saucer and the jam lid, each appearing at its own wetness. */
 function beads(wet: { value: number }) {
   const world = new World(PICNIC);
   const surface = createSurface();
   const rnd = random(83);
   const matrices: THREE.Matrix4[] = [];
   const thresholds: number[] = [];
-  const tops = SOLIDS.filter((s) => ["strawberry", "strawberry half", "cherry", "apple", "orange slice", "lemonade", "saucer"].includes(s.name));
+  const tops = PICNIC_OBJECTS.filter((s) => ["strawberry", "strawberry half", "cherry", "apple", "orange slice", "jam", "saucer"].includes(s.name));
   const up = new THREE.Vector3(0, 1, 0);
   const n = new THREE.Vector3();
   const q = new THREE.Quaternion();
@@ -315,8 +315,8 @@ function beads(wet: { value: number }) {
     const x = f.x + Math.cos(a) * reach;
     const z = f.z + Math.sin(a) * reach;
     const s = world.surface(x, z, surface);
-    // Only where it's level enough for a drop to sit.
-    if (s.normal.y < 0.6 || s.solid < 0) continue;
+    // A sample in the middle of the saucer could be the open drink.
+    if (s.normal.y < 0.6 || world.solids[s.solid] !== solid) continue;
     const r = rnd.range(0.3, 1.1);
     n.set(s.normal.x, s.normal.y, s.normal.z);
     q.setFromUnitVectors(up, n);

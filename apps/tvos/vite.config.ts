@@ -5,12 +5,12 @@ import { releasePaperwork, shippedDependencyGuard } from "../../scripts/notices.
 // build` into apps/tvos/dist/, with the web build's public files beside it.
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
-import { appSite } from '../../scripts/webBuild.ts';
+import { appSite, placeBundle } from '../../scripts/webBuild.ts';
 
 const root = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 
 export default defineConfig({
-  plugins: [releasePaperwork()],
+  plugins: [releasePaperwork(), placeBundle('full')],
   root: root('apps/web'),
   publicDir: root('apps/web/public'),
   // Classic scripts have no import.meta; the host's page URL stands in for the script's.

@@ -238,8 +238,13 @@ export class NerveBuilder {
   }
 
   #same(a: number, b: number) {
+    // At a pole sin(π) leaves a rounding error. One body length is 1,
+    // so positions less than an epsilon apart are the same point here.
     const p = this.#position;
-    return this.#joint[a] === this.#joint[b] && p[a * 3] === p[b * 3] && p[a * 3 + 1] === p[b * 3 + 1] && p[a * 3 + 2] === p[b * 3 + 2];
+    return this.#joint[a] === this.#joint[b]
+      && Math.abs(p[a * 3] - p[b * 3]) < Number.EPSILON
+      && Math.abs(p[a * 3 + 1] - p[b * 3 + 1]) < Number.EPSILON
+      && Math.abs(p[a * 3 + 2] - p[b * 3 + 2]) < Number.EPSILON;
   }
 
   /** Parts that nothing has been built for yet, so a test can insist there are none. */

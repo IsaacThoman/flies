@@ -2,28 +2,52 @@ import XCTest
 
 @testable import Flies
 
-/// What the player feels for each change of the game's state (Haptics.feel).
+/// The game owns contact timing. The app translates its messages into tactile events.
 @MainActor
 final class HapticsTests: XCTestCase {
-  private func feel(screen: String = "play", wallpaper: Bool = false, tool: String = "feed", touch: Double = 0, takeoffs: Int = 0, before: Int? = 0) -> Haptics.Feel {
-    Haptics.feel(screen: screen, wallpaper: wallpaper, tool: tool, touch: touch, takeoffs: takeoffs, before: before)
+  func testTheFiveTapsAreDistinctAndTheStopIsCrisperThanTheEnd() throws {
+    let events = ["tool", "land", "stop", "end", "takeoff"]
+    let taps = try events.map { try XCTUnwrap(Haptics.feel($0, value: 1)) }
+    for (i, tap) in taps.enumerated() {
+      guard case .tap = tap else { return XCTFail(events[i]) }
+      XCTAssertFalse(taps.prefix(i).contains(tap))
+    }
+    guard case let .tap(_, stop) = taps[2], case let .tap(_, end) = taps[3] else { return XCTFail() }
+    XCTAssertGreaterThan(stop, end)
   }
 
-  func testATakeOffKnocks() {
-    XCTAssertTrue(feel(takeoffs: 3, before: 2).leap)
-    XCTAssertFalse(feel(takeoffs: 2, before: 2).leap)
-    XCTAssertFalse(feel(takeoffs: 2, before: nil).leap, "the count the game starts with is no take-off")
+  func testTheFeatherTapsAsFirmlyAsItIsFelt() {
+    guard case let .tap(rest, _) = Haptics.feel("feather", value: 0.4),
+          case let .tap(stroke, _) = Haptics.feel("feather", value: 1) else { return XCTFail() }
+    XCTAssertEqual(rest, 0.4 * stroke, accuracy: 0.0001)
+    XCTAssertNil(Haptics.feel("feather", value: 0))
+    XCTAssertEqual(Haptics.feel("feather", value: 2), Haptics.feel("feather", value: 1))
   }
 
-  func testTheFeatherOnTheFlyTapsAsFirmlyAsItIsFelt() {
-    XCTAssertEqual(feel(tool: "feather", touch: 0.4).feather, 0.4, "resting on it")
-    XCTAssertEqual(feel(tool: "feather", touch: 1).feather, 1, "stroking it")
-    XCTAssertNil(feel(tool: "feather", touch: 0.25).feather, "a raindrop while the feather is in hand")
-    XCTAssertNil(feel(tool: "blow", touch: 0.4).feather, "a leaf brushing it, with another tool")
+  func testAirAndFastMeanRatesAreBoundedRisingHums() {
+    for (event, values) in [("air", [450.0, 875, 1300]), ("hum", [20.01, 40, 100, 1e10])] {
+      var previous: Float = 0
+      for value in values {
+        guard case let .hum(intensity, sharpness) = Haptics.feel(event, value: value) else { return XCTFail(event) }
+        XCTAssertGreaterThan(intensity, previous)
+        XCTAssertLessThan(intensity, 1)
+        XCTAssertTrue((0...1).contains(sharpness))
+        previous = intensity
+      }
+    }
+    XCTAssertEqual(Haptics.feel("air", value: 1300), Haptics.feel("air", value: 1e10))
+    XCTAssertNil(Haptics.feel("air", value: 0))
+    XCTAssertNil(Haptics.feel("hum", value: 20))
+    guard case .tap = Haptics.feel("tick", value: 1) else { return XCTFail() }
+    XCTAssertEqual(Haptics.feel("quiet", value: 0), .quiet)
   }
 
-  func testNothingOutsidePlay() {
-    XCTAssertEqual(feel(wallpaper: true, tool: "feather", touch: 1, takeoffs: 3, before: 2), Haptics.Feel())
-    XCTAssertEqual(feel(screen: "title", tool: "feather", touch: 1, takeoffs: 3, before: 2), Haptics.Feel())
+  func testInvalidInputIsSilent() {
+    for value in [Double.nan, .infinity, -.infinity] {
+      XCTAssertNil(Haptics.feel("air", value: value))
+      XCTAssertNil(Haptics.feel("hum", value: value))
+      XCTAssertNil(Haptics.feel("tick", value: value))
+    }
+    XCTAssertNil(Haptics.feel("unknown", value: 1))
   }
 }

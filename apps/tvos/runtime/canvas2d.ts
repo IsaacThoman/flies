@@ -118,6 +118,9 @@ function fontId(css: string) {
 const metricsScratch = new Float64Array(8);
 const measured = new Map<string, TextMetricsLite>();
 
+// CoreText reuses a CSS font's ID when a late face replaces the fallback.
+export function clearTextMetrics() { measured.clear(); }
+
 export class TextMetricsLite {
   width: number; actualBoundingBoxLeft: number; actualBoundingBoxRight: number; actualBoundingBoxAscent: number;
   actualBoundingBoxDescent: number; fontBoundingBoxAscent: number; fontBoundingBoxDescent: number;

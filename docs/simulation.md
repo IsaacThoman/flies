@@ -2,6 +2,14 @@
 
 [Documentation index](../README.md#documentation).
 
+The app follows one fly. The [Tray](playing.md#the-tray) offers Sugar,
+Bitter (espresso-soaked sugar), Feather, Air and Ball. The Tray lowers
+Feather only while pressed and lifts it on release. The standalone model
+can also rest a feather on the fly. It supports experiments with a
+fingertip, other foods, eyes switched off and
+[several flies](online.md). References to these in the physiology and
+measurements below describe test conditions.
+
 ## The fly's senses
 
 Each frame `packages/body/src/senses.ts` works out what the body feels and
@@ -11,12 +19,12 @@ Each frame `packages/body/src/senses.ts` works out what the body feels and
 | --- | --- |
 | `light` | When the brain has eyes (`BrainDriver.eyes`) and they're on: the brightness along each facet (below). It stops generating hand-wired looming; an existing held pulse can decay after the switch. |
 | `loomLeft`, `loomRight` | When no eye picture is supplied (including eyes Off): how fast anything (the ball, the bubbles) grows in each eye, from its angular size frame to frame. Nothing below 0.8 rad/s or smaller than 0.08 rad; full at 4 rad/s. Held 80 ms, fading over 200 ms. |
-| `touchEyeLeft` … `touchLegs` | Touch where it lands (`packages/body/src/touch.ts`): each eye's, each side's front of the head (the antennae, the frons and the top of the head between the eyes), back of the head and mouthparts, the notum, the wings and halteres, the abdomen and the legs. Each thing touching it is a contact, a point with a reach and a strength: it meets the fly at the point of its surface nearest it, a set of points placed on the drawn model as it stands (its legs drawn in, in the air), and bends the bristles there and at any point within its reach of that. Each part feels the contact's strength times the share of its points bent. The feather: its tip where the pointer is, from above, reaching 0.5 mm (chosen) and 0.5 mm more stroking, as far as it is drawn brushing; 0.4 resting, 1 stroking. Pointed at the fly it rests on its back (notum 0.29, wings 0.16); following the fly, just ahead of its mouth, on its face. The fingertip (the Finger tool): its underside resting on the fly, or moving over it, presses flat from above wherever it covers the fly (a contact limited to its footprint, `Contacts.addFlat`): what stands highest under it and whatever is within 0.12 mm below that, about a bristle's length (chosen); 0.4 resting, 1 moving. Over its back, notum 0.40 and wings 0.08 (over its abdomen alone, the folded wings, 0.16); over all of it, its face too (eyes 0.10, front 0.13); its tip come down on one side of the head, that side's eye. Slid along the table into its side, its edge presses where it meets it, 0.5 mm round, 1. A soap bubble bursting on it: 0.3, where its film meets it. Another fly pushing against it (on this device or at a table with others): 0.3, where they meet. A raindrop landing on it: 0.25, anywhere within half the fly's length round its middle, from above, 0.5 mm round (light rain's drops are about 1 mm across), in light rain about one every 40 s, for the followed fly at full heavy rain about one every 13 s (companions use the base rain rate): chosen rates, not measured biology. A falling leaf brushing it: 0.4, on the side facing it. Hitting something in the air, or the ground landing: full at 400 mm/s, on what stands out furthest toward it (flying into a wall, its face; landing, its feet). Eases out over 0.3 s. `touch`, every part at once, stays 0: the body knows where. |
+| `touchEyeLeft` … `touchLegs` | Touch where it lands (`packages/body/src/touch.ts`): each eye's, each side's front of the head (the antennae, the frons and the top of the head between the eyes), back of the head and mouthparts, the notum, the wings and halteres, the abdomen and the legs. Each thing touching it is a contact, a point with a reach and a strength: it meets the fly at the point of its surface nearest it, a set of points placed on the drawn model as it stands (its legs drawn in, in the air), and bends the bristles there and at any point within its reach of that. Each part feels the contact's strength times the share of its points bent. A stroke reaches 1 mm from the feather tip and has strength 1. The model’s resting feather reaches 0.5 mm and has strength 0.4 (chosen). In that experiment it rests on the back when pointed at the fly (notum 0.29, wings 0.16) and on the face when following just ahead of its mouth. The experimental fingertip: its underside resting on the fly, or moving over it, presses flat from above wherever it covers the fly (a contact limited to its footprint, `Contacts.addFlat`): what stands highest under it and whatever is within 0.12 mm below that, about a bristle's length (chosen); 0.4 resting, 1 moving. Over its back, notum 0.40 and wings 0.08 (over its abdomen alone, the folded wings, 0.16); over all of it, its face too (eyes 0.10, front 0.13); its tip come down on one side of the head, that side's eye. Slid along the table into its side, its edge presses where it meets it, 0.5 mm round, 1. A soap bubble bursting on it: 0.3, where its film meets it. Another fly pushing against it (on this device or at a table with others): 0.3, where they meet. A raindrop landing on it: 0.25, anywhere within half the fly's length round its middle, from above, 0.5 mm round (light rain's drops are about 1 mm across), in light rain about one every 40 s, for the followed fly at full heavy rain about one every 13 s (companions use the base rain rate): chosen rates, not measured biology. A falling leaf brushing it: 0.4, on the side facing it. Hitting something in the air, or the ground landing: full at 400 mm/s, on what stands out furthest toward it (flying into a wall, its face; landing, its feet). Eases out over 0.3 s. `touch`, every part at once, stays 0: the body knows where. |
 | `bumpLeft`, `bumpRight` | Something pushing an antenna back: its tip, just ahead of the head and to its side, inside another fly's body (on this device or at a table) or, in the air, inside anything; on its feet, at anything taller than a step that it walks into, or that it stands against where its foreleg on that side doesn't (standing, its forelegs' tarsi reach further forward than its antennae, so a wall they meet holds its head off it, while a stem between them still touches). Nothing past the table's edge, where there is nothing to touch. 1 while it lasts, however long (any contact deflects an antenna further than its push neurons need, and they answer for as long as it is held), easing out over 0.3 s. It drives that antenna's Johnston's organ neurons that sense a push (zones C and E). |
-| `wind` | Its own speed through the air (its velocity less the air's: a puff, a gust, or flying, or falling), full at 1 m/s. A gust at the picnic lasts 4 to 10 s; its speed depends on forecast wind, event strength, fade and flutter. |
+| `wind` | Its own speed through the air (its velocity less the air's), full at 1 m/s. A gust at the Garden table lasts 4 to 10 s. Its speed depends on forecast wind, event strength, fade and flutter. |
 | `sweet` | Food under its feet or at its mouthparts (flies taste with both), while it stands: the food's sweetness, less as it runs out. Its mouth tastes the ground under its head, which up a fruit's curve is higher than its feet. How sweet each food is comes from the sugar it holds, through recordings of the sugar taste neurons ([the world's food](world.md#food)); plain water isn't sweet. |
-| `bitter` | The same way, from food that is bitter, by its caffeine: dropped Coffee, an espresso (1), and the restaurant's espresso cup and dropped Bitter sugar, sugar soaked in espresso (0.85: the sugar dissolved in it thins the caffeine). |
-| `water` | The same way, from what the water-sensing neurons answer in a food: plain water (dropped Water, the windowsill's basil saucer and the greenhouse's saucer) 1, and a dilute juice or fruit as much as its sugar leaves them, from 1 (tomato, lemon) to a third (grape, banana); syrups, honey, jam and anything holding more than 1 M of sugar, none ([the world's food](world.md#food)). |
+| `bitter` | The same way, from food that is bitter, by its caffeine: the Café table’s plain espresso and test drops of Coffee (1), the Tray’s Bitter and the older Restaurant’s sugared dregs (0.85, as the dissolved sugar dilutes the caffeine). |
+| `water` | Plain water gives a full response (1) in the Café table’s glass, the succulent’s saucer on the Windowsill, the private Greenhouse’s saucer and test drops of Water. The drop on the Lab bench notebook can wet the fly’s feet but supplies no taste. Sugar reduces the response in juice and fruit from 1 (tomato, lemon) to a third (grape, banana). Above 1 M of sugar, as in syrups, honey and jam, the response is zero ([the world's food](world.md#food)). |
 | `odor` | Each of five odorants (ethyl acetate, acetic acid, ethanol, isoamyl acetate, CO₂) at each antenna's tip, where the body puts it for touch and temperature, 0 to 1: the odour the food around gives off, carried by the air as it blows there, summed over every food ([the world's food](world.md#smell)), on the ground and in the air. Under 0.01, none. It drives that antenna's smell neurons as they were recorded answering each odorant (`packages/brain/README.md`, Smell). `Life.smells` (on in the game) lets a script leave it out, the brain as it was before food smelled. |
 | `grounded` | On its feet: its legs' load sensors bear its weight. |
 | `legsLeft`, `legsRight` | How fast the legs on each side move through their steps, while it stands: its speed over the ground less (the inner side) or plus (the outer) its turning rate times how far its feet stand out (0.88 mm), as a share of 20 mm/s, about the fastest a fly walks. 0 standing still and in the air. It drives that side's legs' chordotonal claw and club neurons and hair plates (`packages/brain/README.md`, The legs' proprioceptors). |
@@ -73,16 +81,31 @@ oscillators, the clock's push toward sleep, sleep pressure and how deeply it sle
 
 ## From launch to launch
 
-Each fly this device lives is one fly from launch to launch
-(`apps/web/src/fly-record.ts`). Its record, kept on the device under
-`flies.fly.0` to `flies.fly.3` by its stable roster slot, says
-who it is (a random id, its name, and when it first arrived) and what its body was when
-it was last seen: its hunger, how full its crop, its thirst, its sleep pressure and the
-pace that pressure was built at, and where it stood (the place, and the spot
-there). It is saved every 30 s while the game runs, as the page is hidden or
-left, and as a fly goes. The record also keeps which smells reached the
-fly's antennae. Letting a fly rest leaves its record in its slot, ready
-for it to come back.
+The app keeps its fly in slot zero. The [rooms harness](online.md) can
+use the other three slots. The Apple apps keep local saves under
+`flies.fly.<slot>`. A browser uses `flies.web.fly.<slot>`, copying the
+original record on the fly’s first arrival after an upgrade. An older tab
+can still write to the original key when it closes without undoing a meal
+or an import in the new tab. The browser keeps today’s activity under
+`flies.web.day`. When two tabs save the same fly on the same day, it keeps
+the higher count for each activity. That protects the running tally
+without counting their shared history twice.
+
+`apps/web/src/fly-record.ts` saves the fly’s id, name, arrival time,
+hunger, crop, thirst, sleep pressure and pace, place and position, the
+smells it has encountered and its learned weights. Saves run every 30
+seconds and on events such as hiding or leaving the page. The browser
+also requests a memory snapshot on the first sweet bite, at most once
+per second during the meal and once after it. Leaving a page can’t wait
+for a worker reply. The next visit uses the last completed snapshot.
+
+The current places use `whereV2` for coordinates, leaving the original
+`where` empty so an older app can use its own safe starting point. If
+that app writes a new position, its `where` takes precedence. On arrival
+the world checks the surface, slope and headroom before setting the fly
+down. A device without the saved place uses the Lab bench and preserves
+the original position until the person picks a different print. The fly’s
+body and memory keep changing in the meantime.
 
 Coming back, the body lives out the time away by its own sums, with no brain
 run: what it did while nobody watched is a stand-in. Its crop empties and its
@@ -102,34 +125,38 @@ changes while it lives. A page hidden while the game runs (a tab in the
 background, the Apple TV app out of sight) lives out its time the same way
 when it is shown again. A clock gone backwards is no time away.
 
-Alone, in the place it was in, it stands where it stood, if that spot is still
-on the table; at a table, or elsewhere, it stands where the place or the table
-sets it. Its brain's activity is not kept: it wakes afresh at every launch,
-as it always has. What its mushroom body has learned is (the record's
-`learned`, packages/brain/README.md, Learning): the brain is asked for it at
-each save and the answer saved as it comes, so the record is at most one save
-behind; coming back, the brain takes it back as it starts, or refuses it if it
-is of another connectome. What it smells teaches it (the
-smells of food that fed it, or of where a swoop startled it), though what it
-learns doesn't change what it does; after six hours beside the lab's fly food
-the memory was about 6 KB (packages/brain/README.md, Learning, In play). How deeply it sleeps and how
-long it has been still start again from nothing, as the brain does. Of the
-body, only its own state is kept, never what the brain makes of it.
+On return to the same place the fly resumes where it stood if that spot
+is still on the table. At a new place it starts at the place’s arrival
+point. Neural activity, depth of sleep, time spent still and the Trace all
+start afresh.
 
-Nothing of the record leaves the device. At a table, another player sees the
-fly as ever, its body's pose; the crop isn't sent.
+The mushroom body’s learned weights survive. Each save requests a fresh
+copy from the brain and stores it when it arrives, so the latest answer
+can lag one save. The brain rejects weights for a different connectome.
+An earlier six-hour run beside the lab food produced about 6 KB of memory
+([Learning](../packages/brain/README.md#learning)).
 
-The record is JSON with a version, `v` (1). A feature that keeps more about a
-fly (its first moments) adds one field of its own, versioned inside, as
-`learned` is: `{ v: 1, data }`, the memory's bytes as base64, at most 44,694
-characters (the bytes carry their own version and connectome). A record from a newer build keeps its id and every field it
-has, carried through each save, but none of its state is read. A record that
-can't be read is a new fly in that place in line; a field that can't be read
-starts fresh. A record is at most 96 KB of JSON: a larger one isn't saved, and
-the one before it stays. That bound is for the Apple TV, which keeps
-`localStorage` in its app's `NSUserDefaults`, limited to 500 KB in all: three
-flies' records fit there beside the settings. A browser allows about 5 MB to a
-site, and the iPhone and iPad app's `WKWebView` the same.
+The Shelf shows up to three encountered smells with changed weights.
+For each smell, `apps/web/src/smell-memory.ts` measures the fraction of
+original strength lost across each of two sets of connections, those
+associated with food and with fright. Their sum determines the order.
+Smells can share connections, so a change cannot identify a particular
+encounter. The learning measured here has no effect on behaviour.
+
+The local record is versioned JSON (`v: 1`). The optional `learned` field
+carries its own version and base64 data. Unknown fields survive a save.
+A record from a newer version retains its identity and fields without
+applying its state. If the serialised record exceeds `FLY_LIMIT`
+(96 × 1024 characters), the previous save stays in place.
+
+A native save bridge can hand off the fly through iCloud when enabled.
+The first switch waits for a verified local checkpoint. If the device
+cannot save it, the live fly stays local. An interrupted account choice
+cannot authorize another account to copy that fly.
+Where [manual transfer](playing.md#the-shelf) is available, the fly and its
+memory can also travel by code or file. Import replaces the local fly
+after confirmation. Neither route moves the running brain or its Trace.
+The private room protocol shares pose separately and omits the crop.
 
 ## Handedness
 
@@ -162,7 +189,7 @@ that is the column-for-column exchange; the right eye has 12 columns the
 left lacks, and a mirrored fly's left eye has them, so nothing is dropped or
 matched. The game renders each fly's pictures at the facets its brain's eyes
 have, so a mirrored fly's eyes see the world from where they are on its head,
-and the picture shown in the corner is what they see.
+and Eyes shows the picture from those facets.
 
 Which flies: decided from each fly's id (`mirroredFly` in
 `apps/web/src/fly-record.ts`), a random one, by whether its last hex digit is
@@ -307,9 +334,8 @@ lives (`packages/body/src/motion.ts` unless noted):
   raw escape command. Idle head and antenna movements, breathing and occasional
   foot shifts are procedural animation, not neural readouts (`packages/fly/src/rig.ts`).
 
-The caption ("Walking", "Eating honey", "Grooming", "Flying", "Asleep") names what the
-body is doing on the brain's commands; the stats' In and out shows the
-commands and the neurons themselves.
+[Trace and Rewind](#trace-and-rewind) distinguish recorded behaviour from
+the command groups’ firing rates.
 
 ## Flight
 
@@ -393,29 +419,55 @@ Before the reflex they were in the air for 0.07 to 0.12 s. The
 fly often crosses the edge of the picnic table and is drawn back over it to land
 (Staying in the world). The automatic camera pulls back in flight and can lead the fly by up to
 120 mm after a quarter of a second. Play uses the player-controlled orbit
-instead; neither description guarantees framing on every trajectory. The caption says "Flying" and the
-stats count the time; the X-ray and the stats' In and out show the brain's own
-flight motor neurons. Their activity includes feedback from the wings' own
-sensors and the other sensory consequences of movement.
+instead. Neither guarantees framing on every trajectory. The X-ray shows
+the flight motor neurons’ activity, which includes feedback from the wings’
+own sensors and the other sensory consequences of movement.
+
+## Trace and Rewind
+
+As soon as the brain answers, `apps/web/src/why/recorder.ts` keeps twelve
+seconds at 30 samples per second of fly time in one ring of floats. It
+records region rates, group readouts, commands, selected senses, tool use
+and actions. Between samples it retains peaks for readouts, commands and
+senses, keeping the sign of the largest turn and lean. A jump survives a
+short frame and appears just once if a long frame spans several samples.
+The wing reflex and the brain’s wing drive stay paired from the same
+airborne frame.
+
+The live [Trace](playing.md#the-trace) reuses 24 bars. Matching events
+less than 150 ms apart join. The blue lane gives tools priority, even
+on a miss. Otherwise it shows the strongest qualifying external sense
+that rose by at least 0.1, dropping it below 0.05. The red lane gives
+priority to take-off, then flight, feeding, backing up, grooming and
+walking. Hatching marks flight while the reflex exceeds the brain’s wing
+drive. A tie needs no help. A jump itself is never hatched, and falling
+from a ledge can start flight without a jump.
+
+[Rewind](playing.md#rewind) takes a snapshot while the live fly continues.
+`apps/web/src/why/pick.ts` favours the latest conspicuous action, then
+tool use. An input with no response can have a stop of its own. The chart
+covers up to one second before the event and two after, clipped to the
+recording. With no marked event it shows the last three seconds. A sense
+is eligible for the lead-up if it rose by 0.1, a sensory region if its rate
+rose by 0.15 of its display scale. The readings show timing and the actual
+command-group rates. A nearby rise alone cannot establish what caused the
+action.
 
 ## The eyes
 
-`apps/web/src/eyes/eyes.ts` and `packages/body/src/vision.ts`. With one fly,
-every 50 ms (Settings → Display → Vision detail, Low is 16×16 views at 20 Hz,
-High 32×32 at 30 Hz, Off sends no light) the world is rendered round the
-fly's head as six 90° views
-of a low-detail layer of the scene (sky, table, fruit and jars, ball, bubbles,
-food, feather, every other fly; never the menus or the pointer), read back
-once, and resampled to each facet (bilinear, by the facet's direction in the
-head frame).
+`apps/web/src/eyes/eyes.ts` renders six 90° views around the head in one
+low-detail scene. It includes the sky, table, fruit and jars, ball,
+bubbles, food and feather. The pointer and UI are excluded. A single
+readback supplies all six views. `packages/body/src/vision.ts` samples
+them bilinearly at each facet’s direction in the head frame.
 
-With several flies their eyes take turns, normally one fly's refresh a frame,
-whichever is most overdue: four at 60 fps each get about 15 Hz instead of
-20. Each has its own picture and light adaptation, and its own stand-in is
-left out while it looks round. The pictures shown on screen are still the
-followed fly's. While the ball is in the air the followed fly gets priority at a target of 60 Hz;
-others can refresh on frames when it is not due. No frame refreshes more than
-one fly's eyes. Pending readbacks and reflection refreshes can delay pictures.
+High detail targets 32×32 pixels per view at 30 Hz. [Adaptive quality](web.md#running-on-what-people-have)
+can step down to 16×16 at 20 Hz and halve that rate again. A swooping
+ball gives the followed fly priority at up to 60 Hz. A pending readback
+or a reflection update can delay a picture. At most one fly refreshes
+per frame. In [rooms tests](online.md) flies otherwise take turns,
+most overdue first. Each has its own picture and light adaptation, with
+its own stand-in hidden while it looks round.
 
 Brightness is weighted as a fly's outer photoreceptors (R1–R6, rhodopsin Rh1,
 mostly blue-green) catch it in daylight, 0.1 R + 0.45 G + 0.45 B of the
@@ -474,7 +526,7 @@ screen's dusk cut a dark ball's contrast from 0.89 to 0.70, and at night to
 goes below 1). What is left of a fly's poorer sight in dim light is the cap: at
 4, night came up to midday's level and a quiet night set the fly off more often
 with nothing thrown at it. While the ball
-is in the air, or the fingertip moves fast near it, the followed fly's eyes target 60 Hz, subject to those delays: the looming detectors answer how
+is in the air, the followed fly's eyes target 60 Hz, subject to those delays: the looming detectors answer how
 fast dark area grows, and at 20 Hz a throw set off the escape about one time in
 six against one in two at 60 Hz.
 
@@ -526,29 +578,21 @@ swings from run to run with where the fly comes to stand (40 throws at midday:
 fireflies are not drawn into the eyes. They do not establish current storm
 response rates.
 
-**Camera → Fly's eyes** shows the same picture to the player: one dot per facet
-(the brain's 1,772, or, for a brain without eyes, a stand-in layout labelled as
-such), laid out by where each looks, left eye on the left. It is titled and
-nothing more while it is what the brain is sent; a line under the title says
-so when it isn't (a stand-in, or the eyes off in Settings).
-
-**Settings → Display → Fly's eyes** (`apps/web/src/eyes/inset.ts`) is that picture small, in a
-corner over the camera's: the same layout and colours, the dots snapped to the
-frame's pixels and widened toward the top and bottom, where the layout spreads
-the facets apart. It says "Fly POV" when it is what the brain is being
-sent, and "A picture it doesn't see" for a brain without eyes, whose eyes are
-then rendered for the picture alone. With the eyes off in Settings it doesn't
-show: rendering them for the picture would bring back the cost that setting
-saves, and it would no longer be what the brain is sent. It never shows on the
-launch's opening shot or a brain's failure panel, over another screen, or while Camera → Fly's eyes is up.
+**Eyes** shows the latest complete sample at each of the brain’s 1,772
+facets, left eye on the left. The maps, their field and labels use one
+instanced draw (`apps/web/src/eyes/inset.ts`). The Fader moves the maps
+out from the projected eyes. If their origins cross or leave the view,
+or with Reduce Motion or in flight, the maps can fade in instead. On
+the [bench](rendering.md#its-nervous-system) they replace the diagram.
+**Picture only** labels a view the brain isn’t receiving, including a
+stand-in map for a brain without eyes.
 
 ## A light on the table
 
 Fruit flies go to light: they walk and fly toward it, the basis of Benzer's
 countercurrent assay (1967, PNAS 58:1112) and of open-field phototaxis
-assays since. This fly doesn't, so the building kit has no lamp: a lamp that
-drew the fly to it would be the game pretending, and one it ignores is not
-the toy it was meant to be.
+assays since. The following experiment looked for that behaviour in
+this model. The lamps were experimental stimuli.
 
 `scripts/phototaxis.ts` measures it with the real brain, `Life`, senses and
 body, headless as the [behaviour scorecard](ethogram/README.md) is, and with

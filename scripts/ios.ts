@@ -14,7 +14,7 @@ const www = path.join(appDir, 'www');
 export const BUNDLE_ID = process.env.IOS_BUNDLE_ID || TVOS_BUNDLE_ID;
 const TEAM_ID = process.env.IOS_TEAM_ID || TVOS_TEAM_ID;
 const CONNECTOME = path.join(root, 'packages/brain/data/connectome.bin');
-/** Table links open the app, and AutoFill offers the site's passwords: off unless the App ID has Associated Domains (docs/ios.md). */
+/** For older table links. The full edition ignores invitations even with Associated Domains. */
 const LINKS = /^(1|true|yes|on)$/i.test(process.env.IOS_LINKS ?? '');
 const ICLOUD = process.env.FLIES_ICLOUD === '1';
 
@@ -30,18 +30,18 @@ const USAGE = `Usage: npm run ios -- [<command>] [options]
         --no-sign compiles for the simulator without signing, for CI; cannot run tests
   run (--sim <udid> | --device <udid>) [--debug] [--report <seconds>] [--rooms <url>]
         install the built app and launch it, printing its console. --report prints the game's
-        state that often (docs/ios.md, "Reports"); --rooms points its tables at another room
-        server, such as ws://127.0.0.1:8787/rooms (npm run rooms)
+        state that often (docs/ios.md, "Reports"). The --rooms argument is retained for
+        development pages. The bundled app ignores invitations and runs locally.
   archive --version <x.y.z> [--build-number <n>] [--upload]
         build the web app as build does and archive the app for the App Store (see Archive
         options and docs/release.md)
 
 Signing uses IOS_TEAM_ID and IOS_BUNDLE_ID, which default to the Apple TV app's
-(TVOS_TEAM_ID, TVOS_BUNDLE_ID: now ${TEAM_ID} and ${BUNDLE_ID}). IOS_LINKS=1 builds in universal
-links and the site's passwords (the Associated Domains entitlement), which signing for a device
-needs the App ID to have the capability for first: see docs/ios.md, "Universal links".
+(TVOS_TEAM_ID, TVOS_BUNDLE_ID: now ${TEAM_ID} and ${BUNDLE_ID}). IOS_LINKS=1 includes the legacy
+Associated Domains entitlement and requires that capability on the App ID. See docs/ios.md,
+"Universal links".
 FLIES_ICLOUD=1 builds in iCloud sync and requires an App ID with iCloud and Push Notifications.
-ROOMS_URL=<url> builds in another room server than the site's.
+Archives reject ROOMS_URL.
 
 ${ARCHIVE_USAGE}`;
 
@@ -59,8 +59,8 @@ function prepare() {
   if (spawnSync('xcodegen', ['--version']).error) throw Error('XcodeGen is needed to generate the Xcode project: brew install xcodegen');
   writeIosAssetCatalog(path.join(root, 'assets/ios'), path.join(appDir, 'src/generated/Assets.xcassets'));
   rmSync(www, { recursive: true, force: true });
-  // The web build as a browser gets it, the brain's parts included (vite.config.ts, docs/web.md).
-  run('npx', ['vite', 'build', '--outDir', www, '--emptyOutDir', '--logLevel', 'warn']);
+  // Bundle the app's four scenes and the brain (vite.config.ts).
+  run('npx', ['vite', 'build', '--mode', 'ios', '--outDir', www, '--emptyOutDir', '--logLevel', 'warn']);
   const brain = path.join(www, 'brain');
   if (!existsSync(brain) || !readdirSync(brain).some((f) => f.startsWith('connectome.'))) throw Error('The web build has no brain in it');
   const env = { ...process.env, IOS_TEAM_ID: TEAM_ID, IOS_BUNDLE_ID: BUNDLE_ID, IOS_LINKS: String(LINKS), FLIES_ICLOUD: String(ICLOUD) };
@@ -127,7 +127,7 @@ function main() {
   }
   if (cmd === 'build') return build({ sim: has('--sim'), debug: has('--debug'), forTesting: has('--for-testing'), noSign: has('--no-sign') });
   if (cmd === 'archive') {
-    // A release reaches the site's room server; ROOMS_URL is for development builds.
+    // Keep development endpoints out of distribution archives.
     if (process.env.ROOMS_URL) throw Error('An archive is a release: unset ROOMS_URL, which points a development build at another room server.');
     const options = archiveOptions(flag('--version'), flag('--build-number'), has('--upload'));
     return archive({ appDir, platform: 'iOS', teamId: TEAM_ID, env: prepare() }, options);

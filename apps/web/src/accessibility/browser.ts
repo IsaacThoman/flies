@@ -1,20 +1,24 @@
 // WebKit and browsers add these controls to their accessibility tree. The canvas
 // remains the visible interface and retains pointer hit testing.
-import type { Surface, WidgetSemantics } from "@fly/ui";
+import type { Box, Surface, WidgetSemantics } from "@fly/ui";
+import type { Frame } from "../display.ts";
 import type { Game } from "../game.ts";
+import { browserLayout } from "./layout.ts";
 import { MenuAccess } from "./model.ts";
 
 export const VOICE_OVER_EVENT = "flyvoiceoverchange";
 
 export function accessibilityEnabled(search: string): boolean {
   const setting = new URLSearchParams(search).get("accessibility");
-  return setting === "1" || (setting !== "0" && (globalThis as { __flyVoiceOver?: boolean }).__flyVoiceOver === true);
+  if (setting === "0" || setting === "1") return setting === "1";
+  // WebKit tells us when VoiceOver is enabled. Browsers have no such signal.
+  return (globalThis as { __flyVoiceOver?: boolean }).__flyVoiceOver ?? true;
 }
 
 export function browserAccessibility(game: Game) {
   const model = new MenuAccess(game);
   const root = document.createElement("section");
-  root.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;";
+  root.style.cssText = "position:fixed;inset:0;overflow:clip;pointer-events:none;opacity:0;";
   const heading = document.createElement("h1");
   const body = document.createElement("p");
   body.id = "fly-access-body";
@@ -33,6 +37,8 @@ export function browserAccessibility(game: Game) {
   const groups = new Map<string, HTMLElement>();
   const composing = new WeakSet<Element>();
   let key = "";
+  let announced = 0;
+  let lastAnnouncement = -Infinity;
   let previousSurface: Surface | null | undefined;
   let previousFocus = "";
   let engaged = false;
@@ -74,7 +80,6 @@ export function browserAccessibility(game: Game) {
       const input = document.createElement("input");
       input.name = item.id;
       input.type = item.kind === "slider" ? "range" : item.secret ? "password" : "text";
-      input.style.fontSize = "16px";
       input.autocomplete = item.secret ? (key === "online:new" ? "new-password" : "current-password") : "off";
       input.addEventListener("compositionstart", () => composing.add(input));
       input.addEventListener("compositionend", () => { composing.delete(input); send(item.id, "value", input.value); });
@@ -88,7 +93,9 @@ export function browserAccessibility(game: Game) {
       const button = document.createElement("button");
       button.type = "button";
       if (item.kind === "switch" || item.kind === "tab") button.setAttribute("role", item.kind);
-      button.addEventListener("click", () => send(item.id, "activate"));
+      button.addEventListener("click", () => {
+        if (button.isConnected) send(item.id, "activate");
+      });
       node = button;
     }
     node.addEventListener("focus", () => {
@@ -120,11 +127,24 @@ export function browserAccessibility(game: Game) {
     setText(heading, state.name);
     setText(body, state.body ?? "");
     if (body.hidden !== !state.body) body.hidden = !state.body;
-    setText(live, state.status);
+    const event = state.announcement;
+    if (changed || state.key !== "play" || state.status) setText(live, state.status);
+    if (event && event.id !== announced) {
+      announced = event.id;
+      const now = performance.now();
+      if (!changed && now - lastAnnouncement >= 3000) {
+        lastAnnouncement = now;
+        live.replaceChildren(document.createTextNode(event.text));
+      }
+    }
 
-    const ids = new Set(state.items.map((i) => i.id));
+    const { shape } = game;
+    const layout = browserLayout(shape, state, game.tray);
+    place(heading, layout.heading, shape);
+    if (layout.body) place(body, layout.body, shape);
+    place(live, layout.live, shape);
     const tabGroups = new Set(state.items.filter((item) => item.kind === "tab").map((item) => item.group ?? "Tabs"));
-    for (const [id, entry] of nodes) if (!ids.has(id)) { entry.node.remove(); nodes.delete(id); }
+    for (const [id, entry] of nodes) if (!layout.items.has(id)) { entry.node.remove(); nodes.delete(id); }
     for (const [id, group] of groups) if (!tabGroups.has(id)) { group.remove(); groups.delete(id); }
     let previous: HTMLElement | null = null;
     const tabTails = new Map<HTMLElement, HTMLElement>();
@@ -174,7 +194,7 @@ export function browserAccessibility(game: Game) {
       if (node instanceof HTMLButtonElement) setText(node, item.name);
       if (node instanceof HTMLSelectElement) {
         const options = item.options ?? [];
-        // Inline choices stay accessible when the control itself is clipped.
+        // Keep native inline choices and their keyboard navigation.
         attribute(node, "size", String(Math.max(2, options.length)));
         if (node.options.length !== options.length || options.some((label, i) => node.options[i].text !== label)) node.replaceChildren(...options.map((label) => new Option(label)));
         if (node.selectedIndex !== Number(item.value)) node.selectedIndex = Number(item.value);
@@ -197,6 +217,7 @@ export function browserAccessibility(game: Game) {
       if (node instanceof HTMLButtonElement || node instanceof HTMLInputElement || node instanceof HTMLSelectElement) {
         if (node.disabled !== !!item.disabled) node.disabled = !!item.disabled;
       }
+      place(node, layout.items.get(item.id)!, shape);
     }
     const elsewhere = !ownedFocus && !!document.activeElement && document.activeElement !== document.body;
     if (engaged && !elsewhere && (changed || restoreFocus || (ownedFocus && (focusMoved || !root.contains(document.activeElement))))) {
@@ -215,11 +236,26 @@ export function browserAccessibility(game: Game) {
   };
   sync();
   return () => {
+    if (game.accessTarget) game.useAccessible("stop");
     disposed = true;
     game.accessibilityChanged = null;
     canvas.removeAttribute("aria-hidden");
     root.remove();
   };
+}
+
+function place(node: HTMLElement, box: Box, { design }: Frame) {
+  // A fixed percentage of the viewport follows the canvas even on a resize
+  // that keeps the same aspect ratio and therefore the same design layout.
+  const { x, y, w, h } = box;
+  // Some readers use the text run's bounds. Wrap long notices inside the
+  // page and keep all options of an inline list inside the painted key.
+  const size = node instanceof HTMLInputElement ? 16 :
+    node instanceof HTMLSelectElement ? Math.max(1, Math.floor(h / (2 * node.size))) :
+    Math.min(12, Math.sqrt(w * h / (node.textContent?.length || 1)));
+  attribute(node, "style", "position:absolute;box-sizing:border-box;margin:0;padding:0;border:0;min-width:0;min-height:0;" +
+    `left:${100 * x / design.width}%;top:${100 * y / design.height}%;width:${100 * w / design.width}%;height:${100 * h / design.height}%;` +
+    `font:${size}px/1 monospace;text-align:center;align-content:center;word-break:break-all;overflow:clip;`);
 }
 
 function setText(node: HTMLElement, text: string) {

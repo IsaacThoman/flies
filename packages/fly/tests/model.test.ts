@@ -43,17 +43,24 @@ const run = (fly: ReturnType<typeof createFly>, p: FlyPose, seconds: number) => 
   for (let t = 0; t < seconds; t += DT) fly.update(p, DT);
 };
 
-test("a handful of draw calls and a modest triangle count", () => {
+test("two draws and the wing texture, with one more draw for Inside", () => {
   const fly = createFly();
   const all = meshes(fly.object);
+  const textures = new Set<THREE.Texture>();
   // One draw each: the wings are transparent and double-sided but drawn in a single pass.
-  for (const mesh of all) {
-    const m = mesh.material as THREE.Material;
-    assert.ok(!(m.transparent && m.side === THREE.DoubleSide) || m.forceSinglePass, `${mesh.name} draws once`);
+  for (const m of [...all.map((mesh) => mesh.material), ...fly.nerves.materials]) {
+    assert.ok(!Array.isArray(m), "one material per draw");
+    assert.ok(!(m.transparent && m.side === THREE.DoubleSide) || m.forceSinglePass, "one pass per material");
+    for (const value of Object.values(m)) if (value instanceof THREE.Texture) textures.add(value);
   }
-  assert.ok(all.length <= 4, `${all.length} meshes`);
+  assert.equal(textures.size, 1);
+  const [veins] = textures;
+  assert.ok(veins instanceof THREE.DataTexture && veins.generateMipmaps);
+  assert.deepEqual([veins.image.width, veins.image.height], [256, 128]);
   // The ordinary fly, and the nervous system the X-ray adds as one more draw.
   const nerves = all.filter((m) => m.name === "fly-nerves");
+  assert.equal(nerves.length, 1);
+  assert.equal(all.length - nerves.length, 2);
   const triangles = all.filter((m) => !nerves.includes(m)).reduce((n, m) => n + m.geometry.index!.count / 3, 0);
   const nerveTriangles = nerves.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
   assert.ok(triangles < 30000, `${triangles} triangles`);

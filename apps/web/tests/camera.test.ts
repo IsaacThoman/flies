@@ -1,14 +1,153 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { PICNIC, RESTAURANT, World, createPicnic } from "@fly/world";
+import { BODY_LOW, FLY_LENGTH, HEAD_AHEAD } from "@fly/body";
+import { RESTING_POSE } from "@fly/contracts";
+import { createFly } from "@fly/fly";
+import { uiPreferences } from "@fly/ui";
+import { PICNIC, RESTAURANT, World, createLab, createPicnic } from "@fly/world";
+import { lab } from "../src/places/lab/index.ts";
 import { picnic } from "../src/places/picnic/index.ts";
 import type { SceneCamera } from "../src/places/types.ts";
 import { CameraDirector, WALLPAPER } from "../src/camera.ts";
-import { fieldOfView } from "../src/display.ts";
+import { TV_FRAME, fieldOfView, frameFor } from "../src/display.ts";
+import { Depth } from "../src/instrument.ts";
+import { ReplayView, cardLayout } from "../src/why/replay.ts";
 import { fakeBody, lengthOnScreen, middleOf, project, settle } from "./camera-probe.ts";
+import { playRig } from "./shell-rig.ts";
 
 const world = createPicnic();
+
+test("Rewind fits the whole live fly before the card is opaque, straight from the player's framing", (t) => {
+  const original = uiPreferences.reduceMotion;
+  const fly = createFly();
+  t.after(() => { uiPreferences.reduceMotion = original; fly.dispose(); });
+  fly.object.scale.setScalar(FLY_LENGTH);
+  const bounds = fly.photoPose().bounds;
+  fly.update({ ...RESTING_POSE, airborne: true, wings: 1 }, 1);
+  bounds.push(...fly.photoPose().bounds);
+  fly.update({ ...RESTING_POSE, airborne: true, wings: 1, pitch: -0.6, roll: -0.6 }, 1);
+  bounds.push(...fly.photoPose().bounds);
+  for (const frame of [
+    TV_FRAME, frameFor(1920, 1080),
+    frameFor(1376, 1032, { top: 24, bottom: 20, left: 0, right: 0 }, true),
+    frameFor(440, 956, { top: 62, bottom: 34, left: 0, right: 0 }, true),
+    frameFor(320, 568, { top: 20, bottom: 0, left: 0, right: 0 }, true),
+  ]) {
+    const { width, height } = frame.design;
+    const { layer, tray, bench, recorder } = playRig(frame);
+    const replay = new ReplayView(fly.nerves, layer);
+    replay.layout(frame);
+    const body = fakeBody(world, -8, -8, -Math.PI / 2);
+    const director = new CameraDirector(world, frame.aspect, picnic.camera);
+    director.layoutDepth(frame, tray.bounds.y, bench);
+    const { camera, framing } = director;
+    const draw = (shown: boolean) => {
+      framing.begin(width, height, frame.safe);
+      if (shown) framing.cover(replay.bounds);
+      director.frameFor(width, height);
+      director.update(body, 1 / 60);
+      replay.update(1 / 60, shown);
+    };
+    for (const reduce of [false, true]) for (const depth of [1, 2, 3, 4]) {
+      uiPreferences.reduceMotion = reduce;
+      director.setDepth(depth);
+      draw(false);
+      const before = camera.projectionMatrix.clone();
+      const centre = () => project(camera, middleOf(body));
+      const start = centre();
+      replay.open(recorder);
+      draw(true);
+      const first = centre();
+      if (reduce) assert.equal(replay.card.opacity, 1);
+      for (let i = 0; i < 15 && replay.card.opacity < 1; i++) draw(true);
+      assert.equal(replay.card.opacity, 1);
+      const end = centre();
+      const info = `${width}×${height}, depth ${depth}, Reduce Motion ${reduce}`;
+      assert.ok(first.distanceTo(end) <= start.distanceTo(end), `${info}: no jump away from the free space`);
+      if (!reduce) assert.ok(first.distanceTo(end) > 0, `${info}: eases into place`);
+      const free = framing.window;
+      assert.ok(director.duPerMm * FLY_LENGTH > 0.35 * Math.min(free.w, free.h), `${info}: stays large enough to see`);
+      for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        for (const point of bounds) {
+          const at = point.clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(body.position).project(camera);
+          const x = (1 + at.x) * width / 2, y = (1 - at.y) * height / 2;
+          assert.ok(x >= free.x && x <= free.x + free.w && y >= free.y && y <= free.y + free.h, `${info}: outside at ${x}, ${y}`);
+        }
+      }
+      const zoom = camera.zoom;
+      draw(true);
+      assert.ok(Math.abs(camera.zoom - zoom) < 1e-6, `${info}: zoom settled`);
+      assert.ok(centre().distanceTo(end) < 1e-6, `${info}: settled`);
+      draw(false);
+      assert.ok(camera.projectionMatrix.equals(before), `${info}: returns to the same orbit`);
+    }
+  }
+});
+
+test("opening Rewind on the way in from Place keeps the lab fly in the phone picture", () => {
+  const frame = frameFor(440, 956, { top: 62, bottom: 34, left: 0, right: 0 }, true);
+  const { width, height } = frame.design;
+  const { bench, tray } = playRig(frame);
+  const scene = createLab();
+  const { x, z, yaw, y } = lab.place.start;
+  const body = fakeBody(scene, x, z, yaw, y);
+  const director = new CameraDirector(scene, frame.aspect, lab.camera);
+  const { camera, framing } = director;
+  director.layoutDepth(frame, tray.bounds.y, bench);
+  director.turnBy(1.25, 0.3);
+  const depth = new Depth();
+  depth.set(1, true, false, bench);
+  director.setDepth(depth.value);
+  director.update(body, 1 / 60);
+  depth.set(2, false, false, bench);
+  framing.begin(width, height, frame.safe);
+  framing.cover(cardLayout(frame).bounds);
+  director.frameFor(width, height);
+  const free = framing.window;
+  const target = 1 - (2 * free.y + free.h) / height;
+  let last = project(camera, middleOf(body)).y;
+  for (let i = 0; i < 30; i++) {
+    depth.update(1 / 60);
+    director.setDepth(depth.value);
+    director.update(body, 1 / 60);
+    const at = project(camera, middleOf(body));
+    assert.ok(at.y >= last - 1e-6 && at.y <= target + 1e-6);
+    last = at.y;
+  }
+  assert.equal(depth.value, 2);
+  assert.ok(Math.abs(last - target) < 1e-6);
+});
+
+test("Rewind follows a take-off and returns to the focus Eyes held for the maps", () => {
+  const { width, height } = TV_FRAME.design;
+  const body = fakeBody(world, -8, -8, Math.PI);
+  const director = new CameraDirector(world, TV_FRAME.aspect, picnic.camera);
+  director.layoutDepth(TV_FRAME, 353, false);
+  director.setDepth(4);
+  director.update(body, 1 / 60);
+  const { framing, camera } = director;
+  const eyes = camera.matrixWorld.clone();
+  const projection = camera.projectionMatrix.clone();
+  framing.begin(width, height, TV_FRAME.safe);
+  framing.cover(cardLayout(TV_FRAME).bounds);
+  director.frameFor(width, height);
+  director.update(body, 0.2);
+  const at = project(camera, middleOf(body));
+  body.mode = "airborne";
+  body.velocity.z = 120;
+  for (let i = 0; i < 15; i++) {
+    body.position.z += body.velocity.z / 60;
+    director.update(body, 1 / 60);
+    assert.ok(project(camera, middleOf(body)).distanceTo(at) < 1e-6);
+    assert.ok(director.duPerMm > 0);
+  }
+  framing.begin(width, height, TV_FRAME.safe);
+  director.frameFor(width, height);
+  director.update(body, 1 / 60);
+  assert.ok(camera.matrixWorld.equals(eyes));
+  assert.ok(camera.projectionMatrix.equals(projection));
+});
 
 test("in the screensaver a jump stays mostly in the picture, the fly is framed again soon after it lands, and the camera never ends up on top of the fly after landing", () => {
   const director = new CameraDirector(world, 16 / 9, picnic.camera);
@@ -105,6 +244,7 @@ test("the wallpaper's round of shots never leaves the fly for the whole table", 
       director.update(body, 1 / 30);
       assert.equal(director.shot.around, "fly", `${style} at ${t.toFixed(0)} s`);
     }
+    assert.ok(director.shotChanges >= WALLPAPER.length);
   }
 });
 
@@ -122,55 +262,103 @@ test("the field of view is the TV's at 16:9 and wider, and opens up on a narrowe
   assert.ok(Math.abs(across(fieldOfView(40, 0.5, 1), 0.5) - across(40, 16 / 9)) < 1e-9);
 });
 
-test("the title's room for the fly comes from its layout: on a tall screen, between the name and the menu", () => {
-  // As the game has it: the title is the screensaver's camera, with the title's own shot.
-  const director = new CameraDirector(world, 9 / 19.5, picnic.camera);
-  director.startWallpaper();
-  director.title = true;
-  director.room.across = 0;
-  director.room.low = -0.35;
-  const body = fakeBody(world, -8, -8, 0.6);
-  settle(director, body, 10);
-  const at = project(director.camera, { x: body.position.x, y: body.position.y + 0.75, z: body.position.z });
-  assert.ok(Math.abs(at.x) < 0.1 && Math.abs(at.y - 0.35) < 0.12, `${at.x.toFixed(2)}, ${at.y.toFixed(2)}`);
+test("the Shelf leaves the live orbit and its calibrated framing alone while the fly walks", () => {
+  for (const frame of [
+    frameFor(393, 659, undefined, true), frameFor(1280, 720), frameFor(1376, 1032, undefined, true),
+  ]) {
+    const { width, height } = frame.design;
+    const { bench, tray } = playRig(frame);
+    for (const depth of [1, 2, 3]) {
+      const body = fakeBody(world, -8, -8, 0.6);
+      const director = new CameraDirector(world, frame.aspect, picnic.camera);
+      director.layoutDepth(frame, tray.bounds.y, bench);
+      director.turnBy(0.85, 0.25);
+      director.setDepth(depth);
+      director.update(body, 1 / 60);
+      const { camera, framing, yaw, pitch, reach, duPerMm } = director;
+      const eye = camera.position.clone();
+      const view = camera.quaternion.clone();
+      const projection = camera.projectionMatrix.clone();
+      // A menu has no live window. The player leaves the Fader alone.
+      body.velocity.x = 4;
+      for (let i = 0; i < 60; i++) {
+        body.position.x += body.velocity.x / 60;
+        body.yaw += 0.08;
+        framing.begin(width, height, frame.safe);
+        director.frameFor(width, height);
+        director.update(body, 1 / 60);
+        assert.ok(view.angleTo(camera.quaternion) < 1e-6);
+        assert.ok(projection.equals(camera.projectionMatrix));
+        assert.ok(director.duPerMm > 0);
+        if (depth >= 2) assert.ok(Math.abs(director.duPerMm - duPerMm) < 1e-6);
+      }
+      assert.ok(camera.position.x > eye.x + 1);
+      assert.deepEqual([director.yaw, director.pitch, director.reach], [yaw, pitch, reach]);
+    }
+  }
 });
 
-test("the title's menu fading into the wallpaper eases the fly from beside the menu to the middle, as play's wallpaper has it, and back when the menu returns", () => {
-  for (const style of ["follow", "calm"] as const) {
-    // As the game has it: the title is the wallpaper's camera, with the title's own shot.
-    const director = new CameraDirector(world, 16 / 9, picnic.camera);
-    director.wallpaperStyle = style;
+test("Watch eases out of the bench framing and back to Fly or Inside", () => {
+  const frame = frameFor(1376, 1032, undefined, true);
+  const { bench, tray } = playRig(frame);
+  const body = fakeBody(world, -8, -8, 0.6);
+  for (const depth of [2, 3]) {
+    const director = new CameraDirector(world, frame.aspect, picnic.camera);
+    director.layoutDepth(frame, tray.bounds.y, bench);
+    director.setDepth(depth);
+    director.update(body, 1 / 60);
+    const { camera, reach } = director;
+    const centre = () => project(camera, middleOf(body));
+    const handoff = () => {
+      for (let i = 0; i < 30; i++) {
+        const at = centre(), size = director.duPerMm;
+        director.update(body, 1 / 60);
+        assert.ok(at.distanceTo(centre()) < 0.08, "the fly moves without a cut");
+        assert.ok(Math.abs(director.duPerMm / size - 1) < 0.12, "the lens follows the handoff");
+      }
+    };
     director.startWallpaper();
-    director.title = true;
-    const body = fakeBody(world, -8, -8, 0.6);
+    handoff();
+    assert.ok(!camera.view?.enabled);
+    assert.equal(camera.zoom, 1);
     settle(director, body, 10);
-    const across = () => project(director.camera, middleOf(body)).x;
-    assert.ok(Math.abs(across() - director.room.across) < 0.1, `${style}, the menu showing: ${across().toFixed(2)}`);
-
-    // The menu fades, and the wallpaper starts as it does in play.
-    director.startWallpaper();
-    director.title = false;
-    let worst = 0;
-    let last = across();
-    for (let t = 0; t < 8; t += 1 / 60) {
-      director.update(body, 1 / 60);
-      worst = Math.max(worst, Math.abs(across() - last));
-      last = across();
-    }
-    // Over seconds, as the menu fades: the aim's own quick spring alone would take it there in a few tenths of one.
-    assert.ok(worst < 0.006, `${style}: eased, not cut (${worst.toFixed(3)} of the half-width in a frame)`);
-    const played = new CameraDirector(world, 16 / 9, picnic.camera);
-    played.wallpaperStyle = style;
-    played.startWallpaper();
-    settle(played, body, 18);
-    const centred = Math.abs(project(played.camera, middleOf(body)).x) + 0.1;
-    assert.ok(Math.abs(across()) < centred, `${style}, the menu faded: ${across().toFixed(2)}, as play's wallpaper (${(centred - 0.1).toFixed(2)})`);
-    assert.ok(style === "follow" ? director.shot === played.shot : WALLPAPER.includes(director.shot), `${style}: one of play's wallpaper's shots`);
-
-    director.title = true;
-    settle(director, body, 10);
-    assert.ok(Math.abs(across() - director.room.across) < 0.1, `${style}, the menu back: ${across().toFixed(2)}`);
+    director.stopWallpaper();
+    handoff();
+    settle(director, body, 5);
+    assert.ok(Math.abs(centre().x + 0.4) < 1e-5);
+    assert.ok(Math.abs(director.currentDistance - reach) < 1e-5);
   }
+});
+
+test("Reduce Motion keeps Watch still until the player wakes the camera", (t) => {
+  const original = uiPreferences.reduceMotion;
+  t.after(() => { uiPreferences.reduceMotion = original; });
+  uiPreferences.reduceMotion = true;
+  const body = fakeBody(world, -8, -8, 0.6);
+  const director = new CameraDirector(world, TV_FRAME.aspect, picnic.camera);
+  director.layoutDepth(TV_FRAME, 353, false);
+  director.setDepth(3);
+  director.turnBy(-0.7, 0.3);
+  director.update(body, 1 / 60);
+  const { camera, pitch, reach } = director;
+  director.wallpaperStyle = "lively";
+  director.startWallpaper();
+  director.update(body, 1 / 60);
+  assert.equal(director.shot, picnic.camera.whole);
+  assert.equal(camera.zoom, 1);
+  assert.ok(!camera.view?.enabled);
+  const still = camera.matrixWorld.clone();
+  body.position.x += 12;
+  body.yaw += 1;
+  settle(director, body, 16, 1 / 30);
+  assert.ok(camera.matrixWorld.equals(still));
+  assert.equal(director.shotChanges, 0);
+  director.stopWallpaper();
+  director.update(body, 1 / 60);
+  assert.equal(director.currentDistance, reach);
+  assert.equal(director.pitch, pitch);
+  assert.ok(Math.abs(camera.position.distanceTo(middleOf(body)) - reach) < 1e-6);
+  assert.ok(camera.view?.enabled);
 });
 
 /** The restaurant, filmed as a room: the whole of it from about a corner. */
@@ -194,6 +382,46 @@ test("in the restaurant every screensaver shot keeps the camera out of everythin
     check(`wallpaper shot ${i}`);
     director.startWallpaper();
   }
+});
+
+test("Inside sees over the lab notebook to the fly's face and the bench beneath it", () => {
+  const scene = createLab();
+  const frame = frameFor(1920, 1080);
+  const { tray, bench } = playRig(frame);
+  const director = new CameraDirector(scene, frame.aspect, lab.camera);
+  director.layoutDepth(frame, tray.bounds.y, bench);
+  // A landing just off the right page. The line to the middle already
+  // clears the paper, even when it hides the lower half of the fly.
+  const body = fakeBody(scene, 338.43946, 206.26699, -2.137);
+  director.setDepth(3);
+  director.lookFrom(-1.693);
+  director.update(body, 1 / 60);
+  const eye = director.camera.position;
+  const hit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), solid: -1, t: 0 };
+  const face = new THREE.Vector3(Math.sin(body.yaw) * HEAD_AHEAD, BODY_LOW, Math.cos(body.yaw) * HEAD_AHEAD)
+    .multiplyScalar(FLY_LENGTH).add(body.position);
+  for (const target of [face, body.position]) {
+    const ray = new THREE.Vector3().subVectors(target, eye);
+    const distance = ray.length();
+    assert.equal(scene.raycast(eye, ray.normalize(), hit, distance - 1e-6), null, "the page is in the way");
+  }
+  assert.ok(Math.abs(eye.distanceTo(middleOf(body)) - director.reach) < 1e-6);
+  assert.ok(Math.abs(Math.atan2(eye.x - body.position.x, eye.z - body.position.z) - director.yaw) < 1e-6);
+
+  // Cross the lip in small strides. The camera mustn't dive into the fly
+  // or flip overhead just as it steps onto the paper.
+  body.velocity.x = -5.4;
+  const before = new THREE.Quaternion();
+  for (let i = 0; i < 30; i++) {
+    before.copy(director.camera.quaternion);
+    body.position.x += body.velocity.x / 60;
+    body.position.y = scene.heightAt(body.position.x, body.position.z);
+    director.update(body, 1 / 60);
+    assert.ok(eye.distanceTo(middleOf(body)) > FLY_LENGTH);
+    assert.ok(before.angleTo(director.camera.quaternion) < 0.2);
+  }
+  assert.ok(body.position.y > 0);
+  assert.ok(Math.abs(director.camera.matrixWorld.elements[9] - Math.sin(director.pitch)) < 1e-6);
 });
 
 test("Inside keeps a wall outside the macro camera's near plane", () => {

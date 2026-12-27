@@ -3,10 +3,10 @@
 // top of it: an offset, a scale and a turn about its origin, an opacity and a
 // tint. Moving one only changes numbers sent to the GPU; nothing is drawn
 // again. A Card shows its own atlas image, a Sprite a shared one (an icon);
-// the rest are drawn by the shader alone: the soap-bubble focus ring, glass,
-// a dimming scrim.
+// the rest are drawn by the shader alone, including focus, caps and scrims.
 
 import { HitMap } from "../hits.ts";
+import { GLASS } from "../kit/tokens.ts";
 import { Spring } from "./motion.ts";
 import type { AtlasImage } from "./atlas.ts";
 
@@ -129,7 +129,7 @@ export class Quad {
     return moving;
   }
 
-  /** Extra room the shader draws outside the layout rectangle (a ring's glint, glass's shadow). */
+  /** Extra room the shader draws outside the layout rectangle (a focus outline or shadow). */
   get pad() {
     return 0;
   }
@@ -180,7 +180,7 @@ export class Card extends Quad {
 
 /**
  * Draws nothing: takes a pointer over its whole rectangle, as one target. A
- * bubble or a tile is shader glass and a shared icon, with no card of its own
+ * bubble or a tile is a shader shape and a shared icon, with no card of its own
  * to record a target on.
  */
 export class Target extends Quad {
@@ -249,25 +249,20 @@ export class Picture extends Quad {
   }
 }
 
-/** How far the ring and its glint reach past what it surrounds. */
-export const RING_PAD = 16;
+/** The outline ends at five. Leave one more unit for antialiasing. */
+export const RING_PAD = 6;
 
-/**
- * The soap-bubble focus ring round a rectangle: an iridescent rim with a glint
- * running round it, all in the shader, so its shimmer costs no drawing. It
- * glides to what it is sent to with springs.
- */
+/** A steady ink outline. Only its position and size change as focus moves. */
 export class FocusRing extends Quad {
   readonly sx = new Spring(0, 0.28);
   readonly sy = new Spring(0, 0.28);
   readonly sw = new Spring(0, 0.28);
   readonly sh = new Spring(0, 0.28);
   readonly sr = new Spring(0, 0.28);
-  /** Seconds added to the clock for its shimmer, so two rings don't shimmer as one. */
-  phase = 0;
 
   constructor() {
     super(QuadKind.ring);
+    this.tint(...GLASS.jelly);
   }
 
   /** Surrounds x, y, w × h (corner radius r), gliding there, or at once with `jump`. */
@@ -311,10 +306,6 @@ export class FocusRing extends Quad {
   override get pad() {
     return RING_PAD;
   }
-
-  override get param() {
-    return this.phase;
-  }
 }
 
 /** A flat, soft-edged shape in one colour: a scrim that dims what is under it. `feather` softens its edge (design units). */
@@ -336,25 +327,19 @@ export class Scrim extends Quad {
   }
 }
 
-/** How far glass's shadow reaches below and round it. */
-export const GLASS_PAD = 14;
+/** Two units of offset and six of falloff. */
+export const GLASS_PAD = 8;
 
-/**
- * A pane of glass, drawn by the shader: a near-white body lighter at the top,
- * a soft gloss, a thin aqua rim and a bright inner edge, with a soft shadow;
- * or, as `jelly`, the primary action's aqua. It frosts nothing behind it
- * (that would mean reading the world back), so it reads as glass by its
- * light. The tint colours its body; `shadow` 0 to 1.
- */
+/** Retained kit surface. The original class name is shared by the older screens. */
 export class Glass extends Quad {
   shadow = 1;
   jelly = false;
-  /** Nearly opaque, for a card read over a busy world (a dialog). */
+  /** A flat housing instead of a raised control. */
   solid = false;
 
   constructor() {
     super(QuadKind.glass);
-    this.tint(0.97, 0.99, 1);
+    this.tint(...GLASS.body);
     this.radius = 16;
   }
 

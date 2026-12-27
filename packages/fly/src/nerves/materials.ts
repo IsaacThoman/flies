@@ -27,24 +27,21 @@ import { JOINT_PARS } from "../materials.ts";
 import type { FlyUniforms } from "../materials.ts";
 import { GLOW_SLOTS } from "./parts.ts";
 
-/** Each role's colour at full glow, linear. */
-export const ROLE_COLORS = { sensory: [0.1, 0.5, 1.0], central: [1.0, 0.6, 0.1], motor: [1.0, 0.12, 0.26], dopamine: [1.0, 0.31, 0.16] } as const;
+/** Linear. Leave room for the added light or blue and amber clip to cyan and yellow. */
+export const ROLE_COLORS = { sensory: [0.045, 0.26, 1.0], central: [1.0, 0.36, 0.03], motor: [1.0, 0.065, 0.15], dopamine: [1.0, 0.23, 0.09] } as const;
 /** The tissue's own colour, under the scene's light. */
-const TISSUE = "#456179";
+const TISSUE = "#1a3243";
 /**
  * In the world, a faint cool tone over every part, strongest at its edge, the
  * same at all times for every part, as an X-ray shows bone: the shape stays
  * legible in a dark room, and nothing about it changes with activity. As the
  * screen shows it, to add.
  */
-const OUTLINE = [0.12, 0.19, 0.25] as const;
+const OUTLINE = [0.16, 0.22, 0.27] as const;
 /** The panel's stain: the anatomy, faint, at no time lit by activity. Linear. */
 const STAIN = [0.065, 0.095, 0.14] as const;
 
 const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(", ")})`;
-
-/** Thin things are drawn at least this wide (radius, in pixels), as the body's legs are. */
-const MIN_RADIUS_PX = "0.55";
 
 const VERTEX_PARS = /* glsl */ `
 ${JOINT_PARS("uJoints", BODY_JOINTS)}
@@ -83,18 +80,19 @@ vec4 nerveCover(vec3 tissue, vec4 nerve, float facing) {
   return vec4(mix(tissue, nerveHue(nerve.y), lit), mix(tissueCover, 0.85 * (0.5 + 0.5 * facing), lit));
 }
 vec3 nerveShine(vec4 nerve, float facing) {
-  return linearToOutputTexel(vec4(nerveHue(nerve.y), 1.0)).rgb * nerve.x * nerve.x * 1.0 * (0.5 + 0.5 * facing);
+  return linearToOutputTexel(vec4(nerveHue(nerve.y), 1.0)).rgb * nerve.x * nerve.x * (0.5 + 0.5 * facing);
 }
 `;
 
 /**
  * Keeps tubes and small organs at least a pixel across, as the body does its
  * legs: their axis point and radius are in aTube; `flyPx` is the radius in
- * pixels, worked out by each projection in its own way.
+ * pixels, worked out by each projection in its own way. The world needs
+ * a little more width to survive filtering up to the display resolution.
  */
-const GROW = /* glsl */ `
+const grow = (minRadius: number) => /* glsl */ `
 if (aTube.w > 0.0) {
-  float nerveMin = aInfo.w < 0.0 ? 1.0 : ${MIN_RADIUS_PX};
+  float nerveMin = aInfo.w < 0.0 ? 1.0 : ${minRadius.toFixed(2)};
   float flyGrow = max(1.0, nerveMin / max(flyPx, 1e-6));
   transformed = aTube.xyz + (position - aTube.xyz) * flyGrow;
 }
@@ -116,11 +114,13 @@ export function createNervesMaterial(uniforms: FlyUniforms): THREE.MeshLambertMa
         `int flyJ = int(aJoint + 0.5) * 3;
 vec3 transformed = position;
 ${PASS_NERVE}
+// The rind and neuropils overlap in profile. Let bursts beneath them show through.
+if (aInfo.w >= 0.5) vNerve.z *= 0.45;
 {
   vec4 flyAxisView = modelViewMatrix * vec4(flyApply(flyJ, aTube.xyz), 1.0);
   float flyClipW = projectionMatrix[2][3] * flyAxisView.z + projectionMatrix[3][3];
   float flyPx = aTube.w * length(modelViewMatrix[0].xyz) * projectionMatrix[1][1] * uPixels / max(flyClipW, 1e-6);
-  ${GROW}
+  ${grow(0.95)}
 }
 transformed = flyApply(flyJ, transformed);`,
       )
@@ -133,8 +133,9 @@ transformed = flyApply(flyJ, transformed);`,
         `{
   float nerveFacing = abs(dot(normal, normalize(vViewPosition)));
   vec4 nerveC = nerveCover(outgoingLight, vNerve, nerveFacing);
-  float nerveA = nerveC.a * uXray;
-  vec3 nerveS = nerveShine(vNerve, nerveFacing) + ${vec3(OUTLINE)} * (0.3 + 0.7 * (1.0 - nerveFacing) * (1.0 - nerveFacing)) * nerveC.a;
+  float nerveA = nerveC.a * 1.1 * uXray;
+  // Compensate for the glass over this pass, keeping the panel's quadratic response.
+  vec3 nerveS = 1.65 * nerveShine(vNerve, nerveFacing) + ${vec3(OUTLINE)} * (0.14 + 0.86 * (1.0 - nerveFacing) * (1.0 - nerveFacing)) * nerveC.a;
   gl_FragColor = vec4(linearToOutputTexel(vec4(nerveC.rgb, 1.0)).rgb * nerveA + nerveS * uXray, nerveA);
 }`,
       )
@@ -186,7 +187,7 @@ void main() {
     int flyJ = int(aJoint + 0.5) * 3;
     vec3 transformed = position;
     float flyPx = aTube.w * uView.w;
-    ${GROW}
+    ${grow(0.55)}
     vec3 p = flyApply(flyJ, transformed);
     // Seen from above with the head up: the fly's left (+x) on the left, its front (+z) at the top.
     px = vec2(uView.x - p.x * uView.z, uView.y - p.z * uView.w);

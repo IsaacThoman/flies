@@ -41,7 +41,7 @@ export abstract class KitScreen implements Screen {
     return this.surface.showingFocus ? (this.surface.focus.current?.id ?? "") : "";
   }
 
-  /** Where its pane of glass is (its "panel" widget, design units), for a Home tile to grow into; null to grow to the whole screen. */
+  /** Bounds of the panel in design units, when this screen has one. */
   get pane(): { x: number; y: number; w: number; h: number } | null {
     return this.surface.widgets.get("panel")?.root ?? null;
   }

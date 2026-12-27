@@ -1,10 +1,22 @@
 import UIKit
 
-/// What the app adds to the page. The game knows nothing of the app: the app reads the state the
-/// game publishes on its canvas (`data-*`, for scripts and hosts) and sets what a host decides.
+/// What the app adds to the page, including optional bridges for direct game events.
 enum PageScripts {
   /// The message handler the page's scripts post to.
   static let channel = "host"
+  static let hapticChannel = "fliesHaptics"
+  /// WebKit takes a copy as the message is posted. No per-frame polling or payload allocation.
+  static let haptics = """
+  (() => {
+    const message = { event: "", value: 0 };
+    const channel = webkit.messageHandlers.\(hapticChannel);
+    globalThis.__fliesHaptic = (event, value) => {
+      message.event = event;
+      message.value = value;
+      channel.postMessage(message);
+    };
+  })();
+  """
   #if FLIES_ICLOUD
     static let saveChannel = "fliesSave"
     static let save = """
@@ -14,26 +26,39 @@ enum PageScripts {
   /// Where a host puts the safe area for the game (`SAFE_AREA_PROPERTY`, packages/contracts/src/screen.ts).
   static let safeAreaProperty = "__flySafeArea"
   /// The page's own background (apps/web/index.html), behind the web view while it loads.
-  static let background = UIColor(red: 0x04 / 255, green: 0x12 / 255, blue: 0x2b / 255, alpha: 1)
+  static let background = UIColor(red: 0x24 / 255, green: 0x26 / 255, blue: 0x2a / 255, alpha: 1)
 
-  /// Whenever what the app follows changes (the game having drawn its first screen, the screen, the
-  /// wallpaper, and for haptics the tool, the fly's touch and its take-offs), tells the app: the
-  /// canvas's state is set every 200 ms, and only changes are sent.
+  /// The boot page, the game and the WebGL retry screen can each replace #game.
+  /// Once the game has drawn, only Watch affects the host's power policy.
   static let host = """
-  addEventListener("DOMContentLoaded", () => {
-    const canvas = document.getElementById("game");
-    if (!canvas) return;
-    const keys = ["ready", "screen", "wallpaper", "tool", "touch", "takeoffs"];
-    let last = "";
-    new MutationObserver(() => {
+  (() => {
+    const post = body => webkit.messageHandlers.\(channel).postMessage(body);
+    let observer = new MutationObserver(check);
+    function check() {
+      const canvas = document.getElementById("game");
+      if (!canvas) return;
       const d = canvas.dataset;
-      const now = keys.map((key) => d[key]).join(" ");
-      if (now === last) return;
-      last = now;
-      webkit.messageHandlers.\(channel).postMessage({
-        ready: d.ready === "true", screen: d.screen, wallpaper: d.wallpaper === "true", tool: d.tool, touch: Number(d.touch) || 0, takeoffs: Number(d.takeoffs) || 0,
+      const ready = d.ready === "true";
+      if (!ready && d.bootFailure !== "true" && d.brain !== "failed" && d.failure !== "webgl") return;
+      observer.disconnect();
+      if (!ready) return post({ failed: true });
+
+      let wallpaper = d.wallpaper === "true";
+      post({ ready, wallpaper });
+      observer = new MutationObserver(() => {
+        const next = d.wallpaper === "true";
+        if (next === wallpaper) return;
+        wallpaper = next;
+        post({ wallpaper });
       });
-    }).observe(canvas, { attributes: true, attributeFilter: keys.map((key) => `data-${key}`) });
-  });
+      observer.observe(canvas, { attributes: true, attributeFilter: ["data-wallpaper"] });
+    }
+    observer.observe(document, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["data-ready", "data-boot-failure", "data-brain", "data-failure"],
+    });
+    addEventListener("pagehide", () => observer.disconnect(), { once: true });
+    check();
+  })();
   """
 }

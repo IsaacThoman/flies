@@ -40,7 +40,7 @@ enum Links {
     return page.url!
   }
 
-  /// Tells the running game it was invited to a table: it leaves the one it is at, if any, and sits down there.
+  /// The bundled game ignores this legacy invitation event.
   static func invite(to table: String) -> String {
     let link = String(data: try! JSONSerialization.data(withJSONObject: link(to: table), options: [.fragmentsAllowed, .withoutEscapingSlashes]),encoding: .utf8)!
     return "dispatchEvent(new CustomEvent(\"\(inviteEvent)\", { detail: \(link) }));"

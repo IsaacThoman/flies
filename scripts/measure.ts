@@ -27,7 +27,8 @@ import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { chromiumPath, gpuFlags, readState, waitFor } from "./play.ts";
 import { disableScreensaver } from "../apps/web/e2e/settings.ts";
-import { homeTile, pickSlot } from "../apps/web/e2e/shell.ts";
+import { pickTool } from "../apps/web/e2e/shell.ts";
+import { watch } from "./webPerfControls.ts";
 import { serveSite } from "./serve.ts";
 
 const { values } = parseArgs({
@@ -87,18 +88,21 @@ const quantile = (values: number[], q: number) => {
 };
 
 const dist = path.join(import.meta.dirname, "../dist");
-const site = await serveSite({ dir: dist, base: "/" });
 const engine = { chromium, webkit, firefox }[values.browser as "chromium" | "webkit" | "firefox"];
 const executablePath = values.browser === "chromium" ? chromiumPath() : values.browser === "webkit" ? webkitPath() : process.env.FIREFOX_PATH;
 // A profile of its own each run: nothing kept from the last.
 const profile = mkdtempSync(path.join(os.tmpdir(), "fly-measure-"));
-const context = await engine.launchPersistentContext(profile, { headless: true, executablePath, args: values.browser === "chromium" ? gpuFlags() : undefined, viewport: { width: 1280, height: 720 } });
-const page = context.pages()[0] ?? (await context.newPage());
+let site: Awaited<ReturnType<typeof serveSite>> | undefined;
+let context: Awaited<ReturnType<typeof engine.launchPersistentContext>> | undefined;
 const errors: string[] = [];
-page.on("pageerror", (error) => errors.push(error.message));
-const report: Record<string, unknown> = { options: values, browser: `${values.browser} ${context.browser()?.version() ?? ""}`.trim(), loadAverage: os.loadavg(), errors };
+const report: Record<string, unknown> = { options: values, loadAverage: os.loadavg(), errors };
 
 try {
+  site = await serveSite({ dir: dist, base: "/" });
+  context = await engine.launchPersistentContext(profile, { headless: true, executablePath, args: values.browser === "chromium" ? gpuFlags() : undefined, viewport: { width: 1280, height: 720 } });
+  const page = context.pages()[0] ?? (await context.newPage());
+  page.on("pageerror", (error) => errors.push(error.message));
+  report.browser = `${values.browser} ${context.browser()?.version() ?? ""}`.trim();
   if (values.browser === "chromium") {
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
@@ -149,10 +153,9 @@ try {
     await waitFor(page, "wallpaper=false");
   }
   if (values.scenario === "watch") {
-    await homeTile(page, "watch", "play");
-    await waitFor(page, "wallpaper=true");
+    await watch(page);
   } else {
-    await pickSlot(page, "ball");
+    await pickTool(page, "ball");
   }
   const from = await page.evaluate(() => performance.now());
   const samples: Record<string, string>[] = [];
@@ -188,9 +191,11 @@ try {
   report.failed = error instanceof Error ? error.message : String(error);
   process.exitCode = 1;
 } finally {
-  await context.close();
-  await site.close();
-  rmSync(profile, { recursive: true, force: true });
+  try { await context?.close(); }
+  finally {
+    try { await site?.close(); }
+    finally { rmSync(profile, { recursive: true, force: true }); }
+  }
 }
 if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify(report, null, 2));

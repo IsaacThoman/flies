@@ -1,5 +1,5 @@
-// The picnic: a round white café table by a lake on a sunny day, with lemonade,
-// jam, fruit and sugar on it, under an open sky with hills and lollipop trees.
+// Garden table, in a lakeside meadow. The original place ID belongs to the
+// room protocol and to flies saved on the device.
 
 import { PICNIC } from "@fly/world";
 import type { Palettes } from "../../scene/light.ts";
@@ -23,7 +23,7 @@ export const picnic: Scene = {
   buildSet: buildTable,
   buildBackdrop,
   camera: {
-    whole: { around: "table", distance: 560, height: 170, side: 0.25, low: 0, fov: 40, settle: 1.6, orbit: 0.03 },
+    whole: { around: "table", distance: 580, height: 117, side: -0.24, low: 0.025, fov: 40, settle: 1.6, orbit: 0.03 },
     // The lake.
     vista: { x: 0, z: -1 },
   },

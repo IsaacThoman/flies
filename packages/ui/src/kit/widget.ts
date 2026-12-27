@@ -1,7 +1,7 @@
 // The kit's frame: a Kit (the layer, a canvas to measure text with, and the
 // icons, drawn the first time they are asked for), a Surface (one screen's
-// widgets, its focus and its soap-bubble ring) and the Widget every
-// component is. A widget is a group of quads: shader glass, cards drawn once
+// widgets, its focus and its outline) and the Widget every
+// component is. A widget is a group of quads: matte surfaces, cards drawn once
 // and icon sprites. Hover, focus and press move them; nothing is drawn again
 // for them. Its cards record their targets as "kit" hits with the widget's
 // id, so a pointer finds the same widget the remote focuses.
@@ -405,7 +405,7 @@ export abstract class Widget implements Focusable {
    * while a screen is still opening goes where the layout puts things, not to
    * wherever they are mid-flight.
    */
-  bounds(out: Box): Box {
+  bounds(out: Box, navigation = false): Box {
     let a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
     for (let q: Quad | null = this.root; q; q = q.parent) {
       const m = q.springs;
@@ -416,7 +416,9 @@ export abstract class Widget implements Focusable {
       const cos = Math.cos(r) * s;
       const sin = Math.sin(r) * s;
       const tx = q.x + (m ? m.dx.target : q.dx) + ox - (cos * ox - sin * oy);
-      const ty = q.y + (m ? m.dy.target : q.dy) + oy - (sin * ox + cos * oy);
+      // The visual lift mustn't make siblings in this row count as the next row down.
+      const dy = navigation && q === this.root && this.#focused ? 0 : m ? m.dy.target : q.dy;
+      const ty = q.y + dy + oy - (sin * ox + cos * oy);
       // This quad's transform applied after what is inside it, as the layer composes them.
       const na = cos * a - sin * b, nb = sin * a + cos * b, nc = cos * c - sin * d, nd = sin * c + cos * d;
       const ne = cos * e - sin * f + tx, nf = sin * e + cos * f + ty;
@@ -476,11 +478,8 @@ export abstract class Widget implements Focusable {
   /** The pointer lifted; `use` when it was a tap that ended on this widget. */
   pointUp(hit: Hit, _p: KitPoint, use: boolean) {
     this.#held = false;
-    this.lift();
-    if (use && this.#enabled) {
-      press(this.root, LIFT.press);
-      this.onActivate?.(hit.index);
-    }
+    this.lift(true);
+    if (use && this.#enabled) this.onActivate?.(hit.index);
   }
 
   /** The wheel over it: true if it used it. */
@@ -514,9 +513,19 @@ export abstract class Widget implements Focusable {
     this.layer.resizeCard(card, w, h);
   }
 
-  protected lift() {
-    const target = uiPreferences.reduceMotion ? 1 : this.#held ? 0.96 : this.#focused ? LIFT.focus : this.#hovered ? LIFT.hover : 1;
-    this.root.motion().scale.to(target);
+  protected lift(released = false) {
+    const m = this.root.motion();
+    const still = uiPreferences.reduceMotion;
+    if (this.#held && !still) {
+      // A press lands on the next frame. Only the release needs a spring.
+      m.scale.snap(0.97);
+      m.dy.snap(2);
+      return;
+    }
+    const response = released ? 0.18 : MOTION.lift;
+    const damping = released ? 0.7 : 1;
+    m.scale.tune(response, damping).to(still ? 1 : this.#focused ? LIFT.focus : this.#hovered ? LIFT.hover : 1);
+    m.dy.tune(response, damping).to(!still && this.#focused ? -LIFT.up : 0);
   }
 
   #shown() {

@@ -1,162 +1,83 @@
 # Flies online
 
-Up to 128 flies can share a room (a table, in the code: the place the
-flies share), with one to four from each device. Each fly's brain and body
-run on its owner's device, exactly as they do alone. A small room server
-(`apps/server`) runs no brains and draws nothing: it passes each fly's state
-on to the others, and it owns the rest of the world there. That means the
-place, the food, thrown balls, the light and weather in player-created rooms, and the seed and
-clock the bubbles and visitors come from. Each fly sees the others with its
-own eyes and meets them with its own body. Nothing else passes between flies.
+[Documentation index](../README.md#documentation) · [Running it locally](#running-it-locally)
 
-Online play is shared by the web game, the Apple TV app with its native
-WebSocket bridge, and the iPhone and iPad app with its web view's WebSocket
-(below).
+This is the **private rooms test harness** and its protocol. The web,
+iPhone, iPad and Apple TV editions run one fly. They offer no directory,
+room invitations or extra flies. A saved visit, `?table=` or `?rooms=`
+doesn’t open a room socket in those editions. [Fly handoff and
+transfer](playing.md#the-shelf) are independent of this service.
 
-The storm/snow forecast uses wire protocol 5, retaining protocol 4 fly batches. A client on the older forecast
-is refused with the existing version message instead of silently sharing a
-table whose weather disagrees. The room server and clients must be updated
-together; the binary fly-state layout itself is unchanged.
+A room (a *table* in the code) seats up to 128 flies, one to four from
+each browser profile. Each brain, body and pair of eyes runs on its own
+device. The server in `apps/server` relays poses and owns the place, food,
+thrown balls, the seed and clock for bubbles and visitors, and the weather
+and light in player-created rooms. Run the clients and room server from
+the same build. The [protocol 7 handshake](#the-wire) checks the wire
+format only. Some older builds also speak 7 but have different scenery on
+Windowsill, Lab bench and Picnic table. A valid position in one build can
+be inside a solid in another, so the server may reject the fly’s moves.
 
 ## Playing
 
-Open Home → Visit to reach Online.
+In the rooms edition, `Game.open("online")` opens the retained Visit screen.
+The Shelf has no link to it. See [Running it locally](#running-it-locally)
+for a scripted launch. The terms below belong to this harness.
 
-- **Home and visiting.** The fly lives at home: alone, in the place it
-  lives, where a launch finds it. In solo play, Home → Places → Make home
-  sets that place.
-  Nothing joins a room by itself. Rooms are somewhere the player takes it.
-  Choosing a room open to everyone (below) from Visit, by its code
-  or by its link starts a **visit** there. From then on, until Visit → Go
-  home, once the brain is awake the game keeps this device's flies in that
-  room's series, this launch and later ones. A reload, or opening the game
-  again, comes back to the room it was last let into, if it is still of that
-  series. Opened `?alone`, nothing is tried.
-  A visit is quiet about it: a room server that can't be reached, or one that
-  turns the device away, leaves the fly playing alone as if nothing had been
-  tried, with no note, and the game tries again in the background after 30 s,
-  1, 2 and then every 5 minutes (at once when the network comes back). A try
-  not let in within 10 s, or whose line fails once, is given up the same way.
-  Unknown rooms, incompatible versions, removal and another window taking
-  the same seat stop retries for that launch.
-  Until it is let in, the fly eats its own food and Visit shows the rooms
-  with Go home available. At a player-created room
-  nothing is tried; Go home there leaves it for home, and a room of someone's
-  own that ends by itself (closed, removed) is home again too, or back to the
-  visit, on one.
-- **Going somewhere else on a visit.** Choose another room open to
-  everyone in Visit, by its code or by its link. The visit moves to that
-  room's series. Visit → Go home ends the visit. You can then change the
-  fly's home through Places.
-- **The rooms open to everyone** (`EVERYONE_ROOMS`, `SCENE_ROOMS`,
-  `packages/net/src/protocol.ts`) come in series of up to 64 each.
-  Everyone's are Everyone, Everyone 2, Everyone 3, …, with the codes
-  `2222222222`, `2222222223`, …; then each place's, in a fixed order (a
-  place added later goes at the end, so no code ever changes where it
-  leads): Picnic table, Picnic table 2, …, Windowsill, …, Kitchen counter.
-  The server opens the first of each series as it starts, and opens further
-  rooms of a series while searching for enough seats for an arriving group,
-  even if an earlier room has some free seats. They are exempt from runtime
-  expiry and eviction; restore capacity has a limit (Coming back). A hello
-  for any of a series' codes is a hello for whichever of that series has
-  room: the one named, if this device's flies are still there (a dropped
-  line, a reload), otherwise the first with a seat for every fly it brings,
-  by flies, not devices (only if none has, the first with a seat for some of
-  them, which it is given). So a full Everyone sends a newcomer on to
-  Everyone 2, a full Lab bench to Lab bench 2, and a link leads to whichever
-  of its series has room; each series holds at most 8,192 flies. They have
-  no password and no starter, so nobody chooses for anyone else, nobody can
-  take a device off, and no seat is kept for anyone gone:
-  - **The place** of a place's own rooms is that place, always. Everyone's
-    take turns by the server's clock, 20 minutes in each (greenhouse,
-    picnic, windowsill, lab, restaurant, kitchen, by the wall clock, so every
-    restart agrees), and carry everyone there together.
-  - **The light and the weather** are each device's own, as alone: "Now" is
-    its own clock and sky (on an Apple TV, the weather outside), and the
-    Sky changes only what this device sees, and is kept as alone. What the room shares doesn't depend on them: its visitors come
-    by its own pace, and each device lets pass any its own sky doesn't suit
-    (no butterfly in its rain, no gull in its night); the shared bubbles
-    don't burst in anyone's rain.
-  - At a shared table, a chip in Play shows the place and how many flies
-    are there. Open Visit from the chip or Home to see the invitation, browse
-    other tables from a room open to everyone, or go home.
-- **The rooms.** Visit shows Everyone’s table with its current place and
-  occupancy, and a postcard for each place’s own table. Public tables made
-  by players appear in the live directory, with their name, place,
-  occupancy and a padlock if locked. On narrower screens Public tables
-  opens its own sheet. A full player-made table says it has no seats left
-  when chosen. A table open to everyone can seat arriving flies in another
-  room of its series.
-- **A new room.** Make a table suggests a name and starts at the fly’s place.
-  Change either, choose whether to require a password and whether to list
-  the table, then Create. The invitation shows a QR code and a ten-character
-  code. Share the link opens the system share sheet or copies the link where
-  supported. The site uses `https://<site>/?table=<code>` at its root, and
-  browsers keep their current path and scheme. For an unlisted table without
-  a password the code is the invitation.
-- **A locked room.** Choose a listed table, enter its code on the Visit
-  keypad or with the keyboard, or open its link. At the door, select the
-  password field, type the password and choose Join. If it doesn’t match,
-  dismiss the message and try again. A device whose seat is still kept
-  comes back without a password. The server also exempts the starter.
-- **Joining.** Choosing an open room, typing its code, or opening its link sits this device's flies at the room, set
-  down around the place's start, at its height (in the
-  restaurant, on the window table, not the floor under it). The device remembers its table: a reload, or opening
-  the site again, comes back to it until it leaves. Settings → Screensaver →
-  Flies chooses how many, one to four (three on an Apple TV). The table seats
-  as many as there is room for, at least one, or refuses it as full. Changing
-  the setting while seated retries briefly (see the `flies` message below); a seat freed
-  later doesn't add a fly by itself. Coming back asks again too.
-- **Who is who.** No names and no chat. Each fly wears a dab of enamel on its
-  thorax in its own colour, given by its id, as researchers mark flies. Other players'
-  pointers show as rings in their first fly's colour. Your first fly is the
-  one the camera follows: the pointer drifts back to it, and the eyes'
-  picture, nervous system, stats, X-ray, activity and day's tally are its.
-- **The starter** chooses the place when creating the room and can change
-  the light and weather with Sky. Guests see the room's place, light and
-  weather. The starter can take a device off the table. Online lists the
-  others by their flies' colours, several dots for several flies, each with
-  Remove. All that device's flies go. Its key is barred while among the last
-  256 removed; clearing device storage creates another key.
-- **The table's clock** is the starter's. Their time zone goes with the
-  table when it is started, so the Sky's time of day "Now" is theirs. The
-  Sky's weather "Now" is the made-up forecast from that clock, so
-  everyone sees the same rain. The real weather outside (WeatherKit) isn't
-  used at a player-created table. Everyone keeps each device's own sky.
-- **Tools on other flies.** In public and unlisted rooms, everyone's tools
-  reach everyone's flies through the world. A ball thrown is seen coming by
-  every fly, a feather or a puff is felt by whichever fly it touches, and
-  food dropped is food for all. This follows rule 1: other players act on
-  your fly only through its senses. The fingertip (Finger) is the exception:
-  it is in its own player's flies' world only, at home and on a visit alike.
-  On a visit, a stranger's finger is their hand's ring and nothing more: it
-  can't be seen by your fly, wall it in, press on it, loom at it or carry it
-  off, and your finger can't do any of that to theirs. Nothing of it goes on
-  the wire.
-- **Away.** A hidden tab, a sleeping phone or a dropped connection leaves the
-  device's flies at the table, resting together: wings folded, still, their
-  near models dimmed. After 10 minutes away they leave; when the device comes
-  back, retained seats keep their colours and positions are checked (Coming back).
-- **Going home.** Visit → Go home, in any room or on the way to one: the
-  flies leave it, alone again, with the place's own food and the light and
-  weather they had before the visit, and are carried home, to the place they live. A
-  later launch is at home too, until the player visits again.
-- **What goes wrong.** Visit shows one message and one dismiss action if
-  the password is wrong, a table is full or closed, the host removes your
-  flies, or the room server cannot be reached. Automatic visits keep
-  retrying quietly.
-
-Discovery gives a connection or first list 10 seconds before saying it
-cannot reach rooms. It retries automatically. A quiet list is checked by
-reopening its line after 30 seconds; if that gets no answer within 10
-seconds, the retained list is marked reconnecting and cannot be chosen.
-A fresh list clears the failure. A protocol mismatch says “Update needed”;
-installed apps need an app update and never reload their bundled game.
-Browsers try an immediate reload for each protocol; further attempts use
-backoff while Visit discovery is active (The wire). Automatic Everyone
-joining stops on version refusal for that launch. Back from a form returns
-to where it opened. Back from Browse tables returns to the current table.
-Leaving Visit keeps the flies at the table.
+- **Home and visiting.** A fresh profile starts alone. Joining a built-in
+  room by code, invitation or directory starts a visit. Once the brain
+  is awake, `AutoJoin` tries to keep the device in that series across
+  reloads. **Go home** ends the visit and restores the local destination.
+  Joining a player-created room uses a separate remembered seat.
+  `?alone` stops automatic visits for that launch. It still permits a
+  player-created invitation or remembered seat. See `launchSeat` in
+  `apps/web/src/online/auto-join.ts`.
+- **Retrying.** An automatic attempt without a welcome after ten seconds,
+  or interrupted by a dropped connection, leaves the fly in its own
+  world. Retries follow after 30, 60, 120 and then 300 seconds, or sooner
+  if the network returns. An unknown room, incompatible version, removal
+  or another window taking the seat stops retries for that launch.
+- **Built-in rooms.** Everyone, Everyone 2, … have codes `2222222222`,
+  `2222222223`, … . Each place also has its own series. Their original
+  names and order are fixed in `SCENE_ROOMS` in
+  `packages/net/src/protocol.ts`. Here `restaurant` is the
+  [original full room](world.md#restaurant). Each series has up to 64
+  rooms of 128 flies. The server opens the first on startup and more as
+  needed. A returning group can reclaim its seats. Otherwise a group
+  goes to the first room with space for all its flies, or, failing that,
+  for some. Built-in rooms have no password, starter, runtime expiry or
+  eviction. See [Coming back](#coming-back) for restore limits.
+- **The shared world.** Everyone rotates through Greenhouse, Picnic table,
+  Windowsill, Lab bench, Restaurant and Kitchen counter on the server’s
+  clock, 20 minutes each. Place series stay put. Built-in rooms let each
+  device keep its own light and weather. Each device filters shared
+  visitors by local conditions. Rain on one device leaves shared bubbles
+  intact.
+- **Player-created rooms.** The directory lists public tables, their
+  occupancy and any lock. The creator chooses a name, place, listing and
+  optional password. The invitation carries a ten-character code. A
+  password is still required at a locked door unless the device started
+  the table or has a retained seat. A starter can remove a device with
+  all its flies. The server bars the last 256 removed device keys.
+  The starter’s time zone sets the clock for the room’s shared light
+  and forecast. Outside conditions do not override them.
+- **Local flies.** `chooseFlies` in `apps/web/e2e/settings.ts` sets the
+  requested count in this edition only. A table can grant fewer seats
+  than requested. Changing the count or returning requests seats again.
+  An enamel mark identifies each fly. A device sends a hand only for
+  its first fly. There are no player names or chat messages.
+- **Tools on other flies.** Food, a swooping ball, a feather or air can
+  reach other flies through their senses. A test fingertip stays local.
+  Peers see a pointer ring and cannot feel the finger.
+- **Away.** A hidden tab or dropped connection leaves its flies resting,
+  wings folded and models dimmed. After ten minutes away they leave.
+  Returning checks the positions of retained seats and keeps their colours.
+- **Discovery.** The directory allows ten seconds for a connection or
+  first list. It checks a quiet list by reopening the socket after 30
+  seconds. If there is no answer within ten seconds the previous list
+  is marked reconnecting and cannot be selected. A fresh list clears
+  the failure. Browsing can retry after a version refusal as described
+  [below](#the-wire). Closing the directory leaves a seated group in place.
 
 ### Typing
 
@@ -176,16 +97,11 @@ join any open room; a password needs a keyboard. The game reaches typing only
 through `TextEntry` (`packages/contracts/src/text-entry.ts`), polled each
 frame, so the Apple TV can bring its own keyboard through the bridge.
 
-Solo play, at home, has no other players' bodies or room connection, except
-while Online browses. `?alone` keeps even a visit from joining; neither it
-nor home blocks an invitation or a remembered player-created room. Go home
-and remove any `?table=` invitation for a solo launch. `npm run tvos:check` uses `?alone`
-with controlled test settings. The device's own flies still live together, each with its own brain, senses and
-eyes, all eating from one pantry (`apps/web/src/company.ts`). A companion whose
-brain fails gets a replacement after a 5 s wait; if that fails, another
-after a 30 s wait; if that fails too it is taken off; at a table the device then asks for one fewer. Alone with
-several, the followed fly wears yellow enamel and the others the next
-colours; a lone fly wears none.
+In a multi-fly fixture the local flies share one pantry even when
+disconnected (`apps/web/src/company.ts`). A companion whose brain fails
+gets a replacement after five seconds and another attempt after 30. If
+both fail the device removes the companion and asks for one fewer seat.
+A lone local fly wears no enamel.
 
 ## Who owns what
 
@@ -193,7 +109,7 @@ colours; a lone fly wears none.
 | --- | --- | --- |
 | A fly: where it is, its pose | Its player's device, where its brain and body run | About 20 states a second through the room, in one batch of the device's flies, drawn 100–600 ms in the past with adaptive interpolation (`packages/net/src/track.ts`); only its first fly carries the player's hand |
 | What a fly feels and does about the others | Its own device | The others are bodies its eyes see and its body meets (`packages/body/src/crowd.ts`); their hands are the same `Hands` as yours, driven from the wire (`apps/web/src/online/other-hands.ts`) |
-| Your fingertip (the Finger tool) | Your device alone | Nothing but your hand's ring, in your colour, where the finger is: it is in your flies' world only (Tools on other flies, above) |
+| Experimental fingertip | Your device alone | Nothing but your hand's ring, in your colour, where the finger is: it is in your flies' world only (Tools on other flies, above) |
 | The food: the place's patches, what is dropped, what the place puts out | The room (`TableFood`) | Each device eats at once and tells the room; the room's account, less what the device has eaten since, is what is left (`FoodMirror`) |
 | A thrown ball | The room's clock | Its path and the moment its dive starts: every device (and the room) puts it in the same place at the same moment (`packages/net/src/ball.ts`), after a lead of 1.5 times the estimated round trip, clamped to 200–600 ms |
 | The place | The room | `place` tells every device to carry its flies there, and where each fly is set down |
@@ -300,12 +216,11 @@ rather than sitting at a table that may move to the restaurant.
 | pose | i8 speed (¼ body length/s), i8 turn (1/16 rad/s), u8 wings, groom, feed, crouch (1/255), i8 pitch (1/150 rad), i8 roll (1/200 rad) |
 | the hand, if out | 3 × i16 pointer, 3 × i16 camera (for the way a puff blows), each at the place's scale, u8 tool, u8 kind |
 
-Tools have fixed codes independent of the Ring's slot order (`apps/web/src/tools/hands.ts`, `toolToWire`): Feed 0,
-Swoop 1, Tickle 2, Blow 3, Sky 4 (Light's code in released builds, whose
-kinds are the Sky's times of day; Weather's 5 is read as the Sky too), View 6,
-Place 7, Finger 8, Build 9, Photo 10, new
-tools after. A code a device doesn't know (a newer device's tool) is no tool
-there, and acts on no fly.
+Tool codes are independent of Tray order (`toolToWire` in
+`apps/web/src/tools/hands.ts`). Sugar and Bitter both use Feed (0), with
+kinds `sugar` and `laced`. Ball uses Swoop (1), Feather uses 2 and Air
+uses Blow (3). The decoder retains Sky (4 and 5), View (6), Place (7)
+and Finger (8) for older tools. An unknown tool acts on no fly.
 
 JSON, from the device:
 
@@ -367,7 +282,14 @@ and reads it back as it starts, with each
 room's name, whether it is listed, and its lock (tables kept before rooms
 had them come back unlisted, unlocked, named "Flies"). Each device's seat
 keeps its flies in `seats[].flies`; older records with one fly per seat
-still load. A room open to everyone comes back in the place the clock has
+still load. After a layout change, the room checks each saved fly against
+the current scenery. A fly whose position no longer fits keeps its id and
+colour and returns to its usual starting spot. Patches use the current
+layout and keep the saved amount when both id and name match. New patches
+start full. Drops and finds settle onto the surface at or below their
+saved height, if one is still exposed there.
+
+A room open to everyone comes back in the place the clock has
 it now: if that is another, its epoch moves on, its kept food is dropped
 and its flies are set down there afresh. Room time is each server process's own, so a device takes up the restarted room's clock
 from its welcome. A table nobody has sat at for 30 days is forgotten; a
@@ -572,8 +494,8 @@ of an A15 performance core; a WebAssembly worker at about 95 MB
 are unknown.
 The workers load one after another from the same kept connectome
 (`InTurn`, `apps/web/src/brain/create.ts`), so nothing downloads twice at once.
-An Apple TV lives at most three; an older Apple TV host without `brain.spawn`
-runs only one fly and has no Flies setting.
+The older TV room build capped local brains at three. The current
+Apple TV app runs one.
 
 Their eyes take turns, at most one refresh per frame, choosing the most
 overdue eligible fly. Pending GPU reads and reflection work can defer them;
@@ -586,23 +508,34 @@ CPU µs a frame in Node 26, with a 34 µs budget in
 2026, JavaScript a frame went from 3.8 ms with one fly to 7.9–9.3 ms with
 four, 13.6 ms at a full table; draws a frame from 38 to about 77 at the
 picnic; and four kept the screensaver below 60 fps where one and three hold
-it, so a TV lives three (`docs/apple-tv.md`, "Several flies on peev").
+it ([Several flies on peev](apple-tv.md#several-flies-on-peev)).
 
 ## Running it locally
 
+For a self-contained run, `npm run tables -- --clients 2 --seconds 60`
+starts a temporary room server, Vite and two headless browser profiles.
+Each tab runs its own real brain. `--fake 4` adds four synthetic peers.
+`--url` can point at an existing Vite dev server.
+
+For a single scripted client, run `npm run rooms` in one terminal. In a
+second, run either of these from the repository root.
+
 ```sh
-npm run rooms        # the room server on ws://localhost:8787/rooms
-npm run dev          # the game; Vite proxies /rooms to it
+node scripts/play.ts --edition rooms --query 'rooms=ws://127.0.0.1:8787/rooms' \
+  wait:screen=play 'eval:globalThis.__fly.open("online")' wait:screen=online state
+
+node scripts/play.ts --edition rooms --query 'rooms=ws://127.0.0.1:8787/rooms&table=2222222222' \
+  wait:brain=running,online=joined state
 ```
 
-Open the game and it sits in Everyone once awake; open it in another
-browser (or a private window: a device is its storage) and the two flies are
-together. Or Visit → Make a table → Create, and open the copied link in
-another browser (or a private window: a device is its storage), or choose
-the room from that browser's own list. `?rooms=ws://host:port/rooms`
-points a page at another room server. Shared links drop that override;
-add it again in the receiving browser when using a custom server. `npm run rooms` keeps its tables only
-in memory; set `DATA_DIR` to keep them across restarts.
+The first opens the test directory. The second visits Everyone.
+`scripts/play.ts` launches its own Vite instance unless given `--url`.
+It sets the edition before navigation, as `useEdition` in
+`apps/web/e2e/shell.ts` does. Only Vite dev and `instrument-test` builds
+honour this selection. Shared invitation links omit the room server
+override. A receiving test profile must select the rooms edition and
+supply the override too. Stop the standalone server after the run.
+Without `DATA_DIR` it keeps tables in memory only.
 
 | Environment | |
 | --- | --- |
@@ -615,7 +548,7 @@ in memory; set `DATA_DIR` to keep them across restarts.
 log is one JSON object a line: info on stdout, warnings and errors on stderr. In production the room server is
 the `rooms` service of the Docker stack (`docs/deploy.md`).
 
-The rooms open to everyone hold at most 64 × 128 = 8,192 flies on one server.
+Each series of built-in rooms holds at most 64 × 128 = 8,192 flies on one server.
 A device with one fly sends about 1 KB/s up and receives about 1 KB/s down for
 each other fly at its table in binary state payload (excluding framing and
 other traffic): 7 KB/s at a table of eight, about 127 KB/s at a full table, so
@@ -623,36 +556,14 @@ a full room sends about 16 MB/s in all. A server whose rooms fill should be
 watched (`/health`'s `devices` and `flies`); a device
 automatically joining Everyone retries later if refused as full.
 
-Checks: `npm test` covers the protocol, the limits (names, passwords),
-interpolation, the shared food, the table (presence, the away rule,
-removal, the starter's choices, keeping tables across restarts), rooms
-(the list, locks, guessing slowed, starting slowed, a listed room
-forgotten), the rooms open to everyone (the first always there, the next
-opened to fit arriving groups, by flies, a returning device back in its own, nobody's to choose
-for, exempt from runtime expiry, the place by the clock, persisted below
-the restore cap) and the
-server over real sockets, what hostile devices send
-(`apps/server/tests/hardening.test.ts`, and the fuzzing above), Online's
-screen and its list's line, `Online` itself (the flies the table seats it,
-bounded recount retries, where its flies stand coming back, and never
-taking its own flies for another player's), and visiting
-(`AutoJoin`: home at launch unless invited or on a visit, a visit only once
-awake and online, quiet when it can't, no rejoining after going home). `npm run e2e` runs two headless tabs at a table: they see each other, share
-food, rest while hidden, survive a server restart and a removal; then a
-named, locked room is made from Online with the keys and joined from
-another tab's list, a wrong password first, and its link alone opens only
-its door; two tabs that just open the game stay at home until each visits
-Everyone from Visit, where they find each other, one goes home from
-Online and stays there, across a reload, and a tab on a visit whose room
-server can't be reached plays alone without a word. It also
-checks eight flies against draw and triangle caps on its enumerated screen shapes, and checks
-that at home single-player opens no connection. Suites using `holdSteady`
-disable the screensaver, and are at home unless given a visit
-(`scripts/play.ts`). The first-minute suite checks that a fresh profile
-stays home and that a kept visit waits for the real brain; the accessibility
-suite has its own room fixture. `npm run tables -- --clients 4 --seconds 120`
-runs four real-brain tabs for 120 seconds, summing up what each saw. Add
-`--fake 4` for four synthetic peers.
+`npm test` checks the protocol, interpolation, food, capacity, restart,
+discovery and automatic visits, including the server over real sockets.
+`apps/web/e2e/tables.e2e.ts` exercises shared food, hiding, reconnection,
+removal, a move to the original Restaurant, seating several local flies,
+locked and unlisted rooms, visiting and leaving. It checks the Fly and
+Inside frame budgets with one real client and 127 synthetic peers. It
+also opens a locked invitation in the public web edition and checks for
+one fly at the Lab bench with no room connection or prompt.
 
 For scripts, the canvas's `data-flies` counts this device's flies and
 `data-crowd` counts the followed fly's neighbours. `data-company` lists each
@@ -663,49 +574,22 @@ entry ends in `:of`, the id of that fly's device's first fly.
 
 ## The Apple TV and the iPhone
 
-The game reaches the room only through `TableSocket`
-(`packages/contracts/src/socket.ts`): send, and once a frame drain what has
-arrived. The browser's is a WebSocket (`apps/web/src/online/socket.ts`).
+The current native editions do not create room connections.
+`TableSocket` in `packages/contracts/src/socket.ts` still describes a
+send-and-drain interface. The browser adapter uses a WebSocket. The
+retained Apple TV bridge (`apps/tvos/src/SocketBridge.mm`) wraps
+`NSURLSessionWebSocketTask` on a separate queue. Its adapter
+(`apps/web/src/online/native-socket.ts`) copies incoming binary data
+into a reusable buffer. The older iPhone and iPad client used the web
+view’s own WebSocket.
 
-- **Apple TV.** Its runtime has no `WebSocket`, so its host bridges one as
-  `globalThis.__native.socket` (`apps/tvos/src/SocketBridge.mm`), an
-  `NSURLSessionWebSocketTask` on a queue of its own; the room's line and
-  the Lobby's both go through it. The game polls it each frame
-  (`apps/web/src/online/native-socket.ts`): each binary message is copied
-  into one buffer kept in JavaScript, reusing views after the first message
-  of each length, and a
-  frame with nothing new is two native calls per live line. The host keeps as much waiting
-  as a browser does, and closes every line (1001) when the app goes to the
-  background; its flies rest in the room meanwhile, and coming back the line
-  opens again at once. Its room server is `wss://flies.isaacthoman.com/rooms`
-  (`ROOMS_URL` at build, or `?rooms=` in the launch config's URL, for
-  another), which App Transport Security allows as it is. Typing (a room's
-  name, a password, a code) is tvOS's own keyboard, as
-  `globalThis.__native.keyboard`, made a `TextEntry` (`NativeTextEntry`,
-  `apps/web/src/ui/text-entry.ts`). There is no share sheet or clipboard, so
-  no Share the link: at a room, Visit shows its QR code and its code (as it
-  does everywhere) for a phone to scan or another TV to type. The simulator
-  check opens the app `?alone`, so that a visit kept from an earlier run
-  never sits it with everyone on the site's room server, and then sits it at a table of eight of its own. A
-  16 November 2026 capture on an Apple TV 4K (3rd generation), tvOS 27.2.1,
-  release build, reported mean 59.9 fps in play (55–60 in 10-second windows)
-  with seven synthetic peers. See `docs/apple-tv.md`, "Eight flies on a TV",
-  for its limits; its exact source revision is unknown. The command is
-  `npm run tvos:soak -- --device <udid> --minutes 20 --table`; several local
-  brains have not yet been measured there.
-- **iPhone and iPad.** No bridge: the app is the web build in a web view,
-  whose own WebSocket reaches `wss://flies.isaacthoman.com/rooms` (and a room
-  server of your own at an address or a `.local` name, for development), and
-  whose `navigator.share` is the system share sheet. Names and passwords are
-  typed as in Safari, with the phone's keyboard and AutoFill. The links it
-  shares are the site's; with a matching site association and signed app built
-  with `IOS_LINKS=1`, they support universal links and the site's AutoFill
-  passwords. `APPLE_TEAM_ID` overrides the site's default team; `0` disables
-  its association file. iOS suspends a
-  backgrounded app, so away is the normal state there; the 10 minutes and
-  coming back are what make it work. `npm run ios:check` turns Join others
-  off for its first launch (`-FlySettings`), and its tables test opens the
-  app by a room's link, which it sits in instead. `docs/ios.md`, "Tables with others".
+On 16 November 2026, a release build on an Apple TV 4K (3rd generation),
+tvOS 27.2.1, recorded a mean 59.9 fps in play (55–60 in ten-second
+windows) with seven synthetic peers. Its source revision is unknown.
+See [Eight flies on a TV](apple-tv.md#eight-flies-on-a-tv). That run
+measured the earlier room client.
+
+## Food protocol details
 
 ### Found-food lifetime
 

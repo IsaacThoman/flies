@@ -7,10 +7,58 @@ import fs from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import type { Connect, Plugin } from "vite";
-import { DEFAULT_TEAM_ID } from "./appleConfig.ts";
+import { availablePlaces, type Edition } from "../apps/web/src/instrument.ts";
 import type { BrainFile } from "../apps/web/src/brain/download.ts";
 import { encodeWire } from "../apps/web/src/brain/wire.ts";
 import { CODE_LENGTH } from "../packages/net/src/protocol.ts";
+
+// Scene modules do work on import and Vite emits ?url assets before tree
+// shaking. Select both up front. TV needs the full set for the Café soak.
+export function placeBundle(edition: Exclude<Edition, "tv">): Plugin {
+  const places = availablePlaces(edition);
+  const prints = new Set(places.map((id) => id + ".jpg?url"));
+  const renderers = new Set<string>(places.map((id) => id === "restaurant" ? "cafe" : id));
+  // The shared world barrel also exports every floor and their room registry.
+  const worlds = new Set<string>([...availablePlaces("rooms"), "cafe", "places"]);
+  function excluded(id: string) {
+    if (id.includes("/packages/world/src/")) {
+      const world = path.basename(id, ".ts");
+      return worlds.has(world) && !renderers.has(world);
+    }
+    return id.includes("/apps/web/src/online/") ||
+      id.endsWith("/apps/web/src/ui/screens/visit.ts") || id.endsWith("/apps/web/src/ui/screens/visit-art.ts");
+  }
+  return {
+    name: "flies-places",
+    enforce: "pre",
+    config: () => ({ define: { "import.meta.env.FLY_BUNDLE": JSON.stringify(edition) } }),
+    // These modules only initialize their own data. Any live import still fails the check below.
+    transform(_code, id) {
+      if (edition !== "rooms" && excluded(id)) return { moduleSideEffects: false };
+    },
+    load(id) {
+      if (edition !== "rooms" && id.endsWith("/apps/web/src/places/edition.ts")) {
+        return `export { sceneFor } from "./edition.${edition}.ts";`;
+      }
+      if (id.includes("/ui/postcards/") && id.endsWith(".jpg?url") && !prints.has(path.basename(id))) {
+        return 'export default "";';
+      }
+    },
+    // Another importer can bring a renderer back even when its export is unused.
+    generateBundle(_options, bundle) {
+      if (edition === "rooms") return;
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        for (const id in chunk.modules) {
+          const scene = /\/apps\/web\/src\/places\/([^/]+)\//.exec(id)?.[1];
+          if (scene && !renderers.has(scene)) this.error(`${chunk.fileName} includes a renderer outside the ${edition} edition: ${id}`);
+        }
+        const extra = Object.keys(chunk.modules).find(id => excluded(id) && chunk.modules[id].renderedLength > 0);
+        if (extra) this.error(`${chunk.fileName} includes code outside the ${edition} edition: ${extra}`);
+      }
+    },
+  };
+}
 
 const root = path.join(import.meta.dirname, "..");
 const CONNECTOME = path.join(root, "packages/brain/data/connectome.bin");
@@ -22,12 +70,12 @@ const CACHE = path.join(root, "node_modules/.cache/fly-brain");
 
 const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");
 
-/** The name the app is installed under: what the title screen's wordmark says. */
+/** The name that appears below the installed icon. */
 export const APP_NAME = "flies";
 export const DESCRIPTION =
-  "A fruit fly that lives on your screen. A simplified simulation of its nervous system, 166,700 neurons wired from the FlyEM male CNS connectome (Janelia Research Campus, CC-BY 4.0), chooses through its senses; the game supplies physics, hunger, thirst and sleep drives, and a flight reflex.";
+  "Offer sugar to a fruit fly. See through its eyes, then rewind what it did. Its simulated brain has 166,700 neurons wired from the FlyEM male CNS connectome.";
 /** The colour round the picture and behind the loading screen (apps/web/index.html). */
-export const BACKGROUND = "#04122b";
+export const BACKGROUND = "#24262a";
 
 /** The most a part of a data file holds: well under what any static host takes in one file, and little to fetch again when one breaks off. */
 export const PART_BYTES = 4 * 1024 * 1024;
@@ -41,22 +89,32 @@ type Built = BrainFile & { dir: string };
  * Or, for a file a host should serve as what it is, not gzipped and named
  * with its own extension.
  */
-export function dataFile(name: string, key: string, make: () => Uint8Array, { gzip = true, extension = "bin" } = {}): Built {
-  const dir = path.join(CACHE, `${name}-${sha256(key + PART_BYTES + gzip + extension)}`);
+export function dataFile(name: string, key: string, make: () => Uint8Array, { gzip = true, extension = "bin", cache = CACHE } = {}): Built {
+  // Different zlib versions can produce different part hashes for the same input.
+  const zlib = gzip ? `:${process.versions.zlib}` : "";
+  // Older builds could leave a nonempty directory without parts.json, blocking a rename.
+  const dir = path.join(cache, `v2-${name}-${sha256(key + PART_BYTES + gzip + extension + zlib)}`);
   const meta = path.join(dir, "parts.json");
   if (!fs.existsSync(meta)) {
     const zipped = gzip ? gzipSync(make(), { level: 9 }) : make();
     const parts: BrainFile["parts"] = [];
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.mkdirSync(dir, { recursive: true });
-    for (let at = 0, i = 0; at < zipped.length; at += PART_BYTES, i++) {
-      const bytes = zipped.subarray(at, at + PART_BYTES);
-      const digest = sha256(bytes);
-      const url = `brain/${name}.${i}.${digest.slice(0, 16)}.${extension}`;
-      fs.writeFileSync(path.join(dir, path.basename(url)), bytes);
-      parts.push({ url, bytes: bytes.length, sha256: digest });
+    fs.mkdirSync(cache, { recursive: true });
+    const temp = fs.mkdtempSync(`${dir}-`);
+    try {
+      for (let at = 0, i = 0; at < zipped.length; at += PART_BYTES, i++) {
+        const bytes = zipped.subarray(at, at + PART_BYTES);
+        const digest = sha256(bytes);
+        const url = `brain/${name}.${i}.${digest.slice(0, 16)}.${extension}`;
+        fs.writeFileSync(path.join(temp, path.basename(url)), bytes);
+        parts.push({ url, bytes: bytes.length, sha256: digest });
+      }
+      fs.writeFileSync(path.join(temp, "parts.json"), JSON.stringify({ bytes: zipped.length, parts } satisfies BrainFile));
+      fs.renameSync(temp, dir);
+    } catch (error) {
+      fs.rmSync(temp, { recursive: true, force: true });
+      // A concurrent build may have published a complete directory first.
+      if ((error as NodeJS.ErrnoException).syscall !== "rename" || !fs.existsSync(meta)) throw error;
     }
-    fs.writeFileSync(meta, JSON.stringify({ bytes: zipped.length, parts } satisfies BrainFile));
   }
   return { ...(JSON.parse(fs.readFileSync(meta, "utf8")) as BrainFile), dir };
 }
@@ -85,14 +143,8 @@ export function anatomyFile(): Built | null {
   return dataFile("anatomy", sha256(raw), () => new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
 }
 
-/**
- * Tells the game where its data files are (`__FLY_BRAIN__` and
- * `__FLY_BRAIN_MODULE__`, read by apps/web/src/brain/create.ts, and
- * `__FLY_ANATOMY__`, which nothing reads
- * yet: the neurons' positions, to be loaded the same way with a cache of their
- * own), serves their parts from the dev and preview servers, and puts them in
- * the build.
- */
+/** Bundle the connectome and worker module. Only the development tools
+ * need the optional positions file. The live nerve view uses region rates. */
 export function brain(): Plugin {
   let files: Built[] = [];
   let base = "/";
@@ -112,11 +164,11 @@ export function brain(): Plugin {
   const info = (file: Built | null): BrainFile | null => file && { bytes: file.bytes, parts: file.parts };
   return {
     name: "fly-brain",
-    config(_config, { command }) {
+    config(_config, { command, mode }) {
       if (command === "build" && !fs.existsSync(CONNECTOME)) throw new Error("connectome.bin is missing: npm run brain:fetch before building");
       const connectome = brainFile();
       const module = moduleFile();
-      const anatomy = anatomyFile();
+      const anatomy = command === "serve" || mode === "instrument-test" ? anatomyFile() : null;
       if (!connectome) console.warn("connectome.bin is missing (npm run brain:fetch): the game will have no brain");
       files = [connectome, module, anatomy].filter((f) => f !== null);
       return {
@@ -154,16 +206,10 @@ export const SITE_ASSOCIATION = ".well-known/apple-app-site-association";
 /** The iPhone and iPad app's bundle ID (scripts/ios.ts), which is the Apple TV app's. */
 const APP_BUNDLE_ID = "com.isaacthoman.flies";
 
-/**
- * The site's side of the iPhone and iPad app's Associated Domains (docs/ios.md, "Universal links"):
- * a table's link (the site's page with ?table= and a code) opens the app where it is installed, and
- * password AutoFill offers the site's passwords in it. APPLE_TEAM_ID overrides the Apple apps'
- * default team; 0 leaves out the file, so the host answers 404 and phones open links in Safari.
- * A team that can't be one stops the build rather than publish an association that names nobody.
- */
-export function siteAssociation(teamId = process.env.APPLE_TEAM_ID): string | null {
-  if (teamId === "0") return null;
-  teamId ||= DEFAULT_TEAM_ID;
+/** Only legacy hosts that still handle room links should claim the old
+ * app links and shared credentials. Signing the native app is independent. */
+export function siteAssociation(teamId?: string): string | null {
+  if (!teamId || teamId === "0") return null;
   if (!/^[A-Z0-9]{10}$/.test(teamId)) throw new Error(`APPLE_TEAM_ID must be a Team ID, ten capital letters and digits, not ${JSON.stringify(teamId)}`);
   const app = `${teamId}.${APP_BUNDLE_ID}`;
   const association = {
@@ -236,11 +282,12 @@ export function webApp({ siteUrl = process.env.FLY_SITE_URL, teamId = process.en
       this.emitFile({ type: "asset", fileName: "manifest.webmanifest", source: `${JSON.stringify(manifest, null, 2)}\n` });
       emitted.push("manifest.webmanifest");
       if (association) this.emitFile({ type: "asset", fileName: SITE_ASSOCIATION, source: association });
-      // Everything the page needs to open, kept by the service worker: not the brain, which the page keeps
-      // itself, nor the link preview's picture or the site's association, which only other sites look at.
+      // The game keeps its own brain. Help needs live contact details, and
+      // only other sites use the link preview and site association.
       const page = bundle["index.html"];
       if (page?.type !== "asset") throw new Error("The page must be written before the service worker's list");
-      const files = ["./", ...[...Object.keys(bundle), ...emitted].filter((name) => name !== "sw.js" && name !== "index.html" && name !== SITE_ASSOCIATION && !/\.map$|\/preview-/.test(name))];
+      const files = ["./", ...[...Object.keys(bundle), ...emitted].filter((name) =>
+        name !== "sw.js" && name !== "index.html" && name !== SITE_ASSOCIATION && !name.startsWith("support/") && !/\.map$|\/preview-/.test(name))];
       const unique = [...new Set(files)].sort();
       const documents: Record<string, string | Uint8Array> = { "index.html": page.source };
       for (const name of unique) {

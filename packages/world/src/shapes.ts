@@ -194,18 +194,6 @@ export function topHeight(solid: Solid, x: number, z: number): number {
  */
 export function topNormal(solid: Solid, x: number, z: number, out: Vec3): Vec3 {
   const { top, footprint: f } = solid;
-  if (top.kind === "vault" && f.kind === "box") {
-    const s2 = Math.min(0.999999, vaultS2(f, x, z));
-    const k = -top.height * top.power * Math.pow(1 - s2, top.power - 1);
-    const { u, v } = local(f, x, z, scratch);
-    const across = f.hx <= f.hz;
-    const back = world(f, across ? (k * 2 * u) / (f.hx * f.hx) : 0, across ? 0 : (k * 2 * v) / (f.hz * f.hz), scratchXZ);
-    const length = Math.hypot(back.x, 1, back.z);
-    out.x = -back.x / length;
-    out.y = 1 / length;
-    out.z = -back.z / length;
-    return out;
-  }
   if (top.kind === "ramp" && f.kind === "box") {
     const back = world(f, (top.high - top.low) / (2 * f.hx), 0, scratchXZ);
     const length = Math.hypot(back.x, 1, back.z);
@@ -214,13 +202,13 @@ export function topNormal(solid: Solid, x: number, z: number, out: Vec3): Vec3 {
     out.z = -back.z / length;
     return out;
   }
-  if (top.kind === "flat" || top.kind === "vault" || top.kind === "ramp" || f.kind === "box") {
+  if (top.kind === "flat" || top.kind === "ramp" || (top.kind === "vault" && f.kind !== "box")) {
     out.x = 0;
     out.y = 1;
     out.z = 0;
     return out;
   }
-  const s2 = Math.min(0.999999, footprintS2(f, x, z));
+  const s2 = Math.min(0.999999, top.kind === "vault" ? vaultS2(f, x, z) : footprintS2(f, x, z));
   // dy/d(s²)
   let k: number;
   if (top.kind === "dish") {
@@ -232,6 +220,13 @@ export function topNormal(solid: Solid, x: number, z: number, out: Vec3): Vec3 {
   if (f.kind === "circle") {
     gx = (k * 2 * (x - f.x)) / (f.r * f.r);
     gz = (k * 2 * (z - f.z)) / (f.r * f.r);
+  } else if (f.kind === "box") {
+    // A vault only curves across its width. Other profiles use whichever side is closer in footprint units.
+    const { u, v } = local(f, x, z, scratch);
+    const across = top.kind === "vault" ? f.hx <= f.hz : Math.abs(u) / f.hx > Math.abs(v) / f.hz;
+    const back = world(f, across ? (k * 2 * u) / (f.hx * f.hx) : 0, across ? 0 : (k * 2 * v) / (f.hz * f.hz), scratchXZ);
+    gx = back.x;
+    gz = back.z;
   } else {
     const { u, v } = local(f, x, z, scratch);
     const gu = (k * 2 * u) / (f.rx * f.rx);

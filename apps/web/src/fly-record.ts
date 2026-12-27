@@ -1,6 +1,6 @@
 // Each fly this device lives is one fly from launch to launch: its record,
-// kept in localStorage under `flies.fly.<slot>` (its place in line, 0 the
-// followed fly), says who it is (a random id, and when it first arrived) and
+// kept in localStorage by slot (its place in line, 0 for the first fly),
+// says who it is (a random id, and when it first arrived) and
 // what its body was when it was last seen: how hungry, how full its crop, how
 // thirsty, how much sleep it needed, and where it stood; and what its brain
 // had learned. Coming back, the time away is lived out by the body's own sums
@@ -31,26 +31,33 @@
 // flies' records must fit there beside the settings.
 
 import { MAX_OWN } from "@fly/net";
-import { pressureLeftAlone } from "@fly/body";
+import { clearStance, pressureLeftAlone, standingHeight } from "@fly/body";
 import type { DayPace, Sun } from "@fly/body";
 import { fromBase64, isBase64, toBase64 } from "./base64.ts";
 import type { Life } from "./life.ts";
 import { isPlaceId } from "./places/catalog.ts";
 import type { PlaceId } from "./places/catalog.ts";
 import { clockHours } from "./scene/light.ts";
-import { read, storage, writeText } from "./settings.ts";
+import { flySlotKey, read, storage, writeText } from "./settings.ts";
 import type { Storage } from "./settings.ts";
 import { SMELL_NAMES, metSmell, smellMemoryMap } from "./smell-memory-map.ts";
 import { readMemory } from "./smell-memory.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 
 export { fromBase64, toBase64 } from "./base64.ts";
+export { flySlotKey } from "./settings.ts";
 
 export const FLY_VERSION = 1;
 /** The most one fly's record may take, characters of JSON: a record any larger isn't saved, and the one before it stays. */
 export const FLY_LIMIT = 96 * 1024;
-export const flySlotKey = (slot: number) => "flies.fly." + slot;
 export const FLY_NAME_MAX = 24;
+
+/** A key for a fly, a handoff or a seat at a table. */
+export function newDeviceKey(): string {
+  let key = "";
+  for (const b of crypto.getRandomValues(new Uint8Array(16))) key += b.toString(16).padStart(2, "0");
+  return key;
+}
 
 const SUGGESTED_NAMES = ["Pip", "Clover", "Dot", "Miso", "Poppy", "Wren", "Juniper", "Cocoa"];
 /** The name a fly is given until the player gives it another. */
@@ -98,7 +105,7 @@ export type FlyRecord = {
   readonly others: Readonly<Record<string, unknown>>;
 };
 
-const KNOWN = ["v", "id", "born", "at", "body", "where", "learned", "name", "metSmells", "mealSmells"];
+const KNOWN = ["v", "id", "born", "at", "body", "where", "whereV2", "learned", "name", "metSmells", "mealSmells"];
 
 const unit = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -144,13 +151,49 @@ function newFly(id: string, now: number, names: readonly string[] = []): FlyReco
 
 /** The fly in this place in line, as saved; or, if there is none or it can't be read, a new one, saved at once so that it is the same fly from now on. */
 export function loadFly(slot: number, now: number, make: () => string, store: Storage | null = storage(), names?: readonly string[]): FlyRecord {
-  const saved = read(store, flySlotKey(slot));
-  const existing = parseFly(saved, now, names);
+  return loadSlot(slot, now, make, store, names).fly;
+}
+
+// A failed read (undefined) must never give permission to fill an empty slot (null).
+type LocalSlot = { localText: string | null | undefined };
+
+function slotText(store: Storage | null, key: string) {
+  try { return store?.getItem(key); } catch { return undefined; }
+}
+
+function previousSlot(store: Storage | null, key: string) {
+  try { return store?.previousItem?.(key) ?? null; } catch { return undefined; }
+}
+
+function matchesSlot(store: Storage | null, key: string, { localText }: LocalSlot) {
+  const current = slotText(store, key);
+  // A tab that couldn't read at launch can only adopt a genuinely empty
+  // slot. Once loaded, only another current build can supersede our save.
+  if (localText === undefined) return current === null && previousSlot(store, key) === null;
+  return current === localText;
+}
+
+function loadSlot(slot: number, now: number, make: () => string, store: Storage | null, names?: readonly string[]) {
+  const key = flySlotKey(slot);
+  const localText = slotText(store, key);
+  const text = localText === null ? previousSlot(store, key) : localText;
+  if (text === undefined) return { fly: newFly(make(), now, names), localText: undefined, saved: false };
+  let record: Record<string, unknown> | null = null;
+  if (text) {
+    try {
+      const value: unknown = JSON.parse(text);
+      if (object(value)) record = value;
+    } catch { /* A broken record starts a new fly. */ }
+  }
+  const existing = parseFly(record, now, names);
   // A name added to a legacy record should already be there if the app closes during arrival.
-  if (existing && (saved?.v !== FLY_VERSION || saved.name === existing.name)) return existing;
+  if (existing && text && (record?.v !== FLY_VERSION || record.name === existing.name)) {
+    if (localText !== null) return { fly: existing, localText, saved: true };
+    // Preserve even fields this build can't interpret until the fly actually saves.
+    return { fly: existing, ...writeSlot(key, text, store, { localText }) };
+  }
   const fly = existing ?? newFly(make(), now, names);
-  saveFly(slot, fly, store);
-  return fly;
+  return { fly, ...writeFly(slot, fly, store, { localText }) };
 }
 
 /** A slot that has lived here before, without creating a record for an empty slot. */
@@ -180,31 +223,55 @@ export function parseFly(saved: Record<string, unknown> | null, now: number, nam
     // When it was last saved isn't known: no time has passed.
     at: finite(saved.at) ? saved.at : now,
     body: ours ? readBody(saved.body) : null,
-    where: ours ? readWhere(saved.where) : null,
+    // A previous app may have saved a newer position in the old field.
+    where: ours ? readWhere(saved.where ?? saved.whereV2) : null,
     learned,
     others,
   };
 }
 
-/** Saves it, unless it has grown past FLY_LIMIT: whether it was saved. */
+/** Explicitly replaces the slot. Ongoing checkpoints also have to match the record they loaded. */
 export function saveFly(slot: number, fly: FlyRecord, store: Storage | null = storage()) {
-  const text = JSON.stringify(flyPayload(fly));
-  if (text.length > FLY_LIMIT) return false;
-  writeText(store, flySlotKey(slot), text);
-  return true;
+  return writeFly(slot, fly, store).saved;
+}
+
+function writeFly(slot: number, fly: FlyRecord, store: Storage | null, expected?: LocalSlot) {
+  return writeSlot(flySlotKey(slot), JSON.stringify(flyPayload(fly)), store, expected);
+}
+
+function writeSlot(key: string, text: string, store: Storage | null, expected?: LocalSlot) {
+  const previous = { localText: expected?.localText, saved: false };
+  if (text.length > FLY_LIMIT) return previous;
+  // Another tab can import even an older copy of the same fly. Neither id
+  // nor save time distinguishes that from the checkpoint we started with.
+  if (expected && !matchesSlot(store, key, expected)) return previous;
+  if (!writeText(store, key, text)) return previous;
+  const stored = slotText(store, key);
+  // If reads became blocked after setItem, retry against what we wrote,
+  // but only report success once we can verify it.
+  if (stored !== undefined && stored !== text) return previous;
+  return { localText: text, saved: stored === text };
 }
 
 export function flyPayload(fly: FlyRecord) {
-  return { ...fly.others, v: FLY_VERSION, id: fly.id, name: fly.name, metSmells: fly.metSmells, ...(fly.mealSmells ? { mealSmells: fly.mealSmells } : {}), born: fly.born, at: fly.at, body: fly.body, where: fly.where, ...(fly.learned ? { learned: fly.learned } : {}) };
+  // The old windowsill has a bowl at today's starting point. An older
+  // build must put the fly down at its own start when it reads a new save.
+  return {
+    ...fly.others, v: FLY_VERSION, id: fly.id, name: fly.name, metSmells: fly.metSmells,
+    ...(fly.mealSmells ? { mealSmells: fly.mealSmells } : {}),
+    born: fly.born, at: fly.at, body: fly.body, where: null,
+    ...(fly.where ? { whereV2: fly.where } : {}),
+    ...(fly.learned ? { learned: fly.learned } : {}),
+  };
 }
 
 /** Takes down what its life is now, in `place`, at `now` (ms since 1970). */
-export function note(fly: FlyRecord, life: Life, place: PlaceId, now: number) {
+export function note(fly: FlyRecord, life: Life, place: PlaceId | null, now: number) {
   const r = life.rhythm;
   const { position, yaw } = life.body;
   fly.at = now;
   fly.body = { hunger: life.hunger.level, fullness: life.hunger.fullness, thirst: life.thirst.level, sleep: r ? { pressure: r.pressure, pace: r.pace } : null };
-  fly.where = { place, x: position.x, y: position.y, z: position.z, yaw };
+  if (place) fly.where = { place, x: position.x, y: position.y, z: position.z, yaw };
 }
 
 export type AwayRecap = {
@@ -239,8 +306,8 @@ export function liveAway(life: Life, seconds: number, from: number, sun: Sun, re
 /**
  * Gives a newly made life the body it had, with the time since lived out,
  * at `now` (ms since 1970) under `sun`. Where it stood, if it is in that place
- * again, alone (a table sets its flies down itself) and the spot is still on
- * the table. Its sleep pressure is kept only at the pace it was built at: a
+ * again, alone (a table sets its flies down itself) and it can still stand
+ * there. Its sleep pressure is kept only at the pace it was built at: a
  * fly given another pace starts as sleepy as that pace leaves it, as when the
  * pace changes while it lives (Rhythm.setTime). Returns the bytes passed to its brain.
  */
@@ -261,13 +328,26 @@ export function restore(fly: FlyRecord, life: Life, now: number, sun: Sun, here:
   const memory = fly.learned && fromBase64(fly.learned.data);
   if (memory) void life.brain.importMemory?.(memory);
   const where = fly.where;
-  if (alone && where && where.place === here && life.world.onTable(where.x, where.z)) life.setDown(where.x, where.z, where.yaw, where.y);
+  if (alone && where && where.place === here) {
+    // Scenery can change, and a fly saved in the air comes down to a
+    // different height. Keep its assigned spot unless it fits down there.
+    const { x, z, yaw } = where;
+    const y = standingHeight(life.world, x, z, where.y);
+    if (y !== null && clearStance(life.world, { x, y, z, yaw })) life.setDown(x, z, yaw, where.y);
+  }
   return memory;
 }
 
 /** Seconds between saves while the game runs: an app closed without warning loses no more than this. */
 export const KEEP_EVERY = 30;
 const NO_SMELLS: readonly string[] = [];
+
+type Arrival = LocalSlot & {
+  life: Life; fly: FlyRecord; sync: Remembered["sync"];
+  exporting?: boolean;
+  mealDue?: boolean;
+  nextMealSave?: number;
+};
 
 /** The records of the flies living now, by place in line, saved now and then and as each goes. */
 export class Remembered {
@@ -277,15 +357,19 @@ export class Remembered {
     epoch(slot: number): number | null;
     checkpoint(slot: number, fly: FlyRecord): void;
   };
-  readonly #flies = new Map<number, FlyRecord>();
+  readonly #flies = new Map<number, Arrival>();
   readonly #smells = new WeakMap<FlyRecord, readonly SmellMemoryReading[] | null>();
   readonly #make: () => string;
   readonly #store: Storage | null;
-  readonly #exports = new Map<number, object>();
+  readonly #places?: readonly PlaceId[];
+  readonly #exports = new Map<number, Promise<readonly SmellMemoryReading[] | null>>();
+  /** Whether the primary fly's last local load or save was verified. */
+  localSaved = true;
   #sinceSave = 0;
 
   /** `make`: a new fly's id. */
-  constructor(make: () => string, store: Storage | null = storage()) {
+  constructor(make: () => string, store: Storage | null = storage(), places?: readonly PlaceId[]) {
+    this.#places = places;
     this.#make = make;
     this.#store = store;
   }
@@ -296,16 +380,17 @@ export class Remembered {
     // Resting flies keep their name when their seat is filled again.
     for (let i = 0; i < MAX_OWN; i++) {
       if (i === slot) continue;
-      const other = this.#flies.get(i) ?? (this.sync ? this.sync.record(i) : readFly(i, now, this.#store));
+      const other = this.get(i) ?? (this.sync ? this.sync.record(i) : readFly(i, now, this.#store));
       if (other) names.push(other.name);
     }
-    const fly = this.sync
-      ? this.sync.record(slot, names) ?? newFly(this.#make(), now, names)
-      : loadFly(slot, now, this.#make, this.#store, names);
+    const local = this.sync ? null : loadSlot(slot, now, this.#make, this.#store, names);
+    const fly = local?.fly ?? this.sync?.record(slot, names) ?? newFly(this.#make(), now, names);
+    if (slot === 0 && local) this.localSaved = local.saved;
     life.mirror(mirroredFly(fly.id));
     const memory = restore(fly, life, now, sun, here, alone, recap);
     if (memory) this.#smells.set(fly, readMemory(memory, smellMemoryMap()));
-    this.#flies.set(slot, fly);
+    this.#exports.delete(slot);
+    this.#flies.set(slot, { life, fly, sync: this.sync, localText: local?.localText });
     // Sample both antennae in the bite's own step, including scents met before the meal.
     let sampledAt = -1;
     const sampled = new Set<string>();
@@ -332,11 +417,29 @@ export class Remembered {
 
   /** The fly in `slot`, while it lives. */
   get(slot: number) {
-    return this.#flies.get(slot);
+    return this.#flies.get(slot)?.fly;
+  }
+
+  #active(slot: number, life: Life) {
+    const arrival = this.#flies.get(slot);
+    return arrival?.life === life && arrival.sync === this.sync ? arrival : undefined;
+  }
+
+  /** A replacement prompt concerns the fly in this tab. Its own
+   * autosaves are fine, but another tab may have replaced even the same ID. */
+  localMatches(slot: number) {
+    const arrival = this.#flies.get(slot);
+    return !!arrival && !this.sync && !arrival.sync && matchesSlot(this.#store, flySlotKey(slot), arrival);
+  }
+
+  /** Picking a print explicitly retires the checkpoint from another edition. */
+  choosePlace(slot: number) {
+    const fly = this.get(slot);
+    if (fly?.where && this.#places && !this.#places.includes(fly.where.place)) fly.where = null;
   }
 
   rename(slot: number, value: string, life: Life, here: PlaceId, now: number) {
-    const fly = this.#flies.get(slot);
+    const fly = this.#active(slot, life)?.fly;
     const name = flyName(value);
     if (!fly || !name || this.sync?.epoch(slot) === null) return false;
     if (name === fly.name) return true;
@@ -346,56 +449,95 @@ export class Remembered {
   }
 
   metSmells(slot: number): readonly string[] {
-    return this.#flies.get(slot)?.metSmells ?? NO_SMELLS;
+    return this.get(slot)?.metSmells ?? NO_SMELLS;
   }
 
   /** The last memory is scored on arrival and when a save's export answers. */
   smellMemory(slot: number) {
-    const fly = this.#flies.get(slot);
+    const fly = this.get(slot);
     return fly ? this.#smells.get(fly) ?? null : null;
   }
 
+  /** The browser's one fly. Pagehide can't wait for a worker, so ask after
+   * the first sweet bite and at most once a second as it eats. Even a single
+   * bite needs a follow-up if the worker was finishing the previous tick. */
+  saveMeal(life: Life, here: PlaceId, now: number) {
+    const arrival = this.#active(0, life);
+    if (!arrival || arrival.sync) return;
+    if (life.sweetBite) arrival.mealDue = true;
+    // Never queue behind a slow worker or overtake a transfer's own export.
+    if (!arrival.mealDue || arrival.exporting || life.time < (arrival.nextMealSave ?? 0)) return;
+    arrival.mealDue = !!life.sweetBite;
+    arrival.nextMealSave = life.time + 1;
+    void this.save(0, life, here, now, "onMemory");
+  }
+
   /**
-   * Saves the fly in `slot` as `life` is now, with what its brain had learned
-   * when last asked; and asks it again, saving once more when it answers. Its
-   * brain answers a moment later, off this thread, so what is saved now is at
-   * most one save behind (KEEP_EVERY). Resolves, once its brain has answered,
-   * with the reading of what it answered, even
-   * if a newer save has the record by then; or the last reading, if it had
-   * nothing to answer with.
+   * Saves the fly as it is now with the last confirmed memory, then again
+   * when its brain answers. A live meal only needs the second write.
+   * Resolves with the reading of that answer even if a newer save has the
+   * record by then, or the last reading if the brain had nothing to give.
    */
-  save(slot: number, life: Life, here: PlaceId, now: number): Promise<readonly SmellMemoryReading[] | null> {
-    const fly = this.#flies.get(slot);
+  save(slot: number, life: Life, here: PlaceId, now: number, when: "now" | "onMemory" = "now"): Promise<readonly SmellMemoryReading[] | null> {
+    const arrival = this.#active(slot, life);
     const epoch = this.sync?.epoch(slot);
-    if (!fly || (this.sync && epoch === null)) return Promise.resolve(null);
-    note(fly, life, here, now);
-    this.#save(slot, fly);
-    const exported = {};
-    this.#exports.set(slot, exported);
+    if (!arrival || epoch === null) return Promise.resolve(null);
+    const { fly } = arrival;
+    // The TV can show the Lab while the phone's fly lives at the café.
+    // Checkpoint its body and learning without moving its saved feet.
+    const away = fly.where && this.#places && !this.#places.includes(fly.where.place);
+    note(fly, life, away ? null : here, now);
+    if (when === "now") this.#save(slot, arrival);
     const asked = life.brain.exportMemory?.().then((memory) => {
       if (!memory) return null;
       const reading = readMemory(memory, smellMemoryMap());
-      // Not into the record if another fly, or this one come again, has the slot by now: its record is newer.
-      const current = this.#flies.get(slot);
-      if (this.#exports.get(slot) !== exported || (current && current !== fly) || this.sync?.epoch(slot) !== epoch) return reading;
+      // A departing fly may still finish its last save until the next arrival.
+      if (this.#exports.get(slot) !== exported || this.sync !== arrival.sync || this.sync?.epoch(slot) !== epoch) return reading;
       const data = toBase64(memory);
       const changed = fly.learned?.data !== data;
       fly.learned = { v: LEARNED_VERSION, data };
       this.#smells.set(fly, reading);
-      this.#save(slot, fly);
+      this.#save(slot, arrival);
       if (changed) this.onMemory?.(life, here, now, memory);
       return reading;
     }).catch(() => null);
-    return (asked ?? Promise.resolve(null)).then((reading) => reading ?? this.smellMemory(slot));
+    const exported: Promise<readonly SmellMemoryReading[] | null> = (asked ?? Promise.resolve(null)).then((reading) => {
+      if (this.#exports.get(slot) === exported) arrival.exporting = false;
+      return reading ?? this.smellMemory(slot);
+    });
+    arrival.exporting = true;
+    this.#exports.set(slot, exported);
+    return exported;
   }
 
-  #save(slot: number, fly: FlyRecord) {
-    if (this.sync) this.sync.checkpoint(slot, fly);
-    else saveFly(slot, fly, this.#store);
+  /** A handoff needs the committed record. If an autosave overtook our
+   * export, only that newer answer is allowed to complete the record. */
+  async checkpoint(slot: number, life: Life, here: PlaceId, now: number): Promise<FlyRecord | null> {
+    const arrival = this.#active(slot, life), epoch = this.sync?.epoch(slot);
+    if (!arrival || epoch === null) return null;
+    let pending = this.save(slot, life, here, now);
+    for (;;) {
+      await pending;
+      if (this.#active(slot, life) !== arrival || this.sync?.epoch(slot) !== epoch) return null;
+      const latest = this.#exports.get(slot);
+      if (!latest) return null;
+      if (pending === latest) return arrival.fly;
+      pending = latest;
+    }
+  }
+
+  #save(slot: number, arrival: Arrival) {
+    if (arrival.sync) arrival.sync.checkpoint(slot, arrival.fly);
+    else {
+      const { localText, saved } = writeFly(slot, arrival.fly, this.#store, arrival);
+      arrival.localText = localText;
+      if (slot === 0) this.localSaved = saved;
+    }
   }
 
   /** It goes (fewer flies, or a brain that wouldn't run): saved, to come back as it was when there are more again. */
   leave(slot: number, life: Life, here: PlaceId, now: number) {
+    if (this.#flies.get(slot)?.life !== life) return;
     this.save(slot, life, here, now);
     this.#flies.delete(slot);
     life.onOdor = life.onSweetBite = undefined;

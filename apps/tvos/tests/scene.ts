@@ -305,7 +305,10 @@ window.addEventListener('keydown', (e) => {
   report.keys.push(`${e.key}${e.repeat ? '+' : ''}`);
   drawLabel(e.key);
   // Play/Pause takes the scene to its "root": Back then belongs to tvOS.
-  if (e.key === 'MediaPlayPause') atRoot[AT_ROOT_PROPERTY] = true;
+  if (e.key === 'MediaPlayPause') {
+    atRoot[AT_ROOT_PROPERTY] = true;
+    canvas.dataset.atRoot = String(atRoot[AT_ROOT_PROPERTY]);
+  }
   if (e.key === 'ArrowLeft') askTwice();
 });
 window.addEventListener('keyup', (e) => { report.keys.push(`${e.key}^`); });
@@ -417,7 +420,11 @@ function askTwice() {
   if (!keyboard || report.keyboard) return;
   const asked = report.frames;
   const k = (report.keyboard = { answers: [] as (string | null)[], framesWhileUp: 0 });
-  keyboard.ask('First', '', 'code', (text) => k.answers.push(text));
+  keyboard.ask('First', '', 'code', (text) => {
+    k.answers.push(text);
+    // The host keeps the remote muted between the two questions.
+    canvas.dataset.keyboard = 'asking';
+  });
   keyboard.ask('Join a table', '', 'code', (text) => {
     k.answers.push(text);
     k.framesWhileUp = report.frames - asked;

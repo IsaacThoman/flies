@@ -1,4 +1,4 @@
-// The player's hands in the fly's world: a pointer on the table and a shelf
+// The player's hands in the fly's world: a pointer on the table and a tray
 // of tools to use there. This is the logic only (where things are, what they
 // do to the fly's world); tools/view.ts draws it. Everything a tool does
 // reaches the fly through its senses: food it can taste, a ball it can see
@@ -19,7 +19,7 @@ export type ToolId = "feed" | "finger" | "feather" | "blow" | "swoop" | "sky" | 
 
 export type Variant = { id: string; label: string };
 
-/** Every food and scent drop, all available from the start. */
+/** All kinds the pantry and saved tables understand, in wire order. */
 export const FEED_KINDS: readonly { id: FoodKind; label: string }[] =
   (Object.keys(FOODS) as FoodKind[]).map((id) => ({
     id,
@@ -36,7 +36,7 @@ export type Tool = {
   initial?: number;
   /** A second dial of kinds beside the first, chosen on its own: the Sky's weather, beside its time of day. Select steps it. */
   second?: readonly Variant[];
-  /** About the fly's world and the camera, not the fly: the shelf's second group. */
+  /** Controls the world or camera. */
   world?: true;
 };
 /** Which of a tool's dials: its kinds, or its second dial's. */
@@ -45,12 +45,7 @@ export type Dial = 0 | 1;
 const LIGHTS: readonly Variant[] = [{ id: "clock", label: "Now" }, { id: "morning", label: "Morning" }, { id: "noon", label: "Midday" }, { id: "golden", label: "Golden hour" }, { id: "dusk", label: "Dusk" }, { id: "night", label: "Night" }];
 const WEATHERS: readonly Variant[] = [{ id: "now", label: "Now" }, { id: "clear", label: "Clear" }, { id: "overcast", label: "Overcast" }, { id: "mist", label: "Mist" }, { id: "rain", label: "Rain" }, { id: "heavyRain", label: "Heavy rain" }, { id: "storm", label: "Thunderstorm" }, { id: "snow", label: "Snow" }, { id: "sleet", label: "Sleet" }];
 
-/**
- * The shelf, in order: the tools about the fly, then those about its world
- * and the camera (`world`), the groups apart on screen and one row to the
- * remote. A tool is one entry here; the layout, the number keys, the hints
- * and what the shelf keeps follow from the list.
- */
+/** Internal tools and dials, including those used by old tables and saves. */
 export const TOOLS: readonly Tool[] = [
   { id: "feed", name: "Feed", verb: "Drop", hold: false, variants: [...FEED_KINDS, { id: "clear", label: "Clear dropped" }] },
   // A fingertip in the fly's world (tools/finger.ts): Select puts it down on the table or lifts it.
@@ -61,15 +56,50 @@ export const TOOLS: readonly Tool[] = [
   // The time of day, and the weather. "Now" follows the clock, so the wallpaper's light changes with the day outside; the weather's
   // "Now" is the weather outside where the Apple TV can tell it ("Outside"), else wanders as a forecast worked out from the clock would; the others hold.
   { id: "sky", name: "Sky", verb: "", hold: false, world: true, variants: LIGHTS, second: WEATHERS },
-  // Where it lives: Up and Down choose, Select carries it there. Only when there is somewhere else to go.
+  // A table can choose where it lives only when there is somewhere else to go.
   ...(PLACES.length > 1 ? [{ id: "place", name: "Place", verb: "Go", hold: false, world: true, variants: PLACES.map((p) => ({ id: p.id, label: p.name })) } satisfies Tool] : []),
-  // Nearest first, so Up brings the camera in and Down takes it out; then through its eyes, inside it (close up, its body as glass), and its last seconds played back.
+  // The original camera dial, nearest first, followed by the fly's eyes, inside and playback.
   { id: "view", name: "View", verb: "", hold: false, world: true, initial: 1, variants: [{ id: "close", label: "Close up" }, { id: "follow", label: "Follow" }, { id: "wide", label: "Wide" }, { id: "table", label: "Whole table" }, { id: "above", label: "From above" }, { id: "eyes", label: "Fly's eyes" }, { id: "inside", label: "Inside it" }, { id: "why", label: "Why?" }] },
 ];
 
+function trayTool<Id extends string>(id: Id, name: string, toolId: ToolId, kind: string) {
+  const tool = TOOLS.findIndex((t) => t.id === toolId);
+  const variant = TOOLS[tool].variants.findIndex((v) => v.id === kind);
+  return { id, name, tool, variant, hold: TOOLS[tool].hold } as const;
+}
+
+/** In key order. Sugar and Bitter are separate keys on the same food dial. */
+export const TRAY_TOOLS = [
+  trayTool("sugar", "Sugar", "feed", "sugar"),
+  trayTool("bitter", "Bitter", "feed", "laced"),
+  trayTool("feather", "Feather", "feather", "feather"),
+  trayTool("air", "Air", "blow", "gentle"),
+  trayTool("ball", "Ball", "swoop", "ball"),
+] as const;
+
+/** The visible key in hand. A table's old strong puff is still Air. */
+export function trayIndex(hands: Hands): number {
+  for (let i = 0; i < TRAY_TOOLS.length; i++) {
+    const key = TRAY_TOOLS[i];
+    if (hands.tool === key.tool && (hands.variants[key.tool] === key.variant || key.id === "air")) return i;
+  }
+  return 0;
+}
+
+/** Takes a key without using it. Returns whether the hand changed. */
+export function selectTrayTool(hands: Hands, index: number): boolean {
+  const key = TRAY_TOOLS[index];
+  if (!key) return false;
+  const changed = hands.chooseTool(key.tool);
+  if (hands.variants[key.tool] === key.variant) return changed;
+  hands.variants[key.tool] = key.variant;
+  hands.events.variantChanged = true;
+  return true;
+}
+
 /**
  * Each tool as it travels to a table (packages/net: a byte), whatever its
- * place on the shelf: the codes released builds send (Feed, Swoop, Tickle,
+ * index in TOOLS: the codes released builds send (Feed, Swoop, Tickle,
  * Blow, Light, Weather, View, Place), the Sky taking Light's and Weather's
  * (its time of day is Light's kinds), and new tools after. A device that
  * doesn't know a newer tool reads its code as past its own last tool, which
@@ -77,15 +107,15 @@ export const TOOLS: readonly Tool[] = [
  */
 const WIRE: readonly ToolId[] = ["feed", "swoop", "feather", "blow", "sky", "sky", "view", "place", "finger"];
 
-/** A tool's code on the wire, from its place on the shelf. */
+/** A tool's code on the wire, from its index in TOOLS. */
 export const toolToWire = (index: number) => WIRE.indexOf(TOOLS[index].id);
 
-/** A tool's place on the shelf from its code on the wire, or -1 for one this shelf hasn't. */
+/** A tool's index in TOOLS from its wire code, or -1 for an unknown tool. */
 export const toolFromWire = (code: number) => (code < WIRE.length ? TOOLS.findIndex((t) => t.id === WIRE[code]) : -1);
 
 /** The tools before this one act on the fly; from it on, they are about its world and the camera. */
 export const WORLD_TOOLS = Math.max(0, TOOLS.findIndex((t) => t.world));
-/** Where the Place tool is on the shelf, or -1 without one. */
+/** Index of the Place tool in TOOLS, or -1 without one. */
 export const PLACE_TOOL = TOOLS.findIndex((t) => t.id === "place");
 const SKY_TOOL = TOOLS.findIndex((t) => t.id === "sky");
 const VIEW_TOOL = TOOLS.findIndex((t) => t.id === "view");
@@ -93,7 +123,7 @@ const VIEW_TOOL = TOOLS.findIndex((t) => t.id === "view");
 /** A tool's kinds on one of its dials. */
 export const kindsOf = (tool: Tool, dial: Dial): readonly Variant[] => (dial === 1 ? tool.second ?? [] : tool.variants);
 
-/** The choices the shelf can keep between launches, each a dial of a tool. */
+/** The dials kept between launches. */
 export const DIALS = {
   view: { tool: "view", dial: 0 },
   light: { tool: "sky", dial: 0 },
@@ -118,13 +148,13 @@ export const FEATHER_REST = 0.4;
 /**
  * The feather touches with its tip, from above, where the pointer is: the
  * part of the fly nearest that and whatever lies within this of it (mm), its
- * tip's barbs, chosen: a sixth of the drawn feather's width; stroking, it
- * brushes this far to either side too (view.ts draws it so).
+ * chosen contact radius. A stroke adds the motion of the barbs.
  */
 export const FEATHER_TIP = 0.5;
 export const FEATHER_BRUSH = 0.5;
 /** Air speed of a puff at the pointer (mm/s), and how far round it the puff is felt (mm). */
 export const PUFF_SPEED = { gentle: 450, strong: 1300 } as const;
+const PUFF_RAMP = 1.2;
 export const PUFF_RADIUS = 30;
 /** Food falls from this high (mm), and falls this fast (mm/s²). */
 export const DROP_HEIGHT = 30;
@@ -154,6 +184,10 @@ export type HandsInput = {
   /** Select went down this frame, and whether it is held. */
   use: boolean;
   holding: boolean;
+  /** A hidden hand can't act, even the light touch of a resting feather. */
+  inactive?: boolean;
+  /** The Tray lifts a released feather clear. A resting feather can still be modelled on its own. */
+  liftOnRelease?: boolean;
   /** Where the camera is, for the direction a puff blows. */
   eye: Vec3;
   /** A mirrored fly sees a stronger loom on its left. */
@@ -164,6 +198,7 @@ const v3 = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
 
 export class Hands {
   tool = 0;
+  inactive = false;
   readonly variants: number[] = TOOLS.map((t) => t.initial ?? 0);
   /** The kind on each tool's second dial, where it has one (the Sky's weather). */
   readonly seconds: number[] = TOOLS.map(() => 0);
@@ -177,9 +212,10 @@ export class Hands {
   /** What the fly feels from the hands: a stroke (0 to 1) and the air's velocity at it. */
   stroke = 0;
   readonly air = v3();
-  /** A puff is blowing now, from `puffFrom` toward the pointer. */
-  blowing = false;
+  /** Air speed at the pointer, mm/s. The fly feels less away from its centre. */
+  puffSpeed = 0;
   readonly puffDirection = v3(1, 0, 0);
+  get blowing() { return this.puffSpeed > 0; }
   /** The feather is stroking now. */
   stroking = false;
   readonly looming: Looming[] = [{ id: 1, position: this.ball.position, r: BALL_RADIUS }];
@@ -196,9 +232,10 @@ export class Hands {
   #idle = 0;
   /** Select was held at the last update. */
   #holding = false;
+  #lifted = false;
   #world: World;
 
-  /** `start`: a kind to start on for some dials, by id; any the shelf doesn't have are passed over. */
+  /** Restore the saved dials by id, skipping any unknown kinds. */
   constructor(world: World, start: { readonly [D in DialId]?: { readonly kind: string } } = {}) {
     this.#world = world;
     for (const id of Object.keys(DIALS) as DialId[]) {
@@ -214,7 +251,7 @@ export class Hands {
     return i < 0 ? "" : kindsOf(TOOLS[i], dial)[(dial === 1 ? this.seconds : this.variants)[i]].id;
   }
 
-  /** Puts a kept dial on a kind, by its id; false if the shelf has no such kind there. */
+  /** Set a kept dial by id. Returns false for an unknown kind. */
   setKind(id: DialId, kind: string): boolean {
     const { tool, dial } = DIALS[id];
     const i = TOOLS.findIndex((t) => t.id === tool);
@@ -232,13 +269,13 @@ export class Hands {
     return this.current.variants[this.variants[this.tool]];
   }
 
-  /** Steps through the tools (left and right). */
+  /** Steps through the internal tools, including those outside the tray. */
   stepTool(dir: -1 | 1) {
     this.tool = (this.tool + dir + TOOLS.length) % TOOLS.length;
     this.events.toolChanged = true;
   }
 
-  /** Picks a tool by its place on the shelf (a tap on it, a number key); false if it is already in hand or there is none. */
+  /** Picks by index in TOOLS. Tray keys use selectTrayTool, which also sets the variant. */
   chooseTool(index: number): boolean {
     if (index < 0 || index >= TOOLS.length || index === this.tool) return false;
     this.tool = index;
@@ -344,7 +381,8 @@ export class Hands {
     this.ball.active = false;
     this.ball.position.y = -1e4;
     this.stroke = 0;
-    this.blowing = false;
+    this.puffSpeed = 0;
+    this.air.x = this.air.y = this.air.z = 0;
     this.stroking = false;
     this.#holding = false;
   }
@@ -372,7 +410,10 @@ export class Hands {
     const ev = this.events;
     const world = this.#world;
     const tool = this.current.id;
-    this.#idle += dt;
+    this.inactive = !!input.inactive;
+    // A stationary finger still owns its target during a long press.
+    if (input.holding) this.#idle = 0;
+    else this.#idle += dt;
     if (tool === "finger") {
       // Taken up while the hand waits by the fly, the fingertip comes to a spot just ahead of it, clear of its head.
       if (this.following) {
@@ -388,7 +429,7 @@ export class Hands {
     } else if (!this.following && this.#idle > POINTER_RETURN) this.following = true;
     if (this.following) this.#follow(fly, Math.min(1, dt * 4));
 
-    if (input.use) {
+    if (input.use && !this.inactive) {
       if (tool === "feed") {
         const { id } = this.variant;
         if (id === "clear") {
@@ -427,22 +468,27 @@ export class Hands {
     }
 
     // The feather and a puff, on the fly the pointer follows.
-    this.#holding = input.holding;
-    this.blowing = tool === "blow" && input.holding;
-    if (this.blowing) {
-      // From where the player sits, through the pointer.
+    this.#holding = input.holding && !this.inactive;
+    this.#lifted = !!input.liftOnRelease && !this.#holding;
+    if (tool === "blow" && this.#holding) {
+      // A release and a new press can both arrive between frames.
+      const start = input.use || !this.puffSpeed ? PUFF_SPEED.gentle : this.puffSpeed;
+      this.puffSpeed = this.variant.id === "strong" ? PUFF_SPEED.strong
+        : Math.min(PUFF_SPEED.strong, start + dt * (PUFF_SPEED.strong - PUFF_SPEED.gentle) / PUFF_RAMP);
+      // Keep the shallow downward angle without adding speed. Directly overhead, blow straight down.
       const dx = this.pointer.x - input.eye.x;
       const dz = this.pointer.z - input.eye.z;
-      const d = Math.hypot(dx, dz) || 1;
+      const dy = -0.15 * Math.hypot(dx, dz) || -1;
+      const d = Math.hypot(dx, dy, dz);
       this.puffDirection.x = dx / d;
-      this.puffDirection.y = -0.15;
+      this.puffDirection.y = dy / d;
       this.puffDirection.z = dz / d;
-    }
+    } else this.puffSpeed = 0;
     this.air.x = 0;
     this.air.y = 0;
     this.air.z = 0;
     this.stroke = this.reach(fly, this.air);
-    this.stroking = this.stroke > 0 && input.holding;
+    this.stroking = this.stroke > 0 && this.#holding;
   }
 
   /**
@@ -452,23 +498,23 @@ export class Hands {
    * puff's air at it, added to `air`.
    */
   reach(fly: { readonly position: Vec3; readonly onFeet: boolean }, air: Vec3): number {
+    if (this.inactive) return 0;
     const p = fly.position;
     if (this.blowing) {
-      const speed = PUFF_SPEED[this.variant.id as keyof typeof PUFF_SPEED] ?? PUFF_SPEED.gentle;
       const away = Math.hypot(p.x - this.pointer.x, (p.y - this.pointer.y) * 1.5, p.z - this.pointer.z);
-      const felt = Math.max(0, 1 - away / PUFF_RADIUS) * speed;
+      const felt = Math.max(0, 1 - away / PUFF_RADIUS) * this.puffSpeed;
       air.x += this.puffDirection.x * felt;
       air.y += this.puffDirection.y * felt;
       air.z += this.puffDirection.z * felt;
     }
-    if (this.current.id !== "feather" || !fly.onFeet) return 0;
+    if (this.#lifted || this.current.id !== "feather" || !fly.onFeet) return 0;
     const d = Math.hypot(this.pointer.x - p.x, this.pointer.y - p.y, this.pointer.z - p.z);
     return d < FEATHER_REACH ? (this.#holding ? 1 : FEATHER_REST) : 0;
   }
 
   /** The feather on a fly, after `update`, where it touches it: added to `contacts` as `reach` says how hard. */
   touch(fly: { readonly position: Vec3; readonly onFeet: boolean }, contacts: Contacts) {
-    if (this.current.id !== "feather" || !fly.onFeet) return;
+    if (this.inactive || this.#lifted || this.current.id !== "feather" || !fly.onFeet) return;
     const p = fly.position;
     if (Math.hypot(this.pointer.x - p.x, this.pointer.y - p.y, this.pointer.z - p.z) >= FEATHER_REACH) return;
     contacts.add(this.pointer.x, p.y + FLY_HEIGHT, this.pointer.z, FEATHER_TIP + (this.#holding ? FEATHER_BRUSH : 0), this.#holding ? 1 : FEATHER_REST);

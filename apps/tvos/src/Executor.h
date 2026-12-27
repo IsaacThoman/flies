@@ -119,6 +119,7 @@ class Executor {
   // Frame timing.
   double frameExecMs_ = 0;
   double frameCopyMs_ = 0, framePresentMs_ = 0;
+  double framePresentedAt_ = 0;
   int frameWords_ = 0;
   uint64_t frameBitmapUploadBytes_ = 0;
   Canvas2D *canvas_;

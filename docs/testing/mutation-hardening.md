@@ -1,23 +1,32 @@
 # Manual mutation checks
 
-Mutation testing is an optional script, **not part of `npm test`**. Run it
-explicitly, without installing another dependency:
+Mutation testing runs separately from `npm test`. For example, to check
+adaptive quality or run the independent challenges, use
 
 ```sh
-node scripts/mutate.ts --out /tmp/mutations.json
+node scripts/mutate.ts --module quality.ts --out /tmp/quality-mutations.json
 node scripts/mutate.ts --catalogue challenges --out /tmp/mutation-challenges.json
 ```
 
-`--module <substring>` or `--fault <id>` narrows the run. Each fault runs
-only its covering tests in a disposable source copy. Clean tests must
-pass first; reports record source/test hashes and failure diagnostics.
-Invalid mutations and timeouts are errors, never counted as kills.
+The sample in `scripts/mutation-cases.ts` now contains 64 faults. Four
+anchors no longer match their sources (`batch-type`, `list-cap`,
+`taste-amount` and `wind-transition`). The full sample stops at preflight.
+`--module <substring>` narrows the modules checked. `--fault <id>` then
+narrows the mutations run, after **all** anchors in selected modules have
+been checked for a single exact match.
+
+Each mutation runs only its covering tests in a disposable source copy.
+Clean tests must pass first. Reports record input hashes and failures.
+Invalid mutations and timeouts are errors. The earlier results below use
+a different catalogue and source revision.
 
 ## Integration with the room-server audit
 
+These results were recorded on 16 November 2026.
+
 Re-measured on audit head `4ab5274ded26962b99d172eb032553e6973cdf40`,
 merged into `dev` by `2f1d4a093a63420a5d57acb7c5541f0aa191f789` (#92).
-The audit and that merge have identical trees. The PR now adds **35 tests**
+The audit and that merge have identical trees. The PR added **35 tests**
 and no production-code changes relative to the audit.
 
 The audit owns failed-save recovery and room-message validation. The three
@@ -71,5 +80,4 @@ Validation after integration:
 
 The harness remains confined to `scripts/mutate.ts`, `scripts/mutation-cases.ts`
 and `scripts/mutation-challenges.ts`. Neither the package test commands nor test
-files import or invoke it. The owner has authorized marking #79 ready;
-the merge shepherd handles CI and merging.
+files import or invoke it.

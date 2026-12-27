@@ -4,26 +4,29 @@
 
 import { Session } from "node:inspector/promises";
 import { REGIONS } from "@fly/brain";
-import { NERVE_PARTS, SOMA_GROUPS } from "@fly/fly";
+import { SOMA_GROUPS } from "@fly/fly";
+import { frameFor } from "../src/display.ts";
+import { EyesView } from "../src/eyes/inset.ts";
 import { NerveGlow } from "../src/nerves/glow.ts";
-import { nervesSlot, nervesWanted } from "../src/nerves/panel.ts";
 import { Xray, xrayWanted } from "../src/nerves/xray.ts";
-import { CornerDeck, CornerPlacement } from "../src/ui/corners.ts";
+import { eyesFixture } from "./eyes-fixture.ts";
 
-const parts = new Float32Array(NERVE_PARTS.length + 3);
-const glow = new NerveGlow(parts);
+const { fly, view, eyes, camera, dispose } = eyesFixture();
+const bench = new EyesView(eyes, fly);
+bench.layout(frameFor(1024, 768, undefined, true), 368);
+const glow = new NerveGlow(fly.nerves.glow);
 const rates = new Float32Array(REGIONS.length);
 const readouts = Object.fromEntries(SOMA_GROUPS.map((g) => [g.rate, 0]));
 const xray = new Xray();
-const deck = new CornerDeck(), placement = new CornerPlacement();
 const frame = (i: number) => {
   for (let r = 0; r < rates.length; r++) rates[r] = ((i * 7 + r * 13) % 50) * 0.3;
   for (let s = 0; s < SOMA_GROUPS.length; s++) readouts[SOMA_GROUPS[s].rate] = ((i * 11 + s * 7) % 100);
   glow.update(rates, 1 / 60, readouts);
   xray.update(1 / 60, xrayWanted("always", "play", (i & 64) !== 0, false), 40 + (i % 200));
-  const wanted = nervesWanted("wallpaper", "play", (i & 128) !== 0, false);
-  deck.update(1 / 60, wanted === "show", (i & 128) !== 0, i >> 8);
-  placement.update(1 / 60, wanted, deck.goal, nervesSlot(wanted));
+  if (i % 3 === 0) eyes.updates++;
+  const e = 1 - Math.abs(1 - (i % 108) / 54);
+  view.update(e, false, camera);
+  bench.update(e, true, camera);
 };
 const run = (n: number) => {
   for (let i = 0; i < n; i++) frame(i);
@@ -70,4 +73,5 @@ for (const { size, where } of await sample(() => run(600), true)) {
   if (!seen.includes(where)) seen.push(where);
 }
 session.disconnect();
+dispose();
 console.log(JSON.stringify({ micros, cpuMicros, numberSize, sizes }));

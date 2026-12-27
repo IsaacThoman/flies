@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { mulberry32 } from "@fly/brain";
-import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, FlyBody, MAX_SLOPE_COS, STEP_UP, createIntent } from "@fly/body";
-import type { Forces } from "@fly/body";
-import { GREENHOUSE, KITCHEN, LAB, PICNIC, RESTAURANT, WINDOWSILL, World, createSurface, topHeight } from "@fly/world";
+import { BODY_REACH, FEET_REACH, FLY_HEIGHT, FLY_LENGTH, FlyBody, MAX_SLOPE_COS, STEP_UP, clearStance, createIntent, standingHeight } from "@fly/body";
+import type { Forces, Intent } from "@fly/body";
+import { CAFE, GREENHOUSE, KITCHEN, LAB, PICNIC, RESTAURANT, TOUCH, WINDOWSILL, World, createSurface, topHeight } from "@fly/world";
 import type { Place, Vec3 } from "@fly/world";
 
-export const places = { greenhouse: GREENHOUSE, picnic: PICNIC, windowsill: WINDOWSILL, lab: LAB, restaurant: RESTAURANT, kitchen: KITCHEN };
+// The full edition and the private rooms use different geometry under
+// the same restaurant ID. Exercise both under distinct replay names.
+export const places = { greenhouse: GREENHOUSE, picnic: PICNIC, windowsill: WINDOWSILL, lab: LAB, restaurant: RESTAURANT, kitchen: KITCHEN, cafe: CAFE };
 export type PlaceId = keyof typeof places;
 export const CEILING_EXCURSION = 400;
 export const still: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
@@ -146,15 +148,41 @@ function wallAlong(world: World, p: Vec3, dx: number, dz: number, length: number
   return from;
 }
 
-export function checkWalkSweep(before: Vec3, body: FlyBody, world: World, wasOnFeet: boolean) {
-  if (!wasOnFeet || !body.onFeet) return;
-  const dx = body.position.x - before.x;
-  const dz = body.position.z - before.z;
+function walkBarrier(a: Vec3, b: Vec3, world: World) {
+  const dx = b.x - a.x, dz = b.z - a.z;
   const length = Math.hypot(dx, dz);
+  if (length < 1e-6) return null;
+  const low = STEP_UP + 0.001;
+  const start = { x: a.x, y: Math.max(a.y, b.y) + low, z: a.z };
+  // A slab can clear the step but catch the body. Touching its underside still fits.
+  const ray = world.raycast(start, { x: dx / length, y: 0, z: dz / length }, hit, length, FLY_HEIGHT - low - 1e-6);
+  return ray && ray.normal.y <= 1e-6 && ray.t < length - 1e-6 ? world.solids[ray.solid] : null;
+}
+
+export function checkWalkSweep(before: ReturnType<typeof snapshot>, body: FlyBody, world: World, intent: Intent, forces: Forces, dt: number) {
+  if (before.mode === "airborne" || !body.onFeet || before.yaw !== body.yaw) return;
+  const a = before.position, b = body.position;
   // Sliding around a corner makes a bent path: its chord is not a sweep.
-  if (length < 1e-6 || Math.abs(dx * Math.cos(body.yaw) - dz * Math.sin(body.yaw)) > 1e-6) return;
-  const ray = world.raycast({ x: before.x, y: Math.max(before.y, body.position.y) + 0.901, z: before.z }, { x: dx / length, y: 0, z: dz / length }, hit);
-  assert.ok(!ray || ray.normal.y > 1e-6 || ray.t >= length - 1e-6, `walk tunneled through ${world.solids[hit.solid]?.name}`);
+  if (Math.abs((b.x - a.x) * Math.cos(body.yaw) - (b.z - a.z) * Math.sin(body.yaw)) > 1e-6) return;
+  const wall = walkBarrier(a, b, world);
+  if (!wall) return;
+  // The walk can dip under a slab even if both ends are at the same height.
+  // Require a real change of height and a clear replay to the same spot.
+  const reason = `walk tunneled through ${wall.name}`;
+  const steps = Math.ceil(dt / (1 / 60));
+  assert.ok(steps > 1 && intent.takeOff === null && wall.bottom !== undefined, reason);
+  const replay = new FlyBody(world, { ...a, yaw: before.yaw });
+  Object.assign(replay.velocity, before.velocity);
+  replay.mode = before.mode;
+  let changedHeight = false;
+  for (let i = 0; i < steps; i++) {
+    const p = { ...replay.position };
+    replay.step(intent, forces, dt / steps);
+    changedHeight ||= p.y !== replay.position.y;
+    assert.ok(replay.onFeet && !walkBarrier(p, replay.position, world), reason);
+  }
+  assert.ok(changedHeight, reason);
+  assert.deepEqual(replay.position, b, reason);
 }
 
 export function snapshot(body: FlyBody) {
@@ -211,20 +239,39 @@ export function checkRecovery(body: FlyBody, world: World) {
 /** Half the width of the way its body needs to walk through, mm: its thorax's sides (BODY_REACH). */
 const HALF_WIDTH = BODY_REACH[5] * FLY_LENGTH;
 
-/**
- * Whether every way out from feet at `p` is narrower than its body within the 3 mm a walking probe
- * must go, its head's reach beyond: fallen into a pocket among things, it can only fly out.
- */
-function boxedIn(world: World, p: Vec3) {
-  for (let k = 0; k < 16; k++) {
-    const dx = Math.sin((k * Math.PI) / 8);
-    const dz = Math.cos((k * Math.PI) / 8);
-    let narrow = false;
+/** Whether every sampled way out of a pocket is blocked within the 3 mm walk and its head's reach beyond. */
+export function boxedIn(world: World, p: Vec3) {
+  // Half-degree headings keep neighbouring paths within one 0.05 mm
+  // sample even at the reach of the front feet beyond the 3 mm walk.
+  for (let k = 0; k < 720; k++) {
+    if (wayOut(world, p, (k * Math.PI) / 360)) return false;
+  }
+  return true;
+}
+
+function wayOut(world: World, p: Vec3, yaw: number) {
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const head = BODY_REACH[0] * FLY_LENGTH;
+  // A ray at the start's height can pass over a wall downhill or hit a shelf the fly fits under.
+  // Both sides and the head share the height of the ground under the centre.
+  const steps = 60;
+  let y = p.y;
+  for (let i = 0; i <= steps; i++) {
+    const distance = (3 * i) / steps;
+    const x = p.x + dx * distance, z = p.z + dz * distance;
+    if (i > 0) y = world.heightAt(x, z, y + STEP_UP);
+    // A path wide enough for the thorax can still push a foot off a ledge.
+    if (!clearStance(world, { x, y, z, yaw })) return false;
+    // A step can reach the head before the last sample of the centre.
+    const hx = x + dx * head, hz = z + dz * head;
+    const step = world.heightAt(hx, hz, y + STEP_UP);
+    if (step > y && world.underside(hx, hz, step) < step + FLY_HEIGHT - TOUCH) return false;
     for (const side of [-1, 0, 1]) {
-      const from = { x: p.x + dz * side * HALF_WIDTH, y: p.y, z: p.z - dx * side * HALF_WIDTH };
-      narrow ||= world.solidAt(from.x, from.y + STEP_UP + 1e-6, from.z) >= 0 || wallAlong(world, from, dx, dz, 3 + BODY_REACH[0] * FLY_LENGTH, true) >= 0;
+      const from = { x: x + dz * side * HALF_WIDTH, y, z: z - dx * side * HALF_WIDTH };
+      // A ray misses a solid it already starts inside, e.g. after climbing under a shelf.
+      if (world.underside(from.x, from.z, y + STEP_UP + 1e-6) < y + FLY_HEIGHT - 1e-4) return false;
+      if (wallAlong(world, from, dx, dz, head, true) >= 0) return false;
     }
-    if (!narrow) return false;
   }
   return true;
 }
@@ -242,8 +289,11 @@ export function randomStart(world: World, random: () => number, highStarts = fal
   for (let i = 0; i < 10000; i++) {
     const x = (random() * 2 - 1) * (f.kind === "circle" ? f.r : f.hx);
     const z = (random() * 2 - 1) * (f.kind === "circle" ? f.r : f.hz);
-    const s = world.surface(x, z, createSurface(), layered ? random() * limit : Infinity);
-    if (s.onTable && s.normal.y >= MAX_SLOPE_COS && s.y <= limit && s.underside >= s.y + FLY_HEIGHT) return { x, z, yaw: random() * Math.PI * 2, y: s.y };
+    const y = standingHeight(world, x, z, layered ? random() * limit : Infinity);
+    if (y === null || y > limit) continue;
+    // Keep the seed's draw order: only a standable surface gets a heading.
+    const start = { x, z, yaw: random() * Math.PI * 2, y };
+    if (clearStance(world, start)) return start;
   }
   throw new Error("could not sample a standable start");
 }
@@ -279,7 +329,7 @@ export function fuzzBody(id: string, seed: number, duration: number, highStarts 
       body.step(intent, forces, dt);
       checkBody(body, world);
       checkReach(body, world);
-      if (body.yaw === before.yaw) checkWalkSweep(before.position, body, world, before.mode !== "airborne");
+      checkWalkSweep(before, body, world, intent, forces, dt);
       if (time >= nextProbe) {
         checkRecovery(body, world);
         nextProbe = time + 30;

@@ -18,8 +18,8 @@ import { BALL_RADIUS, Pace, VentilationClock, World, WORLDS, hourOfDay, isFoodKi
 import type { Happening } from "@fly/world";
 import {
   KINDS, forecast, MAX_FOUND, AIRBORNE, AWAY, BITES, CLOSE, TABLE_BUBBLES, COLOURS, FLIES_MAX, FLY, LIMITS, Leash, MAX_FLIES, MAX_OWN, PLAYING, PROTOCOL, ROOM_LIMITS, Rate, TABLE_LIGHTS,
-  TABLE_PLACES, TABLE_WEATHERS, TableBubbles, TableFood, WIRE_FOODS_MAX, ballProgress, bitesEpoch, createFlyState, decodeBites, decodeFlies, encodeFlies, everyoneIndex, everyoneName, everyoneSeries,
-  isTableCode, mayReturnTo, mix, roomName, roomTime, seriesPlace, spawnSpot, stream, tableHours, toWire, wireScale,
+  TABLE_PLACES, TABLE_WEATHERS, TableBubbles, TableFood, WIRE_FOODS_MAX, ballProgress, bitesEpoch, couldBe, createFlyState, decodeBites, decodeFlies, encodeFlies, everyoneIndex, everyoneName, everyoneSeries,
+  isTableCode, mayReturnTo, mix, restingHeight, roomName, roomTime, seriesPlace, spawnSpot, stream, tableHours, toWire, wireScale,
 } from "@fly/net";
 import type {
   BallWire, ClientMessage, FlyState, FoodWire, HappeningWire, PlayerWire, Refusal, RoomInfo, RoomWire, SeatedFly, ServerMessage, Spot, TableStart, V3,
@@ -281,7 +281,6 @@ export class Table {
       for (const [id, amount] of record.eaten ?? []) this.food.eaten.set(id, amount);
     }
     if (record) {
-      const now = options.now();
       for (const r of record.seats) {
         const kept = r.flies ?? (r.at ? [{ id: r.id, at: r.at, airborne: !!r.airborne }] : []);
         if (kept.length === 0) continue;
@@ -289,12 +288,15 @@ export class Table {
         for (const [i, k] of kept.entries()) {
           const fly = i === 0 ? seat.flies[0] : this.#addFly(seat, k.id);
           const s = fly.state;
-          // Moved on while the server was down: each fly is set down where the table sets that fly down in the place it is in now.
-          if (moved) this.#setDown(fly, spawnSpot(this.world, k.id));
-          else [s.x, s.y, s.z, s.yaw] = k.at;
-          s.flags = (k.airborne && !moved ? AIRBORNE : 0) | AWAY;
-          s.t = now;
-          s.epoch = this.epoch;
+          // Scenery can move without a change of place. Keep the spot #addFly
+          // assigned unless the saved position still fits.
+          s.flags = AWAY;
+          const [x, y, z, yaw] = k.at;
+          if (moved || !couldBe(this.world, x, y, z, k.airborne)) continue;
+          const height = k.airborne ? y : restingHeight(this.world, x, y, z);
+          if (height === null) continue;
+          [s.x, s.y, s.z, s.yaw] = [x, height, z, yaw];
+          if (k.airborne) s.flags |= AIRBORNE;
         }
         seat.lastSeen = r.lastSeen;
         // Away since it was last seen: the ten minutes run on across a restart.
@@ -548,7 +550,12 @@ export class Table {
       for (const [i, fly] of seat.flies.entries()) {
         const s = fly.state;
         const there = at[i];
-        this.#setDown(fly, isSpot(there) && mayReturnTo(this.world, there, s.x, s.y, s.z, away) ? there : [s.x, s.z, s.yaw, s.y]);
+        if (isSpot(there) && mayReturnTo(this.world, there, s.x, s.y, s.z, away)) this.#setDown(fly, there);
+        else {
+          // A fly may have stopped in the air beyond the edge.
+          const y = restingHeight(this.world, s.x, s.y, s.z);
+          this.#setDown(fly, y === null ? spawnSpot(this.world, fly.id) : [s.x, s.z, s.yaw, y]);
+        }
       }
     } else {
       const ids = this.#freeIds(wanted, null);

@@ -2,7 +2,7 @@ import { Glass, Sprite } from "../../cards/quad.ts";
 import type { Card, Quad } from "../../cards/quad.ts";
 import { popIn, press } from "../../cards/transitions.ts";
 import type { IconId } from "../../icons/index.ts";
-import { LIFT, MOTION, SPACE, TYPE } from "../tokens.ts";
+import { LIFT, MOTION, RADIUS, SPACE, TYPE } from "../tokens.ts";
 import { measure, write } from "../type.ts";
 import { Widget } from "../widget.ts";
 import type { Kit, Surface } from "../widget.ts";
@@ -57,7 +57,7 @@ export class CounterChip extends Widget {
 
   protected layout(w: number, h: number) {
     this.#glass.place(0, 0, w, h);
-    this.#glass.radius = h / 2;
+    this.#glass.radius = RADIUS.chip;
     const d = Math.min(this.#iconSize, h);
     const x = SPACE.md + (this.#icon ? d + SPACE.sm : 0);
     const textWidth = Math.max(1, w - x - SPACE.md);

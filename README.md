@@ -1,7 +1,8 @@
 # flies
 
 A fruit fly in a small world, on Apple TV, iPhone, iPad or in a browser.
-Feed it, startle it and watch it; left alone, the game becomes a screensaver.
+Feed it, startle it and watch it. Leave it alone and the controls fade
+as the camera takes over.
 A spiking model of the fly's central nervous system supplies movement and
 activity commands. Body physics, reflexes and procedural animation supply
 parts the neural model does not reproduce. The game has no sound.
@@ -24,22 +25,26 @@ For the native iPhone/iPad app, use `npm run ios` on a Mac with the Apple
 build tools; [iOS setup and device instructions](docs/ios.md#building-and-running)
 cover the prerequisites. [Apple TV setup](docs/apple-tv.md) covers its native
 host. [Web hosting](docs/web.md) and [Coolify deployment](docs/deploy.md) cover
-serving a build and the room server.
+serving a build. The separate [room server](docs/online.md) supports
+development and protocol tests.
 
 ## Playing
 
-Flies opens in Play. Up or Space opens the Ring, Left and Right choose a
-kind in the slot, and Enter uses what's in hand. Escape opens Home. A mouse
-or finger points into the world. Hold to stroke with the Feather or blow
-with the Breeze. [Controls, tools, camera and displays](docs/playing.md)
-cover the remote, keyboard, game pad and touch gestures.
+One fly starts at the Lab bench with **Sugar** selected. Press Enter or
+the remote’s centre to drop it near the fly’s mouth. Left and Right choose
+among Sugar, Bitter, Feather, Air and Ball on the **Tray**. You can also
+point with a mouse or finger. The fly decides how to respond.
 
-The fly lives at home, alone, until you take it to visit a room open to
-everyone, or to a room of your own, from Home → Visit. Each fly's brain stays on
-its owner's device. [Online](docs/online.md#playing) explains visiting, making
-a room and going home. [The world](docs/world.md) describes the places,
-weather, food and visitors; [adding a place](docs/places.md) is the authoring
-reference.
+Press Up to go **Inside** and again to see **Eyes**. Down moves back out
+along the **Fader**. The **Trace** shows inputs above the line and actions
+below it. Press Space or Play/Pause to rewind the recording while the world
+keeps going. From the starting view, Escape or Back opens the **Shelf**.
+
+The free browser edition has the Lab bench and all five tools. Apple TV
+adds Garden table and Windowsill. The iPhone and iPad apps also include
+Café table. See [Playing](docs/playing.md) for gestures, controls and
+readings, [The world](docs/world.md) for the places and their weather, and
+[Place authoring](docs/places.md) for how to add one.
 
 ## What is real
 
@@ -61,8 +66,8 @@ unknown capture dates and machines are identified rather than inferred.
 | To do or understand | Reference |
 | --- | --- |
 | Find the package boundaries and platform runtimes | [Architecture](docs/architecture.md) |
-| See what the game is for and how it should look and feel | [Game design](docs/design.md) |
-| Use the controls, settings and neural displays | [Playing](docs/playing.md) |
+| See how the app should look and feel | [Design](docs/design.md) |
+| Use the Tray, Fader, Trace and Shelf | [Playing](docs/playing.md) |
 | Understand places, weather and visitors | [The world](docs/world.md) |
 | Add a place, including shared world registration | [Place authoring](docs/places.md) |
 | <a id="the-flys-senses"></a><a id="what-the-body-adds"></a>Trace senses and body stand-ins | [Simulation](docs/simulation.md) |
@@ -75,7 +80,7 @@ unknown capture dates and machines are identified rather than inferred.
 | Measure headless behaviour against published assays | [Behaviour scorecard](docs/ethogram/README.md) |
 | Build, cache or host the browser game | [Web](docs/web.md) |
 | Run the room server behind Coolify | [Deployment](docs/deploy.md) |
-| Understand room authority, protocol and limits | [Online](docs/online.md) |
+| Test the private rooms implementation and protocol | [Online](docs/online.md) |
 | Build and check the Apple hosts | [iOS](docs/ios.md), [Apple TV](docs/apple-tv.md) |
 | Get a release to TestFlight | [Release](docs/release.md) |
 | Understand wiring, model behavior and limitations | [Brain](packages/brain/README.md) |
@@ -87,10 +92,10 @@ unknown capture dates and machines are identified rather than inferred.
 | Find dated artifact sizes and measurement limits | [Measurement provenance](docs/measurements.md) |
 | Regenerate icons and launch images | [Assets](assets/README.md) |
 
-The following sleep reference is retained for its separate follow-up.
-Its response observations have no retained captures and are not guarantees.
-
 ## Sleep and the daily rhythm
+
+The responses described below are observations from earlier runs. No
+captures were retained, and individual flies can respond differently.
 
 The fly keeps the real time of day, whatever light is chosen: its clock follows the
 device's clock and, while Real weather is enabled on an Apple TV, its retained
@@ -105,7 +110,7 @@ sleep: a stand-in, as nothing watches it then. A fly new to the device, or away 
 or more, starts as sleepy as the hour leaves a fly left to itself
 ([From launch to launch](docs/simulation.md#from-launch-to-launch)).
 
-That is the Natural pace (Settings → Screensaver → Activity). The game starts on
+That is Natural pace (Shelf → Pace). The game starts on
 Lively, a day shaped for watching rather than measured in a fly: its peaks spread
 four hours either side of dawn and dusk, its day is never shorter than a summer's
 (05:40 to 20:10, so a winter evening is still its evening peak), the clock pushes
@@ -122,13 +127,17 @@ says how, with what is real and what stands in). The body only watches: five min
 or more classified as resting or tasting counts as sleep, and that inactivity deepens it;
 this is an activity-based stand-in, not a test for every displacement or joint movement.
 When resting is classified as sleeping, the fly settles a little lower on its legs, its head bowed, without the idle
-glances and shifts of its feet (the pose's `sleep`, `packages/fly`), and the caption says
-"Asleep". Touch lands where it does. Asleep, a raindrop doesn't wake it, nor the feather resting
-on its back, which touches its notum and wings, not its head; resting at its face, where it
-follows the fly, the feather makes it groom where it stands, which wakes it (a departure:
-`packages/brain/README.md`, the arousal threshold); stroking its face wakes it within a few
-seconds, and a swoop does. At night touch on its body, even stroking its back, moves it neither
-awake nor asleep. An activity other than resting or tasting resets this sleep score. The canvas's `data-rhythm` gives the hour, the
+glances and shifts of its feet (the pose's `sleep`, `packages/fly`).
+
+In earlier [model experiments](docs/simulation.md#the-flys-senses), a
+raindrop or a feather resting on the back left a sleeping fly asleep. A
+feather resting against its face could prompt grooming and wake it. This
+departs from the arousal threshold discussed in the [brain model](packages/brain/README.md).
+Stroking its face woke it within seconds, as did a swoop. At night,
+stroking its back had little effect whether it was awake or asleep. In
+Play, Feather stays raised until pressed and lifts again on release.
+
+An activity other than resting or tasting resets this sleep score. The canvas's `data-rhythm` gives the hour, the
 clock, the pressure, the depth and how long it has been still.
 
 ## Credits
