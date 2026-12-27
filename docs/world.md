@@ -482,7 +482,10 @@ Each foot can pick up colour where the gait plants it
 (`apps/web/src/scene/prints.ts`). A foot in food leaves no print there.
 On leaving, it can mark the surface with its two pads. The first steps
 print clearly, then more faintly and less often. After about a dozen
-steps the foot is clean. Dry sugar and crumbs neither load nor clean it.
+steps the foot is clean. Grooming also rubs the colour off the front feet
+as they clean the head and the hind feet as they clean the abdomen and
+wings. The middle feet lose their stain more slowly through the bout.
+Dry sugar and crumbs leave no stain.
 
 Water from the succulent's saucer, the Café glass, dew or a water drop
 leaves dark prints that dry in 35 seconds. Test drops of Coffee dry as
@@ -497,9 +500,15 @@ thin ring tinted like the drop. These marks share a draw with footprints,
 up to 192 marks in all. The renderer skips uneven surfaces such as the
 wipe and brush tip. Changing places clears the marks and cleans the feet.
 
+A few white or amber specks can cling to the feet and mouthparts after
+contact with Sugar or Bitter. A nearby drop can dust the head, back and
+wings. Grooming flicks them off in turn. A takeoff or a strong puff can
+shake them all loose. With Reduce Motion they disappear in place.
+
 In close-up, dust drifts with puffs and gusts. A takeoff briefly stirs
 the dust around the fly. Reduce Motion leaves only a slow drift. Only
-the player sees the dust and marks. They have no effect on the fly.
+the player sees the dust, specks and marks. They have no effect on the
+fly or the amount of food.
 
 ## Private room fixtures
 

@@ -17,6 +17,7 @@ import type { FlyModelWithRig } from "@fly/fly";
 import type { Food, FoodKind, Pantry, World } from "@fly/world";
 import { createSurface, isDropped } from "@fly/world";
 import { random } from "./build.ts";
+import type { ClingingSpecks } from "./specks.ts";
 
 /** What a foot carries from something it stood in: the colour it stains a surface (multiplied into it), and whether it is water, which dries. */
 export type Ink = { readonly tint: number; readonly wet: boolean };
@@ -133,6 +134,25 @@ export class InkedFeet {
     if (load < FAINTEST || !this.ink[leg]) return 0;
     this.load[leg] = load * KEEP;
     return load >= EVERY || roll * EVERY < load ? load : 0;
+  }
+
+  clean(front: number, rear: number, dt: number) {
+    this.#cleanPair(0, 1.4 * front * dt);
+    // The supporting pair loses its stain more slowly over a full bout.
+    this.#cleanPair(2, 0.4 * (front + rear) * dt);
+    this.#cleanPair(4, 1.4 * rear * dt);
+  }
+
+  #cleanPair(first: number, amount: number) {
+    if (!amount || (!this.load[first] && !this.load[first + 1])) return;
+    const keep = Math.exp(-amount);
+    for (let leg = first; leg <= first + 1; leg++) {
+      this.load[leg] *= keep;
+      if (this.load[leg] < FAINTEST) {
+        this.load[leg] = 0;
+        this.ink[leg] = null;
+      }
+    }
   }
 
   clear() {
@@ -317,24 +337,24 @@ export class Footprints {
   readonly #foot = new THREE.Vector3();
   readonly #surface = createSurface();
   readonly #rnd = random(47);
+  readonly #specks?: ClingingSpecks;
 
-  constructor(parent: THREE.Object3D) {
+  constructor(parent: THREE.Object3D, specks?: ClingingSpecks) {
     this.prints = new Prints(parent);
+    this.#specks = specks;
   }
 
-  /**
-   * After the model is posed and placed for this frame. `standing`: on its
-   * feet; `grooming`: its front legs are off the ground, at its head.
-   */
-  update(model: FlyModelWithRig, standing: boolean, grooming: boolean, world: World, pantry: Pantry, time: number) {
-    const gait = model.rig.gait;
+  /** After the model is posed and placed for this frame. */
+  update(model: FlyModelWithRig, standing: boolean, dt: number, world: World, pantry: Pantry, time: number) {
+    const { gait, groomFront, groomRear } = model.rig;
+    if (standing && (groomFront || groomRear)) this.feet.clean(groomFront, groomRear, dt);
     let placed = false;
     for (let leg = 0; leg < 6; leg++) {
       const swinging = gait.swinging[leg];
       const landed = this.#swinging[leg] === 1 && swinging === 0;
       this.#swinging[leg] = swinging;
       // Taking off and landing set every foot down at once, in the air: only a step lands a foot.
-      if (!landed || !standing || (grooming && leg < 2)) continue;
+      if (!landed || !standing || (leg < 2 && groomFront) || (leg >= 4 && groomRear)) continue;
       if (!placed) {
         model.object.updateWorldMatrix(true, false);
         placed = true;
@@ -353,6 +373,7 @@ export class Footprints {
     if (!surface.onTable) return;
     const solid = surface.solid >= 0 ? world.solids[surface.solid].name : "";
     const food = pantry.touching(p.x, surface.y, p.z, 0);
+    if (food?.pile && Math.abs(p.y - surface.y) <= TOUCHING) this.#specks?.step(leg, food);
     const wet = WET_SOLIDS.has(solid);
     const inFood = food !== null || wet;
     const last = this.#last;
