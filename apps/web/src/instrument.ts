@@ -5,7 +5,9 @@ import { acceptsPress } from "./input.ts";
 import type { Press } from "./input.ts";
 import type { PlaceId } from "./places/catalog.ts";
 
-export const STOPS = ["Shelf", "Place", "Fly", "Inside", "Eyes"] as const;
+export const STOPS = ["Shelf", "Place", "Fly", "Inside", "Brain", "Eyes"] as const;
+export const BRAIN = 4;
+export const EYES = 5;
 export const IDLE_SECONDS = 8;
 
 export type Edition = "web" | "full" | "tv" | "rooms";
@@ -44,7 +46,20 @@ export class Depth {
   #elapsed = 0;
   #duration = 0;
   #fade = false;
+  #fromLens = 0;
+  #toLens = 0;
   opacity = 1;
+
+  /** A direct move to Eyes passes the Brain tick without zooming in.
+   * On a reversal ease from the actual lens, wherever the thumb got to. */
+  get lens() {
+    if (this.value === this.target || this.#fromLens === this.#toLens) return this.#toLens;
+    const start = Math.max(3, this.#from);
+    const span = Math.max(3, this.target) - start;
+    if (!span) return 0;
+    const t = (Math.max(3, this.value) - start) / span;
+    return this.#fromLens + (this.#toLens - this.#fromLens) * t;
+  }
 
   step(direction: -1 | 1) {
     // From between stops the next press catches the next tick in that direction.
@@ -53,8 +68,13 @@ export class Depth {
 
   set(depth: number, immediate: boolean, reduceMotion: boolean, fallback: boolean) {
     if (!Number.isFinite(depth)) return;
-    depth = Math.max(1, Math.min(4, depth));
+    depth = Math.max(1, Math.min(EYES, depth));
     if (depth === this.target && !immediate) return;
+    this.#fromLens = this.lens;
+    this.#toLens = depth > BRAIN ? this.#fromLens : Math.max(0, depth - 3);
+    // At Eyes the lens is fully folded away. Unfold only as far as
+    // the chosen stop, even when coming back by a different route.
+    if (this.value === EYES) this.#fromLens = this.#toLens;
     this.target = depth;
     this.#from = this.value;
     this.#elapsed = 0;
@@ -66,9 +86,9 @@ export class Depth {
       return;
     }
 
-    const toEyes = Math.max(this.value, depth) > 3;
-    this.#fade = reduceMotion && Math.min(this.value, depth) < 3;
-    this.#duration = this.#fade || (toEyes && (reduceMotion || fallback)) ? 0.2 :
+    const toEyes = Math.max(this.value, depth) > BRAIN;
+    this.#fade = reduceMotion;
+    this.#duration = this.#fade || (toEyes && fallback) ? 0.2 :
       toEyes ? 0.9 : Math.min(0.65, 0.22 + distance * 0.23);
   }
 

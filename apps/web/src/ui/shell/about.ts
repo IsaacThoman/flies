@@ -50,7 +50,7 @@ export const ABOUT: readonly Block[] = [
   },
   {
     heading: "Reading the activity",
-    body: "Go Inside to see the nervous system. Blue marks sensory input, red marks output to muscles and glands, and amber marks the cells in between. A region brightens as its average firing rate rises. Each region has its own scale. A few active cells can be hard to see in a large region.",
+    body: "Go Inside to see the nervous system. Zoom to Brain for a closer look. Blue marks sensory input, red marks output to muscles and glands, and amber marks the cells in between. A region brightens as its average firing rate rises. Each region has its own scale. A few active cells can be hard to see in a large region.",
   },
   {
     heading: "Looking back",

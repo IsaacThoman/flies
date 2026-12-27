@@ -154,6 +154,9 @@ test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases 
   assert.equal(item("trace")?.value, trace.summary);
   r.send("fader", "increment");
   r.send("fader", "increment");
+  await Promise.resolve();
+  assert.equal(item("fader")?.value, "Brain");
+  r.send("fader", "increment");
   r.send("tool:feather", "focus");
   r.send("tool:feather", "activate");
   await Promise.resolve();
@@ -227,7 +230,7 @@ test("tvOS mirrors the kit's order, focus, labels, state and transformed design 
   r.surface.content.place(12, 17, 400, 300);
   const button = new Button(r.surface, "choose", { label: "Feather" }).place(32, 44, 56, 44);
   button.semantic = { kind: "action", selected: true, position: 3, size: 5 };
-  const slider = new Slider(r.surface, "depth", { label: "Depth", min: 0, max: 4, step: 1, value: 3 });
+  const slider = new Slider(r.surface, "depth", { label: "Depth", min: 0, max: 5, step: 1, value: 3 });
   slider.semantic = { valueText: "Inside" };
   new Stepper(r.surface, "pace", { label: "Pace", choices: ["Lively", "Natural"], index: 1 });
   const toggle = new Toggle(r.surface, "weather", { label: "Real weather", value: false });

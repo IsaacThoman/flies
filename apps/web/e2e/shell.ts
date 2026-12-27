@@ -35,7 +35,7 @@ export async function openShelf(page: Page) {
     await page.keyboard.press("Escape");
     state = await waitWithin(page, "screen=play,rewind=false", 8);
   }
-  if (Number(state.depth) > 2 || state.view === "inside" || state.view === "eyes") {
+  if (Number(state.depth) > 2 || state.view === "inside" || state.view === "brain" || state.view === "eyes") {
     await page.keyboard.press("Escape");
     await waitWithin(page, "screen=play,view=follow,depth=2.00", 8);
   }
@@ -55,10 +55,10 @@ export async function pickTool(page: Page, slot: (typeof TRAY_TOOLS)[number]["id
   return waitWithin(page, `screen=play,slot=${slot},tool=${TOOLS[tool].id},variant=${TOOLS[tool].variants[variant].id}`, 8);
 }
 
-const views = ["table", "follow", "inside", "eyes"] as const;
+const views = ["table", "follow", "inside", "brain", "eyes"] as const;
 
 /** Step the fader with the remote, waiting for each stop before the next press. */
-export async function goToDepth(page: Page, wanted: 1 | 2 | 3 | 4) {
+export async function goToDepth(page: Page, wanted: 1 | 2 | 3 | 4 | 5) {
   let state = await awake(page);
   if (state.screen === "shelf" || state.rewind === "true") {
     await page.keyboard.press("Space");

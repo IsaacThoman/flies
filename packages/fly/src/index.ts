@@ -125,16 +125,29 @@ export function createFly(): FlyModelWithRig {
   nervesMesh.onBeforeRender = body.onBeforeRender;
   object.add(body, wings, nervesMesh);
 
+  let xrayOn = false;
   const nerves: FlyNervesModel = {
     parts: NERVE_PARTS,
     glow,
-    xray: 0,
+    // The camera needs the posed head to set the lens. Apply the resulting
+    // glass amount without waiting for another pose or advancing the rig twice.
+    get xray() { return uniforms.uXray.value; },
+    set xray(value: number) {
+      const xray = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+      uniforms.uXray.value = xray;
+      if (xray > 0 !== xrayOn) {
+        xrayOn = xray > 0;
+        body.material = xrayOn ? glassMaterial : bodyMaterial;
+        body.renderOrder = xrayOn ? XRAY_ORDER : 0;
+        wings.renderOrder = xrayOn ? XRAY_ORDER : 1;
+        nervesMesh.visible = xrayOn;
+      }
+    },
     geometry: nervesGeometry,
     glowUniform: uniforms.uGlow,
     rest,
     materials: [glassMaterial],
   };
-  let xrayOn = false;
 
   const point = new Float64Array(3);
   return {
@@ -144,16 +157,6 @@ export function createFly(): FlyModelWithRig {
     update(pose: FlyPose, dt: number) {
       rig.update(pose, dt);
       uniforms.uWingHaze.value = rig.wingHaze;
-      const xray = Number.isFinite(nerves.xray) ? Math.min(1, Math.max(0, nerves.xray)) : 0;
-      uniforms.uXray.value = xray;
-      // Exactly the ordinary fly at 0: opaque, and nothing more to draw.
-      if (xray > 0 !== xrayOn) {
-        xrayOn = xray > 0;
-        body.material = xrayOn ? glassMaterial : bodyMaterial;
-        body.renderOrder = xrayOn ? XRAY_ORDER : 0;
-        wings.renderOrder = xrayOn ? XRAY_ORDER : 1;
-        nervesMesh.visible = xrayOn;
-      }
     },
     mark(colour: THREE.ColorRepresentation | null) {
       const c = new THREE.Color(colour ?? 0);

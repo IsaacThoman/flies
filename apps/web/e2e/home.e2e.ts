@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
 import {
-  canvasPoint, mouseDrag, openGame, startServer, stopServer, targetOf, waitFor, waitWithin,
+  canvasPoint, mouseDrag, openGame, startServer, stopServer, targetOf, waitFor, waitForGameTime, waitWithin,
 } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
 import { focusPlate } from "./settings.ts";
@@ -27,9 +27,22 @@ try {
   const first = await waitFor(page, `brain=running,${solo}`, 120_000);
   assert.match(first.kept, /^0:[a-f0-9]{32}:\d+$/);
 
-  console.log("Back leaves Eyes for Fly, then opens the single-world shelf");
+  console.log("Holding Up stops at Brain. A fresh press opens Eyes.");
   await pickTool(page, "feather");
-  await goToDepth(page, 4);
+  await goToDepth(page, 3);
+  await page.keyboard.down("ArrowUp");
+  try {
+    await waitWithin(page, "view=brain,depth=4.00,reach=5.0,eyesView=hidden,xray=1.00", 8);
+    for (let i = 0; i < 4; i++) await page.keyboard.down("ArrowUp");
+    await waitForGameTime(page, 0.25);
+    assert.equal(await page.evaluate(() => (globalThis as unknown as { __fly: Game }).__fly.depth.target), 4);
+  } finally {
+    await page.keyboard.up("ArrowUp");
+  }
+  await press("ArrowUp", "view=eyes,depth=5.00,eyesView=eyes");
+  await press("ArrowDown", "view=brain,depth=4.00,eyesView=hidden");
+  await press("ArrowUp", "view=eyes,depth=5.00,eyesView=eyes");
+  console.log("Back leaves Eyes for Fly, then opens the single-world shelf");
   await press("Escape", "screen=play,view=follow,depth=2.00,slot=feather,atRoot=false");
   const shelf = await openShelf(page);
   assert.deepEqual([shelf.focus, shelf.atRoot], ["place:lab", "true"]);

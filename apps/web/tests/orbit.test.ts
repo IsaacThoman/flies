@@ -193,7 +193,7 @@ test("zooming changes only the distance: the same way round, the same field of v
   assert.equal(director.view, "close");
   // A trackpad's pinch (a wheel with Ctrl, or Safari's) and a touch screen's, out all the way to the whole table.
   for (let i = 0; i < 40; i++) zoom({ type: "wheel", x: 0.5, y: 0.5, dx: 0, dy: 40, notch: false, zoom: true }, 4);
-  for (let i = 0; i < 20; i++) zoom({ type: "pinch", scale: 0.8, dx: 0, dy: 0 }, 4);
+  for (let i = 0; i < 20; i++) zoom({ type: "pinch", x: 0.5, y: 0.5, scale: 0.8, dx: 0, dy: 0 }, 4);
   zoom({ type: "pinchEnd" }, 60);
   assert.equal(director.view, "table");
   // A wheel's click is the same step wherever it is.
@@ -272,7 +272,7 @@ test("mouse, trackpad and two fingers control the same camera and a single finge
   assert.ok(close(finger.yaw, 0) && close(finger.pitch, 0), `a finger: ${JSON.stringify(finger)}`);
   const fromTable = run(dragGestures([0.5, 0.6], [0.6, 0.6], 5, true), false);
   assert.ok(close(fromTable.yaw, 0) && close(fromTable.pitch, 0), `a finger from the table: ${JSON.stringify(fromTable)}`);
-  const pinch = run([{ type: "pinch", scale: 2, dx: 0.05, dy: 0 }, { type: "pinchEnd" }], false);
+  const pinch = run([{ type: "pinch", x: 0.5, y: 0.5, scale: 2, dx: 0.05, dy: 0 }, { type: "pinchEnd" }], false);
   assert.ok(close(pinch.zoom, 0.5) && close(pinch.yaw, -0.05 * DRAG_ROUND), `two fingers: ${JSON.stringify(pinch)}`);
   const scroll = run([{ type: "wheel", x: 0.5, y: 0.5, dx: 30, dy: 0, notch: false, zoom: false }], true);
   assert.ok(Math.abs(scroll.yaw) > 0.1 && scroll.zoom === 1, `a trackpad's scroll across: ${JSON.stringify(scroll)}`);

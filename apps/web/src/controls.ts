@@ -25,8 +25,8 @@ export interface PlayTarget {
   hudDrag?(x: number, y: number): void;
   /** Turns the camera round the fly (radians round, and up). */
   turn(yaw: number, pitch: number): void;
-  /** Brings the camera in (under 1) or takes it out, by a factor. */
-  zoom(factor: number): void;
+  /** Zooms in (under 1) or out around a point, 0 to 1 across and down the canvas. */
+  zoom(factor: number, x: number, y: number): void;
   /** The hand is on the camera, or has let go of it. */
   holdCamera(held: boolean): void;
   /** Back to Follow's distance and height, on the same side of the fly. */
@@ -40,6 +40,9 @@ export const DRAG_UP = 1.6;
 export const NOTCH_ZOOM = 1.2;
 /** A trackpad's pinch: how much nearer or farther per CSS pixel it reports (as a power of e). */
 const PINCH_ZOOM = 0.01;
+// Browsers round the two contacts separately. A parallel drag can otherwise
+// move the zoom target, and a symmetric spread can nudge the orbit.
+const PINCH_EPSILON = 1e-6;
 /** A trackpad's scroll: radians round, and up, per CSS pixel, in the same proportion as a drag's. */
 const SCROLL_ROUND = 0.006;
 const SCROLL_UP = (SCROLL_ROUND * DRAG_UP) / DRAG_ROUND;
@@ -169,8 +172,8 @@ export class PlayControls {
         if (grip?.kind === "hud") target.hud("cancel", 0, 0, null, false);
         this.#grip = null;
         target.unaim();
-        target.zoom(1 / Math.max(0.2, g.scale));
-        target.turn(-g.dx * DRAG_ROUND, g.dy * DRAG_UP);
+        if (Math.abs(g.scale - 1) > PINCH_EPSILON) target.zoom(1 / Math.max(0.2, g.scale), g.x, g.y);
+        if (Math.abs(g.dx) > PINCH_EPSILON || Math.abs(g.dy) > PINCH_EPSILON) target.turn(-g.dx * DRAG_ROUND, g.dy * DRAG_UP);
         return;
       case "pinchEnd":
         return;
@@ -188,8 +191,8 @@ export class PlayControls {
 
   #wheel(g: Extract<Gesture, { type: "wheel" }>, target: PlayTarget) {
     if (target.hudAt(g.x, g.y)) return;
-    if (g.zoom) target.zoom(Math.exp(g.dy * PINCH_ZOOM));
-    else if (g.notch) target.zoom(Math.pow(NOTCH_ZOOM, Math.sign(g.dy)));
+    if (g.zoom) target.zoom(Math.exp(g.dy * PINCH_ZOOM), g.x, g.y);
+    else if (g.notch) target.zoom(Math.pow(NOTCH_ZOOM, Math.sign(g.dy)), g.x, g.y);
     // The page's content follows the fingers, so the camera turns as a drag the same way would.
     else target.turn(g.dx * SCROLL_ROUND, -g.dy * SCROLL_UP);
   }

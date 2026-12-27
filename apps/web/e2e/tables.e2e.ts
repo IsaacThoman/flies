@@ -624,7 +624,7 @@ try {
   assert.ok(soloCost.calls < MAX_CALLS && soloCost.triangles < MAX_TRIANGLES, "the frame's budget alone");
   await solo.page.context().close();
 
-  step(`a full table on every screen: one tab and ${MAX_FLIES - 1} fake flies walking round its fly, in Fly and Inside, the frame in its budget`);
+  step(`a full table on every screen: one tab and ${MAX_FLIES - 1} fake flies walking round its fly, in Fly, Inside and Brain, the frame in its budget`);
   // A fake starts it, at midday in clear weather, so that each tab can take and give back a seat.
   const code = tableCode((bytes) => crypto.getRandomValues(bytes));
   const start = { place: "picnic", light: "noon", weather: "clear", zone: "UTC", offset: 0 };
@@ -652,7 +652,7 @@ try {
       const frame = frameFor(shape.width, shape.height, shape.safe, shape.coarse);
       await waitFor(page, `frame=${frame.width}x${frame.height}`, 5000);
       const line: string[] = [];
-      for (const depth of [2, 3] as const) {
+      for (const depth of [2, 3, 4] as const) {
         const { view } = await goToDepth(page, depth);
         // The camera comes round to its new view.
         await waitForGameTime(page, 1.5);

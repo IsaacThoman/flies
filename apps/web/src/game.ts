@@ -32,7 +32,7 @@ import type { Transfer } from "./transfer.ts";
 import type { SmellMemoryReading } from "./smell-memory.ts";
 import { CameraDirector } from "./camera.ts";
 import { TV_FRAME, uiComposite, uiPageSize } from "./display.ts";
-import { Depth, IDLE_SECONDS, availablePlaces, playAction } from "./instrument.ts";
+import { BRAIN, Depth, EYES, IDLE_SECONDS, availablePlaces, playAction } from "./instrument.ts";
 import type { Edition } from "./instrument.ts";
 import type { Display, Frame } from "./display.ts";
 import { Eyes } from "./eyes/eyes.ts";
@@ -455,7 +455,7 @@ export class Game implements Shell {
     this.others = rooms ? new OtherFlies(this.stage.scene, world) : null;
     if (this.others) this.others.company = this.#otherLocals;
     this.prints = new Footprints(this.stage.scene);
-    this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
+    this.director = new CameraDirector(world, display.frame.aspect, scene.camera, this.fly.model);
     // Open from the same three-quarter view as the launch picture. Once the
     // fly moves, the camera holds its bearing until the observer turns it.
     this.director.lookFrom(this.life.body.yaw - 1.21);
@@ -1969,7 +1969,7 @@ export class Game implements Shell {
     if (living && this.#loading && brain.status !== "failed") this.#enterPlay();
     if (!this.#ready && this.#inputs.pointers?.gestures.length) {
       // A queued tap must cast through the opening view, before the camera's first draw.
-      director.setDepth(this.depth.value);
+      director.setDepth(this.depth.value, this.depth.lens);
       this.#frameRoom();
       director.update(this.life.body, 0);
     }
@@ -2037,17 +2037,18 @@ export class Game implements Shell {
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
     this.glow.update(life.brain.regionRates, dt, rates);
     this.depth.update(dt);
-    if (this.screen === "play" && !this.wallpaper) director.setDepth(this.depth.value);
+    if (this.screen === "play" && !this.wallpaper) director.setDepth(this.depth.value, this.depth.lens);
     if (!this.#moving) stage.veil = 1 - this.depth.opacity;
     this.#frameRoom();
     if (this.#establishing && (this.wallpaper || (!this.#moving && this.time >= this.#establishedAt - ESTABLISH + ESTABLISH_WIDE))) {
       director.endWhole();
       this.#establishing = false;
     }
+    // The close-up follows this frame's posed head, even in a bank or a turn.
+    if (living) this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
     director.update(life.body, dt);
     this.#xray(dt, inWorld || this.replaying);
     if (living) {
-      this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping");
       this.prints.update(this.fly.model, life.body.onFeet, this.fly.pose.groom > 0.02, life.world, life.pantry, this.time);
     }
     this.online?.send(this.#playerNow());
@@ -2084,7 +2085,7 @@ export class Game implements Shell {
         this.#controls.holding && this.#aim.onWorld && playing && showHand;
       stage.render(camera, dt, loupe);
       this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, loupe);
-      this.eyesView.update(Math.max(0, this.depth.value - 3), director.eyesFallback, camera, inWorld ? 1 : 0);
+      this.eyesView.update(Math.max(0, this.depth.value - BRAIN), director.eyesFallback, camera, inWorld ? 1 : 0);
       this.why.update(dt, this.replaying);
       if (living) this.eyes.render(dt, this.eyesView.watching, hands.ball.active);
       this.ui.update(dt);
@@ -2139,7 +2140,7 @@ export class Game implements Shell {
   }
 
   #showEyes() {
-    return this.screen === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat && !this.replaying && this.depth.value > 3.35;
+    return this.screen === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat && !this.replaying && this.depth.value > BRAIN + 0.35;
   }
 
   #copyEye() {
@@ -2481,8 +2482,18 @@ export class Game implements Shell {
     else if (!this.#showEyes()) this.director.turnBy(yaw, pitch);
   }
 
-  #zoomCamera(factor: number) {
-    if (!this.replaying) this.setDepth(this.director.depthAfterZoom(this.depth.target, factor), true);
+  #zoomCamera(factor: number, x?: number, y?: number) {
+    if (this.replaying) return;
+    const from = this.depth.target;
+    // A stream of pinch events mustn't cut the turn back from Eyes short.
+    if (from === BRAIN && this.depth.value > BRAIN) return;
+    const depth = this.director.depthAfterZoom(from, factor);
+    if (depth === from) return;
+    if (depth > 3 && depth > from && x !== undefined && y !== undefined) {
+      this.director.zoomAt(this.shape, x, y);
+    }
+    // The first notch back out folds the maps and restores the orbit.
+    this.setDepth(depth, from <= BRAIN);
   }
 
   #home() {
@@ -2509,12 +2520,13 @@ export class Game implements Shell {
       this.open("shelf");
       return;
     }
-    if (depth > 4) {
+    if (depth > EYES) {
       this.fader.bump(1);
       this.haptics.cue("end");
       return;
     }
     const previous = this.depth.target;
+    if (depth === BRAIN && !immediate) this.director.centreBrain();
     this.depth.set(depth, immediate, uiPreferences.reduceMotion, this.#bench || !this.life.body.onFeet);
     if (previous !== this.depth.target && Number.isInteger(depth)) this.haptics.cue("stop");
     if (!immediate) this.menuChanged();
@@ -2677,7 +2689,7 @@ export class Game implements Shell {
     if (g.type === "down") {
       this.#accessTarget = null;
       this.#touchOffset = g.touch ? 28 / height : 0;
-      if (g.touch && this.depth.value >= 2.9 && this.depth.value <= 3.1 && !this.#hitAt(g.x, g.y)) {
+      if (g.touch && this.depth.value >= 2.9 && this.depth.value <= BRAIN && !this.#hitAt(g.x, g.y)) {
         this.#region = regionAt(this.fly.model, this.director.camera, this.shape, g.x, g.y);
         if (this.#region >= 0) {
           this.#inspect = true;
@@ -2739,7 +2751,7 @@ export class Game implements Shell {
         }
       },
       turn: (yaw, pitch) => this.#turnCamera(yaw, pitch),
-      zoom: (factor) => this.#zoomCamera(factor),
+      zoom: (factor, x, y) => this.#zoomCamera(factor, x, y),
       holdCamera: (held) => {
         this.director.held = held;
       },
@@ -2897,7 +2909,9 @@ export class Game implements Shell {
         return;
       case "previousTool": return this.#stepTool(-1);
       case "nextTool": return this.#stepTool(1);
-      case "deeper": return this.setDepth(this.depth.step(1));
+      case "deeper":
+        if (press.repeat && this.depth.target >= BRAIN) return;
+        return this.setDepth(this.depth.step(1));
       case "farther": return this.setDepth(this.depth.step(-1));
     }
   }
@@ -2940,7 +2954,7 @@ export class Game implements Shell {
     const selected = trayIndex(hands);
     const down = this.#handInput.holding || hands.events.dropped || hands.events.swooped;
     this.tray.update(dt, night, selected, down ? selected : this.#press);
-    this.fader.update(dt, this.depth.value, this.director.duPerMm, night);
+    this.fader.update(dt, this.depth.value, this.director.duPerMm, night, this.depth.target);
     this.trace.sync(this.recorder, night, this.traceDownload);
     this.regionReadout.update(dt, this.#region, this.brain.regionRates?.[this.#region] ?? 0, night);
     if (this.accessibilityChanged) this.#announce();
@@ -3101,7 +3115,8 @@ export class Game implements Shell {
     d.company = this.#otherLocals
       .map((c, i) => `${c.id}:${c.life.brain.status}:${c.life.activity}:${c.life.body.position.x.toFixed(2)},${c.life.body.position.z.toFixed(2)}:${this.eyes.companyUpdates(i)}:${c.life.crowd.count}:${c.colour}`)
       .join(";");
-    d.view = this.replaying ? "why" : this.depth.value > 3.5 ? "eyes" : this.depth.value >= 2.5 ? "inside" : this.depth.value < 1.5 ? "table" : "follow";
+    d.view = this.replaying ? "why" : this.depth.value > BRAIN + 0.5 ? "eyes" : this.depth.value >= BRAIN - 0.5 ? "brain" :
+      this.depth.value >= 2.5 ? "inside" : this.depth.value < 1.5 ? "table" : "follow";
     // Why?, as shown: what it plays back, the neurons and commands marked, the senses and input regions picked out, and where it is from when the body acted (s).
     const why = this.why.why;
     const replaying = this.replaying;

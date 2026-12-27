@@ -105,10 +105,12 @@ export function playRig(frame = TV_FRAME) {
   tray.layout(frame, bench);
   trace.layout(tray.traceRect);
   fader.layout(frame, tray.bounds.y, bench);
-  function draw({ depth = 2, selected = 0, pressed = -1, night = false, count = 1 } = {}) {
+  function draw({ depth = 2, target, selected = 0, pressed = -1, night = false, count = 1 }: {
+    depth?: number; target?: number; selected?: number; pressed?: number; night?: boolean; count?: number;
+  } = {}) {
     step((dt) => {
       tray.update(dt, night, selected, pressed);
-      fader.update(dt, depth, 60, night);
+      fader.update(dt, depth, 60, night, target);
       trace.sync(recorder, night);
     }, count);
   }

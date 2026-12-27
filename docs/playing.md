@@ -45,7 +45,7 @@ particular reaction.
 | Open or close Rewind | Play/Pause | Space | Y or Start |
 | Go back | Back or Menu | Escape | B |
 
-**Back** closes Rewind first. From Inside or Eyes it returns to Fly.
+**Back** closes Rewind first. From Inside, Brain or Eyes it returns to Fly.
 From Fly or Place it opens the Shelf. Back on the Shelf leaves the app on
 Apple TV and returns to play in a browser or on iPhone and iPad. On the
 Shelf, Play/Pause returns to the fly.
@@ -67,8 +67,10 @@ Shelf, Play/Pause returns to the fly.
 
 Tap or drag the slider on the right, or use Up and Down. The stops run
 from the bottom to the top. Dragging can leave the view between stops.
-Pinching or wheeling out stops at Place. To open the Shelf, use the bottom
-stop or go Down once more.
+Pinch, wheel, zoom keys and triggers take you from Place to Brain.
+To open Eyes, tap the eye, release the slider there or press Up once
+more from Brain. Holding Up stops at Brain. Open the Shelf with the
+bottom stop or one more Down press from Place.
 
 | Stop | What you see |
 | --- | --- |
@@ -76,10 +78,15 @@ stop or go Down once more.
 | Place | The whole place |
 | Fly | The starting view, 11.1 mm from the fly |
 | Inside | The live nervous system through the body, at 5 mm |
+| Brain | A 4× close-up of the living nervous system |
 | Eyes | Left and right maps of the light sampled by the eye facets |
 
-The scale bar measures distance **at the fly**. It disappears on the
-Shelf and as the eye maps open. The camera follows the fly as you orbit.
+At Inside, pinch over the nerve cord or point at it and roll the wheel
+to follow it as the fly moves. Tap the Brain tick just below the eye to
+centre the head again. You can still orbit the fly.
+
+The scale bar measures distance at the part of the fly in focus.
+It disappears on the Shelf and as the eye maps open.
 Scenery can block your view. In Eyes the maps can unfold above the fly or
 fade into place, for example with Reduce Motion or in flight.
 **Picture only** means the brain isn’t using the displayed samples.
@@ -87,7 +94,7 @@ See [The eyes](simulation.md#the-eyes).
 
 On a large landscape touch screen the fly occupies the left side and
 the live nervous system the right. Eyes replaces the right-hand view
-with the maps. In Inside, rest a finger on a region of the fly to read
+with the maps. At Inside or Brain, rest a finger on a region to read
 its average firing rate. On a supported iPhone the haptics represent that
 average. Individual ticks are not recordings of single spikes.
 

@@ -18,7 +18,7 @@ Drop a grain of sugar in front of a fruit fly. Will it stop for a taste?
 
 Try something bitter. Brush its back with a feather, stir the air or send a ball past its eyes. You choose what the fly encounters. Its simulated nervous system supplies the movement commands. Sometimes it just keeps walking.
 
-Slide closer. At Inside, the body turns to glass and you can watch activity spread through the nervous system. At Eyes, two maps show the light reaching the facets of each compound eye.
+Slide closer. At Inside, the body turns to glass and you can watch activity spread through the nervous system. Move up to Brain for a 4× view of the head, or zoom in on the nerve cord. At Eyes, two maps show the light reaching the facets of each compound eye.
 
 The Trace keeps the last few seconds in view. Look above the line for your tools and changes in sensation, and below it for what the fly did. Rewind to see which groups of neurons fired. The fly carries on in the background.
 
@@ -34,7 +34,7 @@ fruit fly,connectome,neuroscience,simulation,biology,brain,insect,vision,nature,
 
 ## What's new
 
-Choose from five tools, slide from a whole world to a pair of compound eyes, and rewind the Trace to see what fired.
+The new Brain stop gives you a 4× view of the nervous system. Zoom in on the nerve cord or follow the head as the fly turns. The eye maps open only when you choose Eyes.
 
 ## Price and availability
 
@@ -61,9 +61,9 @@ Leave Café table out of Apple TV materials unless a 30-minute run starting hot 
 
 Open Flies to meet one simulated fruit fly. No sign-in, demo credentials or in-app purchases are needed. The app bundles its brain data. It is silent by design.
 
-On iPhone or iPad, tap a tool in the Tray, then tap the world to drop sugar or bitter food or send the ball. Hold to stroke with Feather or blow with Air. Move the Fader up to Inside and Eyes, or down through Place to the Shelf. Open the Trace above the tools to rewind the recording.
+On iPhone or iPad, tap a tool in the Tray, then tap the world to drop sugar or bitter food or send the ball. Hold to stroke with Feather or blow with Air. Move the Fader up to Inside and Brain, or down through Place to the Shelf. Pinch to magnify a nerve. Tap the eye to open Eyes. Open the Trace above the tools to rewind the recording.
 
-On Apple TV, press left or right to choose a tool and the centre to use it. Hold the centre for Feather or Air. Press up to go closer, down to pull back. Play/Pause opens rewind and returns to the live view. Back from Inside or Eyes returns to Fly. Back from Fly opens the Shelf.
+On Apple TV, press left or right to choose a tool and the centre to use it. Hold the centre for Feather or Air. Press up to go closer, down to pull back. From Brain, press up again to open Eyes. Play/Pause opens rewind and returns to the live view. Back from Inside, Brain or Eyes returns to Fly. Back from Fly opens the Shelf.
 
 Rewind shows recorded signals while the scene continues. The fly may respond differently on each attempt. The Shelf has the world selector, light control and About, including credits and licences.
 

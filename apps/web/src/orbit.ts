@@ -8,6 +8,7 @@ import type { FlyBody } from "@fly/body";
 import type { SceneCamera } from "./places/types.ts";
 import { fieldOfView } from "./display.ts";
 import { FLY_DISTANCE, depthAfterZoom, depthDistance } from "./depth.ts";
+import { BRAIN, EYES } from "./instrument.ts";
 
 export type View = "close" | "follow" | "wide" | "table" | "above";
 export const VIEWS: readonly View[] = ["close", "follow", "wide", "table", "above"];
@@ -132,7 +133,7 @@ export class OrbitRig {
    *  the glass and the facets all get ahead of the picture. */
   setDepth(depth: number) {
     if (!Number.isFinite(depth)) return;
-    depth = clamp(depth, 1, 4);
+    depth = clamp(depth, 1, EYES);
     if (this.#beforeWhole) {
       this.#beforeWhole.depth = depth;
       return;
@@ -146,7 +147,7 @@ export class OrbitRig {
     this.#depth = depth;
     this.#distance = this.#goal.distance = depthDistance(depth, this.#placeDistance);
     this.#place = THREE.MathUtils.smoothstep(2 - depth, 0, 1);
-    if (depth <= 3) this.#endEyes();
+    if (depth <= BRAIN) this.#endEyes();
   }
 
   #endEyes() {
@@ -173,7 +174,7 @@ export class OrbitRig {
 
   /** Turns the camera round the fly (radians round, and up), exactly that much. */
   turnBy(yaw: number, pitch: number) {
-    if (this.#depth > 3) return;
+    if (this.#depth > BRAIN) return;
     const goal = this.#goal;
     goal.yaw += yaw;
     // However far a long session turns it, the same multiple of a turn off both, so neither notices.
@@ -189,10 +190,6 @@ export class OrbitRig {
 
   /** Brings the camera in (under 1) or takes it out, by this factor; the View tool's name follows it. */
   zoomBy(factor: number) {
-    if (this.#depth) {
-      this.setDepth(this.depthAfterZoom(this.#depth, factor));
-      return;
-    }
     const goal = this.#goal;
     goal.distance = clamp(goal.distance * factor, NEAREST, this.#farthest);
     this.#distanceEase = ZOOM_EASE;
@@ -319,7 +316,7 @@ export class OrbitRig {
       t.y += (p.y + MIDDLE - t.y) * follow + v.y * lead;
       t.z += (p.z - t.z) * follow + v.z * lead;
     }
-    if (this.#depth > 3) {
+    if (this.#depth > BRAIN) {
       // Sample the heading once. Neither a turn of the head nor a take-off
       // during the unfold should swing the picture round underneath it.
       if (!this.#eyesOpen) {
@@ -331,12 +328,12 @@ export class OrbitRig {
         goal.pitch = this.#pitch;
       }
       this.#eyesFallback ||= bench || uiPreferences.reduceMotion;
-      const turn = this.#eyesFallback ? 0 : THREE.MathUtils.smoothstep(this.#depth - 3, 0, EYES_TURN);
+      const turn = this.#eyesFallback ? 0 : THREE.MathUtils.smoothstep(this.#depth - BRAIN, 0, EYES_TURN);
       // While the facets travel neither the camera nor its focus moves.
       // Once open, carry a walk along at the same fixed heading. Leave a
       // take-off alone instead of following it with a macro lens.
       const grounded = body.mode !== "airborne";
-      const open = turn === 1 && this.#depth === 4;
+      const open = turn === 1 && this.#depth === EYES;
       const leaving = turn < this.#eyes;
       // A long flight can cross the whole table. On landing or folding
       // the maps away, cut that gap before the macro lens starts moving.

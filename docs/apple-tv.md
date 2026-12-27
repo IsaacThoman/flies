@@ -171,7 +171,7 @@ npm run tvos:soak -- --device <udid> --minutes 30 --warmup 5
 
 `scripts/tvosSoak.ts` first checks the controls. It waits for the native
 brain, tests the eight-second fade and wake presses, visits the Shelf and
-About, exercises all five tools and opens Inside and Eyes. It pairs 100
+About, exercises all five tools and opens Inside, Brain and Eyes. It pairs 100
 tagged swipes with 100 opposing or perpendicular clicks, checking each
 result. It plays, pauses and scrubs Rewind, steps between events and
 checks Back at the root. These are injected inputs.
@@ -375,7 +375,8 @@ Centre toggles playback and a slide scrubs. Play/Pause or Back closes
 Rewind. The first click after the controls hide wakes them and consumes
 the press through repeats and release.
 
-Back from Eyes or Inside returns to Fly. From Fly or Place it opens
+Holding Up stops at Brain. Press Up again to open Eyes.
+Back from Eyes, Brain or Inside returns to Fly. From Fly or Place it opens
 the Shelf. Play/Pause on the Shelf returns to Play. The Shelf is the
 root. The game assigns `window.__flyAtRoot` (`AT_ROOT_PROPERTY`) and
 the runtime forwards changes to native code. At the start of a Back
@@ -952,12 +953,12 @@ The second launch runs the bundled game with the same stand-in brain in
 a fresh profile. It uses `instrumentDrive()`, the controls section of the
 [physical-device soak](#physical-device-soak). The game must publish
 its own readiness, fade and wake the controls, use the tools, navigate
-the Shelf, change places, show Inside and Eyes and replay a real clip
+the Shelf, change places, show Inside, Brain and Eyes and replay a real clip
 of the stand-in’s actions. The stand-in has no named region rates.
 Its regional glow must stay empty. Sampled game draw counts and host
 window means must stay below 150 during the measured interaction.
 
-The check writes screenshots of the test scene, Inside and paused Rewind,
+The check writes screenshots of the test scene, Inside, Brain and paused Rewind,
 and an instrument log, to a temporary directory outside the repository.
 It prints the paths and shuts down and deletes its simulator. The
 simulator’s software renderer and the Mac’s CPU cannot establish frame

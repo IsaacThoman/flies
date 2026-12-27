@@ -59,7 +59,7 @@ const snapshot = (page: Page) => page.evaluate((scrim) => {
       keys: Array.from({ length: 5 }, (_, i) => tray.keyRect(i)),
       tray: tray.bounds, strip: tray.traceRect,
       visible: !trace.root.culled && !fader.root.culled,
-      stops: Array.from({ length: 5 }, (_, i) => fader.stopY(i)),
+      stops: Array.from({ length: 6 }, (_, i) => fader.stopY(i)),
       scale: fader.scaleBarLabel, length: fader.scaleBarWidthDu, perMm: game.director.duPerMm,
       depth: game.depth.value, eyes: game.eyesView.state, picture: picture(),
     },
@@ -114,7 +114,7 @@ async function tour(page: Page, profile: AtlasProfile) {
         assert.ok(key.y >= strip.y + strip.h && (!i || key.x > keys[i - 1].x + keys[i - 1].w), `${screen}: separate targets`);
         if (frame.coarse) assert.ok(Math.min(key.w, key.h) * frame.unit >= 45, `${screen}: 45 pt minimum`);
       }
-      assert.ok(stops.every((y, i) => y >= area.y && y <= area.y + area.h && (!i || y < stops[i - 1])), "five Fader stops");
+      assert.ok(stops.every((y, i) => y >= area.y && y <= area.y + area.h && (!i || y < stops[i - 1])), "six Fader stops");
       if (eyes !== "hidden") {
         assert.ok(picture && picture.w > 0 && picture.h > 0 && !outsideSafe(picture, frame),
           `${screen}: ${eyes} outside the safe area: ${JSON.stringify(picture)}`);
@@ -123,12 +123,12 @@ async function tour(page: Page, profile: AtlasProfile) {
           assert.ok(tray.x + tray.w < split && picture.x > split, `${screen}: ${eyes} and Tray must stay in separate panes`);
         } else assert.ok(picture.y + picture.h <= tray.y, `${screen}: ${eyes} must clear the Tray`);
       }
-      if (depth === 4) {
+      if (depth === 5) {
         assert.equal(eyes, "eyes");
         assert.equal(scale, "", "the eye maps have no world scale");
       } else {
         assert.equal(eyes, profile.id === "ipad" ? "bench" : "hidden");
-        assert.match(scale, /^(?:10 mm|5 mm|1 mm|500 µm|100 µm)$/);
+        assert.match(scale, /^(?:10 mm|5 mm|1 mm|500 µm|100 µm|50 µm)$/);
         const expected = parseFloat(scale) * (scale.endsWith("µm") ? 0.001 : 1) * perMm;
         assert.ok(Math.abs(length / expected - 1) <= 0.02, `${screen}: ${scale} at the fly`);
       }
@@ -139,12 +139,12 @@ async function tour(page: Page, profile: AtlasProfile) {
   await waitFor(page, "screen=play,brain=running,edition=full,place=lab,depth=2.00", 120_000);
   await pickTool(page, "feather");
   await check("Fly / Feather");
-  for (const stop of [1, 2, 3, 4] as const) {
+  for (const stop of [1, 2, 3, 4, 5] as const) {
     const { view, focus, ring, atRoot } = await goToDepth(page, stop);
     assert.equal(focus, "", "no remote focus in play");
     assert.equal(ring, "false", "no focus outline in play");
     assert.equal(atRoot, "false");
-    if (stop === 4) await waitWithin(page, "eyesView=eyes", 8);
+    if (stop === 5) await waitWithin(page, "eyesView=eyes", 8);
     await check(view);
     if (stop >= 3) await press("Escape", "screen=play,view=follow,depth=2.00,slot=feather,atRoot=false");
   }

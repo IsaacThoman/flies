@@ -26,7 +26,7 @@
 //   twofingerdrag:<x0>,<y0>:<x1>,<y1> two fingers move together, without changing spread
 //   pinch:<x>,<y>:<from>:<to> two fingers about a point, from one spread to another (shares of the width)
 //   tapon:tray:<0-4>          tap a tool, Sugar through Ball
-//   tapon:depth:<0-4>         tap a Fader stop, Shelf through Eyes
+//   tapon:depth:<0-5>         tap a Fader stop, Shelf through Brain to Eyes
 //   tapon:trace               tap the Trace
 //   tapon:kit:<widget id>[:<index>]  tap a kit target (e.g. place:lab, light, about)
 //   clickon:<target>          click any of the same targets
@@ -45,6 +45,8 @@ import os from "node:os";
 import path from "node:path";
 import { chromium, devices } from "playwright";
 import type { BrowserContext, BrowserContextOptions, CDPSession, Page } from "playwright";
+import { STOPS } from "../apps/web/src/instrument.ts";
+import { TRAY_TOOLS } from "../apps/web/src/tools/hands.ts";
 
 const root = path.join(import.meta.dirname, "..");
 
@@ -324,8 +326,11 @@ export class Fingers {
 
 /** The centre of a drawn target, normalized to the canvas. Use `kit:<id>` for a widget. */
 export async function targetOf(page: Page, kind: string, index?: number): Promise<Pt> {
-  if ((kind === "tray" || kind === "depth") && (index === undefined || !Number.isInteger(index) || index < 0 || index > 4)) {
-    throw new Error(`${kind} needs an index from 0 through 4`);
+  if (kind === "tray" || kind === "depth") {
+    const count = kind === "tray" ? TRAY_TOOLS.length : STOPS.length;
+    if (index === undefined || !Number.isInteger(index) || index < 0 || index >= count) {
+      throw new Error(`${kind} needs an index from 0 through ${count - 1}`);
+    }
   }
   const result = await page.waitForFunction(
     ([kind, index]) => {

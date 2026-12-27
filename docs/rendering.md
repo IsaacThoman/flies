@@ -13,10 +13,16 @@ The living fly and its diagram share the same nerve geometry and activity.
   camera from 8.5 to 5.5 mm, even if you reverse the move. It also fades out
   as the fly shrinks from 110 to 60 world pixels long. In Watch it comes and
   goes on occasional shots (`apps/web/src/nerves/xray.ts`).
-  Touching a structure at Inside projects the posed triangles on demand.
+  Touching a structure at Inside or Brain projects the posed triangles on demand.
   The nearest hit wins, giving the transparent rind lower priority. Just
   outside a triangle, a vertex within seven design units can still give a
   name and mean firing rate (`apps/web/src/nerves/region-at.ts`).
+- **Brain.** Past Inside the camera stays at its 5 mm orbit. The lens
+  magnifies up to 4×, centring the posed head. Pinch or wheel can pick a
+  vertex of the nerve under the pointer instead. The lens eases the pose
+  in body coordinates so it follows a moving fly without amplifying every
+  twitch. The ruler uses the current depth of the chosen tissue. A direct
+  trip from Inside to Eyes skips this magnification.
 - **The bench.** In landscape on a touch screen at least 400 design units
   high, the world takes the left 60%. On the right, the brain and cord hold
   a fixed pose seen from above, head up, the fly's left on the left. The

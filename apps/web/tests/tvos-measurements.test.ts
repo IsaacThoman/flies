@@ -12,6 +12,7 @@ type Reading = Required<Sample>;
 type Change = (s: Reading, phase: string, index: number) => void;
 const framebuffer = "default framebuffer 640x480 4x MSAA, drawable 1280x720";
 const startup = "default framebuffer 300x150, drawable 300x150";
+const exercise = ["inside", "brain", "eyes", "inside", "follow", "why", "table"] as const;
 
 // Only the human-readable callback mean is rounded. The cumulative clock includes skipped draws.
 function callbacks(s: Reading, ms: number, frames = s.frames) {
@@ -34,7 +35,7 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
       const stepping = phase === "replay selected" || phase.endsWith("event");
       const replay = phase.startsWith("replay") || stepping;
       const view = replay ? "why" : phase === "inside stroke" ? "inside" :
-        phase === "active" ? ["inside", "eyes", "follow", "why", "table"][i % 5] : "follow";
+        phase === "active" ? exercise[i % exercise.length] : phase === "brain" || phase === "eyes" ? phase : "follow";
       const air = phase === "air hold" || (phase === "active" && view === "inside" && i % 2);
       const mean = phase === "tray" ? 2.25 : 2;
       const s: Reading = {
@@ -50,7 +51,8 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
           slot: air ? "air" : view === "inside" ? "feather" : phase === "tray" && i % 2 ? "bitter" : "sugar",
           traceIn: "2", puffSpeed: air ? "1300" : "0", stroking: String(view === "inside" && !air),
           whyIndex: phase === "previous event" ? "0" : "1", whyCount: "2", whyNeurons: "", whyCommands: "",
-          view, depth: "2.00", xray: view === "inside" ? "1.00" : "0.00",
+          view, depth: { table: "1.00", follow: "2.00", inside: "3.00", brain: "4.00", eyes: "5.00", why: "2.00" }[view],
+          xray: view === "inside" || view === "brain" ? "1.00" : "0.00", eyes: "brain", eyesView: view === "eyes" ? "eyes" : "hidden",
           glow: phase === "active" ? (i % 2 ? "bristles:0.51" : "bristles:0.43") : "",
           rewind: String(view === "why"), why: view === "why" ? "nothing" : "", whyPlaying: String(phase === "replay playing" || stepping),
           whyAt: phase === "replay playing" ? String(i * 0.5) : phase === "replay scrub" ? "2.90" : "0.20",
@@ -59,7 +61,6 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
       if (sim) {
         Object.assign(s.state, { edition: "tv", visit: "-1", table: "", everyone: "", autoJoin: "", weather: "clear", wet: "0.00" });
         if (phase === "inside stroke") s.state.touch = "1.000";
-        if (phase === "eyes") Object.assign(s.state, { view: "eyes", depth: "4.00", eyes: "brain", eyesView: "eyes" });
         change?.(s, phase, i);
         const cues: SimulatorFrame["cues"] = phase === "inside stroke" ? [["tool", 1], ["land", 1], ["stop", 1], ["feather", 1]]
           : air ? [["air", i ? 1300 : 550]] : phase === "release" ? [["quiet", 0]] : phase === "eyes" ? [["end", 1]] : [];
@@ -80,7 +81,9 @@ function fixture(change?: Change, options: { simulator?: boolean; cafeSamples?: 
   log("input: Back at the root goes to tvOS, which leaves the app");
   mark("inside stroke"); readings("inside stroke", 2); mark("stroke end");
   mark("air hold"); readings("air hold", 2); mark("air release");
-  if (sim) { readings("release", 1); readings("eyes", 1); }
+  if (sim) readings("release", 1);
+  readings("brain", 1);
+  if (sim) readings("eyes", 1);
   mark("replay playing"); readings("replay playing", 2); mark("replay stop");
   mark("replay paused"); readings("replay paused", 2);
   mark("replay scrub"); readings("replay scrub", 1);
@@ -389,6 +392,9 @@ test("Café must start hot and stay under load for the entire half hour", () => 
   assert.match(r.issues.join("\n"), /restaurant: hot start unproven/);
   assert.match(r.issues.join("\n"), /restaurant: short run/);
   assert.throws(() => measureSoak(fixture((s, phase, i) => {
+    if (phase === "active" && i > 420 && s.state.view === "brain") s.state.xray = "0.00";
+  })), /missing brain through glass/);
+  assert.throws(() => measureSoak(fixture((s, phase, i) => {
     if (phase === "active" && i > 420 && s.state.view === "eyes") s.state.view = "follow";
   })), /missing eyes/);
   assert.throws(() => measureSoak(fixture((s, phase) => {
@@ -491,14 +497,25 @@ test("only a hardware run can qualify and must meet the original fade deadline",
   assert.throws(() => checkSimulatorInstrument(fixture()), /no fresh frames/);
 });
 
-test("simulator observations require advancing frames, a solo TV, dry weather, visible Eyes and haptic signals", () => {
+test("simulator observations distinguish Brain through glass from live Eyes", () => {
+  for (const bad of [{ depth: "3.00" }, { xray: "0.00" }, { eyesView: "eyes" }]) {
+    assert.throws(() => checkSimulatorInstrument(simulator((s, phase) => {
+      if (phase === "brain") Object.assign(s.state, bad);
+    })), /Brain reached glass/);
+  }
+  assert.throws(() => checkSimulatorInstrument(simulator((s, phase) => {
+    if (phase === "eyes") s.state.depth = "4.00";
+  })), /Eyes showed/);
+  assert.throws(() => checkSimulatorInstrument(simulator((s) => { s.state.eyesView = "hidden"; })), /Eyes showed/);
+});
+
+test("simulator observations require advancing frames, a solo TV, dry weather and haptic signals", () => {
   const good = simulator();
   assert.throws(() => checkSimulatorInstrument(simulator((s) => { s.state.drawn = "1"; })), /stale simulator frame/);
   for (const bad of [{ visit: "0" }, { table: "yes" }, { everyone: "yes" }, { autoJoin: "waiting" }, { edition: "rooms" }]) {
     assert.throws(() => checkSimulatorInstrument(simulator((s) => Object.assign(s.state, bad))), /solo table/);
   }
   assert.throws(() => checkSimulatorInstrument(simulator((s) => { s.state.wet = "1.00"; })), /dry stand-in/);
-  assert.throws(() => checkSimulatorInstrument(simulator((s) => { s.state.eyesView = "hidden"; })), /Eyes showed/);
   assert.throws(() => checkSimulatorInstrument(simulator((s) => { s.state.stroking = "false"; })), /contact Inside/);
   assert.throws(() => checkSimulatorInstrument(simulator((s) => { s.state.touch = "0.000"; })), /contact Inside/);
   assert.throws(() => checkSimulatorInstrument(good.replace('["air",550]', '["air",1300]')), /ramp up/);

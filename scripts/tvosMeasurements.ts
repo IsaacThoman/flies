@@ -81,6 +81,14 @@ function readRun(text: string) {
 
 type Run = ReturnType<typeof readRun>;
 
+export function showsBrain(s: Sample["state"]) {
+  return s.view === "brain" && s.depth === "4.00" && s.xray === "1.00" && s.eyesView === "hidden";
+}
+
+function showsEyes(s: Sample["state"]) {
+  return s.view === "eyes" && s.depth === "5.00" && s.eyes === "brain" && s.eyesView === "eyes";
+}
+
 function checkInstrument(run: Run, standIn: boolean) {
   const { time, rootBacks } = run;
   const between = standIn ? run.observed : run.between;
@@ -129,6 +137,7 @@ function checkInstrument(run: Run, standIn: boolean) {
   assert.ok(between("replay scrub", "replay end").every(({ state: s }) => s.whyPlaying === "false") &&
     later >= pausedAt && earlier <= pausedAt && later > earlier, "the thumb scrubbed Rewind in both directions");
   const samples = between("inside stroke", "replay end");
+  assert.ok(samples.some(({ state }) => showsBrain(state)), "Brain reached glass without opening Eyes");
   const calls = Math.max(...samples.map((s) => Number(s.state.calls)));
   const draws = Math.max(...samples.map((s) => s.drawsPerFrame));
   assert.ok(calls > 0 && calls < 150 && draws > 0 && draws < 150, `instrument draw calls: game ${calls}, host ${draws}`);
@@ -147,7 +156,7 @@ export function checkSimulatorInstrument(text: string) {
     assert.ok(s.edition === "tv" && s.visit === "-1" && s.table === "" && s.everyone === "" && s.autoJoin === "", "the TV remained on a solo table");
     assert.ok(s.weather === "clear" && s.wet === "0.00", "dry stand-in weather");
   }
-  assert.ok(run.frames.some(({ state: s }) => s.view === "eyes" && s.depth === "4.00" && s.eyes === "brain" && s.eyesView === "eyes"), "Eyes showed the brain's input");
+  assert.ok(run.frames.some(({ state }) => showsEyes(state)), "Eyes showed the brain's input");
   const stroke = run.observed("inside stroke", "stroke end");
   assert.ok(stroke.some(({ state: s, cues }) => s.stroking === "true" && Number(s.touch) > 0 &&
     cues.some(([name, value]) => name === "feather" && value > 0 && value <= 1)), "Feather contact Inside produced a haptic cue");
@@ -254,7 +263,9 @@ function checkExercise(active: Sample[], place: string) {
   for (let i = 0; i < active.length; i += minute) {
     const rows = active.slice(Math.max(0, Math.min(i, active.length - minute)), i + minute);
     const views = new Set(rows.map((s) => s.state.view));
-    for (const view of ["table", "follow", "inside", "eyes", "why"]) assert.ok(views.has(view), `${place}: missing ${view} during exercise at ${rows[0].atMs} ms`);
+    for (const view of ["table", "follow", "inside", "why"]) assert.ok(views.has(view), `${place}: missing ${view} during exercise at ${rows[0].atMs} ms`);
+    assert.ok(rows.some(({ state }) => showsBrain(state)), `${place}: missing brain through glass during exercise at ${rows[0].atMs} ms`);
+    assert.ok(rows.some(({ state }) => showsEyes(state)), `${place}: missing eyes during exercise at ${rows[0].atMs} ms`);
     assert.ok(rows.some(({ state: s }) => s.slot === "air" && Number(s.puffSpeed) === 1300), `${place}: stopped exercising Air`);
     assert.ok(rows.some(({ state: s }) => s.slot === "feather" && Number(s.traceIn) > 0), `${place}: stopped exercising Feather`);
   }
@@ -308,7 +319,7 @@ export function measureSoak(text: string) {
         // The Tray makes way for Rewind even though the screen stays in Play.
         assert.equal(s.rewind, String(s.view === "why"), `${start}: mismatched Rewind view`);
         assert.ok(s.controls === String((name === "active" && s.rewind === "false") || name === "tray"), `${name} ${place}: wrong controls visibility`);
-        if (s.view === "inside" && Number(s.xray) >= 0.9 && hasGlow(s.glow)) glow.add(s.glow);
+        if ((s.view === "inside" || s.view === "brain") && Number(s.xray) >= 0.9 && hasGlow(s.glow)) glow.add(s.glow);
       }
       return rows;
     };

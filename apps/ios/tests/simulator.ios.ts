@@ -54,6 +54,7 @@ if (!args.includes('--no-build')) {
 const started = Date.now();
 const evidence = mkdtempSync(path.join(tmpdir(), 'flies-ios-'));
 const screenshot = path.join(evidence, 'simulator.png');
+const brain = path.join(evidence, 'brain.png');
 const shelf = path.join(evidence, 'shelf.png');
 const rewind = path.join(evidence, 'rewind.png');
 let passed = 0;
@@ -72,7 +73,7 @@ try {
     cwd: root,
     timeout: TIMEOUT_MS,
     env: {
-      ...process.env, TEST_RUNNER_FLY_SCREENSHOT: screenshot,
+      ...process.env, TEST_RUNNER_FLY_SCREENSHOT: screenshot, TEST_RUNNER_FLY_BRAIN_SCREENSHOT: brain,
       TEST_RUNNER_FLY_SHELF_SCREENSHOT: shelf, TEST_RUNNER_FLY_REWIND_SCREENSHOT: rewind,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -121,7 +122,7 @@ try {
   console.log(`In Play the game drew ${m.fps.toFixed(0)} fps at quality ${m.quality}, taking ${m.frameMs} ms of JavaScript per frame. The ${m.engine} brain ran at ${m.speed.toFixed(2)}x real time with ${m.spikesPerSecond} spikes per second. Its steps took ${(m.brainLoad * 100).toFixed(0)}% of the time simulated.`);
   console.log(`The game paused for ${(m.hiddenMs / 1000).toFixed(1)} s while hidden. Hardware keyboard input ${m.keyboard ? 'reached the page' : 'was not detected'}.`);
   console.log(`Peak memory was ${[...peaks].map(([name, mb]) => `${name.replace('com.apple.WebKit.', 'WebKit ')} ${mb.toFixed(0)} MB`).join(', ') || 'not sampled'}.`);
-  console.log(`Saved ${[screenshot, shelf, rewind].filter(existsSync).length} screenshots with the test results in ${evidence}`);
+  console.log(`Saved ${[screenshot, brain, shelf, rewind].filter(existsSync).length} screenshots with the test results in ${evidence}`);
 } finally {
   if (sampler) clearInterval(sampler);
   spawnSync('xcrun', ['simctl', 'shutdown', udid], { stdio: 'ignore' });

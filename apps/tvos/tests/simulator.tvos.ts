@@ -22,7 +22,7 @@ import { WebSocketServer } from 'ws';
 import type { OutsideConditions, WeatherAttribution } from '@fly/contracts';
 import { BUNDLE_ID, appPath } from '../../../scripts/tvos.ts';
 import { instrumentDrive } from '../../../scripts/tvosSoak.ts';
-import { checkSimulatorInstrument, STATS_SECONDS } from '../../../scripts/tvosMeasurements.ts';
+import { checkSimulatorInstrument, showsBrain, STATS_SECONDS } from '../../../scripts/tvosMeasurements.ts';
 import type { Sample, SimulatorFrame } from '../../../scripts/tvosMeasurements.ts';
 
 const root = path.join(import.meta.dirname, '../../..');
@@ -165,7 +165,7 @@ try {
   const config = { script: 'game.js', url: `http://fly.local/?echo=${echo.url}&alone`, fit: 'fill', pixelated: true, storage: 'bridge', stats: STATS_SECONDS, drive, typed: [TYPED], deferReads: true };
   let latest: Report | null = null, lastStats: Sample | null = null, done = false;
   let log: number | undefined;
-  let progress = Date.now(), inside = 0, paused = 0;
+  let progress = Date.now(), inside = 0, brain = 0, paused = 0;
   const handle = (line: string) => {
     if (!line.trim()) return;
     output.push(line);
@@ -179,6 +179,7 @@ try {
       progress = Date.now();
       const { state } = JSON.parse(frame[1]) as SimulatorFrame;
       if (state.stroking === 'true' && state.view === 'inside' && state.xray === '1.00') inside++;
+      if (showsBrain(state)) brain++;
       if (state.rewind === 'true' && state.whyPlaying === 'false') paused++;
     } else console.log(line.length > 300 ? `${line.slice(0, 300)}…` : line);
     if (line.includes('drive: timed out') || line.includes('] error:')) failure = Error(line);
@@ -341,6 +342,9 @@ try {
     await waitUntil(() => inside >= 3 || done);
     assert.ok(inside >= 3, 'three published frames of Feather contact Inside');
     xcrun('simctl', 'io', udid, 'screenshot', path.join(shots, 'inside.png'));
+    await waitUntil(() => brain >= 3 || done);
+    assert.ok(brain >= 3, 'three published frames of Brain through glass');
+    xcrun('simctl', 'io', udid, 'screenshot', path.join(shots, 'brain.png'));
     await waitUntil(() => paused >= 3 || done);
     assert.ok(paused >= 3, 'three published frames of paused Rewind');
     xcrun('simctl', 'io', udid, 'screenshot', path.join(shots, 'rewind.png'));
