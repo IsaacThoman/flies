@@ -255,8 +255,8 @@ export class CameraDirector {
     this.#handing = this.#started ? "rig" : null;
   }
 
-  /** Moves the camera on by `dt` seconds. */
-  update(body: FlyBody, dt: number, inside = false) {
+  /** Camera gestures run in real time even when the subject is still. */
+  update(body: FlyBody, dt: number, inside = false, flyDt = dt) {
     const cam = this.camera;
     if (this.pinned) {
       cam.position.copy(this.pinned.eye);
@@ -277,7 +277,7 @@ export class CameraDirector {
       this.#cameraman.update(body, dt);
     } else {
       if (this.#handing === "rig") this.#rig.enter(body);
-      this.#rig.update(body, dt, this.#bench, this.#rewind);
+      this.#rig.update(body, dt, this.#bench, this.#rewind, flyDt);
       // Ease out from behind nearby scenery on the way to Fly. Waiting
       // until the first sliver of glass would cut straight through a wall.
       if (inside) this.#clearInside(body, 1);

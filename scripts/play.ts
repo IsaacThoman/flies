@@ -343,7 +343,7 @@ export async function targetOf(page: Page, kind: string, index?: number): Promis
           const { root } = game.fader;
           return [(root.x + root.w / 2) / width, game.fader.stopY(index!) / height] as Pt;
         }
-        const r = kind === "trace" ? game.tray.traceRect : game.tray.keyRect(index!);
+        const r = kind === "trace" ? game.traceRect : game.tray.keyRect(index!);
         return [(r.x + r.w / 2) / width, (r.y + r.h / 2) / height] as Pt;
       }
       if (kind.startsWith("kit:")) {

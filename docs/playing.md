@@ -93,6 +93,16 @@ tap empty space or press Back to restore your previous framing. Tap the
 Focus tick below the eye to centre the head again. The Trace opens Rewind
 with the selected structure and its recorded activity.
 
+On a touchscreen or with a mouse, use the pause button to the left of the
+Trace to hold the fly still. Tap **1×** on the right to switch to **¼×**.
+On a keyboard, **P** pauses or resumes and **T** changes speed. You can
+still orbit, zoom and select parts. Leaving Focus restores normal speed.
+
+For a closer look in Focus, press and hold until the magnifier appears.
+The fly stays still while you look. Slide the crosshair onto a structure
+and lift to follow it. Lift without sliding or slide clear to leave your
+selection unchanged.
+
 The rate in hertz is an average. When several structures share a reading,
 the second line identifies the group being measured. **Anatomy only**
 means there is no separate reading for that structure.
@@ -128,8 +138,9 @@ A gap shows timing. It can’t tell you what caused the action.
 ### Rewind
 
 Tap or drag the Trace, or press Play/Pause. Rewind copies up to 12 seconds
-of readings, sampled 30 times per second of fly time. **The live world
-keeps going** behind the recording. Close and reopen to get a fresh copy.
+of readings, sampled 30 times per second of fly time. Rewind has its own
+playback controls. The fly keeps its current speed or stays paused behind
+the recording. Close and reopen to get a fresh copy.
 
 Rewind favours the latest take-off, flight, feeding, backing or grooming.
 A tool use with no response can have an event of its own. If no event is

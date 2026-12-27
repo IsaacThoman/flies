@@ -204,7 +204,7 @@ export class Remote {
 export type Gesture =
   /** The first finger, or a mouse button, went down. */
   | { type: "down"; x: number; y: number; touch: boolean; button: number }
-  /** A single finger rested in place long enough to aim a tool. */
+  /** One pointer rested in place long enough to aim a tool or inspect anatomy. */
   | { type: "hold"; x: number; y: number }
   /** It moved while down; `far` once it has gone further than a tap may wander. */
   | { type: "drag"; x: number; y: number; far: boolean }
@@ -268,6 +268,7 @@ export class Pointers {
   #holdAt = Infinity;
   #button = 0;
   #start = { x: 0, y: 0 };
+  #latest = this.#start;
   #moved = 0;
   readonly #fingers = new Map<number, { x: number; y: number }>();
   #pinch: {
@@ -386,20 +387,20 @@ export class Pointers {
     this.#touch = touch;
     // Measure the hold on the frame clock. Some WebKit events have a
     // timeStamp from a different origin than performance.now().
-    this.#holdAt = touch ? this.lastAt + TOUCH_HOLD_MS : Infinity;
+    this.#holdAt = touch || e.button === 0 ? this.lastAt + TOUCH_HOLD_MS : Infinity;
     this.#button = e.button;
-    this.#start = p;
+    this.#start = this.#latest = p;
     this.#moved = 0;
     this.gestures.push({ type: "down", x: p.x, y: p.y, touch, button: e.button });
     this.onDown?.(p.x, p.y);
   }
 
   /** Resolve a hold once, after taking in every movement and cancellation this frame. */
-  pollHold(now: number) {
-    if (this.#primary < 0 || this.#moved >= TAP_SLOP.touch || now < this.#holdAt) return;
+  pollHold(now: number, inspect = false) {
+    if (this.#primary < 0 || now < this.#holdAt || (!this.#touch && !inspect)) return;
+    if (this.#moved >= (this.#touch ? TAP_SLOP.touch : TAP_SLOP.mouse)) return;
     this.#holdAt = Infinity;
-    const p = this.#fingers.get(this.#primary);
-    if (p) this.gestures.push({ type: "hold", x: p.x, y: p.y });
+    this.gestures.push({ type: "hold", x: this.#latest.x, y: this.#latest.y });
   }
 
   move(e: RawPointer) {
@@ -443,6 +444,7 @@ export class Pointers {
       }
     }
     if (e.pointerId === this.#primary) {
+      this.#latest = p;
       const box = this.#box();
       this.#moved = Math.max(this.#moved, Math.hypot((p.x - this.#start.x) * box.width, (p.y - this.#start.y) * box.height));
       this.gestures.push({ type: "drag", x: p.x, y: p.y, far: this.#moved >= (this.#touch ? TAP_SLOP.touch : TAP_SLOP.mouse) });
@@ -581,12 +583,14 @@ export class Pointers {
  * held, Q and E turn the camera round the fly, W and S up and down, and + and
  * − bring it in and take it out.
  */
-export type KeyAction = { kind: "slot"; index: number } | { kind: "home" };
+export type KeyAction = { kind: "slot"; index: number } | { kind: "home" | "playback" | "speed" };
 
 export function keyAction(code: string, key: string): KeyAction | null {
   const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
   if (digit) return { kind: "slot", index: Number(digit[1]) - 1 };
   if (code === "KeyR" || key === "Home") return { kind: "home" };
+  if (code === "KeyP") return { kind: "playback" };
+  if (code === "KeyT") return { kind: "speed" };
   return null;
 }
 

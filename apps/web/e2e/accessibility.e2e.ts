@@ -261,6 +261,16 @@ async function depth(page: Page) {
   await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
   assert.equal(await page.getByText(/^Fly’s eyes\./).count(), 0);
   assert.equal(await button("Sugar").count(), 0);
+  await aligned(page, await page.evaluate(() => {
+    const { inspectionStrip: strip } = (globalThis as unknown as { __fly: Game }).__fly;
+    return { "Pause fly": strip.playback, "Quarter speed": strip.speed, Rewind: strip.trace };
+  }));
+  await activate("Pause fly");
+  await waitWithin(page, "focusPaused=true", 4);
+  assert.ok(await focused(button("Resume fly")));
+  await activate("Quarter speed");
+  await waitWithin(page, "focusSpeed=0.25,focusPaused=true", 4);
+  assert.equal(await button("Quarter speed").getAttribute("aria-pressed"), "true");
   await activate("Next structure");
   await page.getByText(/^Medulla, left\. Average .* hertz/).waitFor();
   assert.equal(await page.getByRole("status").textContent(), "Medulla, left");
@@ -268,11 +278,15 @@ async function depth(page: Page) {
   await page.getByText(/^Lamina, left\. Average .* hertz/).waitFor();
   assert.equal(await page.getByRole("status").textContent(), "Lamina, left");
   await audit("focus");
+  await activate("Resume fly");
+  await waitWithin(page, "focusPaused=false,focusSpeed=0.25", 4);
   await activate("Overview");
   await page.getByText("Choose a structure", { exact: true }).waitFor();
   await tab(slider);
   await page.keyboard.press("ArrowRight");
   await stop(5, "Eyes");
+  assert.equal(await button("Quarter speed").count(), 0);
+  assert.equal(await button("Pause fly").count(), 0);
   await page.getByText(/^Fly’s eyes\. Light sampled by .* facets/).waitFor();
   await audit("eyes");
   await page.keyboard.press("Escape");

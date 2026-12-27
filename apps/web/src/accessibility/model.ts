@@ -71,6 +71,10 @@ export class MenuAccess {
       { id: "next-structure", kind: "action", name: "Next structure", bounds: strip.next },
       { id: "overview", kind: "action", name: s ? "Overview" : "Back to Inside", bounds: strip.back },
     ];
+    if (g.hasFocusTime) items.push(
+      { id: "focus-playback", kind: "action", name: g.focusTime.paused ? "Resume fly" : "Pause fly", bounds: strip.playback },
+      { id: "focus-speed", kind: "action", name: "Quarter speed", selected: g.focusTime.quarter, bounds: strip.speed },
+    );
     for (const { stem, label, parts, side } of g.landmarks.items) if (!s && label.visible) {
       const { x, y, w, h } = label;
       items.push({ id: "inspect:" + stem, kind: "action", name: "Inspect " + STRUCTURES[parts[side]].label, bounds: { x, y, w, h } });
@@ -112,10 +116,7 @@ export class MenuAccess {
     if (g.xray.amount > 0.1 || g.eyesView.state === "bench") {
       items.push({ id: "nerves-lens", kind: "text", name: "Nervous system", description: g.accessNerves });
     }
-    for (const item of g.trace.accessItems(g.recorder, g.traceDownload)) {
-      if (item.kind === "action") item.bounds = g.tray.traceRect;
-      items.push(item);
-    }
+    items.push(...g.trace.accessItems(g.recorder, g.traceDownload));
     items.push({ id: "shelf", kind: "action", name: "Shelf" });
     return { key: "play", name: placeInfo(g.here).name, status: "", surface: g.panel, items,
       focus, announcement: g.announcement };
@@ -180,6 +181,8 @@ export class MenuAccess {
         else if (id === "open-rewind") g.openRewind();
         else if (g.inspecting) {
           if (id === "overview") g.leaveStructure();
+          else if (id === "focus-playback") g.toggleFocusTime("playback");
+          else if (id === "focus-speed") g.toggleFocusTime("speed");
           else if (id.startsWith("inspect:")) g.selectLandmark(id.slice(8));
           else if (id === "next-structure" || id === "previous-structure") g.stepStructure(id === "next-structure" ? 1 : -1);
         } else if (id.startsWith("tool:")) g.chooseTool(TRAY_TOOLS.findIndex((tool) => tool.id === id.slice(5)));

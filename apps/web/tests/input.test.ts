@@ -27,6 +27,27 @@ test("a resting finger begins aiming once at its latest position, allowing a sma
   assert.deepEqual(pointers.gestures, [{ type: "hold", x: 0.505, y: 0.504 }]);
 });
 
+test("only an inspection can turn a stationary primary mouse press into a magnifier", () => {
+  const { pointers, raw, tick } = rig();
+  pointers.down(raw(1, "mouse", 500, 250));
+  pointers.move(raw(1, "mouse", 501, 251));
+  pointers.pollHold(tick(TOUCH_HOLD_MS));
+  assert.deepEqual(types(pointers.gestures), ["down", "drag"]);
+  pointers.endFrame();
+  pointers.pollHold(tick(1), true);
+  pointers.pollHold(tick(1), true);
+  assert.deepEqual(pointers.gestures, [{ type: "hold", x: 0.501, y: 0.502 }]);
+  for (const button of [0, 1, 2]) {
+    pointers.cancel();
+    pointers.down(raw(1, "mouse", 500, 250, 1, button));
+    if (!button) pointers.move(raw(1, "mouse", 506, 250));
+    pointers.pollHold(tick(TOUCH_HOLD_MS), true);
+    assert.ok(!types(pointers.gestures).includes("hold"));
+  }
+  assert.deepEqual(keyAction("KeyP", "p"), { kind: "playback" });
+  assert.deepEqual(keyAction("KeyT", "t"), { kind: "speed" });
+});
+
 test("a drag, second finger, lift or cancellation permanently disarms the hold for this press", () => {
   for (const kind of ["drag", "pinch", "lift", "cancel", "mouse"]) {
     const { pointers, raw, tick } = rig();
