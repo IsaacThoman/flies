@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DELIBERATE_MOVE, Devices, Gamepads, Keyboard, Pointers, Remote, TAP_SLOP, initialDevice, keyAction, keyAxis } from "../src/input.ts";
+import { DELIBERATE_MOVE, Devices, Gamepads, Keyboard, Pointers, Remote, TAP_SLOP, TOUCH_HOLD_MS, initialDevice, keyAction, keyAxis } from "../src/input.ts";
 import type { Gesture, RawPointer } from "../src/input.ts";
 
 /** A 1000×500 canvas at the page's top left, and a clock the test moves. */
@@ -12,6 +12,37 @@ function rig() {
   return { pointers, devices, raw, tick: (ms: number) => (now += ms) };
 }
 const types = (gestures: Gesture[]) => gestures.map((g) => g.type);
+
+test("a resting finger begins aiming once at its latest position, allowing a small wobble", () => {
+  const { pointers, raw, tick } = rig();
+  tick(500);
+  // The event can use an epoch clock even when frames use time since launch.
+  pointers.down({ ...raw(1, "touch", 500, 250), timeStamp: Date.UTC(2026, 0, 1) });
+  pointers.move(raw(1, "touch", 505, 252));
+  pointers.pollHold(tick(TOUCH_HOLD_MS - 1));
+  assert.deepEqual(types(pointers.gestures), ["down", "drag"]);
+  pointers.endFrame();
+  pointers.pollHold(tick(1));
+  pointers.pollHold(tick(TOUCH_HOLD_MS));
+  assert.deepEqual(pointers.gestures, [{ type: "hold", x: 0.505, y: 0.504 }]);
+});
+
+test("a drag, second finger, lift or cancellation permanently disarms the hold for this press", () => {
+  for (const kind of ["drag", "pinch", "lift", "cancel", "mouse"]) {
+    const { pointers, raw, tick } = rig();
+    pointers.down(raw(1, kind === "mouse" ? "mouse" : "touch", 500, 250));
+    if (kind === "drag") {
+      pointers.move(raw(1, "touch", 500 + TAP_SLOP.touch, 250));
+      pointers.move(raw(1, "touch", 500, 250));
+    } else if (kind === "pinch") {
+      pointers.down(raw(2, "touch", 600, 250));
+      pointers.up(raw(2, "touch", 600, 250, 0), false);
+    } else if (kind === "lift") pointers.up(raw(1, "touch", 500, 250, 0), false);
+    else if (kind === "cancel") pointers.cancel();
+    pointers.pollHold(tick(TOUCH_HOLD_MS * 2));
+    assert.ok(!types(pointers.gestures).includes("hold"), kind);
+  }
+});
 
 test("a finger that barely moves taps; one that moves drags, and lifting it is no tap", () => {
   const { pointers, raw } = rig();

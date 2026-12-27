@@ -117,6 +117,23 @@ async function withStillFly({ page, game }: Session, action: () => Promise<void>
   }
 }
 
+/** Drag in the world, away from the Tray, Fader and a landscape iPad's bench. */
+async function oneFingerOrbit(page: Page, game: JSHandle<Game>, touch: Fingers) {
+  // The displayed depth rounds to the next stop before the Fader settles.
+  await page.waitForFunction(({ depth, director, canvas }) =>
+    depth.value === depth.target && canvas.dataset.reach === director.reach.toFixed(1), game);
+  const before = await readState(page);
+  await touch.drag([0.22, 0.35], [0.49, 0.39], 240, 6);
+  await waitForGameTime(page, 0.35);
+  const after = await readState(page);
+  const dyaw = Number(after.yaw) - Number(before.yaw);
+  assert.ok(Math.abs(Math.atan2(Math.sin(dyaw), Math.cos(dyaw)) + 0.81) < 0.025, `turned by ${dyaw} at ${before.view}`);
+  assert.ok(Math.abs(Number(after.pitch) - Number(before.pitch) - 0.064) < 0.025);
+  for (const key of ["depth", "reach", "focusPart", "eyesView", "slot"]) assert.equal(after[key], before[key], key);
+  assert.equal(after.touchAim, "false");
+  assert.equal(await game.evaluate((g) => g.director.held), false);
+}
+
 async function phone({ page, game }: Session) {
   const touch = await Fingers.on(page);
   const tap = async (name: string, index?: number) => touch.tap(await targetOf(page, name, index));
@@ -174,8 +191,17 @@ async function phone({ page, game }: Session) {
   });
   await game.evaluate((g) => g.life.pantry.clearDropped());
 
-  step("phone: two fingers travel together to orbit and stay put, then apart to zoom");
   const initial = await offerings(page);
+  step("phone: one finger orbits at Place and Fly without moving the hand or dropping Sugar");
+  await tap("depth", 1);
+  await waitWithin(page, "depth=1.00", 5);
+  await oneFingerOrbit(page, game, touch);
+  await tap("depth", 2);
+  await waitWithin(page, "depth=2.00", 5);
+  await oneFingerOrbit(page, game, touch);
+  assert.deepEqual(await offerings(page), initial);
+
+  step("phone: two fingers travel together to orbit and stay put, then apart to zoom");
   const before = await readState(page);
   await touch.pan([0.32, 0.34], [0.57, 0.42]);
   await waitForGameTime(page, 1);
@@ -206,10 +232,13 @@ async function phone({ page, game }: Session) {
   await checkScale(game);
   step("phone: a pinch stops at Focus, two fingers still orbit and only tapping Eyes unfolds the maps");
   await withStillFly({ page, game }, async () => {
+    await oneFingerOrbit(page, game, touch);
     await touch.pinch([0.42, 0.35], 0.15, 0.3);
     await waitWithin(page, "depth>3.47,depth<3.53,reach=5.0,eyesView=hidden,xray>0.9", 5);
     await touch.pinch([0.42, 0.35], 0.15, 0.4);
-    const brain = await waitWithin(page, "view=brain,depth=4.00,reach=5.0,eyesView=hidden,scale~.", 5);
+    await waitWithin(page, "view=brain,depth=4.00,reach=5.0,eyesView=hidden,scale~.", 5);
+    await oneFingerOrbit(page, game, touch);
+    const brain = await readState(page);
     await touch.pan([0.6, 0.36], [0.44, 0.4]);
     await waitForGameTime(page, 1);
     const { yaw, pitch, depth, eyesView } = await readState(page);
@@ -227,6 +256,7 @@ async function phone({ page, game }: Session) {
     await touch.tap(await button("next"));
     await waitWithin(page, "focusPart=medulla-left,focusHz~.,depth=4.00", 5);
     await waitForGameTime(page, 0.5);
+    await oneFingerOrbit(page, game, touch);
     const scale = await game.evaluate(g => g.director.duPerMm);
     await touch.pinch([0.45, 0.35], 0.15, 0.3);
     await waitWithin(page, "focusPart=medulla-left,eyesView=hidden", 4);
@@ -319,6 +349,7 @@ async function tablet({ page, game }: Session) {
   assert.ok(layout.shared, "the bench uses the followed fly's nerve geometry");
   await checkScale(game);
   const before = await offerings(page);
+  await oneFingerOrbit(page, game, touch);
   await touch.tap([0.78, 0.34]);
   await touch.drag([0.75, 0.55], [0.32, 0.5]);
   await waitForGameTime(page, 0.4);

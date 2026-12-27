@@ -55,14 +55,14 @@ Shelf, Play/Pause returns to the fly.
   Feather or Air. Right-drag, middle-drag or scroll with two fingers to
   orbit. Pinch to zoom. With a mouse, hold Ctrl or ⌘ while scrolling to
   zoom. Wheels that report discrete lines also zoom without a modifier.
-- **Touch.** Tap a key, then tap the world to drop or throw. You can also
-  drag to aim and lift to release. Hold and move to stroke or blow. The
-  tool sits above your finger during a drag. A loupe helps aim Feather.
-  Move two fingers together to orbit, or pinch to zoom.
+- **Touch.** Drag with one finger to orbit. Pinch to zoom. Sliding two
+  fingers together also orbits. Tap a key, then tap the world to drop food
+  or throw the ball. For precise aim, hold still until the tool appears
+  above your finger, then move it and lift to release. Hold and move to
+  stroke or blow. A loupe helps aim Feather.
 - **Camera keys.** Q and E orbit, W and S tilt, and + and − zoom. A pad’s
   right stick turns the camera and its triggers zoom. R, Home or a double
-  click or tap restores the Fly distance and height. The first tap can
-  still use the tool.
+  click restores the Fly distance and height. Touch treats each tap separately.
 
 ## The Fader
 
@@ -83,8 +83,8 @@ bottom stop or one more Down press from Place.
 | Eyes | Left and right maps of the light sampled by the eye facets |
 
 At Inside or Focus, point at a structure or rest a finger on it to see
-its name. Tap it to follow it as the fly moves. Drag or scroll with two
-fingers to orbit, and pinch or Ctrl-scroll to zoom. Without a selection,
+its name. Tap it to follow it as the fly moves. Drag with one finger or
+scroll with two to orbit. Pinch or Ctrl-scroll to zoom. Without a selection,
 pinching over a point on the nerve cord follows that point.
 
 In Focus, Left and Right step through the structures, including layers

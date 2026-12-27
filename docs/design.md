@@ -138,8 +138,9 @@ connections. They don't change what this model does.”
   Back from Inside, Focus or Eyes returns to Fly, and
   Back from Fly or Place opens the Shelf. Only Back on the Shelf leaves
   the app.
-- **On iPhone**, one finger is the hand. Two fingers move the camera. Keep the
-  tool 28 du above the finger and offer the loupe for precise strokes. Drag
+- **On iPhone**, drag with one or two fingers to orbit. A tap acts at the
+  point touched. A finger resting for 300 ms picks up the tool for aiming.
+  Keep the tip 28 du above the finger and offer the loupe for precise strokes. Drag
   the Fader with a thumb or pinch to zoom. Any haptic reading of a region
   represents its average firing rate.
 - **On iPad**, portrait uses the phone layout. In landscape give the fly

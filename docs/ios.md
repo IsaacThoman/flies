@@ -21,13 +21,14 @@ and [Design](design.md) for the shared game.
 ## Playing by touch
 
 - **Tray.** Tap Sugar, Bitter, Feather, Air or Ball to select it. Tap in
-  the world to drop food or send the ball. Drag to aim and lift to use it.
-  Hold and move to stroke with Feather or blow with Air. A held tool aims
-  28 design units above the finger. A tap lands at the point touched.
-- **Fader.** Drag or pinch from Place through Fly and Inside to Focus.
+  the world to drop food or send the ball. For precise aim, hold still
+  until the tool rises above your finger, then drag and lift to use it.
+  Hold and move to stroke with Feather or blow with Air.
+- **Camera.** Drag with one finger to orbit. Two fingers moving together
+  also orbit. Pinch or slide the Fader from Place through Fly and Inside to Focus.
   Pinch over a nerve at Inside to magnify it, or tap Focus to centre the
-  head. Tap the eye or release the slider there to open Eyes. Two fingers
-  turn the camera. At Inside or Focus, hold a finger on a region to read
+  head. Tap the eye or release the slider there to open Eyes.
+  At Inside or Focus, hold a finger on a region to read
   its average firing rate. Tap it to follow it, use the arrows to reach
   hidden structures and tap empty space to restore the previous view. In a wide landscape iPad window the fly stays
   on the left and the nervous system or eye maps appear on the right.

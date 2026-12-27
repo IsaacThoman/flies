@@ -61,7 +61,7 @@ Leave Café table out of Apple TV materials unless a 30-minute run starting hot 
 
 Open Flies to meet one simulated fruit fly. No sign-in, demo credentials or in-app purchases are needed. The app bundles its brain data. It is silent by design.
 
-On iPhone or iPad, tap a tool in the Tray, then tap the world to drop sugar or bitter food or send the ball. Hold to stroke with Feather or blow with Air. Move the Fader up to Inside and Focus, or down through Place to the Shelf. Tap a structure to follow it, pinch to magnify it and tap empty space to return. Tap the eye to open Eyes. Open the Trace above the tools to rewind the recording.
+On iPhone or iPad, drag with one finger to turn the camera. Tap a tool in the Tray, then tap the world to drop sugar or bitter food or send the ball. Hold to stroke with Feather or blow with Air. Move the Fader up to Inside and Focus, or down through Place to the Shelf. Tap a structure to follow it, pinch to magnify it and tap empty space to return. Tap the eye to open Eyes. Open the Trace above the tools to rewind the recording.
 
 On Apple TV, press left or right to choose a tool and the centre to use it. Hold the centre for Feather or Air. Press up to go closer, down to pull back. In Focus, press left or right to inspect a structure or up again to open Eyes. Play/Pause opens rewind and returns to the live view. Back leaves the selected structure first. From Inside, Focus or Eyes it returns to Fly. Back from Fly opens the Shelf.
 

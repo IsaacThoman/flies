@@ -2458,6 +2458,7 @@ export class Game implements Shell {
       this.#steer(dt);
     }
     if (pointers) {
+      pointers.pollHold(now);
       for (const g of pointers.gestures) this.#gesture(g);
       this.#followAim();
       this.#setCursor();
@@ -2770,16 +2771,13 @@ export class Game implements Shell {
     }
     if (this.#moving) return;
     if (this.#anatomyGesture(g)) return;
-    if (g.type === "down") {
-      this.#accessTarget = null;
-      this.#touchOffset = g.touch ? 28 / height : 0;
-    } else if (g.type === "up" && g.tap && !this.hands.current.hold) {
-      // A single tap drops exactly on its target. A dragged tool stays visible
-      // above the finger until release.
-      this.#touchOffset = 0;
-    } else if (g.type === "hover" || g.type === "cancel" || g.type === "pinch") this.#touchOffset = 0;
+    if (g.type === "down") this.#accessTarget = null;
+    // A tap lands under the finger. Only a deliberate hold raises the tip
+    // into view, where it stays through the release.
+    if (g.type === "hold") this.#touchOffset = 28 / height;
+    else if (g.type === "down" || g.type === "hover" || g.type === "cancel" || g.type === "pinch") this.#touchOffset = 0;
     this.#controls.gesture(g, this.#target, this.devices.current === "mouse");
-    if (g.type === "down" && this.#controls.holding) this.#stimulusAt = this.recorder.written;
+    if ((g.type === "down" || g.type === "hold") && this.#controls.holding) this.#stimulusAt = this.recorder.written;
     if (g.type === "up") this.#touchOffset = 0;
   }
 
@@ -2995,7 +2993,10 @@ export class Game implements Shell {
       return;
     }
     const hit = this.#cast(aim.x, aim.y);
-    if (hit) this.hands.slidePointer(hit.point, hit.normal);
+    // A resting finger still owns the tip. Only an idle cursor can drift
+    // back to following the fly while the camera moves.
+    if (hit && this.#controls.touchAiming) this.hands.movePointer(hit.point, hit.normal);
+    else if (hit) this.hands.slidePointer(hit.point, hit.normal);
     aim.onWorld = !!hit;
   }
 
@@ -3176,6 +3177,7 @@ export class Game implements Shell {
     // The Sky's two dials, chosen: the time of day and the weather.
     d.sky = `${this.hands.timeOfDay}/${this.hands.weather}`;
     d.pointer = this.hands.following ? "following" : "free";
+    d.touchAim = String(this.#controls.touchAiming);
     d.senses = `loom ${s.loomLeft.toFixed(2)}/${s.loomRight.toFixed(2)} touch ${life.senses.touched.toFixed(2)} bump ${s.bumpLeft.toFixed(2)}/${s.bumpRight.toFixed(2)} wind ${s.wind.toFixed(2)} sweet ${s.sweet.toFixed(2)} grounded ${s.grounded ? 1 : 0} male ${s.maleTaste.toFixed(2)} bitter ${s.bitter.toFixed(2)} water ${s.water.toFixed(2)}`;
     d.loom = Math.max(s.loomLeft, s.loomRight).toFixed(3);
     // How hard it is touched, wherever, and the parts it is touched on, as the brain is told them.

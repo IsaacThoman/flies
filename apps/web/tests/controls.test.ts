@@ -35,6 +35,7 @@ function rig(tool: ToolUse = "once") {
   return { asked, target, controls, send };
 }
 const down = (x: number, y: number, button = 0, touch = false): Gesture => ({ type: "down", x, y, button, touch });
+const hold = (x: number, y: number): Gesture => ({ type: "hold", x, y });
 const drag = (x: number, y: number, far = true): Gesture => ({ type: "drag", x, y, far });
 const up = (x: number, y: number, tap = true, double = false): Gesture => ({ type: "up", x, y, tap, double });
 const wheel = (dy: number, notch: boolean, zoom = false, dx = 0): Gesture => ({ type: "wheel", x: 0.25, y: 0.6, dx, dy, notch, zoom });
@@ -65,9 +66,25 @@ test("a held tool (the feather, the air) is carried by a drag over the table, an
   assert.equal(controls.turning, false);
 });
 
+test("one finger orbits from the first contact without disturbing a tool, even if it pauses or doubles back", () => {
+  for (const tool of ["once", "hold"] as const) {
+    for (const y of [0.2, 0.6]) {
+      const { asked, send, controls } = rig(tool);
+      send(false, down(0.5, y, 0, true), drag(0.501, y, false));
+      assert.deepEqual(asked, []);
+      send(false, drag(0.6, y + 0.1), hold(0.6, y + 0.1), drag(0.5, y));
+      assert.equal(controls.turning, true);
+      assert.equal(controls.touchAiming, false);
+      send(false, up(0.5, y, false));
+      assert.deepEqual(asked, ["unaim", "hold", "turn -0.30 0.16", "turn 0.30 -0.16", "let go"]);
+      assert.equal(controls.pressed, false);
+    }
+  }
+});
+
 test("a finger can pick up a held tool in the sky and move it to the table until lifted", () => {
   const { asked, send, controls } = rig("hold");
-  send(false, down(0.5, 0.2, 0, true), drag(0.6, 0.6));
+  send(false, down(0.5, 0.2, 0, true), hold(0.5, 0.2), drag(0.6, 0.6));
   assert.equal(controls.holding, true);
   send(false, up(0.6, 0.6, false));
   assert.equal(controls.holding, false);
@@ -114,10 +131,14 @@ test("each click of a mouse wheel is the same step in or out", () => {
   assert.deepEqual(asked, [NOTCH_ZOOM, 1 / NOTCH_ZOOM, 1 / NOTCH_ZOOM].map((factor) => `zoom ${factor.toFixed(3)} at 0.25,0.6`));
 });
 
-test("one finger can drag a drop across the scene, and lifting over sky or a key cancels it", () => {
+test("holding before dragging aims a drop, and lifting over sky or a key cancels it", () => {
   for (const y of [0.2, 0.5, 0.9]) {
-    const { asked, send } = rig();
-    send(false, down(0.5, 0.2, 0, true), drag(0.6, 0.5), up(0.61, y, false));
+    const { asked, send, controls } = rig();
+    send(false, down(0.5, 0.2, 0, true), hold(0.5, 0.2), drag(0.6, 0.5));
+    assert.equal(controls.touchAiming, true);
+    assert.equal(controls.holding, false);
+    send(false, up(0.61, y, false));
+    assert.equal(controls.touchAiming, false);
     assert.equal(asked.filter((a) => a === "use").length, y === 0.5 ? 1 : 0);
     assert.equal(asked.some((a) => a.startsWith("turn")), false);
     assert.equal(asked.at(-1), "unaim");
@@ -127,7 +148,7 @@ test("one finger can drag a drop across the scene, and lifting over sky or a key
 test("a second finger cancels a pending drop or stroke before moving the camera", () => {
   for (const tool of ["once", "hold"] as const) {
     const { asked, send, controls } = rig(tool);
-    send(false, down(0.5, 0.6, 0, true), drag(0.6, 0.6), { type: "cancel" },
+    send(false, down(0.5, 0.6, 0, true), hold(0.5, 0.6), drag(0.6, 0.6), { type: "cancel" },
       { type: "pinch", x: 0.7, y: 0.6, scale: 2, dx: 0.1, dy: 0 }, { type: "pinchEnd" }, up(0.6, 0.6));
     assert.equal(controls.pressed, false);
     assert.deepEqual(asked, ["aim", "aim", "unaim", "unaim", "zoom 0.500 at 0.7,0.6", "turn -0.30 0.00"]);
@@ -143,13 +164,13 @@ test("a steady spread only orbits and a stationary midpoint only zooms, even wit
 
 test("a tap on the Tray presses it; a press the game spent does nothing more until it lifts", () => {
   const { asked, send, controls } = rig();
-  send(false, down(0.5, 0.9, 0, true), up(0.5, 0.9));
+  send(false, down(0.5, 0.9, 0, true), hold(0.5, 0.9), up(0.5, 0.9));
   assert.deepEqual(asked, ["down in-hand", "up in-hand tap"]);
   asked.length = 0;
   send(false, down(0.5, 0.6, 0, true));
   controls.spend();
-  send(false, drag(0.7, 0.6), up(0.7, 0.6));
-  assert.deepEqual(asked, ["aim"]);
+  send(false, hold(0.5, 0.6), drag(0.7, 0.6), up(0.7, 0.6));
+  assert.deepEqual(asked, []);
   assert.equal(controls.pressed, false);
 });
 
@@ -175,7 +196,7 @@ test("a release over another HUD target cancels, including a boundary crossed wi
 test("a non-tap release cannot use a one-shot tool when its final move was lost", () => {
   const { send, asked } = rig();
   send(false, down(0.5, 0.6, 0, true), up(0.7, 0.6, false));
-  assert.deepEqual(asked, ["aim", "unaim"]);
+  assert.deepEqual(asked, ["unaim"]);
 });
 
 test("dragging up and down over the Tray cannot press a key", () => {
@@ -188,7 +209,7 @@ test("dragging up and down over the Tray cannot press a key", () => {
 test("a world press released over the HUD cannot drop food underneath it", () => {
   const { send, asked } = rig();
   send(false, down(0.5, 0.79, 0, true), up(0.5, 0.801));
-  assert.deepEqual(asked, ["aim", "unaim"]);
+  assert.deepEqual(asked, ["unaim"]);
 });
 
 test("a drag across the Tray leaves the selected key alone", () => {

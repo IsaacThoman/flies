@@ -115,7 +115,7 @@ export class Gallery {
   }
 
   #gesture(g: Gesture) {
-    if (g.type === "pinch" || g.type === "pinchEnd") return;
+    if (g.type === "pinch" || g.type === "pinchEnd" || g.type === "hold") return;
     if (g.type === "down" && g.button !== 0) {
       if (g.button === 2) this.#dialog.close();
       return;
