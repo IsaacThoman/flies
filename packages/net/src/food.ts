@@ -6,7 +6,7 @@
 // room last heard from it. So two flies at the same sugar eat it down
 // together, and between them never eat more than there was.
 
-import { EAT_RATE, FOODS, MAX_DROPPED, NO_ODOR, PATCH_RECOVERY, TASTE_HEIGHT, createSurface, isFoodKind, isScentDrop, otherTastes } from "@fly/world";
+import { EAT_RATE, MAX_DROPPED, NO_ODOR, PATCH_RECOVERY, TASTE_HEIGHT, createSurface, droppedFood, isFoodKind, isScentDrop, otherTastes, setFoodAmount, settleGrains } from "@fly/world";
 import type { Food, FoodPatch, Pantry, World } from "@fly/world";
 import type { FoodWire } from "./protocol.ts";
 import { FOUND_ID, dropOwner, seqAtOrAfter } from "./protocol.ts";
@@ -26,10 +26,10 @@ export const FOUND_LASTS = 1520;
 export const toWire = (f: Food): FoodWire => [f.id, f.kind, f.name, f.x, f.z, f.r, f.sweet, f.amount, f.pool ? 1 : 0, f.y];
 
 /** A food as the room has it, at the height it lies at (the highest surface there, kept before foods had one). */
-export function fromWire(world: World, w: FoodWire): Food {
-  const [id, kind, name, x, z, r, sweet, amount, pool, y] = w;
+export function fromWire(world: World, w: FoodWire, y = w[9]): Food {
+  const [id, kind, name, x, z, r, sweet, amount, pool] = w;
   const { water, bitter, odor } = otherTastes(world.place.patches, id, kind, name);
-  return { id, kind: kind as Food["kind"], name, x, y: typeof y === "number" && Number.isFinite(y) ? y : world.heightAt(x, z), z, r, sweet, water, bitter, amount, pool: pool === 1, odor };
+  return settleGrains(world, { id, kind: kind as Food["kind"], name, x, y: typeof y === "number" && Number.isFinite(y) ? y : world.heightAt(x, z), z, r, sweet, water, bitter, amount, pool: pool === 1, odor });
 }
 
 /** What a bite came to. */
@@ -90,8 +90,7 @@ export class TableFood {
       this.#world.surface(x, z, surface, w[9]);
       if (!surface.onTable || surface.underside <= surface.y || this.foods.length >= WIRE_FOODS_MAX || this.find(id)) continue;
       if (kind === "found") this.#expires.set(id, Math.min(expires.find(([key]) => key === id)?.[1] ?? Infinity, now + FOUND_LASTS * 1000));
-      const food = fromWire(this.#world, w);
-      food.y = surface.y;
+      const food = fromWire(this.#world, w, surface.y);
       this.foods.push(food);
     }
     this.update(0);
@@ -115,8 +114,7 @@ export class TableFood {
     if (!Number.isSafeInteger(id) || dropOwner(id) !== by || !isFoodKind(kind) || this.find(id) || !this.#world.onTable(x, z)) return null;
     const dropped = this.foods.filter((f) => f.kind !== "patch" && f.kind !== "found");
     if (dropped.length >= MAX_DROPPED) this.#remove(dropped[0]);
-    const spec = FOODS[kind];
-    const food: Food = { id, kind, name: spec.name, x, y: this.#world.heightAt(x, z, y), z, r: spec.r, sweet: spec.sweet, water: spec.water, bitter: spec.bitter, amount: 1, pool: false, odor: spec.odor };
+    const food = droppedFood(this.#world, id, kind, x, z, y);
     this.foods.push(food);
     return food;
   }
@@ -164,7 +162,7 @@ export class TableFood {
     if (amount > appetite.stored + 1e-6) return this.#refuse("greedy");
     appetite.stored -= amount;
     const granted = Math.min(food.amount, amount);
-    food.amount -= granted;
+    setFoodAmount(food, food.amount - granted);
     const meal = this.#meals.get(by) ?? [0, 0];
     meal[0] += granted;
     meal[1] += granted * food.sweet;
@@ -302,7 +300,7 @@ export class FoodMirror {
       if (!f) continue;
       let mine = this.unsent.get(id) ?? 0;
       for (const p of pending) if (p.food === id) mine += p.amount;
-      f.amount = Math.max(0, amount - mine);
+      setFoodAmount(f, Math.max(0, amount - mine));
     }
     for (const id of gone) {
       const i = foods.findIndex((x) => x.id === id);
