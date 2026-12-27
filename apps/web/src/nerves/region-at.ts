@@ -35,8 +35,8 @@ export function regionAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Fr
 
 /** The right pane is the same anatomy in its resting pose. A second
  * selection can reach through the highlighted surface to a deeper layer. */
-export function partAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Frame, x: number, y: number, selected = -1) {
-  const vertex = nerveAt(model, camera, frame, x, y, frame.coarse ? 10 : 5, true, selected);
+export function partAt(model: FlyModelWithRig, camera: THREE.Camera, frame: Frame, x: number, y: number, selected = -1, precise = false) {
+  const vertex = nerveAt(model, camera, frame, x, y, precise ? 2 : frame.coarse ? 10 : 5, true, selected);
   return vertex < 0 ? -1 : model.nerves.geometry.attributes.aInfo.getX(vertex);
 }
 

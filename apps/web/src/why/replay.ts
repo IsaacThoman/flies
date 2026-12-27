@@ -8,7 +8,7 @@ import type { Frame } from "../display.ts";
 import type { StructureBounds } from "../nerves/bounds.ts";
 import { NERVES_VIEW } from "../nerves/panel.ts";
 import type { Rect } from "../ui/layout.ts";
-import { TraceGroup } from "../ui/trace.ts";
+import { playbackIcon, TraceGroup } from "../ui/trace.ts";
 import { chartBox, drawChart, fromOnset } from "./chart.ts";
 import { rgb, tint } from "./ink.ts";
 import { cardLayout, contains, replaySeek, sampleX } from "./layout.ts";
@@ -26,23 +26,6 @@ const END_HOLD = 1.2;
 const FADE_IN = 0.18;
 const DIGITS = 4;
 const DIGIT_SIZE = 22;
-
-function playbackIcon(ui: UiLayer, pause: boolean) {
-  return ui.icon(pause ? "rewind:pause" : "rewind:play", 18, 18, (g) => {
-    g.fillStyle = "#fff";
-    g.beginPath();
-    if (pause) {
-      g.roundRect(3, 2, 4, 14, 1);
-      g.roundRect(11, 2, 4, 14, 1);
-    } else {
-      g.moveTo(4, 1);
-      g.lineTo(16, 9);
-      g.lineTo(4, 17);
-      g.closePath();
-    }
-    g.fill();
-  });
-}
 
 function digit(ui: UiLayer, i: number) {
   const symbol = i === 10 ? "–" : i === 11 ? "." : String(i);

@@ -33,9 +33,13 @@ and [Design](design.md) for the shared game.
   hidden structures and tap empty space to restore the previous view. In a wide landscape iPad window the fly stays
   on the left and the nervous system or eye maps appear on the right.
   Smaller windows and portrait layouts use the single view.
+- **Focus.** Pause the fly to the left of the Trace or tap **1×** on the
+  right for quarter speed. You can still turn and zoom the camera. Hold
+  to magnify, slide to a structure and lift to follow it. Lifting without
+  moving keeps your selection. Leaving Focus restores normal speed.
 - **Trace.** The top lane shows inputs and the lower lane shows actions.
   Tap or pull the strip to open Rewind. Scrub the recording, pause it or
-  play it at quarter speed. The living fly keeps going. **Back to now**
+  play it at quarter speed. The fly keeps its own pace. **Back to now**
   returns to the same tool and depth.
 - **Shelf.** Tap the bottom stop or release the Fader there. Choose a
   picture to return to Play. Turn the light wheel to set an hour, or

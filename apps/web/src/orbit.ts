@@ -291,7 +291,7 @@ export class OrbitRig {
   }
 
   /** Moves the camera on by `dt` seconds. */
-  update(body: FlyBody, dt: number, bench: boolean, rewind: boolean) {
+  update(body: FlyBody, dt: number, bench: boolean, rewind: boolean, flyDt = dt) {
     const cam = this.#camera;
     const p = body.position;
     const v = body.velocity;
@@ -309,9 +309,10 @@ export class OrbitRig {
       this.#aimOff.set(0, 0, 0);
     } else {
       // Led by the fly's own speed, just enough that smoothing a stride never leaves it behind a steady walk or flight.
-      const decay = Math.exp(-dt / FOLLOW_EASE);
+      // Velocity is measured in fly seconds. Don't lead a paused flight.
+      const decay = Math.exp(-flyDt / FOLLOW_EASE);
       const follow = 1 - decay;
-      const lead = dt * decay;
+      const lead = flyDt * decay;
       t.x += (p.x - t.x) * follow + v.x * lead;
       t.y += (p.y + MIDDLE - t.y) * follow + v.y * lead;
       t.z += (p.z - t.z) * follow + v.z * lead;

@@ -53,6 +53,20 @@ function dragGestures(from: [number, number], to: [number, number], steps: numbe
   return out;
 }
 
+test("pausing mid-flight stops the camera's lead but leaves a turn fully responsive", () => {
+  const director = new CameraDirector(world, 16 / 9, picnic.camera);
+  const body = fakeBody(world, 0, 0, 0);
+  body.velocity.x = 40;
+  director.setDepth(4);
+  director.update(body, 1 / 60);
+  const paused = director.camera.position.clone();
+  director.update(body, 1 / 30, false, 0);
+  assert.deepEqual(director.camera.position, paused);
+  director.turnBy(0.4, 0);
+  director.update(body, 0.2, false, 0);
+  assert.ok(director.camera.position.distanceTo(paused) > 0.5);
+});
+
 test("in Follow the fly is 120 to 200 pixels long and in the middle of the picture, wherever it stands and whichever way it faces; Close up is bigger and Wide smaller", () => {
   for (const [x, z, yaw] of [[-8, -8, 0.6], [40, 20, 2.5], [-60, 40, -1.2], [150, -60, 3], [0, 120, 1.5]]) {
     const director = new CameraDirector(world, 16 / 9, picnic.camera);

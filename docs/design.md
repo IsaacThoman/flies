@@ -70,7 +70,10 @@ magnify the part under the pinch or pointer. The Focus tick centres the
 head. A short tap follows one structure. A long press previews its
 reading until the finger lifts. In Focus, replace the tool row with the
 structure's name, reading and a pair of arrows to reach hidden layers.
-Keep the Trace in place. Back restores the framing from before the tap.
+Keep the Trace in place. On touch and desktop, put pause and speed at
+its ends. A hold in Focus steadies the fly and shows a magnifier clear of
+the finger. Slide to aim and lift to follow the part shown. Back restores
+the framing from before the tap.
 
 The scale bar measures distance in the plane of the part in focus. Choose
 a legible step from 10 mm down to 2 µm. Update its length

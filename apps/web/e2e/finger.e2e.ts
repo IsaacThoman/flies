@@ -1,7 +1,7 @@
 // A finger on the glass. Use real contacts to see the hand before and after
 // lift, and to interrupt a use while it is in progress. Keep the same pose
 // for comparing two eye pictures and aiming at particular bristles. The
-// senses, eyes, recorder and worker brain keep running throughout.
+// senses, eyes, recorder and worker brain all run until we pause in Focus.
 //
 //   node apps/web/e2e/finger.e2e.ts [--url http://localhost:5173/]
 
@@ -15,6 +15,7 @@ import {
 } from "../../../scripts/play.ts";
 import type { Pt } from "../../../scripts/play.ts";
 import type { Game } from "../src/game.ts";
+import { BRAIN } from "../src/instrument.ts";
 import { EYE_LAYER } from "../src/eyes/eyes.ts";
 import { POINTER_RETURN } from "../src/tools/hands.ts";
 import { AT } from "../src/why/recorder.ts";
@@ -336,14 +337,103 @@ async function exercise(page: Page) {
   }
 }
 
+/** No stand-in body here. The fly, its clock and every joint are real. */
+async function inspect(page: Page) {
+  const game = await page.evaluateHandle(() => (globalThis as unknown as { __fly: Game }).__fly);
+  const fingers = await Fingers.on(page), contact = await contacts(page);
+  const key = async (id: "playback" | "speed") => fingers.tap(await game.evaluate(({ inspectionStrip, shape }, id): Pt => {
+    const { x, y, w, h } = inspectionStrip[id];
+    return [(x + w / 2) / shape.design.width, (y + h / 2) / shape.design.height];
+  }, id));
+  const state = () => game.evaluate(g => ({
+    time: g.life.time, trace: g.recorder.time, pose: Array.from(g.fly.model.rig.joints),
+    glow: Array.from(g.fly.model.nerves.glow), rates: g.fly.model.nerves.parts.map((_, i) => g.partHz(i)),
+  }));
+  try {
+    step("Focus pauses the fly, its pose and the Trace while the camera keeps moving");
+    await fingers.tap(await targetOf(page, "depth", BRAIN));
+    await waitWithin(page, "depth=4.00,view=brain", 5);
+    await key("playback");
+    await waitWithin(page, "focusPaused=true", 3);
+    const paused = await state();
+    const yaw = await game.evaluate(g => g.director.yaw);
+    await fingers.drag([0.24, 0.42], [0.44, 0.46], 230, 6);
+    await waitForGameTime(page, 0.5);
+    assert.notEqual(await game.evaluate(g => g.director.yaw), yaw);
+    assert.deepEqual(await state(), paused);
+
+    step("hold to read, slide and release to pin, cancel or add a finger to abandon the lens");
+    const head = await game.evaluate(({ fly, director: { camera } }): Pt => {
+      const v = fly.model.anchor("head", camera.position.clone()).project(camera);
+      return [(1 + v.x) / 2, (1 - v.y) / 2];
+    });
+    const near: Pt = [head[0] - 0.08, head[1]];
+    const direction = await game.evaluate(g => g.director.yaw);
+    for (const end of ["cancel", "pinch", "pin"]) {
+      await contact.down(near);
+      await waitWithin(page, "magnifying=true,touchAim=false", 4);
+      await contact.move(head);
+      await page.waitForFunction(({ g, head }) =>
+        Math.abs(g.touchLoupe!.mesh.position.x - (2 * head[0] - 1)) < 0.01, { g: game, head });
+      // The lens moves every frame, but the canvas publishes only five times a second.
+      const drawn = await game.evaluate(g => g.canvas.dataset.drawn);
+      const { previewPart: picked } = await waitWithin(page, `drawn>${drawn},magnifying=true,previewPart~.`, 3);
+      if (end === "cancel") await contact.cancel();
+      else {
+        if (end === "pinch") {
+          await contact.down(head, [0.72, 0.42]);
+          await waitWithin(page, "magnifying=false", 3);
+        }
+        await contact.lift();
+      }
+      await waitWithin(page, `magnifying=false,focusPaused=true,focusPart=${end === "pin" ? picked : ""}`, 4);
+      assert.equal(await game.evaluate(g => g.director.yaw), direction);
+    }
+    await waitForGameTime(page, 0.5);
+    const zoom = await game.evaluate(g => g.director.duPerMm);
+    await fingers.pinch([0.45, 0.35], 0.15, 0.3);
+    await waitForGameTime(page, 0.4);
+    assert.ok(await game.evaluate(g => g.director.duPerMm) > zoom * 1.6);
+    assert.deepEqual(await state(), paused);
+
+    step("quarter speed advances one fly second per four seconds and clears on leaving Focus");
+    await key("speed");
+    await waitWithin(page, "focusPaused=true,focusSpeed=0.25", 3);
+    assert.deepEqual(await state(), paused);
+    await key("playback");
+    await waitWithin(page, "focusPaused=false,focusSpeed=0.25", 3);
+    const clock = () => game.evaluate(g => [g.time, g.life.time, g.recorder.time]);
+    const before = await clock();
+    await waitForGameTime(page, 1);
+    const after = await clock();
+    for (const i of [1, 2]) assert.ok(Math.abs((after[i] - before[i]) / (after[0] - before[0]) - 0.25) < 1e-5);
+    await contact.down(near);
+    await waitWithin(page, "magnifying=true", 4);
+    const held = await state();
+    await waitForGameTime(page, 0.25);
+    assert.deepEqual(await state(), held);
+    await contact.lift();
+    await waitWithin(page, "magnifying=false,focusPaused=false,focusSpeed=0.25", 3);
+    await page.waitForFunction(({ g, was }) => g.life.time > was, { g: game, was: held.time });
+    await key("playback");
+    await waitWithin(page, "focusPaused=true", 3);
+    await fingers.tap(await targetOf(page, "depth", 2));
+    await waitWithin(page, "depth=2.00,focusPaused=false,focusSpeed=1", 5);
+  } finally {
+    await contact.close();
+    await game.dispose();
+  }
+}
+
 const { values } = parseArgs({ options: { url: { type: "string" } } });
 const served = values.url ? null : await startServer();
 let opened: Awaited<ReturnType<typeof openGame>> | undefined;
 try {
   opened = await openGame({ url: values.url ?? served!.url, device: "iPhone 15", steady: true });
   await exercise(opened.page);
+  await inspect(opened.page);
   assert.deepEqual(opened.errors, []);
-  console.log("finger: aim, lift, cancellation, feather and air passed");
+  console.log("finger: aim, lift, cancellation, feather, air and anatomy inspection passed");
 } finally {
   await opened?.browser.close();
   if (served) await stopServer(served.server);

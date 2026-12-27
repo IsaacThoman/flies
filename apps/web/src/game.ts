@@ -20,9 +20,10 @@ import { BALL_RADIUS, Pantry, World, forecastHours, hourOfDay, isDropped, scatte
 import type { RayHit, Vec3 } from "@fly/world";
 import { Haptics } from "./haptics.ts";
 import { Inspection } from "./nerves/inspection.ts";
+import { FocusTime } from "./nerves/focus-time.ts";
 import { partAt } from "./nerves/region-at.ts";
 import { STRUCTURES, adjacentPart, structureRate } from "./nerves/structures.ts";
-import { InspectionStrip } from "./ui/inspection-strip.ts";
+import { FOCUS_KEYS, InspectionStrip } from "./ui/inspection-strip.ts";
 import { Landmarks } from "./ui/landmarks.ts";
 import type { Brains } from "./brain/create.ts";
 import { BrainMeter } from "./brain/meter.ts";
@@ -263,6 +264,7 @@ export class Game implements Shell {
   readonly landmarks = new Landmarks(this.panel);
   readonly tray = new Tray(this.panel);
   readonly inspectionStrip = new InspectionStrip(this.panel);
+  readonly focusTime = new FocusTime();
   readonly trace = new Trace(this.panel);
   readonly inspection: Inspection;
   readonly fader = new Fader(this.panel);
@@ -275,6 +277,9 @@ export class Game implements Shell {
   #inspect = false;
   #inspectAt = 0;
   #orbiting = false;
+  #magnifying = false;
+  #slid = false;
+  readonly #lensStart = new THREE.Vector2();
   #preview = -1;
   #overview = { depth: 3, yaw: 0, pitch: 0 };
   #touchOffset = 0;
@@ -1129,8 +1134,8 @@ export class Game implements Shell {
     this.#bench = benchMode(frame);
     this.tray.layout(frame, this.#bench);
     const trayTop = this.tray.bounds.y;
-    this.inspectionStrip.layout(frame, this.tray.bounds, this.tray.keyRect(0).y);
-    this.trace.layout(this.tray.traceRect);
+    this.inspectionStrip.layout(frame, this.tray.bounds, this.tray.keyRect(0).y, this.tray.traceRect, this.hasFocusTime);
+    this.trace.layout(this.traceRect);
     this.fader.layout(frame, trayTop, this.#bench);
     this.landmarks.layout(frame, trayTop, this.fader.leftEdge);
     this.director.layoutDepth(frame, trayTop, this.#bench);
@@ -2026,6 +2031,9 @@ export class Game implements Shell {
     const { life, hands } = this;
     const inWorld = this.screen === "play" && !this.wallpaper && !this.#loading && !this.#travelBeat && !this.replaying;
     const playing = inWorld && this.controlsVisible;
+    const timing = this.hasFocusTime && this.inspecting && (inWorld || this.replaying);
+    const rate = this.focusTime.step(timing, this.#inspect);
+    const flyDt = dt * rate;
     this.#copyEye();
     this.#aimAccess();
     const hand = this.#handInput;
@@ -2038,23 +2046,25 @@ export class Game implements Shell {
       this.#live(dt);
       this.#feel();
       this.eyes.beforeStep();
-      this.#stepLife(life, dt, now);
-      this.#record(dt);
+      if (rate) {
+        this.#stepLife(life, flyDt, now);
+        this.#record(flyDt);
+      }
       if (ROOM_BUILD && this.others) this.#liveCompany(dt, now);
       const at = Date.now();
       for (const c of this.#roster) this.#tallies.get(c.life)?.update(c.life, at, dt);
       if (this.remembered.due(dt)) this.#keepFlies();
       if (this.edition === "web") this.remembered.saveMeal(life, this.#here, at);
-      if (playing) this.#reactions();
+      if (playing && rate) this.#reactions();
       this.#paddle(dt);
     }
     this.haptics.contact(dt, playing, hands, life, this.#region);
     this.haptics.held(playing && hands.current.id === "feather" ? Math.max(hands.stroke, this.#companyStroke) : 0, hands.puffSpeed / 1300, dt);
-    this.meter.update(life.brain, now);
+    this.meter.update(life.brain, now, rate !== 1);
     if (this.quality) {
       // Loading and the building of a place aren't this device's everyday pace.
       const steady = !this.#loading && !this.#moving && this.#lastNow >= 0;
-      this.quality.frame(steady ? now - this.#lastNow : 0, steady && life.brain.status === "running" ? this.meter.speed : -1);
+      this.quality.frame(steady ? now - this.#lastNow : 0, steady && life.brain.status === "running" ? this.meter.qualitySpeed : -1);
       if (this.quality.changes !== this.#qualitySeen) this.#applyPicture();
     }
     const warmth = this.warmth;
@@ -2072,7 +2082,8 @@ export class Game implements Shell {
     this.peaks.escape = Math.max(this.peaks.escape * fade, command?.escape ?? 0);
     this.peaks.loom = Math.max(this.peaks.loom * fade, life.sensed.loomLeft, life.sensed.loomRight);
     this.peaks.looming = Math.max(this.peaks.looming * fade, rates?.["vision.looming left"] ?? 0, rates?.["vision.looming right"] ?? 0);
-    this.glow.update(life.brain.regionRates, dt, rates);
+    if (timing) this.focusTime.sample(life.brain.regionRates, rates);
+    if (rate) this.glow.update(life.brain.regionRates, flyDt, rates);
     this.depth.update(dt);
     if (this.screen === "play" && !this.wallpaper) director.setDepth(this.depth.value, this.depth.lens);
     if (!this.#moving) stage.veil = 1 - this.depth.opacity;
@@ -2082,13 +2093,13 @@ export class Game implements Shell {
       this.#establishing = false;
     }
     // The close-up follows this frame's posed head, even in a bank or a turn.
-    if (living) this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping",
+    if (living && rate) this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, flyDt, life.songSide, life.activity === "sleeping",
       life.sensed, life.stimuli.air, life.pantry);
-    director.update(life.body, dt);
+    director.update(life.body, dt, false, flyDt);
     this.#xray(dt, inWorld || this.replaying);
-    if (living) {
+    if (living && rate) {
       this.feedingFx.update(this.fly, life, this.time, stage.set.patchLift);
-      this.prints.update(this.fly.model, life.body.onFeet, dt, life.world, life.pantry, this.time);
+      this.prints.update(this.fly.model, life.body.onFeet, flyDt, life.world, life.pantry, this.time);
     } else this.feedingFx.clear();
     this.online?.send(this.#playerNow());
     if (this.time > this.#clockAt) this.#followLight();
@@ -2100,10 +2111,10 @@ export class Game implements Shell {
     const middle = this.#middle.copy(life.body.position);
     middle.y += FLY_MIDDLE;
     const events = life.body.events;
-    const takeoff = living && dt > 0 && (events.jumped || events.tookOff);
-    if (living) {
+    const takeoff = living && flyDt > 0 && (events.jumped || events.tookOff);
+    if (living && rate) {
       const taste = life.senses.tasting;
-      this.specks.update(dt, this.fly.model, life.world, hands, life.body.onFeet && taste.byMouth ? taste.food : null, takeoff);
+      this.specks.update(flyDt, this.fly.model, life.world, hands, life.body.onFeet && taste.byMouth ? taste.food : null, takeoff);
     }
     this.motes.update(dt, middle, this.#air, takeoff, director.camera.position.distanceTo(middle), stage.light, stage.set.lamp);
     if (this.bubbles) {
@@ -2133,10 +2144,11 @@ export class Game implements Shell {
       const lens = this.depth.lens * Math.max(0, EYES - this.depth.value);
       const covered = this.inspection.update(camera, stage.uiPixels.height, dt, inWorld ? lens : -1, this.#displayPart, this.focusPart);
       stage.render(camera, dt, loupe, covered);
-      this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, loupe);
+      const magnify = this.#magnifying && this.inspecting && inWorld && !this.#hitAt(this.#aim.x, this.#aim.y);
+      this.touchLoupe?.update(stage.renderer, this.shape, this.#aim.x, this.#aim.y, loupe || magnify, magnify ? stage.uiPixels : undefined);
       this.eyesView.update(Math.max(0, this.depth.value - BRAIN), director.eyesFallback, camera, inWorld ? 1 : 0, this.#displayPart);
       this.why.update(dt, this.replaying);
-      if (living) this.eyes.render(dt, this.eyesView.watching, hands.ball.active);
+      if (living && rate) this.eyes.render(flyDt, this.eyesView.watching, hands.ball.active);
       this.ui.update(dt);
       this.#uiRenderer.prepare(stage.renderer, this.time);
       stage.beginUi();
@@ -2449,7 +2461,7 @@ export class Game implements Shell {
       }
     } else if (!this.wallpaper) {
       this.controlsVisible = !mayHide || !resting || this.inspecting || idle < IDLE_SECONDS;
-      if (mayHide && resting && after > 0 && idle >= after && !this.life.eating) this.#startWallpaper();
+      if (mayHide && resting && after > 0 && idle >= after && !this.life.eating && this.focusTime.rate === 1) this.#startWallpaper();
     }
     const goal = this.controlsVisible ? 1 : 0;
     this.uiAlpha += (goal - this.uiAlpha) * (1 - Math.exp(-dt * (goal ? 16 : 21)));
@@ -2486,7 +2498,8 @@ export class Game implements Shell {
       if (keyboard && !this.replaying) {
         for (const action of keyboard.actions) {
           if (action.kind === "slot") this.chooseTool(action.index);
-          else this.#home();
+          else if (action.kind === "home") this.#home();
+          else this.toggleFocusTime(action.kind);
         }
       }
       if (remote.dx || remote.dy) {
@@ -2497,7 +2510,7 @@ export class Game implements Shell {
       this.#steer(dt);
     }
     if (pointers) {
-      pointers.pollHold(now);
+      pointers.pollHold(now, this.#inspect && this.inspecting);
       for (const g of pointers.gestures) this.#gesture(g);
       this.#followAim();
       this.#setCursor();
@@ -2587,10 +2600,22 @@ export class Game implements Shell {
 
   get focusPart() { return this.director.structure?.part ?? -1; }
 
+  get hasFocusTime() { return !!this.#inputs.pointers; }
+
+  get traceRect() { return this.inspecting ? this.inspectionStrip.trace : this.tray.traceRect; }
+
+  toggleFocusTime(key: "playback" | "speed") {
+    if (!this.hasFocusTime || !this.inspecting || this.replaying || this.screen !== "play") return;
+    if (key === "playback") this.focusTime.paused = !this.focusTime.paused;
+    else this.focusTime.quarter = !this.focusTime.quarter;
+    this.menuChanged();
+  }
+
   get #displayPart() { return this.#preview >= 0 ? this.#preview : this.focusPart; }
 
   partHz(part: number) {
     if (part < 0) return -1;
+    if (!this.focusTime.rate) return this.focusTime.hz(part);
     return structureRate(part, this.brain.regionRates, this.brain.state?.stats.rates);
   }
 
@@ -2760,7 +2785,7 @@ export class Game implements Shell {
       else {
         const box = this.tray.bounds;
         if (px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h) {
-          const strip = this.tray.traceRect;
+          const strip = this.traceRect;
           hit.kind = py <= strip.y + strip.h + 1 && this.#canRewind ? "trace" : "panel";
         } else if (this.#bench && x >= 0.6 && !this.#canInspect) hit.kind = "panel";
         else return null;
@@ -2824,10 +2849,25 @@ export class Game implements Shell {
     return this.depth.value >= 2.9 && this.depth.value <= BRAIN && this.depth.target >= 2.9 && this.depth.target <= BRAIN;
   }
 
+  #scan(x: number, y: number) {
+    this.#aim.x = x;
+    this.#aim.y = y;
+    const { design, unit } = this.shape;
+    const dx = (x - this.#lensStart.x) * design.width, dy = (y - this.#lensStart.y) * design.height;
+    if (Math.hypot(dx, dy) * unit > 3) this.#slid = true;
+    this.#preview = this.#hitAt(x, y) ? -1 : partAt(this.fly.model, this.director.camera, this.shape, x, y, this.focusPart, true);
+    this.#region = STRUCTURES[this.#preview]?.region ?? -1;
+  }
+
   #anatomyGesture(g: Gesture) {
     if (this.#inspect) {
-      if (g.type === "drag") {
-        if (g.far) {
+      if (g.type === "hold" && this.inspecting && !this.#orbiting) {
+        this.#magnifying = true;
+        this.#lensStart.set(g.x, g.y);
+        this.#scan(g.x, g.y);
+      } else if (g.type === "drag") {
+        if (this.#magnifying) this.#scan(g.x, g.y);
+        else if (g.far) {
           this.#orbiting = true;
           this.#region = -1;
           this.#turnCamera(-(g.x - this.#aim.x) * DRAG_ROUND, (g.y - this.#aim.y) * DRAG_UP);
@@ -2835,11 +2875,16 @@ export class Game implements Shell {
           this.#aim.y = g.y;
         }
       } else if (g.type === "up") {
+        // A lift can round the contact by a fraction of a pixel. On a seam
+        // that is enough to pick the neighbour of the part in the lens.
         const part = this.#preview;
-        // Resting a finger is a temporary reading. Only a short tap pins it.
-        const tap = g.tap && !this.#orbiting && this.time - this.#inspectAt < 0.45 && !this.#hitAt(g.x, g.y);
+        // A stationary hold is a temporary reading. Slide to pick, and
+        // slide clear to dismiss the lens without losing the current view.
+        const tap = !this.#magnifying && g.tap && !this.#orbiting && this.time - this.#inspectAt < 0.45 && !this.#hitAt(g.x, g.y);
+        const pick = this.#magnifying && this.#slid && this.inspecting &&
+          g.x >= 0 && g.x <= 1 && g.y >= 0 && g.y <= 1 && !this.#hitAt(g.x, g.y);
         this.#letGo();
-        if (tap && part >= 0) this.#selectStructure(part);
+        if ((tap || pick) && part >= 0) this.#selectStructure(part);
         else if (tap && this.inspecting) this.leaveStructure();
       } else if (g.type === "cancel" || g.type === "pinch") this.#letGo();
       return g.type !== "pinch";
@@ -2895,8 +2940,10 @@ export class Game implements Shell {
         } else if (type === "up") {
           if (this.fader.dragging) this.fader.release(y * height);
           else if (tap && hit?.kind === "structure") {
-            if (hit.index === 2) this.leaveStructure();
-            else this.stepStructure(hit.index === 0 ? -1 : 1);
+            if (hit.index === FOCUS_KEYS.playback) this.toggleFocusTime("playback");
+            else if (hit.index === FOCUS_KEYS.speed) this.toggleFocusTime("speed");
+            else if (hit.index === FOCUS_KEYS.back) this.leaveStructure();
+            else this.stepStructure(hit.index === FOCUS_KEYS.previous ? -1 : 1);
           } else if (tap && this.#press >= 0) this.chooseTool(this.#press);
           else if (tap && this.#traceDrag !== null) this.openRewind();
           this.#traceDrag = null;
@@ -2913,7 +2960,7 @@ export class Game implements Shell {
         if (start !== null && Math.abs(x - start) * this.shape.design.width > 4) {
           this.openRewind();
           if (!this.replaying) return;
-          this.why.scrub((x - start) * this.shape.design.width / this.tray.traceRect.w);
+          this.why.scrub((x - start) * this.shape.design.width / this.traceRect.w);
           this.#traceDrag = x;
         }
       },
@@ -2933,7 +2980,7 @@ export class Game implements Shell {
     this.#traceDrag = null;
     this.#press = -1;
     this.#region = -1;
-    this.#inspect = this.#orbiting = false;
+    this.#inspect = this.#orbiting = this.#magnifying = this.#slid = false;
     this.#preview = -1;
     this.#touchOffset = 0;
     this.fader.cancel();
@@ -3125,10 +3172,11 @@ export class Game implements Shell {
     const selected = trayIndex(hands);
     const down = this.#handInput.holding || hands.events.dropped || hands.events.swooped;
     const focused = this.inspecting, part = this.#displayPart;
-    this.landmarks.update(focused && this.focusPart < 0 && this.depth.lens >= 0.98, this.fly.model, this.director.camera, part);
+    this.landmarks.update(focused && !this.#magnifying && this.focusPart < 0 && this.depth.lens >= 0.98, this.fly.model, this.director.camera, part);
     this.tray.root.visible = !focused;
     if (!focused) this.tray.update(dt, night, selected, down ? selected : this.#press);
-    this.inspectionStrip.update(focused, part, this.focusPart >= 0, this.#press);
+    this.inspectionStrip.update(focused, part, this.focusPart >= 0, this.#press, this.focusTime);
+    if (this.trace.root.w !== this.traceRect.w) this.trace.layout(this.traceRect);
     this.fader.update(dt, this.depth.value, this.director.duPerMm, night || focused, this.depth.target);
     this.trace.sync(this.recorder, night || focused, this.traceDownload);
     this.regionReadout.update(dt, part, this.partHz(part), night || focused, focused ? this.inspectionStrip.label : undefined);
@@ -3184,6 +3232,9 @@ export class Game implements Shell {
     d.depth = this.depth.value.toFixed(2);
     d.scale = this.fader.scaleBarLabel;
     d.rewind = String(this.replaying);
+    d.focusPaused = String(this.focusTime.paused);
+    d.focusSpeed = this.focusTime.quarter ? "0.25" : "1";
+    d.magnifying = String(this.#magnifying && this.touchLoupe?.mesh.visible);
     d.trace = this.trace.summary;
     d.traceLabel = this.trace.currentLabel;
     d.traceIn = String(this.trace.visibleIn);

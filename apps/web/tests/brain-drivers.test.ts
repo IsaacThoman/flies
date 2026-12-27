@@ -752,6 +752,19 @@ test("the meter measures spikes per second of fly time", () => {
   assert.ok(meter.speed > 0.9 && meter.speed < 1.1);
 });
 
+test("the meter excludes a voluntary slowdown from picture quality until a full normal window", () => {
+  const meter = new BrainMeter();
+  const driver = { status: "running", state: state(), stateAt: 0 } as WorkerBrainDriver;
+  for (let t = 0; t <= 2_000; t += 10) {
+    driver.stateAt = t;
+    meter.update(driver, t, t <= 500);
+    if (t < 2_000) assert.equal(meter.qualitySpeed, -1);
+  }
+  assert.equal(meter.qualitySpeed, 1);
+  meter.update(driver, 2_010, true);
+  assert.equal(meter.qualitySpeed, -1, "pause is immediate, even with no new brain reply");
+});
+
 test("the worker runs the WebAssembly brain where the browser can, and ?brain= picks one", () => {
   assert.equal(workerEngine("", true), "wasm");
   assert.equal(workerEngine("", false), "typescript");

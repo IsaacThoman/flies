@@ -23,10 +23,19 @@ export class BrainMeter {
   #windowSpikes = 0;
   #windowSim = 0;
   #windowStart = -1;
+  #paced = false;
+  #pacedWindow = false;
   #sampleAt = -1;
 
+  /** Deliberate slow motion must never make adaptive quality drop a level.
+   * Wait for a complete normal-speed window after resuming. */
+  get qualitySpeed() {
+    return this.#paced || this.#pacedWindow ? -1 : this.speed;
+  }
+
   /** Call every frame with the driver and `performance.now()`. */
-  update(driver: BrainDriver, now: number) {
+  update(driver: BrainDriver, now: number, paced = false) {
+    if (paced) this.#paced = true;
     if (driver.status !== "running" || !driver.state) {
       if (now - this.#lastAt > 2000) {
         this.spikesPerSecond = 0;
@@ -43,6 +52,8 @@ export class BrainMeter {
       if (span >= 1000) {
         this.spikesPerSecond = this.#windowSim > 0 ? this.#windowSpikes / (this.#windowSim / 1000) : 0;
         this.speed = this.#windowSim / span;
+        this.#pacedWindow = this.#paced;
+        this.#paced = paced;
         this.#windowSpikes = 0;
         this.#windowSim = 0;
         this.#windowStart = now;
