@@ -141,6 +141,9 @@ export class FlyRig {
   private bitterPending = 0;
   private wipeTime = WIPE_DURATION;
   private wipe = 0;
+  private probeTime = 0;
+  private readonly footHeight = new Float64Array(LEG_COUNT);
+  private uneven = false;
   private readonly fidget = new Float64Array(LEG_COUNT * 3);
   /** Each knee's bend direction from the last frame. */
   private readonly bends = new Float64Array(LEG_COUNT * 3);
@@ -251,7 +254,12 @@ export class FlyRig {
     const ground = 1 - ease(this.tuck);
     const walking = Math.min(1, Math.sqrt(this.speed * this.speed + 0.12 * this.turn * this.turn) * 2);
     const busy = Math.max(walking, this.groom, this.feed, this.crouch, this.flight, this.open, this.sing, this.wipe);
-    this.updateIdle(dt, Math.max(busy, this.sleep), pose);
+    // The wall pause is a visual cue only. Yield on the command frame,
+    // but wait for the legs and mouth to be free before reaching again.
+    const probing = pose.probing && free && !sleep && !pose.feed && !this.groomBlend && !this.tuck &&
+      !this.wipe && this.wipeTime >= WIPE_DURATION && this.feed < 0.02 && this.sing < 0.02 ? clamp01(pose.probing) : 0;
+    const scan = probing ? probing * Math.sin(TAU * 1.8 * t) : 0;
+    this.updateIdle(dt, Math.max(busy, this.sleep, probing), pose);
 
     if (this.asleep && sleep <= 0.5) this.wakeTime = 0;
     this.asleep = sleep > 0.5;
@@ -337,16 +345,16 @@ export class FlyRig {
     const groomRoll = frontOn > 0 ? frontOn * sweep * 0.14 * Math.sin(TAU * 2 * this.boutPhase) : 0;
     this.child(head, 0, PIVOT.neck, PIVOT.thorax, 1);
     // Partial counter-rotation stands in for gaze stabilization in flight.
-    rotateY(jt, head, this.idle[0] + 0.07 * this.turn * walking - 0.085 * this.headYaw);
+    rotateY(jt, head, this.idle[0] + 0.07 * this.turn * walking - 0.085 * this.headYaw + 0.04 * scan);
     rotateX(jt, head, this.idle[1] + 0.26 * this.feed + groomPitch + (0.45 * this.pitch - 0.1) * this.flight
-      + 0.06 * this.crouch + 0.1 * this.sleep + 0.045 * this.headPitch);
+      + 0.06 * this.crouch + 0.1 * this.sleep + 0.045 * this.headPitch + 0.065 * probing);
     rotateZ(jt, head, groomRoll - 0.6 * this.roll * this.flight);
 
     for (let side = 0; side < 2; side++) {
       const o = (J.antenna + side) * 12, sign = side === 0 ? 1 : -1;
       this.child(o, head, PIVOT.antenna, PIVOT.neck, sign);
-      rotateY(jt, o, sign * (this.idle[2 + side * 2] - 0.09 * ahead) + 0.23 * left);
-      rotateX(jt, o, this.idle[3 + side * 2] - 0.25 * this.flight + 0.15 * frontOn * rub - 0.17 * ahead - 0.16 * perk);
+      rotateY(jt, o, sign * (this.idle[2 + side * 2] - 0.09 * ahead) + 0.23 * left + 0.28 * scan);
+      rotateX(jt, o, this.idle[3 + side * 2] - 0.25 * this.flight + 0.15 * frontOn * rub - 0.17 * ahead - 0.16 * perk - 0.38 * probing);
     }
 
     this.proboscis(t);
@@ -370,7 +378,7 @@ export class FlyRig {
     }
 
     this.wingFrames(0.33 * flick + 0.09 * rustle, flutterLift + 0.05 * flick + 0.035 * rustle - 0.022 * this.back);
-    this.legs(t, dt, push, frontOn, rearOn, antenna, wingClean, rearRub, sweep, rub, sweepS, vigour);
+    this.legs(t, dt, push, frontOn, rearOn, antenna, wingClean, rearRub, sweep, rub, sweepS, vigour, pose.footHeight, probing);
   }
 
   /** Where an anchor is in the model's space. */
@@ -569,7 +577,18 @@ export class FlyRig {
     setFrame(jt, o, ax, ay, az, yx, yy, yz, ay * yz - az * yy, az * yx - ax * yz, ax * yy - ay * yx, x, y, z);
   }
 
-  private legs(t: number, dt: number, push: number, groomOn: number, rearOn: number, antenna: number, wingClean: number, rearRub: number, sweep: number, rub: number, sweepS: number, vigour: number): void {
+  private settleFeet(target: ArrayLike<number> | undefined, dt: number) {
+    if (!this.uneven && !(target && (target[0] || target[1] || target[2] || target[3] || target[4] || target[5]))) return;
+    const k = lag(dt, 0.022);
+    this.uneven = false;
+    for (let leg = 0; leg < LEG_COUNT; leg++) {
+      const h = Math.max(-0.12, Math.min(0.12, finite(target?.[leg] ?? 0)));
+      const offset = this.footHeight[leg] = yieldToward(this.footHeight[leg], h, k);
+      if (offset) this.uneven = true;
+    }
+  }
+
+  private legs(t: number, dt: number, push: number, groomOn: number, rearOn: number, antenna: number, wingClean: number, rearRub: number, sweep: number, rub: number, sweepS: number, vigour: number, footHeight: ArrayLike<number> | undefined, probing: number): void {
     const jt = this.joints, s = this.scratch, L = this.leg;
     const ground = 1 - ease(this.tuck);
 
@@ -582,6 +601,12 @@ export class FlyRig {
     }
     if (this.airborne && (this.flight > 0.5 || this.tuck > 0.5)) this.gait.reset(this.home);
     else this.gait.update(this.travelSpeed, this.travelTurn, dt, this.home);
+    // Push off the old support before releasing its height into the tuck.
+    if (this.airborne) {
+      if (this.uneven && this.airTime >= 0.05) this.settleFeet(undefined, dt);
+    } else if (footHeight || this.uneven) this.settleFeet(footHeight, dt);
+    // Let the last walking steps settle before borrowing a support leg.
+    this.probeTime = probing && !this.gait.swinging.includes(1) ? this.probeTime + dt : 0;
 
     const thorax = 0;
     for (let leg = 0; leg < LEG_COUNT; leg++) {
@@ -592,9 +617,34 @@ export class FlyRig {
       // On the ground: the gait's foot, the tarsus lying along the ground pointing away from the hip.
       const feet = this.gait.feet, lifted = this.gait.lifted[leg];
       let fx = feet[i], fy = feet[i + 1] + FOOT_CLEARANCE - 0.1 * push, fz = feet[i + 2];
+      if (probing && pair === 0) {
+        const u = this.probeTime - 0.16 - leg * 0.52;
+        const tap = probing * smooth(0, 0.18, u) * (1 - smooth(0.22, 0.44, u));
+        fx -= side * 0.016 * tap;
+        fy += 0.055 * tap;
+        fz += 0.062 * tap;
+      }
       let hx = fx - L.hip[0], hz = fz - L.hip[2];
       const hl = Math.sqrt(hx * hx + hz * hz) || 1;
       hx /= hl; hz /= hl;
+      // The cleaning and flight blends below take the foot off this support.
+      if (this.uneven) {
+        let h = this.footHeight[leg] * (1 - lifted);
+        if (h < 0) {
+          // At full stride a deep step down would pull the claw sideways.
+          // Reserve a little reach for the bends at the coxa and ankle.
+          const span = spec.coxa + spec.femur + spec.tibia + spec.basitarsus + spec.tarsus - 0.018;
+          const drop = Math.sqrt(Math.max(0, span * span - hl * hl));
+          h = Math.max(h, Math.min(0, L.hip[1] - fy - drop));
+        } else if (h > 0 && pair === 0 && hl < 0.32) {
+          // Splay a high forefoot under the head so its ankle clears the coxa.
+          const angle = side * 0.55 * smooth(0.32, 0.25, hl) * smooth(0, 0.06, h);
+          const c = Math.cos(angle), s = Math.sin(angle), x = hx;
+          hx = c * x + s * hz;
+          hz = c * hz - s * x;
+        }
+        fy += h;
+      }
       const g = 0.14 + 0.9 * lifted + 0.4 * push, b = 0.62 + 0.45 * lifted + 0.3 * push;
       const cg = Math.cos(g), cb = Math.cos(b);
       let dx = hx * cg, dy = -Math.sin(g), dz = hz * cg;

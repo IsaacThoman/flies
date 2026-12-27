@@ -48,8 +48,27 @@ test("pressed against a wall it faces, the body turns it away after a while", ()
   const world = createPicnic();
   const jam = SOLIDS.find((s) => s.name === "jam")!.footprint as { x: number; z: number; r: number };
   const body = new FlyBody(world, { x: jam.x - jam.r - 2, z: jam.z, yaw: Math.PI / 2 });
-  run(body, intent({ speed: 10, walking: true }), WALL_PATIENCE + 1.5);
+  const walk = intent({ speed: 10, walking: true });
+  assert.equal(body.probing, 0);
+  run(body, walk, 0.2);
+  const first = body.probing;
+  assert.ok(body.blocked && first > 0 && first < 1);
+  run(body, walk, WALL_PATIENCE - 0.2);
+  assert.ok(body.probing > first && body.probing <= 1);
+  for (let i = 0; i < 60 && !body.turnRate; i++) body.step(walk, still, DT);
+  assert.ok(body.turnRate);
+  assert.equal(body.probing, 0);
+  run(body, walk, 1.5);
   assert.ok(Math.abs(Math.sin(body.yaw)) < 0.9, "no longer facing straight at it");
+});
+
+test("backing off an edge ends probing immediately", () => {
+  const body = new FlyBody(openTable(12), { x: 0, z: 10, yaw: 0 });
+  run(body, intent({ speed: 10, walking: true }), 0.5);
+  assert.ok(body.blocked && body.probing > 0);
+  body.step(intent({ speed: -5, backing: true }), still, DT);
+  assert.equal(body.blocked, false);
+  assert.equal(body.probing, 0);
 });
 
 test("it doesn't walk off the table", () => {

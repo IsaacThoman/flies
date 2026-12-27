@@ -162,6 +162,8 @@ export class FlyBody {
   readonly up = v3(0, 1, 0);
   /** The surface it stands on. */
   readonly surface: Surface = createSurface();
+  /** A new stance invalidates the view's foot contacts, even between two grounded frames. */
+  placement = 0;
   /** Pressed against something it is facing (its head is at a wall). */
   blocked = false;
   readonly events: BodyEvents = { tookOff: false, jumped: false, landed: false, hit: 0, hitFrom: { x: 0, y: 1, z: 0 } };
@@ -216,6 +218,11 @@ export class FlyBody {
     return this.mode !== "airborne";
   }
 
+  /** Animation only. The pause belongs to the existing turn-away reflex. */
+  get probing() {
+    return this.onFeet && this.blocked && this.#pressed > 0 && this.#awayLeft <= 0 ? ease(6, this.#pressed) : 0;
+  }
+
   forward(out: Vec3): Vec3 {
     out.x = Math.sin(this.yaw);
     out.y = 0;
@@ -246,6 +253,7 @@ export class FlyBody {
 
   /** Puts the fly somewhere, standing on the surface there at or below `y` (the highest, if left out). */
   place(x: number, z: number, yaw: number, y?: number) {
+    this.placement++;
     this.#world.surface(x, z, this.surface, y);
     this.position.x = x;
     this.position.z = z;
@@ -957,6 +965,7 @@ export class FlyBody {
   }
 
   #land(under: Surface) {
+    this.placement++;
     const v = this.velocity;
     this.hitAgainst(-v.y, under.normal.x, under.normal.y, under.normal.z);
     this.position.y = under.y;

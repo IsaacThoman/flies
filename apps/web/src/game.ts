@@ -2067,7 +2067,7 @@ export class Game implements Shell {
     this.#xray(dt, inWorld || this.replaying);
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping",
-        life.sensed, life.stimuli.air);
+        life.sensed, life.stimuli.air, life.pantry);
       this.feedingFx.update(this.fly, life, this.time, stage.set.patchLift);
       this.prints.update(this.fly.model, life.body.onFeet, dt, life.world, life.pantry, this.time);
     } else this.feedingFx.clear();
