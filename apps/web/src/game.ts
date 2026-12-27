@@ -64,6 +64,7 @@ import { Xray, pixelsLong } from "./nerves/xray.ts";
 import { sceneFor } from "./places/edition.ts";
 import type { Around, Felt } from "./places/types.ts";
 import { Bubbles } from "./scene/bubbles.ts";
+import { FeedingFx } from "./scene/feeding-fx.ts";
 import { Fireflies } from "./scene/fireflies.ts";
 import { clockHours, timeAt } from "./scene/light.ts";
 import { DustMotes } from "./scene/motes.ts";
@@ -195,6 +196,7 @@ export class Game implements Shell {
   /** What its feet leave after it has stood in something sticky or wet: only drawn, never felt. */
   readonly prints: Footprints;
   readonly specks: ClingingSpecks;
+  readonly feedingFx: FeedingFx;
   readonly motes: DustMotes;
   meter = new BrainMeter();
   readonly overlay = new Overlay();
@@ -460,6 +462,7 @@ export class Game implements Shell {
     if (this.others) this.others.company = this.#otherLocals;
     this.specks = new ClingingSpecks(this.stage.scene);
     this.prints = new Footprints(this.stage.scene, this.specks);
+    this.feedingFx = new FeedingFx(this.stage.scene, this.prints.prints);
     this.motes = new DustMotes(this.stage.scene);
     this.director = new CameraDirector(world, display.frame.aspect, scene.camera);
     // Open from the same three-quarter view as the launch picture. Once the
@@ -890,6 +893,7 @@ export class Game implements Shell {
       this.#followed = chosen;
       this.specks.clear();
       this.prints.feet.clear();
+      this.feedingFx.clear();
       this.meter = new BrainMeter();
       this.recorder = new Recorder();
       this.glow.clear();
@@ -1887,6 +1891,7 @@ export class Game implements Shell {
     }
     this.prints.clear();
     this.specks.clear();
+    this.feedingFx.clear();
     this.motes.clear();
     this.hands.clear();
     this.director.useScene(scene.camera);
@@ -2063,8 +2068,9 @@ export class Game implements Shell {
     if (living) {
       this.fly.update(life.body, life.intent, life.eating, life.hunger.fullness, dt, life.songSide, life.activity === "sleeping",
         life.sensed, life.stimuli.air);
+      this.feedingFx.update(this.fly, life, this.time, stage.set.patchLift);
       this.prints.update(this.fly.model, life.body.onFeet, dt, life.world, life.pantry, this.time);
-    }
+    } else this.feedingFx.clear();
     this.online?.send(this.#playerNow());
     if (this.time > this.#clockAt) this.#followLight();
     stage.update(this.time, dt, director.camera);

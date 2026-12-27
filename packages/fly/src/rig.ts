@@ -22,6 +22,8 @@ import type { LegInput } from "./leg.ts";
 const EYE_C = Math.cos(EYE.yaw), EYE_S = Math.sin(EYE.yaw);
 const EYE_SWEEP_R = 0.65, EYE_SWEEP_X = Math.sqrt(1 - EYE_SWEEP_R * EYE_SWEEP_R);
 const TAU = Math.PI * 2;
+/** The ripples at the mouth follow the same clock as the spreading lobes. */
+export const LABELLAR_HZ = 5.3;
 const WIPE_DURATION = 0.62;
 const RIGHT_DELAY = 0.14;
 const smooth = (e0: number, e1: number, x: number) => {
@@ -545,7 +547,7 @@ export class FlyRig {
     // Both pads seat on the same plane even when a gust rolls the head.
     this.alongLateral(lab, head, s[6], s[7], s[8], lx, ly, lz, l);
     // Its two lobes spread open on the food and work in quick pulses.
-    const spread = 1 + pad * (0.3 + 0.025 * Math.sin(TAU * 5.3 * t));
+    const spread = 1 + pad * (0.3 + 0.025 * Math.sin(TAU * LABELLAR_HZ * t));
     jt[lab + 2] *= spread; jt[lab + 6] *= spread; jt[lab + 10] *= spread;
   }
 

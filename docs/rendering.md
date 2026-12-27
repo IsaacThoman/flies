@@ -293,6 +293,14 @@ Up to five sugar specks follow the fly's posed joints. They share one
 instanced draw with any specks still falling, hidden when empty. Like
 the surface marks, they stay out of the fly's eye pictures.
 
+`apps/web/src/scene/feeding-fx.ts` uses that same draw for saliva
+under sugar crystals. The followed fly's 5.3 Hz labellar pulses start
+small rings on liquid food. Six ring slots share one instanced draw,
+separate from the larger waves a place draws in its pools. A translucent
+sphere follows the mouth during crop bubbling. Both meshes stay hidden
+when idle and under Reduce Motion. Only the player's camera sees these
+effects.
+
 At Fly and Inside, 28 camera-facing dust motes share one instanced draw.
 They fade as the camera pulls back or the light goes. After dark the Lab
 bench's lamp can still catch them in its beam. Neither the marks nor the
