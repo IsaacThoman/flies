@@ -9,9 +9,10 @@ import type { FlyPose } from "@fly/contracts";
 import { createFly } from "../src/index.ts";
 
 const poses: FlyPose[] = [
-  { speed: 3, turn: 1 }, { groom: 1 }, { feed: 1, wings: 0.5 }, { bitter: 1 },
+  { speed: 3, turn: 1, footHeight: [0.1, -0.1, 0, 0, 0, 0] }, { groom: 1 }, { feed: 1, wings: 0.5 }, { bitter: 1 },
   { airborne: true, wings: 1, pitch: 0.4, roll: 0.3, flightSpeed: 300 }, { crouch: 1, speed: -1 },
-  { sleep: 1 }, {}, { windLeft: -1, windAhead: 0.5, touchHeadPitch: 0.5, touchHeadYaw: -1, touchBack: 1, touchRear: 1, odorLeft: 1 },
+  { sleep: 1 }, { probing: 1, footHeight: new Float32Array([0.12, -0.12, 0, 0.04, -0.03, 0]) },
+  { windLeft: -1, windAhead: 0.5, touchHeadPitch: 0.5, touchHeadYaw: -1, touchBack: 1, touchRear: 1, odorLeft: 1 },
 ].map((p) => ({ ...RESTING_POSE, ...p }));
 const fly = createFly();
 // The X-ray on, off and on again on the way: turning it changes the body's material, which mustn't allocate either.

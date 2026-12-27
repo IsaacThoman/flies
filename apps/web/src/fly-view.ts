@@ -11,8 +11,8 @@ import type { FlyPose } from "@fly/contracts";
 import { RESTING_POSE } from "@fly/contracts";
 import { FLY_LENGTH, WIND_FULL_SPEED } from "@fly/body";
 import type { FlyBody, Intent } from "@fly/body";
-import { createSurface } from "@fly/world";
-import type { Vec3, World } from "@fly/world";
+import { MAX_DROPPED, createSurface, grainHeightAt } from "@fly/world";
+import type { GrainPile, Pantry, Vec3, World } from "@fly/world";
 import { canvas2d, canvasTexture } from "./scene/build.ts";
 import { shaded } from "./scene/shade.ts";
 
@@ -38,10 +38,22 @@ export class FlyView {
   #yaw = new THREE.Quaternion();
   #tilt = new THREE.Quaternion();
   #world: World;
+  readonly #footHeight = new Float32Array(6);
+  readonly #contacts = Array.from({ length: 6 }, () => new THREE.Vector3());
+  readonly #surfaceY = new Float64Array(6);
+  readonly #piles = Array.from({ length: MAX_DROPPED }, () => ({ pile: undefined as GrainPile | undefined, version: -1 }));
+  #nearby = 0;
+  #pantry?: Pantry;
+  #grounded: FlyBody | null = null;
+  #placement = -1;
 
   constructor(parent: THREE.Object3D, world: World, shadow = true) {
     this.#world = world;
     this.model = createFly();
+    this.pose.footHeight = this.#footHeight;
+    this.model.rig.gait.onPlant = (leg) => {
+      if (this.#grounded) this.#plant(leg);
+    };
     this.model.object.scale.setScalar(FLY_LENGTH);
     const materials = new Set<THREE.MeshStandardMaterial>();
     this.model.object.traverse((o) => {
@@ -62,13 +74,77 @@ export class FlyView {
 
   /** Places and poses the model for this frame; `songSide` is the wing it sings with (1 its left, -1 its right), `asleep` by the body's reckoning (five minutes still: rhythm.ts). */
   update(body: FlyBody, intent: Intent, eating: boolean, fullness: number, dt: number, songSide: 1 | -1 = 1, asleep = false,
-    sensed?: BrainSenses, air?: Vec3) {
+    sensed?: BrainSenses, air?: Vec3, pantry?: Pantry) {
     poseOf(body, intent, eating, fullness, songSide, asleep, this.pose, sensed, air);
+    const p = body.position, up = body.up, last = this.root.position;
+    const planeChanged = p.y !== last.y || !this.#up.equals(up) ||
+      (up.y !== 1 && (p.x !== last.x || p.z !== last.z));
+    this.place(p, body.yaw, up);
+    this.#pantry = pantry;
+    if (body.onFeet) {
+      const placed = this.#grounded !== body || this.#placement !== body.placement;
+      this.#grounded = body;
+      this.#placement = body.placement;
+      // A pile encountered in transit can be gone by the time the fly stops.
+      if (body.mode === "walking") this.#nearby = -1;
+      const changed = body.mode === "standing" && this.#pilesChanged();
+      if (placed || changed || planeChanged) {
+        for (let leg = 0; leg < 6; leg++) {
+          if (placed) this.#plant(leg);
+          else this.#project(leg, changed);
+        }
+      }
+    } else if (this.#grounded) {
+      this.#grounded = null;
+      this.#footHeight.fill(0);
+    }
     this.model.update(this.pose, dt);
-    this.place(body.position, body.yaw, body.up);
   }
 
-  /** Puts the model where a fly is, facing `yaw` and tilted to `up`, with its shadow: pose it first (another player's fly is posed from what its device sent). */
+  #pilesChanged() {
+    const foods = this.#pantry?.foods, p = this.root.position;
+    let count = 0, changed = false;
+    if (foods) for (let i = 0; i < foods.length; i++) {
+      const f = foods[i], pile = f.pile;
+      if (!pile || (f.x - p.x) ** 2 + (f.z - p.z) ** 2 > (pile.reach + FLY_LENGTH) ** 2) continue;
+      // A new drop can replace an eaten one with the same version.
+      const slot = this.#piles[count++];
+      // A room can announce a replacement before retiring the old drop.
+      if (!slot) {
+        this.#nearby = -1;
+        return true;
+      }
+      if (slot.pile !== pile || slot.version !== pile.version) {
+        slot.pile = pile;
+        slot.version = pile.version;
+        changed = true;
+      }
+    }
+    changed ||= count !== this.#nearby;
+    this.#nearby = count;
+    return changed;
+  }
+
+  #plant(leg: number) {
+    const feet = this.model.rig.gait.feet, i = leg * 3;
+    const foot = this.#contacts[leg].set(feet[i] * FLY_LENGTH, 0, feet[i + 2] * FLY_LENGTH)
+      .applyQuaternion(this.#q).add(this.root.position);
+    const surface = this.#world.surface(foot.x, foot.z, scratchSurface, foot.y + 0.6);
+    this.#surfaceY[leg] = surface.onTable && surface.y >= foot.y - 0.6 ? surface.y : -Infinity;
+    this.#project(leg, true);
+  }
+
+  #project(leg: number, grainsChanged: boolean) {
+    const foot = this.#contacts[leg], y = this.#surfaceY[leg];
+    if (grainsChanged) foot.y = y + (this.#pantry && Number.isFinite(y) ? grainHeightAt(this.#pantry, foot.x, foot.z, y) : 0);
+    // The tilted plane can move under a planted claw. Project its cached
+    // contact again without looking up the terrain or reaching over a ledge.
+    const p = this.root.position, up = this.#up;
+    const h = (foot.x - p.x) * up.x + (foot.y - p.y) * up.y + (foot.z - p.z) * up.z;
+    this.#footHeight[leg] = Number.isFinite(h) && h >= -0.6 ? Math.max(-0.1, Math.min(0.12, h / FLY_LENGTH)) : 0;
+  }
+
+  /** Puts the model where a fly is, facing `yaw` and tilted to `up`, with its shadow. */
   place(p: Vec3, yaw: number, up: Vec3) {
     this.root.position.set(p.x, p.y, p.z);
     this.#up.set(up.x, up.y, up.z);
@@ -93,6 +169,7 @@ export function poseOf(body: FlyBody, intent: Intent, eating: boolean, fullness:
   pose.speed = body.groundSpeed / FLY_LENGTH;
   pose.turn = body.turnRate;
   pose.airborne = airborne;
+  pose.probing = body.onFeet ? body.probing : 0;
   pose.wings = airborne ? Math.max(intent.wingPose, Math.min(1, intent.wings * 1.2)) : intent.wingPose;
   pose.groom = !airborne && !intent.walking && !intent.backing ? intent.groom : 0;
   pose.feed = !airborne && intent.feeding ? Math.min(1, intent.feed * (eating ? 2 : 1.5)) : 0;

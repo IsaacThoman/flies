@@ -101,10 +101,18 @@ the supplied speed and turn directly; wing blur also jitters each update.
   last bend so it swings round rather than flipping when its pole passes
   through the line of the leg. Out-of-reach targets are approached, never
   stretched to; each leg also has a reach the gait keeps its feet within.
+  Optional `footHeight` offsets let each planted claw settle on a curve,
+  rim or sugar crystal. The view samples the terrain at footfall and
+  rechecks nearby crystals as they move or dissolve. A leg at full
+  reach can only follow a shallow drop.
 - **Standing.** The head glances and holds. An occasional foot shifts or
   the folded wings flick apart. The abdomen pumps in short bouts, faster
   after flight or feeding and more shallowly in sleep. Waking briefly
   lifts the thorax, wings and antennae if the fly stays still.
+  During the body's pause at a wall or edge, `probing` sweeps the
+  antennae and the forelegs reach ahead in turn. These taps and the
+  individual claw heights are visual stand-ins. They leave body motion,
+  sensory inputs and brain commands unchanged.
 - **Air, pressure and smell.** The antennae bend downwind while the thorax
   leans into a gust. Pressure turns the head away or depresses the back.
   The legs absorb these shifts above the gait's existing foot targets.

@@ -10,6 +10,10 @@ export type FlyPose = {
   turn: number;
   /** Off the ground: legs tucked, wings beating. */
   airborne: boolean;
+  /** Planted claw offsets along local +y in body lengths (L1 R1 L2 R2 L3 R3), limited to ±0.12. Omitted means a flat support plane. */
+  footHeight?: ArrayLike<number>;
+  /** 0 to 1 during the body's pause at an obstacle. Animation only, omitted means 0. */
+  probing?: number;
   /** 0 to 1: extend the legs during approach; animation only, omitted means 0. */
   landing?: number;
   /** Horizontal flight speed in mm/s, for how the legs take the weight on touchdown. */

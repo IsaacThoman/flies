@@ -89,6 +89,8 @@ test("the posed fly stays inside the bounds three culls it by", () => {
     pose({ airborne: true, wings: 1, pitch: 1.5, roll: 1.5 }), pose({ airborne: true, wings: 1, pitch: -1.5, roll: -1.5 }),
     pose({ airborne: true, wings: 1, flightSpeed: 300 }), pose(), pose({ feed: 1 }), pose({ bitter: 1 }),
     pose({ windLeft: 1, windAhead: -1, touchBack: 1, touchRear: 1, touchHeadYaw: -1, touchHeadPitch: 1, odorRight: 1 }),
+    pose({ probing: 1, footHeight: [1e6, -1e6, NaN, Infinity, -1e6, 1e6] }),
+    pose({ speed: 10, turn: 3, footHeight: [-1e6, 1e6, -1e6, 1e6, -1e6, 1e6] }),
     pose({ sleep: 1 }), pose(),
   ];
   for (const p of poses) {
@@ -259,6 +261,7 @@ test("every pose value across its range, extremes and rapid changes, stays finit
       flightSpeed: pick(0, 500), bitter: pick(0, 1), odorLeft: pick(0, 1), odorRight: pick(0, 1),
       windLeft: pick(-1, 1), windAhead: pick(-1, 1), touchHeadYaw: pick(-1, 1), touchHeadPitch: pick(-1, 1),
       touchBack: pick(0, 1), touchRear: pick(0, 1),
+      probing: pick(0, 1), footHeight: Array.from({ length: LEG_COUNT }, () => pick(-0.12, 0.12)),
     };
     const hold = rand() < 0.5 ? 1 : 1 + Math.floor(rand() * 40);
     const dt = rand() < 0.05 ? wild[Math.floor(rand() * wild.length)] : rand() * 0.05;
@@ -267,7 +270,7 @@ test("every pose value across its range, extremes and rapid changes, stays finit
   }
   // Each value alone at its extremes, flipping every frame.
   for (const key of ["speed", "turn", "wings", "groom", "feed", "crouch", "pitch", "roll", "fullness",
-    "windAhead", "windLeft", "touchHeadYaw", "touchHeadPitch", "touchBack", "touchRear", "odorLeft", "odorRight", "bitter", "flightSpeed"] as const) {
+    "windAhead", "windLeft", "touchHeadYaw", "touchHeadPitch", "touchBack", "touchRear", "odorLeft", "odorRight", "bitter", "flightSpeed", "probing"] as const) {
     for (let f = 0; f < 120; f++) fly.update(pose({ [key]: f % 2 ? 1e6 : -1e6, airborne: f % 3 === 0 }), DT);
     check();
   }

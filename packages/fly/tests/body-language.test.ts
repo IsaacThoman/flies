@@ -24,7 +24,7 @@ test("zero cues match omitted cues, and gusts brace the body without disturbing 
   const neutral = new FlyRig(), explicit = new FlyRig();
   advance(neutral, rest, 12);
   advance(explicit, pose({ windLeft: 0, windAhead: 0, touchBack: 0, touchRear: 0, touchHeadYaw: 0, touchHeadPitch: 0,
-    odorLeft: 0, odorRight: 0, bitter: 0, flightSpeed: 0 }), 12);
+    odorLeft: 0, odorRight: 0, bitter: 0, flightSpeed: 0, probing: 0, footHeight: new Float32Array(6) }), 12);
   assert.deepEqual(explicit.joints, neutral.joints);
   assert.deepEqual(explicit.wings, neutral.wings);
 
@@ -50,6 +50,115 @@ test("zero cues match omitted cues, and gusts brace the body without disturbing 
       assert.ok(Math.hypot(a[0] - b[0], a[1] - FOOT_CLEARANCE, a[2] - b[2]) < 1e-6);
     }
   }
+});
+
+test("planted claws settle independently on bounded support heights and release back to level", () => {
+  const rig = new FlyRig();
+  const footHeight = new Float32Array([0.06, -0.04, NaN, 1e6, -1e6, Infinity]);
+  const raised = pose({ footHeight });
+  rig.update(raised, DT);
+  const first = claw(rig, 0)[1] - FOOT_CLEARANCE;
+  assert.ok(first > 0 && first < 0.06);
+  advance(rig, raised, 20);
+  const expected = [0.06, -0.04, 0, 0.12, -0.12, 0];
+  for (let leg = 0; leg < 6; leg++) {
+    const [x, y, z] = claw(rig, leg);
+    assert.ok(Math.abs(y - FOOT_CLEARANCE - expected[leg]) < 1e-6);
+    assert.ok(Math.hypot(x - rig.home[leg * 3], z - rig.home[leg * 3 + 2]) < 1e-6);
+    assert.ok(rig.footError[leg] < 1e-6);
+  }
+  footHeight[0] = -0.05;
+  advance(rig, raised, 20);
+  assert.ok(Math.abs(claw(rig, 0)[1] - FOOT_CLEARANCE + 0.05) < 1e-6);
+  advance(rig, rest, 20);
+  for (let leg = 0; leg < 6; leg++) assert.ok(Math.abs(claw(rig, leg)[1] - FOOT_CLEARANCE) < 1e-6);
+});
+
+test("a high short stance or a deep step at full reach keeps the gait's planted coordinates", () => {
+  for (const [speed, turn] of [[14, 0], [4, 3], [-3, -3]]) {
+    const rig = new FlyRig(), flat = new FlyRig();
+    const walk = pose({ speed, turn });
+    const uneven = pose({ speed, turn, footHeight: [0.1, -0.12, -0.12, 0.1, -0.12, 0.12] });
+    for (let i = 0; i < 180; i++) {
+      rig.update(uneven, DT);
+      flat.update(walk, DT);
+      assert.deepEqual(rig.gait.feet, flat.gait.feet);
+      for (let leg = 0; leg < 6; leg++) {
+        if (rig.gait.swinging[leg]) continue;
+        const [x, , z] = claw(rig, leg);
+        assert.ok(Math.hypot(x - rig.gait.feet[leg * 3], z - rig.gait.feet[leg * 3 + 2]) < 1e-6);
+        assert.ok(rig.footError[leg] < 1e-6);
+      }
+    }
+  }
+});
+
+test("a wall pause sweeps both feelers and taps once per forefoot with five feet down", () => {
+  const rig = new FlyRig(), probe = pose({ probing: 1 });
+  const taps: number[] = [], frames = [0, 0], low = [1, 1], high = [-1, -1];
+  let previous = -1;
+  for (let i = 0; i < 120; i++) {
+    rig.update(probe, DT);
+    assert.ok(rig.joints[head + 6] < -0.04, "head inclines");
+    for (let side = 0; side < 2; side++) {
+      const o = antenna + side * 12;
+      low[side] = Math.min(low[side], rig.joints[o + 2]);
+      high[side] = Math.max(high[side], rig.joints[o + 2]);
+      assert.ok(rig.joints[o + 6] > 0.15, "feeler angles forward");
+    }
+    let active = -1;
+    for (let leg = 0; leg < 6; leg++) {
+      const [x, y, z] = claw(rig, leg);
+      assert.ok(rig.footError[leg] < 1e-6);
+      if (y > FOOT_CLEARANCE + 1e-6) {
+        assert.ok(leg < 2 && active < 0, "only one foreleg can tap");
+        active = leg;
+        if (leg !== previous) taps.push(leg);
+        frames[leg]++;
+        if (y > FOOT_CLEARANCE + 0.05) assert.ok(z > rig.home[leg * 3 + 2] + 0.05);
+      } else {
+        assert.ok(Math.hypot(x - rig.home[leg * 3], y - FOOT_CLEARANCE, z - rig.home[leg * 3 + 2]) < 1e-6);
+      }
+    }
+    previous = active;
+  }
+  assert.deepEqual(taps, [0, 1]);
+  for (let side = 0; side < 2; side++) {
+    assert.ok(frames[side] * DT >= 0.35 && frames[side] * DT <= 0.5);
+    assert.ok(low[side] < -0.15 && high[side] > 0.15);
+  }
+});
+
+test("probing yields on the first frame of another activity", () => {
+  for (const action of [{ speed: 2 }, { speed: -1 }, { turn: 1 }, { groom: 1 }, { feed: 1 }, { bitter: 1 },
+    { airborne: true, wings: 1 }, { sleep: 1 }, { sing: 1 }, { crouch: 1 }]) {
+    const rig = new FlyRig(), released = new FlyRig();
+    advance(rig, pose({ probing: 1 }), 21);
+    advance(released, pose({ probing: 1 }), 21);
+    assert.ok(claw(rig, 0)[1] > FOOT_CLEARANCE + 0.05);
+    rig.update(pose({ ...action, probing: 1 }), DT);
+    released.update(pose(action), DT);
+    assert.deepEqual(rig.joints, released.joints);
+    assert.deepEqual(rig.wings, released.wings);
+  }
+});
+
+test("a launch mid-tap pushes off the old support without a jump and releases it in flight", () => {
+  const rig = new FlyRig(), flat = new FlyRig(), launch = pose({ airborne: true, wings: 1 });
+  advance(rig, pose({ probing: 1, footHeight: [0.12, -0.12, -0.12, 0.12, 0, 0] }), 21);
+  advance(flat, rest, 21);
+  const previous = rig.joints.slice();
+  for (let frame = 0; frame < 60; frame++) {
+    rig.update(launch, DT);
+    flat.update(launch, DT);
+    for (let o = J.leg * 12; o < previous.length; o += 12) {
+      const j = rig.joints;
+      const jump = Math.hypot(j[o + 3] - previous[o + 3], j[o + 7] - previous[o + 7], j[o + 11] - previous[o + 11]);
+      assert.ok(jump < 0.14, `leg joint moved ${jump} in frame ${frame}`);
+    }
+    previous.set(rig.joints);
+  }
+  for (let leg = 0; leg < 6; leg++) assert.deepEqual(claw(rig, leg), claw(flat, leg));
 });
 
 test("eye pressure turns away, the notum dips and the abdomen yields and springs back", () => {

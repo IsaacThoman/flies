@@ -46,6 +46,8 @@ export class Gait {
   time = 0;
   readonly lastLift = new Float64Array(LEG_COUNT);
   readonly lastLand = new Float64Array(LEG_COUNT);
+  /** Lets the view sample support at the new stance before the leg is solved. */
+  onPlant?: (leg: number) => void;
   private readonly offsets = new Float64Array(OFFSET);
 
   constructor(home: Float64Array) {
@@ -142,6 +144,9 @@ export class Gait {
           if (rate > 0 && nextLift <= cursor + 1e-10) nextLift += 1 / rate;
         }
       }
+      // A swing can fit between frames. Use the final, transported foot with
+      // the body's end-of-frame transform, even for those short swings.
+      if (this.lastLand[leg] > frameStart && !this.swinging[leg]) this.onPlant?.(leg);
     }
   }
 
