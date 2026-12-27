@@ -11,11 +11,15 @@ export type RemoteButton = "up" | "down" | "left" | "right" | "select" | "back" 
  * `repeat` is true on the repeats of a held button (the host generates them:
  * first after 400 ms, then every 100 ms).
  *
- * On the remote: the clickpad's ring (or a swipe) is the arrows, its centre is
- * select, Back (or Menu on older remotes) is back, and Play/Pause is itself.
+ * On the remote: the clickpad's outer ring (or a 1st-gen edge tap) sends the
+ * arrows with their key name as `code`, a touch-surface swipe sends the same
+ * arrow `key` with `code` set to `REMOTE_SWIPE_CODE` (`"Swipe"`), its centre
+ * is select, Back (or Menu on older remotes) is back, and Play/Pause is itself.
  * In a browser the same keys do the same things, with the space bar as
  * Play/Pause.
  */
+export const REMOTE_SWIPE_CODE = "Swipe";
+
 export const REMOTE_KEYS: Readonly<Record<string, RemoteButton>> = {
   ArrowUp: "up",
   ArrowDown: "down",
@@ -25,6 +29,8 @@ export const REMOTE_KEYS: Readonly<Record<string, RemoteButton>> = {
   Escape: "back",
   MediaPlayPause: "playPause",
   " ": "playPause",
+  // Play's Ring opens with Play/Pause; a keyboard's nearest key for it is Tab.
+  Tab: "playPause",
 };
 
 /**

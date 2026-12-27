@@ -7,14 +7,14 @@ import { Hands, SWOOP_BEARING, TOOLS } from "../src/tools/hands.ts";
 const bare: Place = { floor: { kind: "rect", hx: 500, hz: 500 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 300 };
 
 /** Throws the ball at a fly standing at the middle facing +z (or where and as asked), and follows it through its swoop. */
-function swoop(place: Place, fly = { position: { x: 0, y: 0, z: 0 }, yaw: 0, onFeet: true }) {
+function swoop(place: Place, fly = { position: { x: 0, y: 0, z: 0 }, yaw: 0, onFeet: true }, mirrored = false) {
   const world = new World(place);
   const hands = new Hands(world);
   const pantry = new Pantry(world);
   hands.tool = TOOLS.findIndex((t) => t.id === "swoop");
   const eye: Vec3 = { x: 0, y: 5, z: -10 };
   hands.update(0.5, { use: false, holding: false, eye }, fly, pantry);
-  hands.update(0, { use: true, holding: true, eye }, fly, pantry);
+  hands.update(0, { use: true, holding: true, eye, mirrored }, fly, pantry);
   const path: Vec3[] = [];
   while (hands.ball.active) {
     path.push({ ...hands.ball.position });
@@ -29,6 +29,13 @@ test("the ball dives in low from the fly's front-right when nothing stands in it
   const bearing = Math.atan2(hands.ball.from.x - hands.pointer.x, hands.ball.from.z - hands.pointer.z);
   assert.ok(Math.abs(bearing + SWOOP_BEARING) < 1e-9, "from ahead and to the right");
   assert.ok(path.length > 60);
+});
+
+test("a mirrored fly's ball dives in low from its front-left and veers away on the reflected path", () => {
+  const right = swoop(bare).path;
+  const left = swoop(bare, undefined, true).path;
+  assert.ok(left[0].x > 0, "from the fly's left");
+  assert.deepEqual(left, right.map(({ x, y, z }) => ({ x: -x, y, z })));
 });
 
 test("the ball comes in over something standing in its way, and veers away clear of it, never passing through", () => {

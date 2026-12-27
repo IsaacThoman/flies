@@ -48,11 +48,28 @@ export const ATTEMPTS = 4;
 
 type Environment = {
   fetch: typeof fetch;
+  /** The page couldn't start. Stop even a stalled request or a retry waiting its turn. */
+  signal?: AbortSignal | null;
   caches?: CacheStorage | null;
   subtle?: SubtleCrypto | null;
   online?: () => boolean;
   wait?: (ms: number) => Promise<void>;
 };
+
+/** Only the first request may run before the WebAssembly module has passed its checks. */
+type FirstPart = { module: Promise<ArrayBuffer>; request: AbortController };
+
+function wait(ms: number, signal?: AbortSignal | null) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish);
+  });
+}
 
 const hex = (digest: ArrayBuffer) => Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -94,34 +111,59 @@ export class BrainDownload {
     this.#parts = file.parts.map(() => null);
     this.#env = {
       fetch: env.fetch,
+      signal: env.signal ?? null,
       caches: env.caches ?? null,
       subtle: env.subtle ?? null,
       online: env.online ?? (() => true),
-      wait: env.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      wait: env.wait ?? ((ms) => wait(ms, env.signal)),
     };
   }
 
+  #checkActive(first?: FirstPart) {
+    if (this.#env.signal?.aborted) throw new DOMException("Page startup cancelled", "AbortError");
+    // A module failure can cancel the first request even while its cache is opening.
+    if (first?.request.signal.aborted) throw first.request.signal.reason;
+  }
+
   /** The brain's bytes: the gzipped wire form, whole (wire.ts unpacks it). */
-  async load(onProgress: () => void = () => {}): Promise<ArrayBuffer> {
+  load(onProgress?: () => void, cacheOnly?: false, first?: FirstPart): Promise<ArrayBuffer>;
+  /** A cache-only read returns null at the first missing or damaged part. */
+  load(onProgress: () => void, cacheOnly: boolean): Promise<ArrayBuffer | null>;
+  async load(onProgress: () => void = () => {}, cacheOnly = false, first?: FirstPart): Promise<ArrayBuffer | null> {
     this.#loaded = false;
     this.kept = null;
-    const cache = await this.#openCache();
-    if (cache) await this.#letGoOfOthers(cache);
+    this.#checkActive();
+    const cache = this.#env.caches ? await this.#openCache() : null;
+    if (cache && !cacheOnly) {
+      this.#checkActive(first);
+      await this.#letGoOfOthers(cache, first?.module);
+    }
     for (let i = 0; i < this.#parts.length; i++) {
+      if (i === 1 && first) {
+        await first.module;
+        first = undefined;
+      }
+      this.#checkActive(first);
       const part = this.file.parts[i];
       this.#parts[i] ??= cache ? await this.#fromCache(cache, i) : null;
+      // A verified copy from another tab supersedes an interrupted transfer.
+      if (this.#parts[i] && this.#partial?.index === i) this.#partial = null;
       this.#count(onProgress);
       if (this.#parts[i]) continue;
+      if (cacheOnly) return null;
+      this.#checkActive(first);
       this.from = "network";
-      const bytes = await this.#download(i, onProgress);
+      const bytes = await this.#download(i, onProgress, first);
       if (!(await this.#intact(bytes, part))) {
         this.#suspect.add(i);
         throw new BrainLoadError("damaged", "The fly's brain arrived damaged.");
       }
+      this.#checkActive();
       this.#parts[i] = bytes;
       this.#count(onProgress);
       if (cache) this.#keep(cache, i, bytes);
     }
+    this.#checkActive();
     this.from ??= "cache";
     this.#loaded = true;
     if (cache) this.#settle();
@@ -170,13 +212,18 @@ export class BrainDownload {
     }
   }
 
-  /** Anything else in the cache is an older brain. */
-  async #letGoOfOthers(cache: Cache) {
+  /** The cache is shared by every install on this origin. Only retire parts beside ours. */
+  async #letGoOfOthers(cache: Cache, module?: Promise<ArrayBuffer>) {
+    let old: readonly Request[];
     try {
-      for (const request of await cache.keys()) if (!this.urls.includes(request.url)) await cache.delete(request);
+      const directories = new Set(this.urls.map((url) => new URL(".", url).href));
+      old = (await cache.keys()).filter(({ url }) => directories.has(new URL(".", url).href) && !this.urls.includes(url));
     } catch {
-      // Unreadable: it will be overwritten or evicted in time.
+      return;
     }
+    // On an update, keep the installed parts until the new module is usable.
+    if (old.length && module) await module;
+    for (const request of old) await cache.delete(request).catch(() => {});
   }
 
   /** A kept part, if it is there and intact. */
@@ -226,7 +273,7 @@ export class BrainDownload {
     }
   }
 
-  async #download(i: number, onProgress: () => void): Promise<Uint8Array<ArrayBuffer>> {
+  async #download(i: number, onProgress: () => void, first?: FirstPart): Promise<Uint8Array<ArrayBuffer>> {
     if (this.#partial?.index !== i) {
       try {
         this.#partial = { index: i, bytes: new Uint8Array(this.file.parts[i].bytes), at: 0, best: 0 };
@@ -238,12 +285,19 @@ export class BrainDownload {
     let idle = 0;
     try {
       for (;;) {
+        this.#checkActive();
         try {
-          await this.#attempt(i, partial, onProgress);
+          await this.#attempt(i, partial, onProgress, first?.request);
           return partial.bytes;
         } catch (error) {
+          this.#checkActive();
           if (error instanceof BrainLoadError && error.kind === "damaged") this.#suspect.add(i);
           if (error instanceof BrainLoadError && error.kind !== "download") throw error;
+          if (first) {
+            await first.module;
+            this.#checkActive();
+            first = undefined;
+          }
           // Progress is more of the part than ever before: a host without ranges starts it again each time, and a
           // connection that always breaks off near the same place mustn't count as getting anywhere.
           if (partial.at > partial.best) {
@@ -261,10 +315,11 @@ export class BrainDownload {
   }
 
   /** One request for a part, from where the last one stopped. */
-  async #attempt(i: number, partial: { bytes: Uint8Array<ArrayBuffer>; at: number }, onProgress: () => void) {
+  async #attempt(i: number, partial: { bytes: Uint8Array<ArrayBuffer>; at: number }, onProgress: () => void, abort = new AbortController()) {
     const resuming = partial.at > 0;
-    const abort = new AbortController();
-    let timer = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+    const cancel = () => abort.abort();
+    this.#env.signal?.addEventListener("abort", cancel);
+    let timer = setTimeout(cancel, STALL_TIMEOUT_MS);
     try {
       let response: Response;
       try {
@@ -294,7 +349,7 @@ export class BrainDownload {
           }
           if (next.done) break;
           clearTimeout(timer);
-          timer = setTimeout(() => abort.abort(), STALL_TIMEOUT_MS);
+          timer = setTimeout(cancel, STALL_TIMEOUT_MS);
           this.#take(partial, next.value);
           this.#count(onProgress);
         }
@@ -302,6 +357,7 @@ export class BrainDownload {
       if (partial.at !== partial.bytes.length) throw new BrainLoadError("download", "The fly's brain arrived incomplete.");
     } finally {
       clearTimeout(timer);
+      this.#env.signal?.removeEventListener("abort", cancel);
       // Lets go of the connection on every way out, not only a stall: a refused or overlong answer included.
       abort.abort();
     }
@@ -319,18 +375,19 @@ export class BrainDownload {
 
 /**
  * The brain's files as one download, as the loading screen counts it: the
- * WebAssembly brain, when the page runs that one (small, so first: a broken
- * download never leaves the big file waiting on it), then the connectome.
+ * WebAssembly brain, when the page runs that one, and the connectome.
  * Each keeps its own cache.
  */
 export class BrainFiles implements BrainSource {
   readonly connectome: BrainDownload;
   readonly module: BrainDownload | null;
-  readonly #downloads: BrainDownload[];
+  #downloads: BrainDownload[];
+  readonly #offlineFallback?: () => boolean;
 
-  constructor(connectome: BrainDownload, module: BrainDownload | null) {
+  constructor(connectome: BrainDownload, module: BrainDownload | null, offlineFallback?: () => boolean) {
     this.connectome = connectome;
     this.module = module;
+    this.#offlineFallback = offlineFallback;
     this.#downloads = module ? [module, connectome] : [connectome];
   }
 
@@ -351,8 +408,31 @@ export class BrainFiles implements BrainSource {
     return this.#downloads.some((d) => d.storageFull);
   }
 
-  async load(onProgress: () => void = () => {}) {
-    const module = this.module ? await this.module.load(onProgress) : null;
+  async load(onProgress: () => void = () => {}, overlap = false) {
+    if (this.module) this.#downloads = [this.module, this.connectome];
+    const cacheOnly = !!this.module && (this.#offlineFallback?.() ?? false);
+    if (overlap && this.module && !cacheOnly) {
+      // The opening draw can block the main thread long after the module arrives.
+      // Start both requests now, and settle both before another load can start.
+      const module = this.module.load(onProgress);
+      const request = new AbortController();
+      void module.catch((error) => request.abort(error));
+      const data = this.connectome.load(onProgress, false, { module, request });
+      const [wasm, brain] = await Promise.allSettled([module, data]);
+      if (wasm.status === "rejected") throw wasm.reason;
+      if (brain.status === "rejected") throw brain.reason;
+      return { data: brain.value, module: wasm.value };
+    }
+    let module = this.module ? await this.module.load(onProgress, cacheOnly) : null;
+    // A new page can be installed without its new WebAssembly module. The
+    // worker already has the TypeScript brain if the whole connectome is here.
+    if (this.module && !module) {
+      this.#downloads = [this.connectome];
+      const data = await this.connectome.load(onProgress, true);
+      if (data) return { data, module: null };
+      this.#downloads = [this.module, this.connectome];
+      module = await this.module.load(onProgress);
+    }
     return { data: await this.connectome.load(onProgress), module };
   }
 

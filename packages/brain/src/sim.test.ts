@@ -24,8 +24,8 @@ type Setup = {
   inputs: { neurons: number[]; rate: number }[];
   /** Rate changes applied just before the given step. */
   changes: { step: number; input: number; rate: number }[];
-  /** Inputs with a rate per neuron, added after the group inputs, and their changes (whole sets of rates). */
-  rated: { neurons: number[]; rates: number[] }[];
+  /** Inputs with a rate per neuron, added after the group inputs, and their changes (whole sets of rates). A withdrawing one delivers its synapses' opposite instead of firing. */
+  rated: { neurons: number[]; rates: number[]; withdraw?: boolean }[];
   ratedChanges: { step: number; input: number; rates: number[] }[];
 };
 
@@ -93,8 +93,9 @@ function randomSetup(seed: number, overrides: Partial<Setup> = {}): Setup {
   };
 }
 
-// Two inputs with a rate per neuron: one starting with mixed rates (some 0),
-// one silent at first; their rates are reset several times, once to all 0.
+// Three inputs with a rate per neuron: one starting with mixed rates (some 0),
+// one silent at first, and one withdrawing, overlapping the first; their rates
+// are reset several times, once to all 0.
 function ratedInputs(random: () => number, n: number): Pick<Setup, "rated" | "ratedChanges"> {
   const distinct = (k: number) => {
     const out = new Set<number>();
@@ -104,15 +105,19 @@ function ratedInputs(random: () => number, n: number): Pick<Setup, "rated" | "ra
   const rates = (k: number, top: number) => Array.from({ length: k }, () => (random() < 0.3 ? 0 : random() * top));
   const a = distinct(20);
   const b = distinct(8);
+  const c = [...a.slice(0, 5), ...distinct(15).filter((i) => !a.slice(0, 5).includes(i))];
   return {
     rated: [
       { neurons: a, rates: rates(a.length, 300) },
       { neurons: b, rates: b.map(() => 0) },
+      { neurons: c, rates: rates(c.length, 200), withdraw: true },
     ],
     ratedChanges: [
       { step: 500, input: 1, rates: rates(b.length, 2000) },
+      { step: 1000, input: 2, rates: rates(c.length, 2000) },
       { step: 1200, input: 0, rates: a.map(() => 0) },
       { step: 1300, input: 1, rates: rates(b.length, 40) },
+      { step: 1600, input: 2, rates: c.map(() => 0) },
       { step: 1900, input: 0, rates: rates(a.length, 150) },
     ],
   };
@@ -158,7 +163,7 @@ function runEngine(setup: Setup, steps: number): Run & { sim: Simulation; active
   if (setup.bias) sim.setBias(setup.bias);
   setup.inputs.forEach((input, q) => sim.addInput(`input ${q}`, input.neurons, input.rate));
   setup.rated.forEach((input, q) => {
-    sim.addRatedInput(`rated ${q}`, input.neurons);
+    sim.addRatedInput(`rated ${q}`, input.neurons, { withdraw: input.withdraw });
     sim.setRates(`rated ${q}`, input.rates);
   });
   const spikes: number[][] = [];
@@ -219,6 +224,7 @@ function runReference(setup: Setup, steps: number, cut: boolean): Run {
   });
   const picked = new Uint32Array(n);
   const spikes: number[][] = [];
+  const withdrawals: number[][] = [];
   for (let s = 0; s < steps; s++) {
     for (const change of setup.changes) {
       if (change.step !== s || change.rate === rates[change.input]) continue;
@@ -228,8 +234,10 @@ function runReference(setup: Setup, steps: number, cut: boolean): Run {
     for (const change of setup.ratedChanges) if (change.step === s) rated[change.input].setProbabilities(change.rates, dt / 1000);
     if (s >= delay) {
       for (const pre of spikes[s - delay]) for (let e = net.ptr[pre]; e < net.ptr[pre + 1]; e++) g[net.post[e]] += weight[e];
+      for (const pre of withdrawals[s - delay]) for (let e = net.ptr[pre]; e < net.ptr[pre + 1]; e++) g[net.post[e]] -= weight[e];
     }
     const fired: number[] = [];
+    const withdrawn: number[] = [];
     const cleanup = cut && s % setup.cleanupInterval === setup.cleanupInterval - 1;
     for (let i = 0; i < n; i++) {
       const gi = g[i];
@@ -259,6 +267,10 @@ function runReference(setup: Setup, steps: number, cut: boolean): Run {
     [...sources, ...rated].forEach((source, q) => {
       if (q < sources.length && rates[q] === 0) return;
       const m = source.sample(picked);
+      if (q >= sources.length && setup.rated[q - sources.length].withdraw) {
+        for (let k = 0; k < m; k++) withdrawn.push(picked[k]);
+        return;
+      }
       for (let k = 0; k < m; k++) {
         const i = picked[k];
         if (left[i] !== 0) continue;
@@ -270,6 +282,7 @@ function runReference(setup: Setup, steps: number, cut: boolean): Run {
       }
     });
     spikes.push(fired.sort((a, b) => a - b));
+    withdrawals.push(withdrawn.sort((a, b) => a - b));
   }
   return { spikes, v, g, a };
 }
@@ -430,6 +443,37 @@ test("advance runs whole steps and carries the remainder", () => {
   assert.ok(Math.abs(sim.time - 16 * dt) < 1e-9);
 });
 
+test("a withdrawal reaches the targets as the opposite of a spike, after the delay, and isn't a spike", () => {
+  // Neuron 0 excites 1 through 3 synapses; withdrawn, it inhibits it as much.
+  const net: Network = { ptr: Uint32Array.from([0, 1, 1]), post: Uint32Array.from([1]), count: Uint16Array.from([3]) };
+  const gain = Float32Array.from([2, 0]);
+  const run = (withdraw: boolean) => {
+    const sim = new Simulation(net, { gain, dt: 1, delay: 2, tauSyn: 5 });
+    sim.addRatedInput("x", [0], { withdraw });
+    sim.setRates("x", [1e9]);
+    sim.step();
+    sim.setRates("x", [0]);
+    const spiked = sim.lastSpikes().length;
+    const drive: number[][] = [];
+    for (let s = 0; s < 3; s++) {
+      drive.push([sim.drive(0), sim.drive(1)]);
+      sim.step();
+    }
+    return { sim, spiked, drive };
+  };
+  const fired = run(false);
+  const withdrawn = run(true);
+  assert.equal(fired.spiked, 1);
+  assert.equal(withdrawn.spiked, 0, "a withdrawal is not a spike");
+  assert.equal(withdrawn.sim.stats.spikes, 0);
+  assert.equal(withdrawn.sim.potential(0), 0, "the withdrawn neuron itself is left as it is");
+  // Nothing arrives before the delay; then exactly the opposite of the spike's drive.
+  assert.deepEqual(withdrawn.drive[0], [0, 0]);
+  assert.ok(fired.drive[2][1] > 0);
+  assert.equal(withdrawn.drive[2][1], -fired.drive[2][1]);
+  assert.equal(withdrawn.sim.stats.events, fired.sim.stats.events);
+});
+
 test("bias drives a lone neuron tonically and keeps it active; muted neurons deliver nothing", () => {
   // 0 -> 1 with 5 synapses; neuron 0 muted at first.
   const net: Network = { ptr: Uint32Array.from([0, 1, 1, 1]), post: Uint32Array.from([1]), count: Uint16Array.from([5]) };
@@ -455,7 +499,7 @@ test("bias drives a lone neuron tonically and keeps it active; muted neurons del
   assert.equal(sim.potential(2), 0);
 });
 
-test("an output gain scales a group's outgoing weights and nothing else, and at 1 changes nothing", () => {
+test("an output gain scales each member's outgoing weights and nothing else, and at 1 changes nothing", () => {
   // 0 -> 2 with 3 synapses and 1 -> 2 with 4, at 0.5 mV a synapse.
   const net: Network = { ptr: Uint32Array.from([0, 1, 2, 2]), post: Uint32Array.from([2, 2]), count: Uint16Array.from([3, 4]) };
   const drive = (kicked: number, factor: number | null) => {
@@ -463,7 +507,7 @@ test("an output gain scales a group's outgoing weights and nothing else, and at 
     sim.addInput("kick", [kicked], 0);
     if (factor !== null) {
       sim.addOutputGain("taste", [0]);
-      sim.setOutputGain("taste", factor);
+      sim.setOutputGains("taste", [factor]);
     }
     sim.setRate("kick", 1e6);
     sim.step();
@@ -481,10 +525,11 @@ test("an output gain scales a group's outgoing weights and nothing else, and at 
   const sim = new Simulation(net, { gain: Float32Array.from([0.5, 0.5, 0]) });
   sim.addOutputGain("taste", [0]);
   assert.throws(() => sim.addOutputGain("taste", [1]), /already/);
-  assert.throws(() => sim.setOutputGain("smell", 1), /No output gain/);
-  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) assert.throws(() => sim.setOutputGain("taste", bad), /positive/);
+  assert.throws(() => sim.setOutputGains("smell", [1]), /No output gain/);
+  assert.throws(() => sim.setOutputGains("taste", [1, 1]), /has 1 neurons, not 2/);
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) assert.throws(() => sim.setOutputGains("taste", [bad]), /positive/);
   // Weights set again afterwards keep the factor.
-  sim.setOutputGain("taste", 2);
+  sim.setOutputGains("taste", [2]);
   sim.setWeights(Float32Array.from([1, 1, 0]));
   sim.addInput("kick", [0], 1e6);
   sim.step();
@@ -497,6 +542,153 @@ test("an output gain scales a group's outgoing weights and nothing else, and at 
   again.setRate("kick", 0);
   again.advance(3);
   assert.equal(doubled, again.drive(2));
+});
+
+test("output gains are each member's own, and a member's unchanged factor rewrites nothing", () => {
+  // 0 -> 2 with 3 synapses and 1 -> 2 with 4, at 0.5 mV a synapse.
+  const net: Network = { ptr: Uint32Array.from([0, 1, 2, 2]), post: Uint32Array.from([2, 2]), count: Uint16Array.from([3, 4]) };
+  const drive = (factors: number[] | null) => {
+    const sim = new Simulation(net, { gain: Float32Array.from([0.5, 0.5, 0]) });
+    sim.addInput("kick", [0, 1], 0);
+    if (factors) {
+      sim.addOutputGain("both", [1, 0, 1]);
+      assert.deepEqual([...sim.outputGainMembers("both")], [0, 1]);
+      sim.setOutputGains("both", factors);
+    }
+    sim.setRate("kick", 1e6);
+    sim.step();
+    sim.setRate("kick", 0);
+    sim.advance(3);
+    return sim.drive(2);
+  };
+  const plain = drive(null);
+  assert.equal(drive([1, 1]), plain);
+  // 3 × 0.5 × 2 + 4 × 0.5 × 0.5 against 3 × 0.5 + 4 × 0.5, as drives decayed alike.
+  assert.ok(Math.abs(drive([2, 0.5]) / plain - 4 / 3.5) < 1e-6);
+});
+
+test("one output gain for a whole group is each member's at that factor", () => {
+  const net: Network = { ptr: Uint32Array.from([0, 1, 2, 2]), post: Uint32Array.from([2, 2]), count: Uint16Array.from([3, 4]) };
+  const drive = (set: (sim: Simulation) => void) => {
+    const sim = new Simulation(net, { gain: Float32Array.from([0.5, 0.5, 0]) });
+    sim.addInput("kick", [0, 1], 0);
+    sim.addOutputGain("both", [0, 1]);
+    set(sim);
+    sim.setRate("kick", 1e6);
+    sim.step();
+    sim.setRate("kick", 0);
+    sim.advance(3);
+    return sim.drive(2);
+  };
+  assert.equal(drive((sim) => sim.setOutputGain("both", 1.5)), drive((sim) => sim.setOutputGains("both", [1.5, 1.5])));
+  assert.throws(() => drive((sim) => sim.setOutputGain("both", 0)), /positive/);
+});
+
+test("an excitability group is a bias its members keep, stepped whatever it is", () => {
+  // 0 -> 1 with 25 synapses of 1 mV.
+  const net: Network = { ptr: Uint32Array.from([0, 1, 1, 1]), post: Uint32Array.from([1]), count: Uint16Array.from([25]) };
+  const run = (set: (sim: Simulation) => void) => {
+    const sim = new Simulation(net, { gain: Float32Array.from([1, 0, 0]), seed: 3 });
+    sim.addInput("kick", [0], 30);
+    set(sim);
+    sim.setRecording(true);
+    const trace: number[] = [];
+    for (let k = 0; k < 2000; k++) {
+      sim.step();
+      trace.push(sim.potential(1), sim.drive(1));
+    }
+    return { trace, spikes: [...sim.recording!] };
+  };
+  const biased = run((sim) => sim.setBias(Float32Array.from([0, 3, 8])));
+  const excited = run((sim) => {
+    sim.addExcitability("tone", [2, 1]);
+    assert.deepEqual([...sim.excitabilityMembers("tone")], [1, 2]);
+    sim.setExcitability("tone", [3, 8]);
+  });
+  assert.deepEqual(excited, biased, "the same as setBias's drive, spike for spike and state for state");
+  assert.ok(biased.spikes[2] > 5 && biased.spikes[1] > 0);
+
+  const sim = new Simulation(net, { gain: Float32Array.from([1, 0, 0]) });
+  sim.addExcitability("tone", [2]);
+  assert.ok(sim.isActive(2), "a member is active at 0");
+  sim.advance(100);
+  assert.ok(sim.isActive(2) && sim.active === 1, "and stays so");
+  sim.setBias(null);
+  assert.ok(sim.isActive(2), "clearing the bias leaves it in the group");
+  assert.throws(() => sim.addExcitability("tone", [1]), /already an excitability group called/);
+  assert.throws(() => sim.addExcitability("again", [2]), /already in an excitability group/);
+  assert.throws(() => sim.setExcitability("tone", [1, 2]), /has 1 neurons, not 2/);
+  assert.throws(() => sim.setExcitability("tone", [Number.NaN]), /finite/);
+  assert.throws(() => sim.setExcitability("none", [1]), /No excitability group/);
+});
+
+test("the tally counts each listed neuron's spikes, as the recording does", () => {
+  const net: Network = { ptr: Uint32Array.from([0, 2, 2, 2]), post: Uint32Array.from([1, 2]), count: Uint16Array.from([40, 40]) };
+  const sim = new Simulation(net, { gain: Float32Array.from([1, 0, 0]), seed: 2 });
+  sim.addInput("kick", [0], 200);
+  sim.setTally([2, 0]);
+  sim.setRecording(true);
+  sim.advance(500);
+  const tally = new Uint32Array(2);
+  sim.drainTally(tally);
+  const recorded = sim.recording!;
+  assert.deepEqual([...tally], [recorded[0], recorded[2]]);
+  assert.ok(tally[0] > 50 && tally[1] > 0);
+  sim.drainTally(tally);
+  assert.deepEqual([...tally], [0, 0], "a drain zeroes it");
+  sim.advance(50);
+  sim.reset();
+  sim.drainTally(tally);
+  assert.deepEqual([...tally], [0, 0], "and so does a reset");
+});
+
+test("a plastic edge's weight is its weight at 1 times its factor, edge by edge, and its neuron's other edges are untouched", () => {
+  // 0 -> 1 with 3 synapses, 0 -> 2 with 4, at 0.5 mV a synapse.
+  const net: Network = { ptr: Uint32Array.from([0, 2, 2, 2]), post: Uint32Array.from([1, 2]), count: Uint16Array.from([3, 4]) };
+  const sim = new Simulation(net, { gain: Float32Array.from([0.5, 0, 0]) });
+  sim.setPlasticEdges([0]);
+  assert.equal(sim.weightOf(0), 1.5);
+  sim.setPlasticFactor(0, 0.25);
+  assert.equal(sim.weightOf(0), 0.375);
+  assert.equal(sim.weightOf(1), 2);
+  // Even at 0 the neuron still delivers (its other edge, and nothing through this one).
+  sim.setPlasticFactor(0, 0);
+  sim.addInput("kick", [0], 1e6);
+  sim.step();
+  sim.setRate("kick", 0);
+  sim.advance(3);
+  assert.equal(sim.drive(1), 0);
+  assert.ok(sim.drive(2) > 0);
+  // Weights set again afterwards keep the factor.
+  sim.setPlasticFactor(0, 0.5);
+  sim.setWeights(Float32Array.from([1, 0, 0]));
+  assert.equal(sim.weightOf(0), 1.5);
+  for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY]) assert.throws(() => sim.setPlasticFactor(0, bad), /0 or more/);
+  assert.throws(() => sim.setPlasticEdges([2]), /No edge/);
+  assert.throws(() => sim.setPlasticEdges([0, 0]), /once each, ascending/);
+  // An edge can't be both plastic and in an output gain, whichever came first.
+  assert.throws(() => sim.addOutputGain("all of 0", [0]), /plastic/);
+  const gained = new Simulation(net, { gain: Float32Array.from([0.5, 0, 0]) });
+  gained.addOutputGain("all of 0", [0]);
+  assert.throws(() => gained.setPlasticEdges([1]), /output gain/);
+});
+
+test("the spike log keeps its neurons' spikes with their steps, in the order fired, until drained", () => {
+  const net: Network = { ptr: new Uint32Array(5), post: new Uint32Array(0), count: new Uint16Array(0) };
+  const sim = new Simulation(net, { gain: new Float32Array(4), dt: 1, refractory: 1 });
+  sim.addInput("all", [0, 1, 2, 3], 1e6);
+  sim.setSpikeLog([3, 1]);
+  sim.advance(3);
+  const log = sim.drainSpikeLog();
+  assert.deepEqual([...log.neurons.subarray(0, log.count)], [1, 3, 1, 3, 1, 3]);
+  assert.deepEqual([...log.steps.subarray(0, log.count)], [0, 0, 1, 1, 2, 2]);
+  assert.equal(sim.drainSpikeLog().count, 0);
+  // It grows as it needs to, and null stops it.
+  sim.advance(600);
+  assert.equal(sim.drainSpikeLog().count, 1200);
+  sim.setSpikeLog(null);
+  sim.advance(4);
+  assert.equal(sim.drainSpikeLog().count, 0);
 });
 
 test("resetDrive clears the drive at each spike, so one strong input fires a neuron once", () => {

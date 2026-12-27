@@ -1,33 +1,36 @@
 import XCTest
 
-/// The game's state as the app reports it (`-FlyReport`, src/Report.swift): the canvas's `data-*`
-/// and the page's counters, as the value of the `fly-report` accessibility element.
-struct Report {
-  let raw: String
-  private let page: [String: Any]
-  private let host: [String: Any]
-
-  init?(_ raw: String) {
-    guard let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any], let page = json["page"] as? [String: Any],
-          let host = json["host"] as? [String: Any] else { return nil }
-    self.raw = raw
-    self.page = page
-    self.host = host
+/// An optional host report, read through the fly-report accessibility element.
+struct Report: Decodable {
+  struct Pause: Decodable {
+    let count, drawn: Int
+    let ms, lifeMs: Double
   }
 
-  func data(_ key: String) -> String? { (page["dataset"] as? [String: Any])?[key] as? String }
-  var frames: Int { page["frames"] as? Int ?? 0 }
-  var pointers: Int { page["pointers"] as? Int ?? 0 }
-  var keys: Int { page["keys"] as? Int ?? 0 }
-  var cached: Int? { page["cached"] as? Int }
-  var firstRow: [Double]? { page["firstRow"] as? [Double] }
-  var speed: Double { page["speed"] as? Double ?? 0 }
-  var brainWallMs: Double { page["brainWallMs"] as? Double ?? 0 }
-  var brainSimMs: Double { page["brainSimMs"] as? Double ?? 0 }
-  var visible: Bool { page["visibility"] as? String == "visible" }
-  /// The table in the page's address, which the game keeps there while it is at one.
-  var table: String? { page["table"] as? String }
-  var atMs: Double { (host["atMs"] as? Double) ?? 0 }
+  let dataset: [String: String]?
+  let targets: [String: [Double]]
+  let places: [[String]]
+  let inputs: [Int]?
+  let pointers, keys: Int
+  let brainWallMs, brainSimMs: Double
+  let cached: Int?
+  let visibility: String
+  let lastHidden: Pause?
+
+  func data(_ key: String) -> String? { dataset?[key] }
+  func number(_ key: String) -> Double? { data(key).flatMap(Double.init) }
+  var drawn: Int { data("drawn").flatMap(Int.init) ?? 0 }
+  var playing: Bool {
+    visibility == "visible" && data("hidden") == "false" && data("screen") == "play" &&
+      data("brain") == "running" && data("ready") == "true" && data("rewind") == "false" && data("wallpaper") == "false"
+  }
+
+  func point(_ key: String) throws -> CGVector {
+    guard let p = targets[key], p.count == 2, p.allSatisfy({ (0...1).contains($0) }) else {
+      throw Failure("Missing or off-screen target \(key) in \(targets)")
+    }
+    return CGVector(dx: p[0], dy: p[1])
+  }
 }
 
 struct Failure: Error, CustomStringConvertible {
@@ -37,29 +40,41 @@ struct Failure: Error, CustomStringConvertible {
 
 @MainActor
 extension XCUIApplication {
-  func report() throws -> Report {
-    let element = descendants(matching: .any)["fly-report"]
-    guard element.exists, let value = element.value as? String, let report = Report(value) else { throw Failure("no report") }
-    return report
-  }
+  private struct Sample: Decodable { let page: Report }
 
   @discardableResult
   func wait(_ what: String, timeout: TimeInterval = 20, _ done: (Report) -> Bool) throws -> Report {
+    let element = descendants(matching: .any)["fly-report"]
     let until = Date().addingTimeInterval(timeout)
-    var last: Report?
+    let decoder = JSONDecoder()
+    var last = "none"
     while Date() < until {
-      if let state = try? report() {
-        last = state
-        if done(state) { return state }
-      }
-      Thread.sleep(forTimeInterval: 0.25)
+      let changed = NSPredicate(format: "exists == TRUE AND value != nil AND value != '' AND value != %@", last)
+      let next = XCTNSPredicateExpectation(predicate: changed, object: element)
+      guard XCTWaiter.wait(for: [next], timeout: max(0, until.timeIntervalSinceNow)) == .completed,
+            let raw = element.value as? String else { break }
+      last = raw
+      let state = try decoder.decode(Sample.self, from: Data(raw.utf8)).page
+      if state.data("bootFailure") == "true" { throw Failure("Page failed to load while waiting for \(what). Report \(raw)") }
+      if state.data("brain") == "failed" { throw Failure("Brain failed while waiting for \(what). Report \(raw)") }
+      if done(state) { return state }
     }
-    throw Failure("waited \(Int(timeout)) s for \(what); last report \(last?.raw ?? "none")")
+    throw Failure("Waited \(Int(timeout)) s for \(what). Last report \(last)")
   }
 
-  /// Taps the first row of the menu showing (on the title, Visit the fly), which the report says where to find.
-  func tapFirstRow(_ state: Report) throws {
-    let row = try XCTUnwrap(state.firstRow, "the menu's first row on screen")
-    webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: row[0], dy: row[1])).tap()
+  func point(_ key: String, in state: Report) throws -> XCUICoordinate {
+    webViews.firstMatch.coordinate(withNormalizedOffset: try state.point(key))
+  }
+
+  @discardableResult
+  func tap(_ key: String, in state: Report, until done: (Report) -> Bool) throws -> Report {
+    try point(key, in: state).tap()
+    return try wait("a tap on \(key)") { $0.pointers > state.pointers && done($0) }
+  }
+
+  func capture(_ name: String) throws {
+    if let path = ProcessInfo.processInfo.environment[name] {
+      try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
+    }
   }
 }

@@ -45,10 +45,12 @@ jobs:
     env:
       UPLOAD: ${{ inputs.upload }}
       VERSION: ${{ inputs.version }}
-      # Empty falls back to scripts/tvos.ts's team, which the iPhone and iPad app shares.
+      # Empty falls back to scripts/appleConfig.ts's team, shared by both apps and the site.
       TVOS_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       # The weather outside on the Apple TV, once the App ID has the WeatherKit capability.
       TVOS_WEATHERKIT: ${{ vars.TVOS_WEATHERKIT }}
+      # Retain the old room links only when explicitly configured.
+      IOS_LINKS: ${{ vars.IOS_LINKS || '0' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -133,6 +135,14 @@ jobs:
           } >> "${GITHUB_ENV}"
 
       - name: Archive
+        env:
+          # The same four public inputs as the site. An incomplete set omits the policy.
+          FLIES_OPERATOR_NAME: ${{ vars.FLIES_OPERATOR_NAME }}
+          FLIES_CONTACT_EMAIL: ${{ vars.FLIES_CONTACT_EMAIL }}
+          FLIES_SUPPORT_URL: ${{ vars.FLIES_SUPPORT_URL }}
+          FLIES_MARKETING_URL: ${{ vars.FLIES_MARKETING_URL }}
+          # Both targets require an explicit 1 after iCloud and push are provisioned.
+          FLIES_ICLOUD: ${{ vars.FLIES_ICLOUD }}
         run: |
           set -euo pipefail
           args=(--version "${VERSION}" --build-number "${BUILD_NUMBER}")

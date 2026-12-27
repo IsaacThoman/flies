@@ -1,3 +1,5 @@
+import type { SyncView } from "./sync.ts";
+import type { LobbyStatus } from "../../online/lobby.ts";
 // What every screen is, and what it can ask of the game.
 
 import type { RemoteButton, TextEntry } from "@fly/contracts";
@@ -10,20 +12,24 @@ import type { Life } from "../../life.ts";
 import type { Ended } from "../../online/online.ts";
 import type { PlaceId } from "../../places/catalog.ts";
 import type { Settings } from "../../settings.ts";
+import type { SmellMemoryReading } from "../../smell-memory.ts";
 
-/** The settings' tabs. */
-export type SettingsPage = "wallpaper" | "screen" | "picture";
-/** The menu (the title, at launch and from play alike), play, and what the menu opens. */
-export type ScreenId = "title" | "play" | "settings" | "about" | "online";
+/** The Shelf is the root. The room test harness also hosts the directory. */
+export type ScreenId = "play" | "shelf" | "about" | "online" | "sync";
 
-/** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, and the others there. */
+/** The room this device is at, as the screens show it: what it is called (once it has said), its code and link, whether this player started it, whether it is a room open to everyone, and the others there. */
 export type TableNow = {
   readonly name: string | null;
   readonly code: string;
   readonly link: string;
   readonly starting: boolean;
   readonly joined: boolean;
-  readonly others: readonly { readonly id: number; readonly colour: string }[];
+  readonly everyone: boolean;
+  readonly place: PlaceId;
+  readonly flies: number;
+  readonly disconnect: "offline" | "";
+  /** The other devices at the table, each by its player's id, with its flies' colours. */
+  readonly others: readonly { readonly id: number; readonly colours: readonly string[] }[];
 };
 
 /**
@@ -39,12 +45,21 @@ export type NewRoom = { name: string; listed: boolean; password: string; place: 
 
 /** The game, as the screens see it. */
 export interface Shell {
+  /** Optional host semantics; called only when menu state changes. */
+  menuChanged?(): void;
   readonly settings: Settings;
+  readonly syncLabel?: string;
+  syncView?(): SyncView;
+  syncAction?(id: string): boolean;
   readonly brain: BrainDriver;
   readonly meter: BrainMeter;
   readonly life: Life;
+  /** The last saved wiring of the followed fly, or another local fly by slot. */
+  smellMemory(slot?: number): readonly SmellMemoryReading[] | null;
   /** The Apple TV can tell the game the weather outside (it is built with WeatherKit). */
   readonly weatherOutside: boolean;
+  /** How many flies this device can live, each with a brain of its own (1 where it can run only one). */
+  readonly maxFlies: number;
   /** Apple Weather's attribution, for About, once the host has it. */
   weatherAttribution(): WeatherAttribution | null;
   /** The screen's shape. */
@@ -65,24 +80,28 @@ export interface Shell {
   readonly canPlayOnline: boolean;
   readonly table: TableNow | null;
   /** How the last room this device was at, or tried to sit at, ended: it left, or was turned away (full, gone, removed, too many tries). */
-  readonly tableEnded: Ended | null;
+  readonly tableEnded: Ended | "offline" | null;
   /** A locked room's door, waiting for its password, or null; `door` comes to one (from the list), or goes away from it. */
   readonly knock: Knock | null;
   door(room: { code: string; name: string } | null): void;
   /** Where the fly is now. */
   readonly here: PlaceId;
   /** The rooms anyone may join, while Online is showing them: null until the room server has said. */
+  readonly lobbyStatus?: LobbyStatus;
   readonly rooms: readonly RoomWire[] | null;
   /** Typing into a field the game draws, or null where there is no way to type. */
   readonly typing: TextEntry | null;
   /** Whether a link can be handed on here: a share sheet or a clipboard (the Apple TV has neither, and shows the room's QR code for a phone instead). */
   readonly canShare: boolean;
-  /** Makes a room and sits at it; sits at one by its code (with its password, if it is locked); hands its link on (from a press: the share sheet or the clipboard); takes another's fly off it (the starter); leaves it. */
+  /** Makes a room and sits at it; sits at one by its code (with its password, if it is locked); hands its link on (from a press: the share sheet or the clipboard); takes another's fly off it (the starter). */
   startRoom(room: NewRoom): void;
   joinRoom(code: string, password?: string): void;
   shareTable(): Promise<"shared" | "copied" | "failed">;
   removeFly(id: number): void;
-  leaveTable(): void;
+  /** Whether the player has taken the fly to visit a room open to everyone (in it, or on the way): until it goes home, this launch and later ones. */
+  readonly visiting: boolean;
+  /** Out of any room, alone in the place it lives. */
+  goHome(): void;
 }
 
 /**
@@ -115,8 +134,5 @@ export interface Screen {
   /** Draws, recording what can be pointed at in `hits`. */
   draw(g: CanvasRenderingContext2D, t: number, hits: HitMap): void;
   /** A tap is lifting off the row of the item at `index`, now, during the browser's own event: a field there starts being typed into, so a phone's keyboard comes up (it comes only for a field focused during the tap itself). */
-  typeNow?(index: number): void;
+  typeNow?(index: number, id: string): void;
 }
-
-/** What the screens' own targets are, as recorded in the hit map. */
-export const SCREEN_HITS = { back: "back", panel: "panel" } as const;

@@ -15,10 +15,13 @@ extern "C" {
 
 typedef struct fly_brain fly_brain;
 
+/** How many parts of the body touch can land on (fly_senses.touch_parts). */
+#define FLY_TOUCH_PARTS 12
+
 /** What the body feels. Intensities run 0 to 1; see BrainSenses in packages/brain/src/types.ts. */
 typedef struct fly_senses {
   float loom_left, loom_right, touch, bump_left, bump_right, wind, sweet;
-  /** 1 standing on its feet, 0 held or in the air. */
+  /** 1 standing on its feet (the weight on its legs), 0 held or in the air. */
   int grounded;
   /** Luminance per facet, 0 to 1, fly_brain_facets() values each; both NULL with the eyes shut. */
   const float* light_left;
@@ -31,11 +34,46 @@ typedef struct fly_senses {
    * hunger: the brain as it was before it had one. Not 0: that is a fed fly.
    */
   float hunger;
+  /** How hard its own wings beat, 0 (folded) to 1 (full flight power), as their strain sensors feel it. */
+  float wingbeat;
+  /**
+   * Internal state, 0 to 1 each (types.ts's BrainSenses says what each is); 0, as a
+   * struct initialised without them leaves them, is a rested fly with no clock.
+   */
+  float clock_morning, clock_evening, clock_sleep, sleep_pressure, sleep_depth;
+  /** Something bitter, and plain water, on the mouthparts, 0 to 1 each; 0, as a struct initialised without them leaves them. */
+  float bitter, water;
+  /**
+   * Internal state, not a sense: how thirsty it is, 0 just drunk to 1 thirsty
+   * (BrainSenses.thirst). 1, or NAN, for a host that keeps no account of
+   * thirst: the brain as it was before it had one. Not 0, which a struct
+   * initialised without it leaves: that is a fly that has just drunk.
+   */
+  float thirst;
+  /**
+   * The air's temperature at the left and right antenna's arista, °C
+   * (BrainSenses.temperatureLeft and Right). NAN for a host that has no
+   * temperature: those thermoreceptors get no input, the brain as it was
+   * before them. Not 0: that is freezing.
+   */
+  float temperature_left, temperature_right;
+  /**
+   * Touch where it lands, 0 to 1 each, in this order: the left and right
+   * eye's, front's, occiput's and mouthparts' bristles, then the notum's, the
+   * wings', the abdomen's and the legs' (types.ts's BrainSenses says what
+   * each part is). 0, as a struct initialised without them leaves them. A
+   * part feels the stronger of its own and `touch`, which is all of them.
+   */
+  float touch_parts[FLY_TOUCH_PARTS];
+  /** How fast the legs on its left and right move through their steps, 0 (still) to 1 (20 mm/s); 0, left out. */
+  float legs_left, legs_right;
+  /** Odor strengths 0..1 in ODORANTS order: ethyl acetate, acetic acid, ethanol, isoamyl acetate, CO2. Zero-initialised = no odour. */
+  float odor_left[5], odor_right[5];
 } fly_senses;
 
-/** What the brain wants done. All 0 to 1 except turn, which runs -1 (hard left) to 1 (hard right). */
+/** What the brain wants done. All 0 to 1 except turn, which runs -1 (hard left) to 1 (hard right), and lean, -1 (a take-off backward) to 1 (forward). */
 typedef struct fly_command {
-  float walk, turn, back, escape, wings, groom, feed, sing;
+  float walk, turn, back, escape, wings, groom, feed, sing, lean;
 } fly_command;
 
 typedef struct fly_stats {
@@ -72,6 +110,24 @@ const char* fly_brain_rate_name(const fly_brain* brain, uint32_t index);
  * Returns 0, or nonzero with a message in `error`.
  */
 int fly_brain_tick(fly_brain* brain, double dt_ms, const fly_senses* senses, fly_command* command, fly_stats* stats, float* rates, char* error, size_t error_size);
+
+/**
+ * What the brain's mushroom body has learned, as bytes to keep (the format
+ * of packages/brain/src/learning.ts's MEMORY: versioned and tied to this
+ * brain's connectome, eight bytes for each synapse that has changed).
+ * Returns their length; writes them to `out` when `capacity` is at least
+ * that (call with NULL and 0 to ask the length); 0 if it couldn't (out of
+ * memory). Not during a tick.
+ */
+size_t fly_brain_memory(const fly_brain* brain, uint8_t* out, size_t capacity);
+
+/**
+ * Takes back what fly_brain_memory wrote, from this brain or one built from
+ * the same connectome. Returns 0; or nonzero with a message in `error`, and
+ * nothing changed, for anything else: another connectome, another version,
+ * damaged bytes. Not during a tick.
+ */
+int fly_brain_remember(fly_brain* brain, const uint8_t* data, size_t length, char* error, size_t error_size);
 
 #ifdef __cplusplus
 }

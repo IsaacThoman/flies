@@ -1,5 +1,5 @@
 // The picnic's goings-on, run each frame of the fly's life. When it rains,
-// drops splash on the table and ring the lemonade's pool, and now and then
+// drops splash on the table and ring the lemonade, and now and then
 // one lands on the fly. While nobody is using the remote, now and then (pace.ts)
 // a gust blows, a gull glides over and its shadow sweeps the table, a leaf
 // comes down on the wind, a butterfly or a ladybird visits, a sailboat
@@ -7,18 +7,20 @@
 // reaches the fly only through its senses (places/types.ts, Felt): the wind
 // it feels, a drop or a leaf landing on it, what it sees. None is timed to it
 // or aimed at it. At a table with others the table says when each comes,
-// and its chances are the table's, so every device sees the same visit; the
-// visitors keep clear of whichever fly is nearest them.
+// and its chances are the table's, so every device sees the same visit. The
+// visitors keep clear of whichever fly is nearest them, this device's others
+// among them, and a falling leaf brushes any of this device's flies.
 
 import * as THREE from "three";
+import { FLY_HEIGHT, FLY_LENGTH, POINT_REACH } from "@fly/body";
 import type { Food, Vec3, World } from "@fly/world";
-import { BREEZE, PATCHES, Pace, SOLIDS, TABLE_RADIUS } from "@fly/world";
+import { BREEZE, FOUND_TASTES, PATCHES, Pace, SOLIDS, TABLE_RADIUS, createSurface } from "@fly/world";
 import type { Happening } from "@fly/world";
 import { paint } from "../../scene/build.ts";
 import type { Daylight } from "../../scene/light.ts";
 import { SHADE, shaded } from "../../scene/shade.ts";
 import type { Weather } from "../../scene/weather.ts";
-import type { Around } from "../types.ts";
+import type { Around, Felt } from "../types.ts";
 import { outside } from "./outside.ts";
 import { Rain } from "./rain.ts";
 import { Butterfly, Ladybird, Leaves } from "./visitors.ts";
@@ -35,6 +37,8 @@ export const BREEZE_ANGLE = Math.atan2(BREEZE.z, BREEZE.x);
 /** How hard a raindrop landing on the fly touches it (a bubble bursting on it is 0.3), and on average how many seconds pass between one and the next in light rain. */
 export const RAIN_TOUCH = 0.25;
 export const RAIN_HIT_EVERY = 40;
+/** A raindrop's radius, mm: light rain's drops are mostly about 1 mm across (Marshall & Palmer 1948, J Meteorol 5:165). */
+export const RAIN_DROP = 0.5;
 /** Splashes a second in light rain: round the fly (within 70 mm, where the camera mostly looks, and more within 18 mm, where it looks close up), over the rest of the table, and into the lemonade's pool. */
 const SPLASH_RATE = { near: 24, close: 5, far: 10, pool: 1.6 };
 /** The gull's shadow, half its length and half its span, mm: a small gull, 80 cm across the wings. */
@@ -47,11 +51,13 @@ type Found = { food: Food | null; mesh: THREE.Mesh; age: number; lasts: number; 
 
 /** The gull's shadow, drawn the first time the picnic is built and kept: every visit casts the same one. */
 let gull: THREE.CanvasTexture | null = null;
+const SHADOW_SIZE = 128;
+let shadowPixels: Uint8ClampedArray | undefined;
 
 /** The gull's shadow from above, wings spread, its length along x: white where it shades, soft at the edge as a shadow from high up is. */
 function gullShadow() {
   if (gull) return gull;
-  const S = 128;
+  const S = SHADOW_SIZE;
   const canvas = document.createElement("canvas");
   canvas.width = S;
   canvas.height = S;
@@ -78,6 +84,7 @@ function gullShadow() {
   g.quadraticCurveTo(76, 98, 52, 122);
   g.quadraticCurveTo(64, 98, 62, 66);
   g.fill();
+  shadowPixels = g.getImageData(0, 0, S, S)?.data;
   const texture = new THREE.CanvasTexture(canvas);
   // Sampled only where a shadow can fall (scene/shade.ts), where a mipmap level couldn't be chosen; it's soft anyway.
   texture.generateMipmaps = false;
@@ -85,6 +92,23 @@ function gullShadow() {
   texture.needsUpdate = true;
   gull = texture;
   return texture;
+}
+
+/** Samples the drawn gull across the fly's height, with the same projection as shade.ts. */
+function inGullShadow(at: Readonly<Vec3>) {
+  const shade = SHADE.uShadeSize.value;
+  if (!(shade.z > 0.05) || !shadowPixels) return false;
+  const sun = SHADE.uShadeSun.value;
+  const pose = SHADE.uShadeAt.value;
+  const height = at.y + FLY_HEIGHT / 2;
+  const x = at.x - sun.x * height - pose.x;
+  const z = at.z - sun.z * height - pose.y;
+  const u = ((x * pose.z + z * pose.w) / shade.x + 1) / 2;
+  const v = ((-x * pose.w + z * pose.z) / shade.y + 1) / 2;
+  if (!(u > 0 && u < 1 && v > 0 && v < 1)) return false;
+  const column = Math.floor(u * SHADOW_SIZE);
+  const row = SHADOW_SIZE - 1 - Math.floor(v * SHADOW_SIZE);
+  return shade.z * shadowPixels[4 * (row * SHADOW_SIZE + column)] > 255 * 0.05;
 }
 
 export class Goings {
@@ -106,6 +130,7 @@ export class Goings {
   #world: World | null = null;
   #fly: Readonly<Vec3> = { x: 0, y: 0, z: 0 };
   #wind = { x: 0, z: 0 };
+  #rainSurface = createSurface();
   #splashes = { near: 0, close: 0, far: 0, pool: 0 };
   #time = 0;
   #last = -1;
@@ -165,18 +190,28 @@ export class Goings {
     const around = this.#around;
     const busy = (kind === "butterfly" && this.#butterfly.active) || (kind === "ladybird" && this.#ladybird.active) || (kind === "gull" && outside.gull.on) || (kind === "boat" && outside.boat.on) || (kind === "leaf" && !this.#leaves.free) || (kind === "gust" && this.#gust.on);
     if (!around || busy) return;
+    if (around.shared?.ownSky && kind !== "juice" && !this.#can(kind, around.weather)) return;
     this.#random = this.#butterfly.random = this.#ladybird.random = this.#leaves.random = random;
     this.#start(kind, around);
   }
 
-  /** The fly a visitor at `p` keeps clear of: the nearest at a table with others, else this one. */
+  /** The fly a visitor at `p` keeps clear of: the nearest of this device's and, at a table with others, everyone else's. */
   #nearest(p: Vec3, around: Around): Readonly<Vec3> {
     let best = around.fly;
-    const shared = around.shared;
-    if (!shared) return best;
     let d = Math.hypot(p.x - best.x, p.z - best.z);
-    for (let i = 0; i < shared.others.length; i++) {
-      const o = shared.others[i];
+    const company = around.company;
+    for (let i = 0; i < company.length; i++) {
+      const o = company[i];
+      const e = Math.hypot(p.x - o.x, p.z - o.z);
+      if (e < d) {
+        d = e;
+        best = o;
+      }
+    }
+    const others = around.shared?.others;
+    if (!others) return best;
+    for (let i = 0; i < others.length; i++) {
+      const o = others[i];
       const e = Math.hypot(p.x - o.x, p.z - o.z);
       if (e < d) {
         d = e;
@@ -202,17 +237,39 @@ export class Goings {
     }
 
     this.#stepGust(dt);
+    // Storm wind reaches the same felt air as the visible rain's slant.
+    const stormWind = weather.heavy * 500 * Math.pow(0.5 + 0.5 * Math.sin(this.#time * 0.43 + 1.2), 3);
+    outside.gust.x += Math.cos(BREEZE_ANGLE) * stormWind;
+    outside.gust.z += Math.sin(BREEZE_ANGLE) * stormWind;
+    outside.gust.strength = Math.min(1, outside.gust.strength + stormWind / 600);
     felt.air.x += outside.gust.x;
     felt.air.z += outside.gust.z;
     const brushed = this.#leaves.step(dt, this.#time, world, fly, outside.gust);
-    if (brushed > 0) felt.touch = Math.max(felt.touch, brushed);
+    felt.leaf = brushed > 0;
+    if (brushed > 0) felt.contacts.add(this.#leaves.at.x, this.#leaves.at.y, this.#leaves.at.z, POINT_REACH, brushed);
     this.#butterfly.step(dt, this.#time, world, this.#nearest(this.#butterfly.looming.position, around));
     this.#ladybird.step(dt, this.#time, world, this.#nearest(this.#ladybird.looming.position, around));
     if (weather.rain > 0.3) this.#ladybird.hurryOff();
     this.#stepGull(dt, weather);
+    felt.shadow = inGullShadow(fly);
     this.#stepBoat(dt, weather);
     this.#stepFound(dt, around);
     this.#rainOn(dt, around);
+    if (this.#butterfly.active) felt.looming.push(this.#butterfly.looming);
+    if (this.#ladybird.active) felt.looming.push(this.#ladybird.looming);
+    if (this.#leaves.state === "falling") felt.looming.push(this.#leaves.looming);
+  }
+
+  /** What this frame's goings-on do to another fly, at `at`: the gust, a falling leaf brushing it, a raindrop now and then, and what it could see coming. */
+  feel(dt: number, at: Readonly<Vec3>, felt: Felt) {
+    felt.air.x += outside.gust.x;
+    felt.air.z += outside.gust.z;
+    const brushed = this.#leaves.brush(at);
+    felt.leaf = brushed > 0;
+    felt.shadow = inGullShadow(at);
+    if (brushed > 0) felt.contacts.add(this.#leaves.at.x, this.#leaves.at.y, this.#leaves.at.z, POINT_REACH, brushed);
+    const rain = this.#around?.weather.rain ?? 0;
+    if (rain >= 0.01 && Math.random() < (dt * rain) / RAIN_HIT_EVERY) this.#dropOn(at, felt, true);
     if (this.#butterfly.active) felt.looming.push(this.#butterfly.looming);
     if (this.#ladybird.active) felt.looming.push(this.#ladybird.looming);
     if (this.#leaves.state === "falling") felt.looming.push(this.#leaves.looming);
@@ -373,10 +430,11 @@ export class Goings {
       const x = f.x + u * Math.cos(f.angle) + v * Math.sin(f.angle);
       const z = f.z - u * Math.sin(f.angle) + v * Math.cos(f.angle);
       if (around.world.heightAt(x, z) > 0.3) continue;
-      slot.food = around.pantry.add("strawberry juice", x, z, 1.1, 0.8);
+      const lasts = this.#range(...JUICE_LASTS);
+      slot.food = around.pantry.add("strawberry juice", x, z, 1.1, FOUND_TASTES["strawberry juice"].sweet, undefined, lasts + 20);
       slot.to.set(x, slot.food.y, z);
       slot.from.copy(slot.to);
-      this.#show(slot, this.#range(...JUICE_LASTS), 4);
+      this.#show(slot, lasts, 4);
       return;
     }
   }
@@ -429,7 +487,7 @@ export class Goings {
           // Rolling to a stop against the fly, it stops short of it.
           if (k >= 1 || Math.hypot(f.mesh.position.x - fly.x, f.mesh.position.z - fly.z) < 3) {
             const { x, z } = f.mesh.position;
-            f.food = pantry.add("biscuit crumb", x, z, 0.9, 0.5);
+            f.food = pantry.add("biscuit crumb", x, z, 0.9, FOUND_TASTES["biscuit crumb"].sweet, undefined, Math.max(0.001, f.lasts + 20 - f.age));
           }
           continue;
         }
@@ -450,7 +508,7 @@ export class Goings {
 
   /** Rain landing: splashes round the fly and over the table, rings in the lemonade, and now and then a drop on the fly. */
   #rainOn(dt: number, around: Around) {
-    const rain = around.weather.rain;
+    const rain = around.weather.rain * (1 + 2 * around.weather.heavy);
     if (rain < 0.01) return;
     const { world, fly, felt } = around;
     const s = this.#splashes;
@@ -475,21 +533,41 @@ export class Goings {
       this.#land(world, Math.cos(a) * r, Math.sin(a) * r);
     }
     for (; s.pool >= 1; s.pool--) {
-      const r = Math.sqrt(Math.random()) * POOL.r;
+      const pool = POOLS[Math.floor(Math.random() * POOLS.length)];
+      // Near the centre so a drop in the moat stays clear of the glass.
+      const r = Math.sqrt(Math.random()) * pool.r * 0.78;
       const a = Math.random() * TAU;
-      this.#ripple(POOL.x + Math.cos(a) * r, POOL.z + Math.sin(a) * r, range(0.5, 1));
-      this.rain.splash(POOL.x + Math.cos(a) * r, world.heightAt(POOL.x, POOL.z) + 0.1, POOL.z + Math.sin(a) * r, 0.55);
+      const x = pool.x + Math.cos(a) * r, z = pool.z + Math.sin(a) * r;
+      this.#ripple(x, z, range(0.5, 1));
+      this.rain.splash(x, world.heightAt(x, z) + 0.1, z, 0.55);
     }
-    if (Math.random() < (dt * rain) / RAIN_HIT_EVERY) {
-      felt.touch = Math.max(felt.touch, RAIN_TOUCH);
-      this.rain.splash(fly.x, fly.y + 0.9, fly.z, 0.9);
-    }
+    if (Math.random() < (dt * rain) / RAIN_HIT_EVERY) this.#dropOn(fly, felt, false);
+  }
+
+  /** A raindrop lands on the fly whose feet are at `at`, where it lands: anywhere within half its length round its middle, from above. */
+  #dropOn(at: Readonly<Vec3>, felt: Felt, ring: boolean) {
+    const a = Math.random() * TAU;
+    const r = (Math.sqrt(Math.random()) * FLY_LENGTH) / 2;
+    const x = at.x + Math.cos(a) * r;
+    const z = at.z + Math.sin(a) * r;
+    felt.contacts.add(x, at.y + FLY_HEIGHT, z, RAIN_DROP, RAIN_TOUCH);
+    felt.rain = true;
+    this.rain.splash(x, at.y + 0.9, z, 0.9, ring);
   }
 
   #land(world: Around["world"], x: number, z: number) {
     if (!world.onTable(x, z)) return;
-    this.rain.splash(x, world.heightAt(x, z), z, range(0.9, 1.5));
+    const surface = world.surface(x, z, this.#rainSurface);
+    this.rain.splash(x, surface.y, z, range(0.9, 1.5), surface.solid < 0);
+    if (surface.solid < 0) return;
+    for (let i = 0; i < POOLS.length; i++) {
+      const p = POOLS[i];
+      if ((p.x - x) ** 2 + (p.z - z) ** 2 < p.r ** 2 && surface.y === world.heightAt(p.x, p.z)) {
+        this.#ripple(x, z, 0.65);
+        return;
+      }
+    }
   }
 }
 
-const POOL = PATCHES.find((p) => p.pool)!;
+const POOLS = PATCHES.filter(p => p.pool);

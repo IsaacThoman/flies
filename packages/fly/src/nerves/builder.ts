@@ -17,7 +17,7 @@ import { NERVE_PARTS, partIndex } from "./parts.ts";
 
 export type V3 = readonly [number, number, number];
 
-const ROLE: Record<NerveRole, number> = { sensory: 0, central: 1, motor: 2 };
+const ROLE: Record<NerveRole, number> = { sensory: 0, central: 1, motor: 2, dopamine: 3 };
 
 /**
  * How much a part's tissue hides what is behind it (its opacity), and how
@@ -30,6 +30,8 @@ export const LOOK: Record<NerveKind, readonly [number, number]> = {
   tract: [0.75, 0.25],
   nerve: [0.85, 0.2],
   organ: [0.75, 0.35],
+  // A negative edge fraction tags measured soma glyphs for their pixel floor.
+  soma: [0.75, -0.35],
 };
 
 export type Ring = { p: V3; r: number; joint: number };
@@ -236,8 +238,13 @@ export class NerveBuilder {
   }
 
   #same(a: number, b: number) {
+    // At a pole sin(π) leaves a rounding error. One body length is 1,
+    // so positions less than an epsilon apart are the same point here.
     const p = this.#position;
-    return this.#joint[a] === this.#joint[b] && p[a * 3] === p[b * 3] && p[a * 3 + 1] === p[b * 3 + 1] && p[a * 3 + 2] === p[b * 3 + 2];
+    return this.#joint[a] === this.#joint[b]
+      && Math.abs(p[a * 3] - p[b * 3]) < Number.EPSILON
+      && Math.abs(p[a * 3 + 1] - p[b * 3 + 1]) < Number.EPSILON
+      && Math.abs(p[a * 3 + 2] - p[b * 3 + 2]) < Number.EPSILON;
   }
 
   /** Parts that nothing has been built for yet, so a test can insist there are none. */

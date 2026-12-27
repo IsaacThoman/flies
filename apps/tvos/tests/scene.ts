@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { AT_ROOT_PROPERTY, COMMAND_ORDER, NATIVE_SOCKET_CLOSED, NATIVE_SOCKET_OPEN, REMOTE_TOUCH_EVENT, STATE_STATS } from '@fly/contracts';
 import type { NativeBrainBridge, NativeKeyboardBridge, NativeSocketBridge, NativeWeatherBridge, OutsideConditions, RemoteTouch, WeatherAttribution } from '@fly/contracts';
+import { worldSamples } from '../../web/src/stage.ts';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -40,9 +41,11 @@ const report = {
   touches: 0,
   lastTouch: null as RemoteTouch | null,
   text: null as null | { width: number; inked: number },
+  canvasUpload: null as null | { cropped: boolean; flipped: boolean; whole: boolean },
   readback: null as null | { ok: boolean; reads: number; meanMs: number; maxMs: number; frameMs: number; plainFrameMs: number },
   readbackAsync: null as null | { ok: boolean; reads: number; meanMs: number; meanFrames: number; frameMs: number },
   layers: null as null | { target: boolean; screen: boolean },
+  worldAa: null as null | { max: number; samples: number; layers: boolean; mixed: number; error: number },
   clipping: null as null | { renderer: string; wrong: number; pixels: number },
   halfFloat: null as null | boolean,
   storage: null as null | boolean,
@@ -81,6 +84,49 @@ drawLabel('fly test');
   for (let i = 0; i < pixels.length; i += 4) if (pixels[i] < 100 && pixels[i + 3] > 200) inked++;
   report.text = { width: Math.round(width), inked };
 }
+
+function checkCanvasUpload() {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const source = document.createElement('canvas');
+  source.width = source.height = 4;
+  const ink = source.getContext('2d')!;
+  ink.fillStyle = '#0000ff'; ink.fillRect(0, 0, 4, 4);
+  ink.fillStyle = '#ff0000'; ink.fillRect(2, 1, 2, 1);
+  ink.fillStyle = '#00ff00'; ink.fillRect(2, 2, 2, 1);
+
+  const texture = gl.createTexture();
+  const fb = gl.createFramebuffer();
+  const pixels = new Uint8Array(4 * 4 * 4);
+  const pixel = (x: number, y: number) => pixels.slice((y * 4 + x) * 4, (y * 4 + x + 1) * 4).join();
+  const read = () => gl.readPixels(0, 0, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 2);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 1);
+  const crop = () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 1, 1, 3, 2, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  crop();
+  read();
+  const cropped = pixel(1, 1) === '255,0,0,255' && pixel(2, 2) === '0,255,0,255' &&
+    pixel(0, 1) === '0,0,0,0' && pixel(3, 1) === '0,0,0,0';
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+  crop();
+  read();
+  const flipped = pixel(1, 1) === '0,255,0,255' && pixel(2, 2) === '255,0,0,255';
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  read();
+  const whole = pixel(0, 0) === '0,0,255,255' && pixel(3, 1) === '255,0,0,255';
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.deleteFramebuffer(fb);
+  gl.deleteTexture(texture);
+  report.canvasUpload = { cropped, flipped, whole };
+}
+checkCanvasUpload();
 
 // A finger on the touch surface moves a dot over the scene.
 const dot = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 8), new THREE.MeshBasicMaterial({ color: '#ffe14d' }));
@@ -198,7 +244,7 @@ const rgbAt = (p: Uint8Array, x: number, y: number) => [...p.subarray((y * PASS_
 const layered = (p: Uint8Array) => rgbAt(p, PASS_W / 4, PASS_H / 2) === '0,0,255' && rgbAt(p, (PASS_W * 3) / 4, PASS_H / 2) === '0,255,0' && rgbAt(p, 2, 2) === '0,0,0';
 
 function checkPasses() {
-  const gl = renderer.getContext();
+  const gl = renderer.getContext() as WebGL2RenderingContext;
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
   renderer.autoClear = false;
   renderer.setClearColor('#000000', 1);
@@ -213,6 +259,23 @@ function checkPasses() {
   const screen = layered(passPixels);
   renderer.setViewport(0, 0, 640, 480);
   report.layers = { target, screen };
+
+  const samples = worldSamples(gl);
+  if (samples > 0) {
+    const aa = new THREE.WebGLRenderTarget(PASS_W, PASS_H, { colorSpace: THREE.SRGBColorSpace, samples, resolveDepthBuffer: false });
+    renderer.setRenderTarget(aa);
+    layerTable.children[0].rotation.z = 0.12;
+    twoPasses(layerBackdrop, layerTable, passCamera);
+    renderer.readRenderTargetPixels(aa, 0, 0, PASS_W, PASS_H, passPixels);
+    layerTable.children[0].rotation.z = 0;
+    let mixed = 0;
+    for (let i = 0; i < passPixels.length; i += 4) {
+      if (passPixels[i + 1] > 0 && passPixels[i + 2] > 0) mixed++;
+    }
+    report.worldAa = { max: gl.getParameter(gl.MAX_SAMPLES), samples, layers: layered(passPixels), mixed, error: gl.getError() };
+    renderer.setRenderTarget(null);
+    aa.dispose();
+  }
 
   renderer.setRenderTarget(passTarget);
   twoPasses(lawn, tableTop, flyCamera);
@@ -242,7 +305,10 @@ window.addEventListener('keydown', (e) => {
   report.keys.push(`${e.key}${e.repeat ? '+' : ''}`);
   drawLabel(e.key);
   // Play/Pause takes the scene to its "root": Back then belongs to tvOS.
-  if (e.key === 'MediaPlayPause') atRoot[AT_ROOT_PROPERTY] = true;
+  if (e.key === 'MediaPlayPause') {
+    atRoot[AT_ROOT_PROPERTY] = true;
+    canvas.dataset.atRoot = String(atRoot[AT_ROOT_PROPERTY]);
+  }
   if (e.key === 'ArrowLeft') askTwice();
 });
 window.addEventListener('keyup', (e) => { report.keys.push(`${e.key}^`); });
@@ -261,7 +327,7 @@ void fetch('config.json').then((r) => r.json()).then((c: { script?: string }) =>
 
 // The brain: senses with the left eye dark and the right bright, sweet on the mouthparts, a male tasted.
 const brain = (globalThis as unknown as { __native?: { brain?: NativeBrainBridge } }).__native?.brain;
-const scalars = new Float32Array([0, 0, 0, 0, 0, 0, 0.5, 1, 0.25]);
+const scalars = new Float32Array([0, 0, 0, 0, 0, 0, 0.5, 1, 0.25, 1, 0]);
 let light: [Float32Array, Float32Array] | null = null;
 let state = new Float32Array(0);
 let brainFrames = 0, burst = false, maxSimMs = 0, lastCount = 0;
@@ -289,6 +355,38 @@ function tickBrain(dtMs: number) {
     if (burst) maxSimMs = Math.max(maxSimMs, simMs);
     const command = Object.fromEntries(COMMAND_ORDER.map((k, i) => [k, Math.round(state[i] * 1000) / 1000]));
     Object.assign(report.brain ?? {}, { states: count, command, simMs, maxSimMsAfterBurst: maxSimMs, simulatedMs: state[COMMAND_ORDER.length + STATE_STATS.length + 1], lastRate: state[state.length - 1] });
+  }
+  checkMemory();
+}
+
+// Memory through the brain thread: what it has, a memory it takes and one it refuses, then what it has after.
+let memoryStep = 0, memoryRequest = 0, refusedRequest = 0;
+function checkMemory() {
+  if (!brain?.requestMemory || !brain.memory || !brain.remember || !brain.remembered || !report.brain || memoryStep > 2) return;
+  const text = (bytes: Uint8Array) => String.fromCharCode(...bytes);
+  const m = (report.brain.memory ??= {}) as { first?: string; taken?: string; refused?: string; after?: string };
+  if (memoryStep === 0) {
+    memoryRequest = brain.requestMemory();
+    memoryStep = 1;
+  } else if (memoryStep === 1) {
+    const first = brain.memory(memoryRequest);
+    if (!first) return;
+    m.first = text(first);
+    memoryRequest = brain.remember(Uint8Array.from([83, 84, 86]));
+    refusedRequest = brain.remember(Uint8Array.from([1, 2]));
+    memoryStep = 2;
+  } else {
+    const taken = brain.remembered(memoryRequest);
+    const refused = brain.remembered(refusedRequest);
+    if (taken === null || refused === null) return;
+    m.taken = taken;
+    m.refused = refused;
+    memoryStep = 3;
+    const after = brain.requestMemory();
+    const poll = setInterval(() => {
+      const bytes = brain.memory!(after);
+      if (bytes) { m.after = text(bytes); clearInterval(poll); }
+    }, 20);
   }
 }
 brain?.start(7);
@@ -322,7 +420,11 @@ function askTwice() {
   if (!keyboard || report.keyboard) return;
   const asked = report.frames;
   const k = (report.keyboard = { answers: [] as (string | null)[], framesWhileUp: 0 });
-  keyboard.ask('First', '', 'code', (text) => k.answers.push(text));
+  keyboard.ask('First', '', 'code', (text) => {
+    k.answers.push(text);
+    // The host keeps the remote muted between the two questions.
+    canvas.dataset.keyboard = 'asking';
+  });
   keyboard.ask('Join a table', '', 'code', (text) => {
     k.answers.push(text);
     k.framesWhileUp = report.frames - asked;

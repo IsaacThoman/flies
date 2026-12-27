@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LAB, SOLIDS, WINDOWSILL, World, createPicnic } from "@fly/world";
 import type { Food } from "@fly/world";
-import { FlyBody, MOUTH_AHEAD, WALL_PATIENCE, createIntent } from "../src/index.ts";
+import { FlyBody, MOUTH_AHEAD, WALL_PATIENCE, createIntent, standingHeight } from "../src/index.ts";
 import type { Forces, Intent } from "../src/index.ts";
 
 /** A bare round table this wide, with nothing on it. */
 const openTable = (r: number) => new World({ floor: { kind: "circle", r }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 320 });
 
 const DT = 1 / 60;
-const still: Forces = { air: { x: 0, y: 0, z: 0 }, threat: null, meal: null };
+const still: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
 const intent = (i: Partial<Intent> = {}): Intent => ({ ...createIntent(), live: true, ...i });
 
 function run(body: FlyBody, i: Intent, seconds: number, forces: Forces = still) {
@@ -59,6 +59,50 @@ test("it doesn't walk off the table", () => {
   assert.equal(body.onFeet, true);
 });
 
+function stepUnderShelf(step: number, bottom: number, top = 8) {
+  return new World({ ...WINDOWSILL, solids: [
+    { name: "step", footprint: { kind: "box", x: 5.35, z: 0, hx: 2, hz: 3, angle: 0 }, top: { kind: "flat", y: step } },
+    { name: "shelf", footprint: { kind: "box", x: 2, z: 0, hx: 8, hz: 3, angle: 0 }, top: { kind: "flat", y: top }, bottom },
+  ] });
+}
+
+function walkUnderShelf(world: World) {
+  const body = new FlyBody(world, { x: 0, y: 0, z: 0, yaw: Math.PI / 2 });
+  body.step(intent({ speed: 16, walking: true }), still, 0.3);
+  assert.ok(body.onFeet);
+  return body.position;
+}
+
+test("placing the fly on a step accepts exactly its height of headroom despite rounding", () => {
+  // The surfaces are specified separately, and 0.4 + 1.3 rounds above 1.7.
+  assert.equal(standingHeight(stepUnderShelf(0.4, 1.7), 4, 0, 0.4), 0.4);
+  assert.equal(standingHeight(stepUnderShelf(0.4, 1.69999), 4, 0, 0.4), null);
+});
+
+test("it touches down on a step with exactly enough room under the shelf", () => {
+  const world = stepUnderShelf(0.4, 1.7);
+  const body = new FlyBody(world, { x: 5, y: 0.4, z: 0, yaw: Math.PI / 2 });
+  body.mode = "airborne";
+  body.step(createIntent(), still, DT);
+  assert.ok(body.onFeet && body.events.landed);
+  assert.equal(body.position.y, 0.4);
+  assert.equal(world.solids[body.surface.solid].name, "step");
+});
+
+test("walking onto a step just fits under a shelf, but a real shortfall stops its head", () => {
+  const clear = walkUnderShelf(stepUnderShelf(0.4, 1.7));
+  assert.ok(clear.x > 4 && clear.y === 0.4);
+  const low = walkUnderShelf(stepUnderShelf(0.4, 1.69999));
+  assert.ok(low.x < 2.4 && low.y === 0);
+});
+
+test("it walks under a thin shelf and still checks the step beneath it", () => {
+  const clear = walkUnderShelf(stepUnderShelf(0.1, 1.4, 1.5));
+  assert.ok(clear.x > 4 && clear.y === 0.1);
+  const low = walkUnderShelf(stepUnderShelf(0.2, 1.4, 1.5));
+  assert.ok(low.x > 2 && low.x < 2.4 && low.y === 0);
+});
+
 test("walking off a ledge it falls, and lands on what's below", () => {
   const world = createPicnic();
   const body = new FlyBody(world, { x: 112, z: 56, yaw: -Math.PI / 2 });
@@ -74,9 +118,12 @@ test("walking off a ledge it falls, and lands on what's below", () => {
   assert.ok(body.position.y < 1);
 });
 
-test("a take-off goes up and away from the threat; without wings it comes back down", () => {
-  const body = new FlyBody(createPicnic(), { x: 0, z: -150, yaw: 0 });
-  body.step(intent({ takeOff: 1 }), { ...still, threat: { x: 20, y: 5, z: -150 } }, DT);
+test("a take-off goes up and along its heading, backward when asked; without wings it comes back down", () => {
+  const ahead = new FlyBody(createPicnic(), { x: 0, z: -150, yaw: 0 });
+  ahead.step(intent({ takeOff: 1 }), still, DT);
+  assert.ok(ahead.velocity.y > 0 && ahead.velocity.z > 0 && Math.abs(ahead.velocity.x) < 1e-9);
+  const body = new FlyBody(createPicnic(), { x: 0, z: -150, yaw: Math.PI / 2 });
+  body.step(intent({ takeOff: 1, takeOffAhead: -1 }), still, DT);
   assert.equal(body.mode, "airborne");
   assert.ok(body.velocity.y > 0 && body.velocity.x < 0);
   let top = 0;
@@ -127,7 +174,7 @@ test("it lands on top of a perch it comes down on", () => {
 
 test("with food to eat, the body brings its mouth to it", () => {
   const body = new FlyBody(openTable(300), { x: 0, z: 0, yaw: 0 });
-  const meal: Food = { id: 1, kind: "sugar", name: "Sugar", x: 1.5, y: 0, z: 2.5, r: 1.6, sweet: 1, amount: 1, pool: false };
+  const meal: Food = { id: 1, kind: "sugar", name: "Sugar", x: 1.5, y: 0, z: 2.5, r: 1.6, sweet: 1, water: 0, bitter: 0, amount: 1, pool: false };
   run(body, intent({ feeding: true, feed: 0.5 }), 2, { ...still, meal });
   const mouth = body.point(MOUTH_AHEAD, 0, 0, { x: 0, y: 0, z: 0 });
   assert.ok(Math.hypot(mouth.x - meal.x, mouth.z - meal.z) < meal.r, `mouth ${JSON.stringify(mouth)}`);
@@ -228,7 +275,7 @@ test("being placed elsewhere clears the old wall turn, motion and contact", () =
   body.events.hit = 300;
   body.place(0, -150, 0);
   assert.equal(body.blocked, false);
-  assert.deepEqual(body.events, { tookOff: false, jumped: false, landed: false, hit: 0 });
+  assert.deepEqual(body.events, { tookOff: false, jumped: false, landed: false, hit: 0, hitFrom: body.events.hitFrom });
   assert.equal(body.groundSpeed, 0);
   assert.equal(body.turnRate, 0);
   assert.deepEqual(body.up, { x: 0, y: 1, z: 0 });

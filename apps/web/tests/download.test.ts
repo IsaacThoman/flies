@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
+import { InTurn } from "../src/brain/create.ts";
 import { ATTEMPTS, BRAIN_CACHE, BRAIN_MODULE_CACHE, BrainDownload, BrainFiles, BrainLoadError } from "../src/brain/download.ts";
 import type { BrainFile } from "../src/brain/download.ts";
 
@@ -106,6 +108,28 @@ test("the first load downloads every part, counting the bytes, and keeps them; t
   assert.equal(net.requests.length, file.parts.length, "no request the second time");
 });
 
+test("an update drops only the older parts in its own brain directory", async () => {
+  const previous = brainFile();
+  const update = brainFile(2);
+  const caches = cacheStorage();
+  const neighbours = ["https://fly.example/preview/", `${BASE}brain/nested/`, "https://other.example/app/"];
+  // These parts were kept by the old downloader in a cache shared across installs.
+  for (const base of [BASE, ...neighbours]) {
+    for (const [url, bytes] of previous.served) caches.entries.set(url.replace(BASE, base), bytes);
+  }
+  const net = server(update.served);
+  const env = { fetch: net.fetch, caches: caches.storage, ...quick };
+  await new BrainDownload(update.file, `${BASE}index.html?brain=wasm`, env).load();
+  await settle();
+  for (const url of previous.served.keys()) assert.equal(caches.entries.has(url), false, url);
+  for (const base of neighbours) {
+    const kept = new BrainDownload(previous.file, base, env);
+    assert.deepEqual(new Uint8Array(await kept.load()), previous.whole);
+    assert.equal(kept.from, "cache", base);
+  }
+  assert.equal(net.requests.length, update.file.parts.length);
+});
+
 test("a part that breaks off carries on from the byte where it stopped", async () => {
   const { file, whole, served } = brainFile();
   const net = server(served, (url, n) => ({ failAfter: url.endsWith(file.parts[1].url) && n === 1 ? 7_000 : undefined }));
@@ -122,6 +146,21 @@ test("a host that doesn't serve ranges sends the part again, and that works too"
   const net = server(served, (url, n) => ({ ignoreRange: true, failAfter: url.endsWith(file.parts[0].url) && n === 1 ? 9_000 : undefined }));
   const download = new BrainDownload(file, BASE, { fetch: net.fetch, ...quick });
   assert.deepEqual(new Uint8Array(await download.load()), whole);
+});
+
+test("cancelling startup during retry backoff settles immediately without another request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const boot = new AbortController();
+  const { file, served } = brainFile();
+  const net = server(served, () => ({ status: 503 }));
+  const download = new BrainDownload(file, BASE, { fetch: net.fetch, signal: boot.signal });
+  const loading = download.load();
+  await flush();
+  assert.equal(net.requests.length, 1);
+  boot.abort();
+  await assert.rejects(loading, { name: "AbortError" });
+  t.mock.timers.runAll();
+  assert.equal(net.requests.length, 1);
 });
 
 test("a connection that keeps breaking off near the same place, on a host without ranges, is reported, not tried for ever", async () => {
@@ -247,7 +286,7 @@ test("the WebAssembly brain comes first and is kept in a cache of its own, count
   const net = server(served);
   const caches = cacheStorage();
   const env = { fetch: net.fetch, caches: caches.storage, ...quick };
-  const files = new BrainFiles(new BrainDownload(brain.file, BASE, env), new BrainDownload(moduleFile, BASE, env, BRAIN_MODULE_CACHE));
+  const files = new InTurn(new BrainDownload(brain.file, BASE, env), new BrainDownload(moduleFile, BASE, env, BRAIN_MODULE_CACHE));
   assert.equal(files.total, brain.whole.length + module.length);
   assert.equal(files.from, null);
   const seen: number[] = [];
@@ -255,6 +294,7 @@ test("the WebAssembly brain comes first and is kept in a cache of its own, count
   assert.deepEqual(new Uint8Array(loaded.data), brain.whole);
   assert.deepEqual(new Uint8Array(loaded.module!), module);
   assert.equal(net.requests[0].url, `${BASE}brain/fly-brain.0.abc.wasm`, "the small file first");
+  assert.ok(seen.includes(module.length), "the first driver can follow the preload before the connectome arrives");
   assert.equal(seen.at(-1), files.total);
   assert.equal(files.from, "network");
   await settle();
@@ -267,4 +307,221 @@ test("the WebAssembly brain comes first and is kept in a cache of its own, count
 
   const plain = await new BrainFiles(new BrainDownload(brain.file, BASE, env), null).load();
   assert.equal(plain.module, null, "the TypeScript brain needs no module");
+});
+
+function offlineUpdate() {
+  const brain = brainFile();
+  const module = Uint8Array.of(1, 2, 3);
+  const part = { url: "brain/fly-brain.0.new.wasm", bytes: module.length, sha256: sha(module) };
+  const moduleFile = { bytes: module.length, parts: [part] };
+  const caches = cacheStorage();
+  for (const [url, bytes] of brain.served) caches.entries.set(url, bytes.slice());
+  let online = false;
+  const net = server(new Map([...brain.served, [BASE + part.url, module]]), () => online ? {} : { status: 503 });
+  const env = { fetch: net.fetch, caches: caches.storage, online: () => online, ...quick };
+  const files = new InTurn(new BrainDownload(brain.file, BASE, env), new BrainDownload(moduleFile, BASE, env, BRAIN_MODULE_CACHE), () => !online);
+  return { brain, module, url: BASE + part.url, caches, files, requests: net.requests, reconnect: () => { online = true; } };
+}
+
+test("an offline update can run the kept connectome without the new module, then fetch just the module online", async () => {
+  const { brain, module, url, files, requests, reconnect } = offlineUpdate();
+  const seen: number[] = [];
+  const offline = await files.load(() => seen.push(files.received / files.total));
+  assert.equal(offline.module, null);
+  assert.deepEqual(new Uint8Array(offline.data), brain.whole);
+  assert.equal(files.from, "cache");
+  assert.equal(files.total, brain.file.bytes);
+  assert.equal(files.received, brain.file.bytes);
+  assert.equal(seen.at(-1), 1);
+  assert.equal(requests.length, 0);
+
+  reconnect();
+  const next = await files.load();
+  assert.deepEqual(new Uint8Array(next.module!), module);
+  assert.equal(files.from, "network");
+  assert.equal(files.total, brain.file.bytes + module.length);
+  assert.equal(files.received, files.total);
+  assert.deepEqual(requests.map((r) => r.url), [url]);
+});
+
+test("an offline update with a damaged cached part still needs the download, starting with the module", async () => {
+  const { brain, module, url, files, caches, requests, reconnect } = offlineUpdate();
+  const damaged = BASE + brain.file.parts[1].url;
+  caches.entries.get(damaged)![0] ^= 1;
+  await assert.rejects(files.load(), { kind: "offline" });
+  assert.equal(caches.entries.has(damaged), false);
+  assert.equal(files.total, brain.file.bytes + module.length);
+  assert.deepEqual(requests.map((r) => r.url), Array(ATTEMPTS).fill(url));
+
+  reconnect();
+  const next = await files.load();
+  assert.deepEqual(new Uint8Array(next.data), brain.whole);
+  assert.deepEqual(requests.slice(ATTEMPTS).map((r) => r.url), [url, damaged]);
+});
+
+function webStart(how?: Parameters<typeof server>[1]) {
+  const brain = brainFile();
+  const module = Uint8Array.of(1, 2, 3);
+  const part = { url: "brain/test.wasm", bytes: module.length, sha256: sha(module) };
+  const moduleUrl = BASE + part.url;
+  const net = server(new Map([...brain.served, [moduleUrl, module]]), how);
+  const start = (options: ConstructorParameters<typeof BrainDownload>[2]) => {
+    const env = { ...quick, ...options };
+    const wasm = new BrainDownload({ bytes: module.length, parts: [part] }, BASE, env, BRAIN_MODULE_CACHE);
+    return new InTurn(new BrainDownload(brain.file, BASE, env), wasm, undefined, true);
+  };
+  return { brain, module, moduleUrl, first: BASE + brain.file.parts[0].url, net, start };
+}
+
+test("the first part starts with the module but waits for it before resuming a broken transfer", async () => {
+  const { brain, module, moduleUrl, first, net, start } = webStart((url, n) => url === first && n === 1 ? { failAfter: 7_000 } : {});
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const files = start({ fetch: async (url, options) => {
+    const response = await net.fetch(url, options);
+    if (String(url) === moduleUrl) await pending;
+    return response;
+  } });
+  const progress: number[] = [];
+  const loading = files.load(() => progress.push(files.received));
+  await flush();
+  assert.equal(files.received, 7_000);
+  assert.deepEqual(net.requests.map((r) => r.url), [moduleUrl, first]);
+  release();
+  const result = await loading;
+  assert.deepEqual(net.requests[2], { url: first, range: "bytes=7000-" });
+  assert.deepEqual(new Uint8Array(result.data), brain.whole);
+  assert.deepEqual(new Uint8Array(result.module!), module);
+  assert.ok(progress.every((v, i) => i === 0 || v >= progress[i - 1]));
+  assert.equal(progress.at(-1), files.total);
+});
+
+test("a damaged module stops at the first part and a retry reuses the verified bytes", async () => {
+  const { brain, moduleUrl, first, net, start } = webStart();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let broken = true;
+  const files = start({ fetch: async (url, options) => {
+    if (broken && String(url) === moduleUrl) {
+      await pending;
+      return new Response(Uint8Array.of(0, 2, 3));
+    }
+    return net.fetch(url, options);
+  } });
+  const loading = files.load(() => {
+    if (files.connectome.received === brain.file.parts[0].bytes) release();
+  });
+  await assert.rejects(loading, { kind: "damaged" });
+  assert.deepEqual(net.requests.map((r) => r.url), [first]);
+  broken = false;
+  assert.deepEqual(new Uint8Array((await files.load()).data), brain.whole);
+  assert.deepEqual(net.requests.slice(1).map((r) => r.url), [moduleUrl, ...files.connectome.urls.slice(1)]);
+});
+
+test("a verified cache hit replaces a cancelled prefix even after eviction", async () => {
+  const { brain, moduleUrl, first, net, start } = webStart((url, n) => url === first && n === 1
+    ? { failAfter: 3, swap: new Uint8Array(3) } : {});
+  const { entries, storage } = cacheStorage();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let broken = true;
+  const files = start({ caches: storage, fetch: async (url, options) => {
+    if (broken && String(url) === moduleUrl) {
+      await pending;
+      return new Response(null, { status: 404 });
+    }
+    return net.fetch(url, options);
+  } });
+  const loading = files.load(() => {
+    if (files.connectome.received === 3) release();
+  });
+  await assert.rejects(loading, { kind: "missing" });
+  broken = false;
+
+  // Another tab finishes the same download before this one retries.
+  for (const [url, bytes] of brain.served) entries.set(url, bytes);
+  assert.deepEqual(new Uint8Array((await files.load()).data), brain.whole);
+  assert.equal(files.received, files.total);
+
+  entries.delete(first);
+  assert.deepEqual(new Uint8Array((await files.load()).data), brain.whole);
+  assert.deepEqual(net.requests.at(-1), { url: first, range: null });
+});
+
+test("a missing module cancels a stalled first request before a retry", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { brain, moduleUrl, first, net, start } = webStart();
+  let broken = true;
+  const cancelled: string[] = [];
+  const files = start({ fetch: async (url, options) => {
+    if (!broken) return net.fetch(url, options);
+    if (String(url) === moduleUrl) return new Response(null, { status: 404 });
+    return new Promise<Response>((_resolve, reject) => options!.signal!.addEventListener("abort", () => {
+      cancelled.push(String(url));
+      reject(new DOMException("Aborted", "AbortError"));
+    }));
+  } });
+  await assert.rejects(files.load(), { kind: "missing" });
+  assert.deepEqual(cancelled, [first]);
+  broken = false;
+  assert.deepEqual(new Uint8Array((await files.load()).data), brain.whole);
+  assert.deepEqual(net.requests.map((r) => r.url), [moduleUrl, ...files.connectome.urls]);
+});
+
+test("a module failure while the connectome cache opens prevents even a late first request", async () => {
+  const { moduleUrl, net, start } = webStart(() => ({ status: 404 }));
+  const { storage } = cacheStorage();
+  const open = storage.open;
+  let reads = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  storage.open = async (name) => {
+    const cache = await open(name);
+    if (name === BRAIN_CACHE) {
+      await pending;
+      cache.match = async () => { reads++; return undefined; };
+    }
+    return cache;
+  };
+  const files = start({ fetch: net.fetch, caches: storage });
+  const failed = assert.rejects(files.load(), { kind: "missing" });
+  await flush();
+  assert.deepEqual(net.requests.map((r) => r.url), [moduleUrl]);
+  release();
+  await failed;
+  assert.equal(reads, 0);
+  assert.deepEqual(net.requests.map((r) => r.url), [moduleUrl]);
+});
+
+test("a missing module on an update keeps the previously installed connectome", async () => {
+  const { moduleUrl, net, start } = webStart((url, n) => url === moduleUrl && n === 1 ? { status: 404 } : {});
+  const old = brainFile(2);
+  const cache = cacheStorage();
+  for (const [url, bytes] of old.served) cache.entries.set(url, bytes);
+  const files = start({ fetch: net.fetch, caches: cache.storage });
+  await assert.rejects(files.load(), { kind: "missing" });
+  assert.deepEqual([...cache.entries.keys()], [...old.served.keys()]);
+  await files.load();
+  for (const url of old.served.keys()) assert.equal(cache.entries.has(url), false);
+});
+
+test("cancelling graphics startup aborts both live requests", async () => {
+  const { start } = webStart();
+  const boot = new AbortController();
+  let pending = 0;
+  const files = start({
+    signal: boot.signal,
+    fetch: (_url, options) => new Promise((_resolve, reject) => {
+      pending++;
+      options!.signal!.addEventListener("abort", () => {
+        pending--;
+        reject(new DOMException("Aborted", "AbortError"));
+      });
+    }),
+  });
+  const loading = files.load();
+  assert.equal(pending, 2);
+  boot.abort();
+  await assert.rejects(loading, { name: "AbortError" });
+  assert.equal(pending, 0);
 });

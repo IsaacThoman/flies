@@ -5,17 +5,18 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import path from 'node:path';
 import { CANVAS_OPS, GL_OPS, OP } from '../apps/tvos/runtime/ops.ts';
 import { archive, ARCHIVE_USAGE, archiveOptions } from './apple.ts';
+import { DEFAULT_TEAM_ID } from './appleConfig.ts';
 import { writeAssetCatalog } from './tvosAssets.ts';
 
 const root = path.join(import.meta.dirname, '..');
 const appDir = path.join(root, 'apps/tvos');
 const www = path.join(appDir, 'www');
-const DEFAULT_TEAM_ID = 'PX72AL9366';
 const DEFAULT_BUNDLE_ID = 'com.isaacthoman.flies';
 export const TEAM_ID = process.env.TVOS_TEAM_ID || DEFAULT_TEAM_ID;
 export const BUNDLE_ID = process.env.TVOS_BUNDLE_ID || DEFAULT_BUNDLE_ID;
 /** The weather outside from WeatherKit: off unless the App ID has the capability (docs/apple-tv.md). */
 const WEATHERKIT = /^(1|true|yes|on)$/i.test(process.env.TVOS_WEATHERKIT ?? '');
+const ICLOUD = process.env.FLIES_ICLOUD === '1';
 const CONNECTOME = path.join(root, 'packages/brain/data/connectome.bin');
 const BRAIN_SOURCES = path.join(root, 'packages/brain-native/src');
 const STAND_IN_BRAIN = path.join(appDir, 'tests/brain-stand-in');
@@ -45,8 +46,9 @@ const USAGE = `Usage: npm run tvos -- <command> [options]
 Signing uses TVOS_TEAM_ID (default ${DEFAULT_TEAM_ID}) and TVOS_BUNDLE_ID (default ${DEFAULT_BUNDLE_ID}).
 TVOS_WEATHERKIT=1 builds in the weather outside (WeatherKit and Core Location), which signing for
 a device needs an explicit App ID with the WeatherKit capability for: see docs/apple-tv.md.
-ROOMS_URL (ws:// or wss://) builds in another room server in place of the site's, and FLY_SITE_URL
-the site its invitations open.
+FLIES_ICLOUD=1 builds in iCloud saves and requires the app's iCloud capabilities for signing.
+The TV edition runs locally. Room endpoints are for development scenes only.
+Archives reject ROOMS_URL.
 
 ${ARCHIVE_USAGE}`;
 
@@ -103,6 +105,7 @@ function prepare({ testScene, standInBrain, standInWeather, localRooms }: BuildO
     TVOS_BRAIN_SOURCES: path.relative(appDir, brain),
     TVOS_WEATHER: String(weather), TVOS_WEATHERKIT_ENTITLED: String(weather && !standInWeather),
     TVOS_WEATHER_SOURCES: path.relative(appDir, standInWeather ? STAND_IN_WEATHER : WEATHER_SOURCES),
+    TVOS_ICLOUD: String(ICLOUD), TVOS_ICLOUD_ENABLED: ICLOUD ? '1' : '0',
     // App Transport Security allows only wss:// unless the build is for a room server without TLS.
     TVOS_LOCAL_ROOMS: String(localRooms || /^ws:/i.test(process.env.ROOMS_URL ?? '')),
   };
@@ -119,7 +122,7 @@ function build(options: BuildOptions) {
     '-destination', options.sim ? 'generic/platform=tvOS Simulator' : 'generic/platform=tvOS', '-derivedDataPath', 'build',
     ...(options.sim ? ['CODE_SIGNING_ALLOWED=NO', 'ARCHS=arm64'] : ['-allowProvisioningUpdates', '-allowProvisioningDeviceRegistration']), '-quiet', 'build',
   ], appDir, env);
-  const parts = [options.testScene && 'the test scene', options.standInBrain && 'the stand-in brain', options.standInWeather ? 'the stand-in weather' : WEATHERKIT && 'WeatherKit', env.TVOS_LOCAL_ROOMS === 'true' && 'plain ws:// to local room servers'].filter(Boolean);
+  const parts = [options.testScene && 'the test scene', options.standInBrain && 'the stand-in brain', options.standInWeather ? 'the stand-in weather' : WEATHERKIT && 'WeatherKit', ICLOUD && 'iCloud saves', env.TVOS_LOCAL_ROOMS === 'true' && 'plain ws:// to local room servers'].filter(Boolean);
   const all = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
   console.log(`Built ${path.relative(root, appPath(options.sim))}${all ? ` with ${all}` : ''}`);
 }
@@ -143,7 +146,8 @@ function main() {
   if (!cmd || cmd === 'help' || cmd === '--help') return console.log(USAGE);
   if (cmd === 'build') return build({ sim: has('--sim'), testScene: has('--test-scene'), standInBrain: has('--stand-in-brain'), standInWeather: has('--stand-in-weather'), localRooms: has('--local-rooms') });
   if (cmd === 'archive') {
-    // A release reaches the site's room server; ROOMS_URL is for development builds (and a ws:// one adds an ATS exception).
+    if (process.env.TVOS_ENTRY !== undefined) throw Error('An archive is a release: unset TVOS_ENTRY, which selects a diagnostic entry instead of the game.');
+    // A plain ws:// development endpoint would add an ATS exception.
     if (process.env.ROOMS_URL) throw Error('An archive is a release: unset ROOMS_URL, which points a development build at another room server.');
     const options = archiveOptions(flag('--version'), flag('--build-number'), has('--upload'));
     const env = prepare({ sim: false, testScene: false, standInBrain: false, standInWeather: false, localRooms: false });

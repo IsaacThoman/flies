@@ -13,12 +13,12 @@ const { values } = parseArgs({ options: {
   help: { type: "boolean", default: false },
 } });
 if (values.help) {
-  console.log("npm run fuzz -- [--kind body|life|both] [--place all|picnic|windowsill|lab|bar|restaurant] [--seeds 1,2,3] [--duration 3600] [--high-starts]\nDuration is simulated seconds per seed per place. Reports are JSON lines; failures stop at the first violation with a replay command and checkpoint. Life progress goes to stderr every simulated minute.");
+  console.log("npm run fuzz -- [--kind body|life|both] [--place all|picnic|windowsill|lab|cafe|restaurant|greenhouse|kitchen] [--seeds 1,2,3] [--duration 3600] [--high-starts]\nDuration is simulated seconds per seed per place. Reports are JSON lines; failures stop at the first violation with a replay command and checkpoint. Life progress goes to stderr every simulated minute.");
 } else {
   const ids = values.place === "all" ? Object.keys(places) as PlaceId[] : [values.place as PlaceId];
   const seeds = values.seeds.split(",").map(Number);
   const duration = Number(values.duration);
-  if (!ids.every(id => id in places) || !["body", "life", "both"].includes(values.kind) || !seeds.every(s => Number.isSafeInteger(s) && s >= 0 && s <= 0xffffffff) || !Number.isFinite(duration) || duration <= 0) throw new Error("Invalid fuzz options; use --help");
+  if (!ids.every(id => Object.hasOwn(places, id)) || !["body", "life", "both"].includes(values.kind) || !seeds.every(s => Number.isSafeInteger(s) && s >= 0 && s <= 0xffffffff) || !Number.isFinite(duration) || duration <= 0) throw new Error("Invalid fuzz options; use --help");
   const data = values.kind === "body" ? null : brainData();
   for (const id of ids) {
     for (const seed of seeds) {

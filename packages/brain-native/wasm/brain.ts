@@ -10,6 +10,7 @@
 // calls wasi-libc makes (the clock, an empty environment, writes to stderr
 // that only an abort makes); nothing else.
 
+import { ODORANTS, TOUCH_SENSES } from "@fly/brain";
 import type { Brain, BrainSenses, BrainState, EyeMap } from "@fly/brain";
 
 type Exports = {
@@ -26,17 +27,31 @@ type Exports = {
   fly_brain_rate_count(brain: number): number;
   fly_brain_rate_name(brain: number, index: number): number;
   fly_brain_tick(brain: number, dtMs: number, senses: number, command: number, stats: number, rates: number, error: number, errorSize: number): number;
+  fly_brain_memory(brain: number, out: number, capacity: number): number;
+  fly_brain_remember(brain: number, data: number, length: number, error: number, errorSize: number): number;
 };
 
 /** The longest tick the brain takes, ms (runtime.ts's MAX_TICK_MS). */
 const MAX_TICK_MS = 1000;
 const ERROR_BYTES = 512;
-// fly_brain.h's structs as wasm32 lays them out: fly_senses is seven floats, an int, two pointers and two floats (maleTaste, hunger);
-// fly_command eight floats; fly_stats two doubles and two uint32s.
-const SENSES_BYTES = 48;
-const COMMAND_BYTES = 32;
+// fly_brain.h's structs as wasm32 lays them out: fly_senses is seven floats, an int, two pointers, three floats (maleTaste,
+// hunger, wingbeat), five floats of internal state, three more (bitter, water, thirst), two of temperature, the twelve
+// touch parts, two of the legs, then each odorant at the left antenna and the right; fly_command nine floats; fly_stats two doubles and two uint32s.
+const SENSES_BYTES = 188;
+const COMMAND_BYTES = 36;
 const STATS_BYTES = 24;
 const SCALARS = ["loomLeft", "loomRight", "touch", "bumpLeft", "bumpRight", "wind", "sweet"] as const;
+/** fly_senses's clock and sleep, after wingbeat. */
+const STATE = ["clockMorning", "clockEvening", "clockSleep", "sleepPressure", "sleepDepth"] as const;
+const STATE_AT = 52;
+const BITTER_AT = 72;
+/** fly_senses's temperatures, after thirst. */
+const TEMPERATURE_AT = 84;
+/** fly_senses's touch parts, after the temperatures, in TOUCH_SENSES's order. */
+const TOUCH_AT = 92;
+/** fly_senses's legs, after the touch parts. */
+const LEGS_AT = 140;
+const ODOR_AT = LEGS_AT + 8;
 
 const utf8 = new TextDecoder();
 
@@ -159,6 +174,7 @@ class WasmBrain implements Brain {
     const s = this.#senses;
     for (let i = 0; i < SCALARS.length; i++) f32[(s >> 2) + i] = senses[SCALARS[i]];
     view.setInt32(s + 28, senses.grounded ? 1 : 0, true);
+    for (let i = 0; i < STATE.length; i++) f32[((s + STATE_AT) >> 2) + i] = senses[STATE[i]] ?? 0;
     let left = 0;
     let right = 0;
     // As runtime.ts: a tick of the wrong length is refused before the light is looked at (the C side says so), and
@@ -177,6 +193,21 @@ class WasmBrain implements Brain {
     view.setFloat32(s + 40, senses.maleTaste, true);
     // Left out, hunger is 1: the brain as it was before it had one.
     view.setFloat32(s + 44, senses.hunger ?? 1, true);
+    view.setFloat32(s + 48, senses.wingbeat, true);
+    view.setFloat32(s + BITTER_AT, senses.bitter, true);
+    view.setFloat32(s + BITTER_AT + 4, senses.water, true);
+    // Left out, thirst is 1: the brain as it was before it had one.
+    view.setFloat32(s + BITTER_AT + 8, senses.thirst ?? 1, true);
+    // Left out, or not a number, NaN: no temperature felt.
+    view.setFloat32(s + TEMPERATURE_AT, senses.temperatureLeft ?? Number.NaN, true);
+    view.setFloat32(s + TEMPERATURE_AT + 4, senses.temperatureRight ?? Number.NaN, true);
+    for (let k = 0; k < TOUCH_SENSES.length; k++) view.setFloat32(s + TOUCH_AT + 4 * k, senses[TOUCH_SENSES[k]] ?? 0, true);
+    view.setFloat32(s + LEGS_AT, senses.legsLeft ?? 0, true);
+    view.setFloat32(s + LEGS_AT + 4, senses.legsRight ?? 0, true);
+    for (let k = 0; k < ODORANTS.length; k++) {
+      view.setFloat32(s + ODOR_AT + 4 * k, senses.odor?.left?.[k] ?? 0, true);
+      view.setFloat32(s + ODOR_AT + 4 * (ODORANTS.length + k), senses.odor?.right?.[k] ?? 0, true);
+    }
     const failed = e.fly_brain_tick(this.#brain, dtMs, s, this.#command, this.#stats, this.#rates, this.#error, ERROR_BYTES);
     // The tick may have grown the memory, which leaves the old views empty.
     this.#views();
@@ -186,7 +217,7 @@ class WasmBrain implements Brain {
     const rates: Record<string, number> = {};
     for (let r = 0; r < this.#names.length; r++) rates[this.#names[r]] = out[(this.#rates >> 2) + r];
     return {
-      command: { walk: out[c], turn: out[c + 1], back: out[c + 2], escape: out[c + 3], wings: out[c + 4], groom: out[c + 5], feed: out[c + 6], sing: out[c + 7] },
+      command: { walk: out[c], turn: out[c + 1], back: out[c + 2], escape: out[c + 3], wings: out[c + 4], groom: out[c + 5], feed: out[c + 6], sing: out[c + 7], lean: out[c + 8] },
       stats: {
         simMs: this.#view.getFloat64(this.#stats, true),
         wallMs: this.#view.getFloat64(this.#stats + 8, true),
@@ -195,6 +226,33 @@ class WasmBrain implements Brain {
         rates,
       },
     };
+  }
+
+  memory(): Uint8Array {
+    const e = this.#e;
+    const length = e.fly_brain_memory(this.#brain, 0, 0);
+    const out = length > 0 ? e.malloc(length) : 0;
+    if (!out) throw new Error("Out of memory");
+    try {
+      if (e.fly_brain_memory(this.#brain, out, length) !== length) throw new Error("Out of memory");
+      return new Uint8Array(e.memory.buffer, out, length).slice();
+    } finally {
+      e.free(out);
+    }
+  }
+
+  remember(memory: Uint8Array): void {
+    if (!(memory instanceof Uint8Array)) throw new Error("This isn't a fly's memory");
+    const e = this.#e;
+    const data = e.malloc(Math.max(1, memory.byteLength));
+    if (!data) throw new Error("Out of memory");
+    try {
+      new Uint8Array(e.memory.buffer, data, memory.byteLength).set(memory);
+      const failed = e.fly_brain_remember(this.#brain, data, memory.byteLength, this.#error, ERROR_BYTES);
+      if (failed) throw new Error(readString(e.memory, this.#error));
+    } finally {
+      e.free(data);
+    }
   }
 
   #directions(side: number, facets: number): Float32Array {

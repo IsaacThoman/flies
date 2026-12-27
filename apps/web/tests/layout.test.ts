@@ -1,324 +1,176 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HitMap } from "@fly/ui";
+import { HitMap, Sprite, uiPreferences } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import type { Frame } from "../src/display.ts";
-import { DEFAULT_SETTINGS } from "../src/settings.ts";
-import type { Learned } from "../src/settings.ts";
-import { TOOLS, Hands } from "../src/tools/hands.ts";
-import { HUD_HITS, drawHud } from "../src/ui/hud.ts";
-import type { HudState } from "../src/ui/hud.ts";
-import { hudLayout, loadingLayout, roomLayout, safeRect, titleLayout } from "../src/ui/layout.ts";
-import { LOADING_HITS, drawLoading } from "../src/ui/loading.ts";
+import { benchLayout } from "../src/nerves/panel.ts";
+import { loadingLayout, safeRect } from "../src/ui/layout.ts";
+import { LOADING_HITS, drawBrainFailure } from "../src/ui/loading.ts";
 import type { Rect } from "../src/ui/layout.ts";
-import { AboutScreen } from "../src/ui/screens/about.ts";
-import { settingsScreen, titleScreen } from "../src/ui/screens/menus.ts";
-import { OnlineScreen } from "../src/ui/screens/online.ts";
-import type { Shell } from "../src/ui/screens/types.ts";
-import { createPicnic } from "@fly/world";
+import NOTICES from "../src/ui/notices.json" with { type: "json" };
+import { AboutScreen } from "../src/ui/shell/about.ts";
+import { playRig, screenRig } from "./shell-rig.ts";
 import { blankCanvas, writtenOn } from "./canvas.ts";
 import { frames } from "./shapes.ts";
 
-const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
-/** A finger needs about this much (design units, with the HUD's slop for a fingertip) to land on what it means. */
-const FINGER = 40;
 const inside = (r: Rect, a: Rect, slack = 0.5) => r.x >= a.x - slack && r.y >= a.y - slack && r.x + r.w <= a.x + a.w + slack && r.y + r.h <= a.y + a.h + slack;
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-function shell(frame: Frame, glyphs: Shell["glyphs"] = null, online = true): Shell {
-  return {
-    settings: { ...DEFAULT_SETTINGS },
-    brain: { status: "running", neurons: 166700, connections: 6242118, state: null } as unknown as Shell["brain"],
-    meter: { history: new Float32Array(120), head: 0, spikesPerSecond: 0, active: 0, speed: 1 } as unknown as Shell["meter"],
-    life: { sensed: { loomLeft: 0, loomRight: 0, touch: 0, bumpLeft: 0, bumpRight: 0, wind: 0, sweet: 0, grounded: true, light: null }, activity: "resting" } as unknown as Shell["life"],
-    weatherOutside: false,
-    weatherAttribution: () => null,
-    shape: frame,
-    glyphs,
-    open() {},
-    back() {},
-    play() {},
-    watch() {},
-    applySettings() {},
-    // With "Online" on the title and the pause menu, as in a browser: the longest they are.
-    canPlayOnline: online,
-    table: null,
-    tableEnded: null,
-    knock: null,
-    door() {},
-    here: "picnic",
-    rooms: null,
-    typing: null,
-    canShare: true,
-    startRoom() {},
-    joinRoom() {},
-    shareTable: async () => "failed",
-    removeFly() {},
-    leaveTable() {},
-  };
+const sizes: [string, Frame][] = [
+  ["TV", TV_FRAME], ...frames(),
+  ["a short and narrow window", frameFor(390, 300)],
+  ["a short phone on its side", frameFor(568, 320, { left: 12, right: 12, top: 4, bottom: 8 }, true)],
+];
+
+/** Equal to the hundredth of a design unit. */
+function near(actual: Record<string, number>, expected: Record<string, number>) {
+  for (const key of Object.keys(expected)) assert.ok(Math.abs(actual[key] - expected[key]) < 0.01, `${key}: ${actual[key]}, expected ${expected[key]}`);
 }
 
-test("on the TV everything is where it always was", () => {
-  const hud = hudLayout(TV_FRAME);
-  assert.equal(hud.cx, 427);
-  assert.equal(hud.captionY, 25);
-  assert.equal(hud.shelfY, 446);
-  assert.equal(hud.gap, 52);
-  assert.deepEqual([hud.shelfLeft, hud.split, hud.apart], [203, TOOLS.findIndex((t) => t.id === "light"), 32]);
-  assert.equal(hud.orb, 1);
-  assert.equal(hud.labelY, 385);
-  assert.deepEqual([hud.hintsX, hud.hintsY, hud.rightX, hud.rightY, hud.menuX, hud.menuY], [16, 446, 838, 446, 16, 24]);
-  const p = hud.picture;
-  assert.ok(near(p.x, 68.32) && near(p.y, 52.8) && near(p.w, 717.36) && near(p.h, 297.6), JSON.stringify(p));
-  assert.deepEqual([hud.statsX, hud.statsY], [844, 470]);
-
-  const title = titleLayout(TV_FRAME, 5);
-  assert.deepEqual(title.menu.panel, { x: 494, y: 112, w: 320, h: 300 });
-  assert.deepEqual(title.menu.list, { x: 522, y: 138, width: 264, row: 40, gap: 12, compact: false, columns: 1 });
-  assert.ok(near(title.wordmark.x, 250) && title.wordmark.y === 100 && title.wordmark.size === 60);
-  assert.ok(near(title.status.x, 72) && title.status.y === 128 && title.status.w === 356 && title.status.size === 15);
-  assert.ok(near(title.fly.across, -0.56) && title.fly.low === 0.1);
-
-  // The Apple TV has no way to a table yet.
-  const s = shell(TV_FRAME, "remote", false);
-  const settings = settingsScreen(s);
-  // Sized for its longest tab (On screen: the tabs and seven rows, as Wallpaper was on an Apple TV that can tell the weather), so it keeps its size from tab to tab.
-  assert.deepEqual(settings.pane.panel, { x: 157, y: 13, w: 540, h: 426 });
-  assert.deepEqual(settings.pane.list, { x: 185, y: 39, width: 484, row: 36, gap: 12, compact: false, columns: 1 });
-  assert.equal(settings.menu.rows, settings.menu.items.length);
-
-  const loading = loadingLayout(TV_FRAME);
-  assert.deepEqual(loading.panel, { x: 207, y: 292, w: 440, h: 132 });
-  assert.deepEqual(loading.wordmark, { x: 427, y: 150, size: 64 });
-});
-
-test("at every shape the HUD is inside the safe area, nothing on it overlaps, and the shelf takes a finger", () => {
-  for (const [name, frame] of frames()) {
-    const a = safeRect(frame);
-    const hud = hudLayout(frame);
-    const shelf = { x: hud.shelfLeft - 8, y: hud.shelfY - 26, w: hud.gap * TOOLS.length + 16, h: 52 };
-    const label = { x: hud.cx - 100, y: hud.labelY - 17, w: 200, h: 32 };
-    const menu = { x: hud.menuX, y: hud.menuY - 18, w: 36, h: 36 };
-    // The widest caption, kept clear of the menu's button as the HUD keeps it, and no wider than fits beside it.
-    const cw = Math.min(200, a.x + a.w - 8 - (menu.x + menu.w + 8));
-    const caption = { x: Math.max(hud.cx, menu.x + menu.w + 8 + cw / 2) - cw / 2, y: hud.captionY - 15, w: cw, h: 30 };
-    for (const [part, r] of Object.entries({ shelf, label, caption, menu, picture: hud.picture })) assert.ok(inside(r, a), `${name}: the ${part} is inside the safe area`);
-    assert.ok(!overlaps(shelf, label), `${name}: the shelf and the label`);
-    assert.ok(!overlaps(caption, hud.picture) && !overlaps(label, hud.picture), `${name}: the eyes' picture between the caption and the label`);
-    assert.ok(!overlaps(menu, caption), `${name}: the menu button and the caption`);
-    // About a finger's width (44 CSS pixels is Apple's guide); on a phone, eight tools in two halves across leave a little less, and on the narrowest less again.
-    if (frame.coarse) assert.ok(hud.gap * frame.unit >= (a.w * frame.unit >= 370 ? 42 : 34), `${name}: each tool ${(hud.gap * frame.unit).toFixed(0)} px across`);
-  }
-});
-
-test("the HUD's targets are where it draws them, inside the safe area, and big enough for a finger", () => {
-  const world = createPicnic();
-  for (const [name, frame] of frames()) {
-    const hands = new Hands(world);
-    hands.chooseTool(TOOLS.findIndex((t) => t.id === "place"));
-    // Somewhere it isn't, so there is a place to go.
-    hands.stepVariant(1);
-    const hits = new HitMap();
-    hits.begin("play");
-    const state: HudState = { hands, here: "picnic", activity: "walking", food: null, hints: true, glyphs: null, learned: {}, teachSwipe: false, changed: 10, spikes: 0, brainRunning: true, eyes: null, layout: hudLayout(frame) };
-    drawHud(blankCanvas(), 0, state, hits);
-    const kinds = new Set<string>();
-    for (let i = 0; i < hits.count; i++) {
-      const h = hits.get(i)!;
-      kinds.add(h.kind);
-      assert.ok(inside(h, safeRect(frame), 8), `${name}: ${h.kind} ${h.index} inside the safe area`);
-      if (frame.coarse) assert.ok(Math.min(h.w, h.h) + 16 >= FINGER, `${name}: ${h.kind} ${h.index} takes a finger (${h.w.toFixed(0)}×${h.h.toFixed(0)})`);
-    }
-    for (const kind of [HUD_HITS.tool, HUD_HITS.kind, HUD_HITS.label, HUD_HITS.go, HUD_HITS.menu]) assert.ok(kinds.has(kind), `${name}: ${kind}`);
-    // Each tool's slot is under its orb.
-    const slots = Array.from({ length: hits.count }, (_, i) => hits.get(i)!).filter((h) => h.kind === HUD_HITS.tool);
-    assert.equal(slots.length, TOOLS.length);
-    for (let i = 1; i < slots.length; i++) assert.ok(slots[i].x >= slots[i - 1].x + slots[i - 1].w - 1e-6, `${name}: slots side by side`);
-  }
-});
-
-test("with the remote in hand the HUD records no targets of its own but the menu's hint, and with nothing pointing, none at all", () => {
-  const hands = new Hands(createPicnic());
-  const hits = new HitMap();
-  hits.enabled = false;
-  drawHud(blankCanvas(), 0, { hands, here: "picnic", activity: "walking", food: null, hints: true, glyphs: "remote", learned: {}, teachSwipe: true, changed: 10, spikes: 0, brainRunning: true, eyes: null, layout: hudLayout(TV_FRAME) }, hits);
-  assert.equal(hits.count, 0);
-});
-
-test("every menu fits inside the safe area at every shape, its rows big enough for a finger, scrolling what doesn't fit", () => {
-  // And the shortest phone held on its side, for the menu, which never scrolls.
-  for (const [name, frame] of [...frames(), ["a small phone on its side", frameFor(568, 320, { top: 0, right: 0, bottom: 0, left: 0 }, true)] as const]) {
-    const a = safeRect(frame);
-    const s = shell(frame);
-    for (const screen of [titleScreen(s), settingsScreen(s)]) {
-      const { panel, list, rows } = screen.pane;
-      assert.ok(inside(panel, a), `${name}: ${screen.id} inside the safe area: ${JSON.stringify(panel)}`);
-      assert.ok(list.y + Math.ceil(rows / list.columns) * (list.row + list.gap) - list.gap <= panel.y + panel.h + 1e-6, `${name}: ${screen.id}'s rows inside its pane`);
-      assert.ok(list.row >= 34, `${name}: ${screen.id}'s rows ${list.row} tall`);
-      // A tab shorter than the longest leaves room spare.
-      assert.equal(screen.menu.rows, Math.min(rows, screen.menu.items.length));
-      if (frame.coarse) assert.ok(list.row * frame.unit >= 42, `${name}: ${screen.id}'s rows ${(list.row * frame.unit).toFixed(0)} px tall`);
-      // Drawn, its targets are the rows shown.
-      const hits = new HitMap();
-      hits.begin(screen.id);
-      screen.draw(blankCanvas(), 0, hits);
-      let shown = 0;
-      for (let i = 0; i < hits.count; i++) if (hits.get(i)!.kind === "row") shown++;
-      assert.equal(shown, screen.menu.rows, `${name}: ${screen.id}`);
-    }
-    // The menu's five rows (with Online) all show: in two columns where one is too short for them.
-    const title = titleScreen(s);
-    assert.equal(title.menu.rows, title.menu.items.length, `${name}: the menu doesn't scroll`);
-    // Each row where it is drawn, inside the pane and clear of the others.
-    const hits = new HitMap();
-    hits.begin(title.id);
-    const drawn = blankCanvas();
-    title.draw(drawn, 0, hits);
-    const rows: Rect[] = [];
-    for (let i = 0; i < hits.count; i++) {
-      const hit = hits.get(i)!;
-      if (hit.kind === "row") rows.push({ x: hit.x, y: hit.y, w: hit.w, h: hit.h });
-    }
-    assert.equal(rows.length, title.menu.items.length, `${name}: every row drawn`);
-    for (const r of rows) assert.ok(inside(r, title.pane.panel), `${name}: a row inside the pane`);
-    for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) assert.ok(!overlaps(rows[i], rows[j]), `${name}: rows ${i} and ${j}`);
-    // Each label inside its button.
-    for (const item of title.menu.items) {
-      const w = writtenOn(drawn).find((t) => t.text === item.label)!;
-      assert.ok(w.width <= rows[0].w - 16, `${name}: "${item.label}" ${w.width.toFixed(0)} wide on a button ${rows[0].w.toFixed(0)} wide`);
-    }
-    // The brain's state, under the name, clear of the menu.
-    const t = titleLayout(frame, title.menu.items.length);
-    assert.ok(!overlaps(t.status, t.menu.panel) && inside(t.status, a), `${name}: the brain's state`);
-  }
-});
-
-test("the settings' tabs can be read at every shape: every one, or, where they are too narrow for that, the one chosen with arrows to step along them", () => {
-  const labels = ["Screensaver", "On screen", "Picture"];
-  for (const [name, frame] of [["the TV", TV_FRAME] as const, ...frames()]) {
-    for (const glyphs of [null, "remote"] as const) {
-      const screen = settingsScreen(shell(frame, glyphs));
-      const g = blankCanvas();
-      const hits = new HitMap();
-      hits.begin(screen.id);
-      screen.draw(g, 0, hits);
-      const tabs = writtenOn(g).filter((w) => labels.includes(w.text));
-      const where = `${name}, ${glyphs ?? "pointing"}`;
-      if (tabs.length === labels.length) {
-        assert.ok(tabs.every((w) => w.size === tabs[0].size && w.size >= 7), `${where}: tabs at ${tabs.map((w) => w.size).join(", ")}`);
-      } else {
-        assert.deepEqual(tabs.map((w) => w.text), ["Screensaver"], `${where}: the tab chosen`);
-        assert.ok(tabs[0].size >= 12, `${where}: at ${tabs[0].size}`);
-        let steps = 0;
-        for (let i = 0; i < hits.count; i++) if (hits.get(i)!.kind === "step" && hits.get(i)!.index === 0) steps++;
-        assert.equal(steps, 2, `${where}: arrows either side`);
-      }
-    }
-  }
-  // The TV's four tabs are as big as a row's words.
-  const g = blankCanvas();
-  settingsScreen(shell(TV_FRAME, "remote")).draw(g, 0, new HitMap());
-  assert.ok(writtenOn(g).filter((w) => labels.includes(w.text)).every((w) => w.size === 17), "on the TV");
-});
-
-test("the title leaves room for the fly, clear of the name, the brain's state and the menu", () => {
-  for (const [name, frame] of frames()) {
-    const t = titleLayout(frame, 5);
-    const a = safeRect(frame);
-    const { width, height } = frame.design;
-    assert.ok(inside(t.menu.panel, a), `${name}: menu`);
-    assert.ok(inside(t.status, a), `${name}: status`);
-    assert.ok(!overlaps(t.status, t.menu.panel), `${name}: the brain's state and the menu`);
-    // Where the fly is, in design units.
-    const fx = (t.fly.across + 1) * (width / 2);
-    const fy = (t.fly.low + 1) * (height / 2);
-    const fly = { x: fx - 20, y: fy - 12, w: 40, h: 24 };
-    assert.ok(!overlaps(fly, t.menu.panel) && !overlaps(fly, t.status), `${name}: the fly at ${fx.toFixed(0)}, ${fy.toFixed(0)} is in the clear`);
-  }
-});
-
-test("at a room, its QR code and code are beside the menu or over it, inside the safe area, clear of the hints, and big enough to scan across a room", () => {
-  // The starter of a full room: Remove for each of the other seven, and Share and Leave.
-  const others = Array.from({ length: 7 }, (_, i) => ({ id: i + 2, colour: "#e53" }));
-  const table = { name: "Sunny Crumbs", code: "abcdefghjk", link: "https://flies.isaacthoman.com/?table=abcdefghjk", starting: true, joined: true, others };
-  const spec = { items: 9, maxRows: 7, width: 460, row: 40, heading: true, foot: 34, values: false, raise: 12 };
-  for (const [name, frame] of [...frames(), ["the TV", TV_FRAME] as const]) {
-    const a = safeRect(frame);
-    const layout = roomLayout(frame, spec);
-    const card = layout.card;
-    assert.ok(inside(card, a) && inside(layout.menu.panel, a), `${name}: inside the safe area`);
-    assert.ok(!overlaps(card, layout.menu.panel), `${name}: the card clear of the menu`);
-    assert.ok(card.y + card.h <= a.y + a.h - 38, `${name}: clear of the hints`);
-    assert.ok(inside(layout.qr, card) && layout.qr.w >= 120, `${name}: a QR code ${layout.qr.w.toFixed(0)} across`);
-    // Drawn, the code is under its QR code, inside its card.
-    const screen = new OnlineScreen({ ...shell(frame, frame === TV_FRAME ? "remote" : null), table });
-    screen.enter();
-    const g = blankCanvas();
-    screen.draw(g, 0, new HitMap());
-    const halves = writtenOn(g).filter((w) => w.text === "abcde" || w.text === "fghjk");
-    assert.equal(halves.length, 2, `${name}: the code`);
-    for (const w of halves) assert.ok(w.y > layout.qr.y + layout.qr.h && w.y < card.y + card.h, `${name}: the code under the QR code`);
-    assert.ok(halves[0].x - halves[0].width > card.x && halves[1].x + halves[1].width < card.x + card.w, `${name}: the code inside its card`);
-  }
-  assert.equal(roomLayout(TV_FRAME, spec).qr.w, 210, "as big as the TV has room for");
-});
-
-test("the About page is inside the safe area at every shape, and scroll what doesn't fit", () => {
-  for (const [name, frame] of frames()) {
-    const s = shell(frame);
-    for (const screen of [new AboutScreen(s)]) {
-      const hits = new HitMap();
-      hits.begin(screen.id);
-      screen.draw(blankCanvas(), 0, hits);
-      const panel = hits.get(0)!;
-      assert.equal(panel.kind, "panel");
-      assert.ok(inside(panel, safeRect(frame)), `${name}: ${screen.id}`);
-      let back = false;
-      for (let i = 0; i < hits.count; i++) back ||= hits.get(i)!.kind === "back";
-      assert.ok(back, `${name}: ${screen.id} has a back button for a pointer`);
-    }
-  }
-});
-
-test("with a remote, a keyboard or a pad in hand, the hints keep clear of the shelf at every shape", () => {
-  for (const [name, frame] of frames()) {
-    const hud = hudLayout(frame);
-    const glass = { x: hud.shelfLeft - 8, y: hud.shelfY - 26, w: hud.gap * TOOLS.length + hud.apart + 16, h: 52 };
-    for (const glyphs of ["remote", "keys", "pad"] as const) {
-      for (const tool of ["feed", "blow"]) {
-        const hands = new Hands(createPicnic());
-        hands.chooseTool(TOOLS.findIndex((t) => t.id === tool));
-        for (const learned of [{}, { tools: true }] as Learned[]) {
-          const g = blankCanvas();
-          drawHud(g, 0, { hands, here: "picnic", activity: "walking", food: null, hints: true, glyphs, learned, teachSwipe: true, changed: 10, spikes: 0, brainRunning: true, eyes: null, layout: hud }, new HitMap());
-          for (const chip of writtenOn(g).filter((w) => w.size === 13)) {
-            // A chip: from the hints' edge on the left; on the right, its glyph before its words (a chip 13 high starts 0.95 of its 22.75 height before them), and a little after them.
-            const left = chip.x < hud.cx ? hud.hintsX : chip.x - 0.95 * 22.75;
-            const r = { x: left, y: chip.y - 11.4, w: chip.x + chip.width + 12 - left, h: 22.8 };
-            assert.ok(!overlaps(r, glass), `${name}, ${glyphs}, ${tool}: "${chip.text}" over the shelf`);
-          }
-        }
-      }
-    }
-  }
-});
-
-test("the loading screen and its failure panel: where they always were on the TV, and at every shape inside the safe area, with Try again a finger can press", () => {
+test("a retry key and failure message fit the safe area at every shape", () => {
   const tv = loadingLayout(TV_FRAME);
-  assert.deepEqual(tv.failure, { x: 167, y: 274, w: 520, h: 150 });
-  assert.deepEqual(tv.retry, { x: 337, y: 378, w: 180, h: 34 });
-  const failed = { status: "failed", error: "", neurons: 0, failure: "download", phase: "download", progress: 0.4, source: { received: 4e6, total: 14.2e6, from: "network" }, retry() {} } as unknown as Parameters<typeof drawLoading>[2];
+  near(tv.failure, { x: 207, y: 157, w: 440, h: 166 });
+  near(tv.retry, { x: 344, y: 264, w: 166, h: 44 });
+  const failed = { status: "failed", error: "", neurons: 0, failure: "download", phase: "download", progress: 0.4, source: { received: 4e6, total: 14.2e6, from: "network" }, retry() {} } as unknown as Parameters<typeof drawBrainFailure>[1];
   for (const [name, frame] of frames()) {
     const l = loadingLayout(frame);
     const a = safeRect(frame);
-    for (const [part, r] of Object.entries({ panel: l.panel, failure: l.failure, retry: l.retry })) assert.ok(inside(r, a), `${name}: the ${part} inside the safe area`);
+    for (const [part, r] of Object.entries({ failure: l.failure, retry: l.retry })) assert.ok(inside(r, a), `${name}: the ${part} inside the safe area`);
     assert.ok(inside(l.retry, l.failure), `${name}: Try again inside its panel`);
-    assert.ok(l.wordmark.y + l.wordmark.size * 0.25 <= l.failure.y && l.wordmark.y - l.wordmark.size * 0.8 >= a.y, `${name}: the name clear of the panes, inside the safe area`);
+    assert.ok(l.retry.h >= 44, name);
     if (frame.coarse) assert.ok(l.retry.h * frame.unit >= 42 && l.retry.w * frame.unit >= 120, `${name}: Try again ${(l.retry.w * frame.unit).toFixed(0)}×${(l.retry.h * frame.unit).toFixed(0)} px`);
     const hits = new HitMap();
     hits.begin("loading");
-    drawLoading(blankCanvas(), 0, failed, l, hits);
+    drawBrainFailure(blankCanvas(), failed, l, hits);
     const hit = hits.at(l.retry.x + l.retry.w / 2, l.retry.y + l.retry.h / 2);
     assert.equal(hit?.kind, LOADING_HITS.retry, `${name}: Try again is where it is drawn`);
+  }
+});
+
+test("the TV’s Tray sits on the lower title-safe line with the Fader centred on the right", () => {
+  const { tray, trace, fader } = playRig();
+  const bottom = 480 - 60 / 2.25;
+  near(tray.bounds, { x: 263, y: bottom - 100, w: 328, h: 100 });
+  near(tray.traceRect, { x: 271, y: bottom - 93, w: 312, h: 34 });
+  assert.equal(trace.root.y, tray.traceRect.y);
+  const { x, y, w, h } = fader.root;
+  near({ x, y, w, h }, { x: 854 * (1 - 80 / 1920) - 36, y: 140, w: 36, h: 200 });
+});
+
+test("the Tray, Fader, ruler and tablet field share the safe area without covering one another", () => {
+  for (const [name, frame] of sizes) {
+    const { tray, trace, fader, bench, panel, layer } = playRig(frame);
+    const scale = panel.widgets.get("scale")!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+    const parts: [string, Rect][] = [["Tray", tray.bounds], ["Fader", fader.root], ["Scale", scale]];
+    if (bench) parts.push(["Bench", benchLayout(frame)]);
+    for (const [i, [id, rect]] of parts.entries()) {
+      assert.ok(rect.w > 0 && rect.h > 0 && inside(rect, safeRect(frame)), name + " " + id);
+      for (const [other, r] of parts.slice(i + 1)) assert.ok(!overlaps(rect, r), name + " " + id + " and " + other);
+    }
+    assert.ok(inside(trace.root, tray.bounds), name);
+    assert.ok(trace.root.y + trace.root.h < tray.keyRect(0).y, name);
+    // The game asks the Fader first, even where its target reaches past the rail.
+    for (const x of [tray.bounds.x, tray.bounds.x + tray.bounds.w]) {
+      for (const y of [tray.bounds.y, tray.bounds.y + tray.bounds.h]) assert.ok(!fader.hit(x, y), name);
+    }
+    assert.equal(layer.atlas.stats.failed, 0, name);
+  }
+});
+
+test("large tool names leave the ruler clear, and the middle of a short landscape view open for the fly", (t) => {
+  const original = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = original; });
+  uiPreferences.textScale = 1.2;
+  for (const [name, frame] of [...sizes, ["a narrow phone", frameFor(280, 600, undefined, true)] as const]) {
+    const { tray, panel, layer, draw } = playRig(frame);
+    draw({ selected: 2 });
+    const label = layer.quads.find((q) => q instanceof Sprite && q.image.name === "tray:day:feather" && !q.culled);
+    assert.ok(label, name);
+    const scale = panel.widgets.get("scale")!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+    assert.ok(inside(label, safeRect(frame)) && !overlaps(label, scale), name);
+    assert.ok(label.y + label.h <= tray.bounds.y, name);
+    if (frame.design.height < 400) assert.ok(label.x + label.w < frame.design.width / 2, name);
+  }
+});
+
+test("the tablet's Inside invitation takes a tap at the far end of its text and leaves the bench alone", (t) => {
+  const original = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = original; });
+  uiPreferences.textScale = 1.2;
+  for (const [width, height] of [[546, 510], [1194, 834], [1376, 1032]]) {
+    const frame = frameFor(width, height, { left: 0, right: 0, top: 24, bottom: 20 }, true);
+    const { tray, fader, layer, draw } = playRig(frame);
+    const label = layer.quads.find((q) => q instanceof Sprite && !q.culled && q.image.name.endsWith("Inside"));
+    assert.ok(label instanceof Sprite);
+    const g = blankCanvas();
+    const { image } = label;
+    image.paint(g, image.w, image.h, image.hits);
+    const [word] = writtenOn(g);
+    assert.equal(word.align, "right");
+    const x = label.wx + word.x - word.width, y = label.wy + word.y;
+    assert.equal(tray.hit(x, y), -1);
+    assert.ok(!fader.hit(benchLayout(frame).split, y));
+    let target = 0;
+    fader.onDepth = (depth) => { target = depth; };
+    assert.ok(fader.press(x, y));
+    fader.release(y);
+    assert.equal(target, 3);
+    draw({ depth: target });
+    assert.ok(!fader.hit(x, y));
+  }
+});
+
+test("the focused plate row stays clear of its neighbours and follows the remote through a clipped phone layout", () => {
+  for (const [name, frame] of sizes) {
+    const { shelf, layer, step } = screenRig(frame, { weatherOutside: true, syncLabel: "Transfer fly" });
+    const screen = shelf();
+    const pane = screen.pane!;
+    assert.ok(inside(pane, safeRect(frame)), name);
+    const box = (id: string) => screen.surface.widgets.get(id)!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+    const controls = ["light", "pace", "delay", "weather", "about", "sync"];
+    for (const id of controls) {
+      screen.press(id === "sync" ? "right" : "down", false);
+      step(screen, 60);
+      assert.equal(screen.focusId, id, name);
+      const rect = box(id);
+      assert.ok(inside(rect, pane), name + " " + id);
+      assert.equal(layer.hitAt(rect.x + rect.w / 2, rect.y + rect.h / 2, 0, screen.id)?.hit.id, id, name);
+      for (const other of controls) if (other !== id) {
+        assert.ok(!overlaps(rect, box(other)), name + " " + id + " and " + other);
+      }
+    }
+  }
+});
+
+test("About keeps its reading and notice controls safe and every notice reachable by remote at large type", (t) => {
+  const original = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = original; });
+  uiPreferences.textScale = 1.2;
+  for (const [name, frame] of sizes) {
+    const { kit, layer, step, open, shell } = screenRig(frame);
+    const screen = new AboutScreen(shell, kit);
+    open(screen);
+    const check = (id: string) => {
+      const { x, y, w, h } = screen.surface.widgets.get(id)!.bounds({ x: 0, y: 0, w: 0, h: 0 });
+      assert.ok(inside({ x, y, w, h }, safeRect(frame)), `${name}: ${id}`);
+      assert.equal(layer.hitAt(x + w / 2, y + h / 2, 0, screen.id)?.hit.id, id, name);
+    };
+    assert.ok(inside(screen.pane!, safeRect(frame)), name);
+    check("acknowledgements");
+    check("back");
+
+    screen.press("select", false);
+    step(screen, 60);
+    check("next-notice");
+    check("previous-notice");
+    const d: DOMStringMap = {};
+    for (let i = 0; i < NOTICES.length; i++) {
+      screen.publish(d);
+      assert.equal(d.acknowledgement, String(i), name);
+      screen.press("right", false);
+    }
+    screen.press("back", false);
+    screen.publish(d);
+    assert.equal(d.acknowledgement, "", name);
   }
 });

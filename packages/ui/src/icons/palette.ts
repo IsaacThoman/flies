@@ -1,0 +1,21 @@
+export type Hue = Readonly<{ fill: string; edge: string }>;
+
+export const SUGAR = { fill: "#f2f9ff", edge: "#6b93b3" };
+export const HONEY = { fill: "#ffd361", edge: "#a96419" };
+export const BERRY = { fill: "#f584a0", edge: "#a73e60" };
+export const WATER = { fill: "#9fe5fa", edge: "#388caf" };
+export const COFFEE = { fill: "#c08760", edge: "#754a37" };
+export const LEAF = { fill: "#a5dc80", edge: "#4e8a4f" };
+export const AQUA = { fill: "#84dfd6", edge: "#328880" };
+export const SKY = { fill: "#79bdf3", edge: "#3d73ae" };
+export const NIGHT = { fill: "#838bd6", edge: "#494d8b" };
+export const SKIN = { fill: "#ffc4a5", edge: "#ab695b" };
+export const INK = { fill: "#6c8cae", edge: "#365471" };
+export const JAM = { fill: "#c19ae0", edge: "#805294" };
+export const WOOD = { fill: "#edc294", edge: "#986e4a" };
+export const GOLDEN = { fill: "#ffb46c", edge: "#b0673c" };
+export const NAIL = { fill: "#ffe5da", edge: SKIN.edge };
+export const SUGAR_SHADE = "#cce2f2";
+export const WATER_SHADE = "#6ecae9";
+export const HONEY_SHADE = "#efae41";
+export const WHITE = "#ffffff";

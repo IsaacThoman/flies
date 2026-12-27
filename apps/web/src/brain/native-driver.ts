@@ -3,7 +3,7 @@
 // this wrapper allocates nothing per frame: the senses go out through reused
 // arrays, and each new state is decoded into the same objects.
 
-import { REGION_RATE_NAMES } from "@fly/brain";
+import { ODORANTS, REGION_RATE_NAMES } from "@fly/brain";
 import type { BrainSenses, BrainState, EyeMap } from "@fly/brain";
 import { COMMAND_ORDER, SENSE_ORDER, STATE_STATS } from "@fly/contracts";
 import type { BrainDriver, BrainStatus, NativeBrainBridge } from "@fly/contracts";
@@ -23,7 +23,8 @@ export class NativeBrainDriver implements BrainDriver {
   readonly regionRates = new Float32Array(REGION_RATE_NAMES.length);
   readonly #bridge: NativeBrainBridge;
   readonly #now: () => number;
-  readonly #scalars = new Float32Array(SENSE_ORDER.length);
+  // The scalar senses, then each odorant at the left antenna and the right.
+  readonly #scalars = new Float32Array(SENSE_ORDER.length + 2 * ODORANTS.length);
   #lightLeft: Float32Array | null = null;
   #lightRight: Float32Array | null = null;
   #rateNames: string[] = [];
@@ -31,8 +32,11 @@ export class NativeBrainDriver implements BrainDriver {
   readonly #regionAt = new Int32Array(REGION_RATE_NAMES.length).fill(-1);
   #out = new Float32Array(COMMAND_ORDER.length + STATE_STATS.length);
   #seen = 0;
+  // Requests the brain thread hasn't answered yet, by number.
+  #memories: { request: number; resolve: (memory: Uint8Array | null) => void }[] = [];
+  #remembering: { request: number; taken: (taken: boolean) => void }[] = [];
   #decoded: BrainState = {
-    command: { walk: 0, turn: 0, back: 0, escape: 0, wings: 0, groom: 0, feed: 0, sing: 0 },
+    command: { walk: 0, turn: 0, back: 0, escape: 0, wings: 0, groom: 0, feed: 0, sing: 0, lean: 0 },
     stats: { simMs: 0, wallMs: 0, spikes: 0, active: 0, rates: {} },
   };
 
@@ -46,15 +50,63 @@ export class NativeBrainDriver implements BrainDriver {
     }
   }
 
+  exportMemory(): Promise<Uint8Array | null> {
+    const bridge = this.#bridge;
+    if (this.status !== "running" || !bridge.requestMemory || !bridge.memory) return Promise.resolve(null);
+    try {
+      const request = bridge.requestMemory();
+      return new Promise((resolve) => this.#memories.push({ request, resolve }));
+    } catch {
+      return Promise.resolve(null);
+    }
+  }
+
+  importMemory(memory: Uint8Array): Promise<boolean> {
+    const bridge = this.#bridge;
+    if (this.status === "failed" || !bridge.remember || !bridge.remembered) return Promise.resolve(false);
+    try {
+      const request = bridge.remember(memory);
+      return new Promise((taken) => this.#remembering.push({ request, taken }));
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  // Hands over what the brain thread has answered since the last frame; nothing to do, and nothing allocated, when nothing is awaited.
+  #settle() {
+    const bridge = this.#bridge;
+    if (this.#memories.length > 0) {
+      this.#memories = this.#memories.filter(({ request, resolve }) => {
+        const memory = bridge.memory!(request);
+        if (memory) resolve(memory);
+        return !memory;
+      });
+    }
+    if (this.#remembering.length > 0) {
+      this.#remembering = this.#remembering.filter(({ request, taken }) => {
+        const refused = bridge.remembered!(request);
+        if (refused !== null) taken(refused === "");
+        return refused === null;
+      });
+    }
+  }
+
+  #abandon() {
+    for (const { resolve } of this.#memories.splice(0)) resolve(null);
+    for (const { taken } of this.#remembering.splice(0)) taken(false);
+  }
+
   tick(dtMs: number, senses: BrainSenses): void {
     if (this.status === "failed") return;
     const bridge = this.#bridge;
     try {
+      this.#settle();
       if (this.status === "loading") {
         const status = bridge.status();
         if (status === "failed") {
           this.status = "failed";
           this.error = bridge.error() || "The fly's brain failed to start.";
+          this.#abandon();
           return;
         }
         if (status !== "running") return;
@@ -63,7 +115,20 @@ export class NativeBrainDriver implements BrainDriver {
       const s = this.#scalars;
       for (let i = 0; i < SENSE_ORDER.length; i++) {
         const name = SENSE_ORDER[i];
-        s[i] = name === "grounded" ? (senses.grounded ? 1 : 0) : name === "hunger" ? (senses.hunger ?? 1) : senses[name];
+        s[i] =
+          name === "grounded"
+            ? senses.grounded
+              ? 1
+              : 0
+            : name === "hunger" || name === "thirst"
+              ? (senses[name] ?? 1)
+              : name === "temperatureLeft" || name === "temperatureRight"
+                ? (senses[name] ?? Number.NaN)
+                : (senses[name] ?? 0);
+      }
+      for (let k = 0; k < ODORANTS.length; k++) {
+        s[SENSE_ORDER.length + k] = senses.odor?.left?.[k] ?? 0;
+        s[SENSE_ORDER.length + ODORANTS.length + k] = senses.odor?.right?.[k] ?? 0;
       }
       let left: Float32Array | null = null;
       let right: Float32Array | null = null;
@@ -85,6 +150,7 @@ export class NativeBrainDriver implements BrainDriver {
       if (bridge.status() === "failed") {
         this.status = "failed";
         this.error = bridge.error() || "The fly's brain stopped.";
+        this.#abandon();
       }
     } catch (error) {
       this.#fail(error);
@@ -92,7 +158,9 @@ export class NativeBrainDriver implements BrainDriver {
   }
 
   dispose(): void {
-    // The host owns the brain's thread and keeps it for the app's lifetime.
+    // The host keeps the first brain's thread for the app's lifetime; another fly's goes with it.
+    this.#bridge.stop?.();
+    this.#abandon();
     this.status = "failed";
     this.error = "Stopped.";
   }
@@ -136,6 +204,7 @@ export class NativeBrainDriver implements BrainDriver {
   }
 
   #fail(error: unknown) {
+    this.#abandon();
     this.status = "failed";
     this.error = error instanceof Error ? error.message : String(error);
   }

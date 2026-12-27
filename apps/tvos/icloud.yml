@@ -1,0 +1,15 @@
+targets:
+  Flies:
+    sources:
+      - path: ../apple-sync
+    dependencies:
+      - sdk: CloudKit.framework
+    entitlements:
+      path: Flies.entitlements
+      properties:
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+        com.apple.developer.icloud-services: [CloudKit]
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.isaacthoman.flies]
+        aps-environment: development
+    settings:
+      SWIFT_VERSION: "6.0"

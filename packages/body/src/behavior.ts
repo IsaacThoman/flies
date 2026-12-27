@@ -25,6 +25,13 @@ export const BACK_SPEED = 0.6;
  * Yaw rate (rad/s) at full `turn`. Standing still it turns at
  * STANDING_TURN of that: DNa02 steers a walking fly, and a standing one turns
  * on the spot only slowly.
+ *
+ * Both are chosen, as is the turn's share of COMMAND_SMOOTHING. The paired
+ * DNa02 recordings of walking flies (Rayshubskiy et al. 2025, eLife 13:
+ * RP102230) put the walking gain at 6.4 ± 1.5 °/s per Hz of right-minus-left
+ * rate, about 110 ms later, against 4.3 here; but read through the brain's
+ * rate readout they predict a held-out fly's turning too poorly to take its
+ * place (docs/ethogram/steering.md, packages/body/scripts/steering.ts).
  */
 export const TURN_RATE = 3;
 export const STANDING_TURN = 0.35;
@@ -37,14 +44,20 @@ export const AIR_TURN_RATE = 5;
  * fired: 0.4, 80 Hz. The giant fiber is the fly's high-threshold escape
  * pathway, silent in ordinary life and firing for a fast, close loom (von Reyn
  * et al. 2014), so the line sits just above what DNp01 does otherwise. Measured:
- * at most 0.23 in 10 minutes at rest and under 0.3 under every other sense
+ * at most 0.25 in 10 minutes at rest and under 0.3 under every other sense
  * (packages/brain/README.md), and 0.30 at most in two minutes of the game at
- * midday with the eyes open. A real loom seen through the eyes reaches 0.56 to
- * 0.84 for a dark disc (the README's battery) and 0.34 to 0.72 for the Swoop
+ * midday with the eyes open. A real loom seen through the eyes reaches 0.49 to
+ * 0.87 for a dark disc (the README's battery) and 0.34 to 0.72 for the Swoop
  * tool's ball, which at 0.5 set the fly off in about half its throws at midday
  * and almost never at dusk; the hand-wired looming pulse, 1. 200 Hz for 1 is
  * the hand-wired pulse's full drive of every looming detector at once, which no
  * picture reaches.
+ *
+ * Which way it jumps is the brain's too: forward or backward along its
+ * heading by the sign of `lean`, DNp11 (forward) minus DNp02 (backward), which
+ * a loom drives by where it is (Dombrovski et al. 2023; packages/brain/README.md,
+ * Which way it jumps). They carry front against behind, not left against
+ * right, so it never jumps sideways.
  */
 export const ESCAPE_ON = 0.4;
 export const ESCAPE_REARM = 0.3;
@@ -57,12 +70,16 @@ export const ESCAPE_REFRACTORY = 1.5;
  * In a fly, losing contact with the ground under the feet starts the wings
  * beating and keeps them going until the feet touch something again (Fraenkel
  * 1932; a fly held by its back in the air flies for as long as its feet find
- * nothing to hold). In this connectome it works the other way round: the leg
- * mechanosensors that fire while it stands excite the flight power motor
- * neurons, so leaving the ground takes drive away, and after an escape seen
- * through the eyes `wings` stays at 0.3 to 0.4, below the 0.6 that holds the
- * fly up (packages/brain/README.md). So the body keeps a floor under the
- * wings' drive while it is off its feet:
+ * nothing to hold). The model has nothing that does it: leaving the ground
+ * silences the legs' 13 load sensors (`grounded`) and, in a fly that was
+ * walking, its legs' chordotonal and hair plate neurons (`legsLeft`,
+ * `legsRight`), which changes nothing measurable (packages/brain/README.md,
+ * The legs' proprioceptors), and the wings' own strain sensors (`wingbeat`,
+ * FlyBody.wingbeat) feed each stroke back to the flight power motor neurons
+ * too weakly to keep them going (at full power they give `wings` about 0.3).
+ * After an escape seen through the eyes `wings` peaks at 0.3 to 0.5, below the
+ * 0.6 that holds the fly up, and falls away (packages/brain/README.md). So the
+ * body keeps a floor under the wings' drive while it is off its feet:
  *
  * - A take-off goes straight into it: the giant fiber drives the jump muscle
  *   (TTM) and, through the PSI, the wings' power muscles, so the first
@@ -85,6 +102,11 @@ export const ESCAPE_REFRACTORY = 1.5;
  * it takes off at all (the giant fiber), its own wing drive, which raises the
  * floor whenever it is higher (a fly kept looming at keeps flying hard), and
  * its steering in the air (`turn`).
+ *
+ * The wings' sensors feel the strokes the floor makes, so the brain's own
+ * `wings` rises in the air (0.19 to 0.23 on average in a swoop's flight,
+ * against 0.07 to 0.14 without them), but never to the floor: without it a
+ * take-off is the same hop either way (README, Flight). The floor stays.
  */
 export const TARSAL_ONSET = 0.05;
 export const FLIGHT_WINGS = 0.62;
@@ -107,10 +129,11 @@ export const FEED_OFF = 0.05;
  * Sings, on its feet, when `sing` passes SING_ON, until it falls below SING_OFF.
  *
  * `sing` is pIP10, the song command neuron (read at 40 Hz). Measured at rest
- * (10 minutes, seeds 1 to 3, packages/brain/README.md) it peaks at 0.16: two
- * spikes of the pair within its smoothing, and nothing a fly alone does
- * drives it further. SING_ON is two and a half times that, so a lone fly
- * never sings; P1, the courtship neurons that drive pIP10, take it to 1.
+ * (10 minutes, seeds 1 to 3, packages/brain/README.md) it peaks at 0.08, and
+ * has reached 0.16: two spikes of the pair within its smoothing, and nothing
+ * a fly alone does drives it further. SING_ON is two and a half times that,
+ * so a lone fly never sings; P1, the courtship neurons that drive pIP10, take
+ * it to 1.
  */
 export const SING_ON = 0.4;
 export const SING_OFF = 0.2;
@@ -133,8 +156,12 @@ export type Intent = {
   airYawRate: number;
   /** A take-off this frame, with its strength 0 to 1; null otherwise. */
   takeOff: number | null;
+  /** Which way along its heading a take-off goes: 1 forward, -1 backward (the brain's `lean`, see ESCAPE_ON). */
+  takeOffAhead: 1 | -1;
   /** The flight muscles' drive, 0 to 1, for the wings' force in the air: the brain's, or the tarsal reflex's floor where that is higher. */
   wings: number;
+  /** The smoothed brain command before the reflex floor, so the recorder can tell which supplied the drive. */
+  wingDrive: number;
   /** The floor the tarsal reflex (TARSAL_ONSET) keeps under `wings` now: 0 on its feet. */
   reflex: number;
   /** For the pose: how far the wings open and beat. */
@@ -161,7 +188,9 @@ export const createIntent = (): Intent => ({
   yawRate: 0,
   airYawRate: 0,
   takeOff: null,
+  takeOffAhead: 1,
   wings: 0,
+  wingDrive: 0,
   reflex: 0,
   wingPose: 0,
   groom: 0,
@@ -234,7 +263,8 @@ export class Behavior {
     const flying = this.#aloft - TARSAL_ONSET;
     const held = flying <= FLIGHT_HOLD ? 1 : Math.max(0, 1 - (flying - FLIGHT_HOLD) / FLIGHT_FADE);
     out.reflex = onFeet || flying < 0 ? 0 : LAND_WINGS + (FLIGHT_WINGS - LAND_WINGS) * held;
-    out.wings = Math.max(s.wings, out.reflex);
+    out.wingDrive = s.wings;
+    out.wings = Math.max(out.wingDrive, out.reflex);
     out.wingPose = posed(out.wings);
 
     const asked = posed(s.groom);
@@ -251,6 +281,8 @@ export class Behavior {
       this.#armed = false;
       this.#refractory = ESCAPE_REFRACTORY;
       out.takeOff = clamp((escape - ESCAPE_ON) / (1 - ESCAPE_ON), 0, 1);
+      // Backward only when DNp02 outweighs DNp11; a fly whose posture hasn't shifted jumps forward.
+      out.takeOffAhead = command.lean < 0 ? -1 : 1;
       // Into flight with the jump (see TARSAL_ONSET).
       this.#aloft = TARSAL_ONSET;
     }

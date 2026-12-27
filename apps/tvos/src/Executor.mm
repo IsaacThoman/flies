@@ -5,6 +5,7 @@
 #import "Canvas2D.h"
 #import "generated/ops.h"
 #import <Accelerate/Accelerate.h>
+#include <algorithm>
 #include <cmath>
 
 #define FL(i) (*(const float *)&w[i])
@@ -40,8 +41,8 @@ static int BytesPerPixel(GLenum format, GLenum type) {
   }
 }
 
-Executor::Executor(DisplayTarget *display, bool gpuTiming, bool checkErrors, int32_t *fencesDone)
-    : display_(display), gpuTiming_(gpuTiming), checkErrors_(checkErrors), fencesDone_(fencesDone), canvas_(new Canvas2D()) {
+Executor::Executor(DisplayTarget *display, bool gpuTiming, bool checkErrors, bool deferReads, int32_t *fencesDone)
+    : display_(display), gpuTiming_(gpuTiming), checkErrors_(checkErrors), deferReads_(deferReads), fencesDone_(fencesDone), canvas_(new Canvas2D()) {
   names_.resize(1024);
 }
 Executor::~Executor() { delete canvas_; }
@@ -85,6 +86,7 @@ void Executor::run(const int32_t *w, int count) {
     }
     i += words;
   }
+  if (!reads_.empty()) pollReads();
   if (!fences_.empty()) pollFences();
   frameExecMs_ += NowMs() - t0;
   frameWords_ += count;
@@ -103,6 +105,12 @@ void Executor::pollFences() {
 /** clientWaitSync with a timeout: waits for the fence (and those before it) on this thread. */
 int Executor::clientWait(int jsId, uint64_t timeoutNs) {
   if (jsId <= __atomic_load_n(fencesDone_, __ATOMIC_ACQUIRE)) return GL_ALREADY_SIGNALED;
+  // Waiting is what was asked: a fence held behind a read gets its read now.
+  for (size_t i = 0; i < reads_.size(); i++) {
+    if (std::find(reads_[i].fences.begin(), reads_[i].fences.end(), jsId) == reads_[i].fences.end()) continue;
+    for (size_t k = 0; k <= i; k++) finishRead();
+    break;
+  }
   for (auto &[id, sync] : fences_) {
     if (id != jsId) continue;
     GLenum r = glClientWaitSync(sync, GL_SYNC_FLUSH_COMMANDS_BIT, timeoutNs);
@@ -113,6 +121,7 @@ int Executor::clientWait(int jsId, uint64_t timeoutNs) {
 }
 
 void Executor::endFrame(uint64_t frame) {
+  if (!reads_.empty()) pollReads();
   if (!fences_.empty()) pollFences();
   double gpuMs = -1;
   if (gpuTiming_) {
@@ -120,10 +129,11 @@ void Executor::endFrame(uint64_t frame) {
     glFinish();
     gpuMs = NowMs() - t;
   }
-  gFrameStats.executed(frame, frameExecMs_, gpuMs, frameWords_, frameCopyMs_, framePresentMs_);
+  gFrameStats.executed(frame, frameExecMs_, gpuMs, frameWords_, frameCopyMs_, framePresentMs_, frameBitmapUploadBytes_, framePresentedAt_);
   frameExecMs_ = 0;
-  frameCopyMs_ = framePresentMs_ = 0;
+  frameCopyMs_ = framePresentMs_ = framePresentedAt_ = 0;
   frameWords_ = 0;
+  frameBitmapUploadBytes_ = 0;
 }
 
 const uint8_t *Executor::payload(const int32_t *p, std::vector<uint8_t> &holder, size_t *length) {
@@ -137,17 +147,21 @@ const uint8_t *Executor::payload(const int32_t *p, std::vector<uint8_t> &holder,
 // ---------------------------------------------------------------------------------------------
 // Default framebuffer and presenting
 
-void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, bool alpha) {
-  (void)alpha;
-  if (w == width_ && h == height_ && displayFBO_) return;
+void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool stencil, int overlayWidth, int overlayHeight) {
+  // The game keeps the default framebuffer single-sampled so it can composite the UI separately.
+  const bool composite = !antialias && overlayWidth > 0 && overlayHeight > 0;
+  if (w == width_ && h == height_ && displayFBO_ && composite == (worldFBO_ != 0)) return;
   width_ = w; height_ = h; hasDepth_ = depth; hasStencil_ = stencil;
+  const int dw = composite ? overlayWidth : w, dh = composite ? overlayHeight : h;
   DisplayTarget *display = display_;
-  dispatch_sync(dispatch_get_main_queue(), ^{ [display layoutForCanvasWidth:w height:h]; });
-  GLuint del[] = { displayRB_, displayDepthRB_, msaaColorRB_, msaaDepthRB_ };
-  glDeleteRenderbuffers(4, del);
-  GLuint fbs[] = { displayFBO_, msaaFBO_ };
-  glDeleteFramebuffers(2, fbs);
-  displayRB_ = displayDepthRB_ = msaaColorRB_ = msaaDepthRB_ = displayFBO_ = msaaFBO_ = 0;
+  dispatch_sync(dispatch_get_main_queue(), ^{ [display layoutForCanvasWidth:dw height:dh]; });
+  GLuint del[] = { displayRB_, defaultDepthRB_, msaaColorRB_, msaaDepthRB_, worldColorRB_ };
+  glDeleteRenderbuffers(5, del);
+  GLuint fbs[] = { displayFBO_, msaaFBO_, worldFBO_ };
+  glDeleteFramebuffers(3, fbs);
+  displayRB_ = defaultDepthRB_ = msaaColorRB_ = msaaDepthRB_ = displayFBO_ = msaaFBO_ = 0;
+  worldFBO_ = worldColorRB_ = 0;
+  overlayPass_ = false;
 
   glGenFramebuffers(1, &displayFBO_);
   glBindFramebuffer(GL_FRAMEBUFFER, displayFBO_);
@@ -157,8 +171,17 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
   GLint rw = 0, rh = 0;
   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &rw);
   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &rh);
-  if (rw != w || rh != h) HostLog(1, [NSString stringWithFormat:@"display renderbuffer is %dx%d for a %dx%d canvas", rw, rh, w, h]);
+  drawableWidth_ = rw; drawableHeight_ = rh;
+  if (rw != dw || rh != dh) HostLog(1, [NSString stringWithFormat:@"display renderbuffer is %dx%d, requested %dx%d", rw, rh, dw, dh]);
   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, displayRB_);
+  if (composite) {
+    glGenFramebuffers(1, &worldFBO_);
+    glBindFramebuffer(GL_FRAMEBUFFER, worldFBO_);
+    glGenRenderbuffers(1, &worldColorRB_);
+    glBindRenderbuffer(GL_RENDERBUFFER, worldColorRB_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, worldColorRB_);
+  }
   GLenum depthFormat = stencil ? GL_DEPTH24_STENCIL8 : GL_DEPTH_COMPONENT24;
   GLenum depthAttachment = stencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
   if (antialias) {
@@ -180,16 +203,16 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
     defaultFBO_ = msaaFBO_;
   } else {
     if (depth || stencil) {
-      glGenRenderbuffers(1, &displayDepthRB_);
-      glBindRenderbuffer(GL_RENDERBUFFER, displayDepthRB_);
-      glRenderbufferStorage(GL_RENDERBUFFER, depthFormat, rw, rh);
-      glFramebufferRenderbuffer(GL_FRAMEBUFFER, depthAttachment, GL_RENDERBUFFER, displayDepthRB_);
+      glGenRenderbuffers(1, &defaultDepthRB_);
+      glBindRenderbuffer(GL_RENDERBUFFER, defaultDepthRB_);
+      glRenderbufferStorage(GL_RENDERBUFFER, depthFormat, composite ? w : rw, composite ? h : rh);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, depthAttachment, GL_RENDERBUFFER, defaultDepthRB_);
     }
-    defaultFBO_ = displayFBO_;
+    defaultFBO_ = composite ? worldFBO_ : displayFBO_;
   }
   GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
   if (status != GL_FRAMEBUFFER_COMPLETE) HostLog(2, [NSString stringWithFormat:@"default framebuffer incomplete: 0x%x", status]);
-  HostLog(0, [NSString stringWithFormat:@"default framebuffer %dx%d%s", rw, rh, antialias ? " 4x MSAA" : ""]);
+  HostLog(0, [NSString stringWithFormat:@"default framebuffer %dx%d%s, drawable %dx%d", composite ? w : rw, composite ? h : rh, antialias ? " 4x MSAA" : "", rw, rh]);
   // Start the new buffers cleared, without touching the app's clear values, masks or scissor.
   if (scissorTest_) glDisable(GL_SCISSOR_TEST);
   glColorMask(1, 1, 1, 1); glDepthMask(1); glStencilMask(0xffffffff);
@@ -205,32 +228,60 @@ void Executor::resizeDefault(int w, int h, bool antialias, bool depth, bool sten
   if (firstResize_) {
     // WebGL starts with the viewport and scissor box at the canvas's size.
     firstResize_ = false;
+    worldViewport_[2] = w; worldViewport_[3] = h;
     glViewport(0, 0, w, h);
     glScissor(0, 0, w, h);
     glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);  // always on in WebGL 2
   }
 }
 
+void Executor::beginOverlay(bool smooth) {
+  if (!worldFBO_ || overlayPass_) return;
+  // Scissor is in world pixels, and must not clip the full-frame blit.
+  if (scissorTest_) glDisable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, worldFBO_);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, displayFBO_);
+  if (defaultReadBuffer_ != GL_COLOR_ATTACHMENT0) glReadBuffer(GL_COLOR_ATTACHMENT0);
+  glBlitFramebuffer(0, 0, width_, height_, 0, 0, drawableWidth_, drawableHeight_, GL_COLOR_BUFFER_BIT, smooth ? GL_LINEAR : GL_NEAREST);
+  if (defaultReadBuffer_ != GL_COLOR_ATTACHMENT0) glReadBuffer(defaultReadBuffer_);
+  if (defaultDepthRB_) {
+    const GLenum discard[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
+    glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, hasStencil_ ? 2 : 1, discard);
+  }
+  overlayPass_ = true;
+  // WebGL's own bindings again, with its default framebuffer now the drawable. Viewports set during
+  // this pass aren't kept as the world's: present() restores the world's, and three.js sets its own
+  // for the UI pass after begin().
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(drawFB_));
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(readFB_));
+  glViewport(0, 0, drawableWidth_, drawableHeight_);
+  if (scissorTest_) glEnable(GL_SCISSOR_TEST);
+}
+
 void Executor::present() {
   if (!displayFBO_) return;
-  if (scissorTest_) glDisable(GL_SCISSOR_TEST);
-  if (msaaFBO_) {
+  if (worldFBO_) {
+    beginOverlay();
+    glViewport(worldViewport_[0], worldViewport_[1], worldViewport_[2], worldViewport_[3]);
+    overlayPass_ = false;
+  } else if (msaaFBO_) {
+    if (scissorTest_) glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msaaFBO_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, displayFBO_);
     glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     const GLenum discard[] = { GL_COLOR_ATTACHMENT0, GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
     glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, 3, discard);
-  } else if (displayDepthRB_) {
+    if (scissorTest_) glEnable(GL_SCISSOR_TEST);
+  } else if (defaultDepthRB_) {
     glBindFramebuffer(GL_FRAMEBUFFER, displayFBO_);
     const GLenum discard[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT };
     glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, discard);
   }
   glBindRenderbuffer(GL_RENDERBUFFER, displayRB_);
-  [context_ presentRenderbuffer:GL_RENDERBUFFER];
+  if ([context_ presentRenderbuffer:GL_RENDERBUFFER] && gFrameStats.trackingDraws()) framePresentedAt_ = NowMs();
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(drawFB_));
   glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(readFB_));
   glBindRenderbuffer(GL_RENDERBUFFER, name(renderbuffer_));
-  if (scissorTest_) glEnable(GL_SCISSOR_TEST);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -300,27 +351,40 @@ void Executor::texImage(const int32_t *w) {
   bool restoreUnpack = false;
 
   if (kind == P_CANVAS || kind == P_IMAGE) {
-    // A canvas or decoded image: copy its pixels tightly packed, then convert.
-    int sw = 0, sh = 0;
+    CanvasBitmap bmp;
+    std::shared_ptr<DecodedImage> img;
     if (kind == P_CANVAS) {
-      CanvasBitmap bmp;
       if (!canvas_->bitmap(p[1], &bmp)) { HostLog(1, @"texImage: unknown canvas"); return; }
-      sw = bmp.width; sh = bmp.height;
-      holder.resize((size_t)sw * sh * 4);
-      for (int r = 0; r < sh; r++) memcpy(&holder[(size_t)r * sw * 4], bmp.data + (size_t)r * bmp.stride, (size_t)sw * 4);
     } else {
-      auto img = gPayloads.image(p[1]);
+      img = gPayloads.image(p[1]);
       if (!img) { HostLog(1, @"texImage: unknown image"); return; }
-      sw = img->width; sh = img->height;
-      holder = img->pixels;
+      bmp = { img->width, img->height, (size_t)img->width * 4, img->pixels.data() };
     }
-    width = sw; height = sh; depth = 1;
-    if (!ConvertRGBA(holder, sw, sh, format, type, premultiply_)) {
+    int sx = 0, sy = 0;
+    if (variant == T_SUB2D && (width != -1 || height != -1)) {
+      sx = std::clamp(unpackSkipPixels_, 0, bmp.width);
+      sy = std::clamp(unpackSkipRows_, 0, bmp.height);
+      width = std::min(width, bmp.width - sx);
+      height = std::min(height, bmp.height - sy);
+    } else {
+      width = bmp.width;
+      height = bmp.height;
+    }
+    if (width <= 0 || height <= 0) return;
+    depth = 1;
+    size_t rowBytes = (size_t)width * 4;
+    holder.resize(rowBytes * height);
+    // Flip within the selected rectangle so the skip counts always start at the bitmap's top left.
+    for (int r = 0; r < height; r++) {
+      int sourceRow = sy + (flipY_ ? height - 1 - r : r);
+      memcpy(holder.data() + (size_t)r * rowBytes, bmp.data + (size_t)sourceRow * bmp.stride + (size_t)sx * 4, rowBytes);
+    }
+    if (!ConvertRGBA(holder, width, height, format, type, premultiply_)) {
       HostLog(1, [NSString stringWithFormat:@"texImage: can't upload an image as format 0x%x type 0x%x", format, type]);
       return;
     }
-    if (flipY_) FlipRows(holder.data(), holder.size() / sh, sh, 1);
     data = holder.data();
+    frameBitmapUploadBytes_ += holder.size();
     restoreUnpack = true;
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
@@ -455,12 +519,105 @@ void Executor::readPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format,
   }
 }
 
+/** Starts a read into the bound pixel-pack buffer (see reads_): false if it has to be read at once. */
+bool Executor::deferRead(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, GLintptr offset) {
+  // Plain RGBA8 reads, as three's readRenderTargetPixelsAsync makes; a multisampled default framebuffer is resolved first.
+  if (format != GL_RGBA || type != GL_UNSIGNED_BYTE || !boundPixelPack_ || packRowLength_ || packSkipPixels_ || packSkipRows_ || w <= 0 || h <= 0) return false;
+  if (readFB_ == 0 && msaaFBO_) return false;
+  if (readPending_) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(readFB_));
+    initAttachments(readFB_);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(drawFB_));
+  }
+  // The copy has to hold the same bytes a read would give: eight bits a channel, not sRGB.
+  GLint readBuffer = GL_COLOR_ATTACHMENT0, encoding = 0, red = 0, alpha = 0, kind = 0;
+  glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+  if (readBuffer == GL_NONE) return false;
+  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, readBuffer, GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING, &encoding);
+  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, readBuffer, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE, &red);
+  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, readBuffer, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE, &alpha);
+  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER, readBuffer, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &kind);
+  if (encoding != GL_LINEAR || red != 8 || alpha != 8 || kind != GL_UNSIGNED_NORMALIZED) return false;
+  GLuint fbo = 0, rb = 0;
+  for (auto it = staging_.begin(); it != staging_.end(); ++it) {
+    if ((GLsizei)(*it)[2] != w || (GLsizei)(*it)[3] != h) continue;
+    fbo = (*it)[0];
+    rb = (*it)[1];
+    staging_.erase(it);
+    break;
+  }
+  if (!fbo) {
+    glGenRenderbuffers(1, &rb);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, name(renderbuffer_));
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+    glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb);
+  } else {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+  }
+  // A blit ignores the masks but not the scissor.
+  if (scissorTest_) glDisable(GL_SCISSOR_TEST);
+  glBlitFramebuffer(x, y, x + w, y + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  if (scissorTest_) glEnable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(drawFB_));
+  reads_.push_back({ fbo, rb, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), w, h, name(boundPixelPack_), offset, packAlignment_, {} });
+  return true;
+}
+
+/** The oldest read: its copy into the buffer it was meant for, then the fences held behind it. */
+void Executor::finishRead() {
+  PendingRead r = std::move(reads_.front());
+  reads_.pop_front();
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, r.fbo);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, r.pbo);
+  glPixelStorei(GL_PACK_ALIGNMENT, r.alignment);
+  if (packRowLength_) glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+  if (packSkipPixels_) glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+  if (packSkipRows_) glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+  glReadPixels(0, 0, r.width, r.height, GL_RGBA, GL_UNSIGNED_BYTE, (void *)r.offset);
+  glPixelStorei(GL_PACK_ALIGNMENT, packAlignment_);
+  if (packRowLength_) glPixelStorei(GL_PACK_ROW_LENGTH, packRowLength_);
+  if (packSkipPixels_) glPixelStorei(GL_PACK_SKIP_PIXELS, packSkipPixels_);
+  if (packSkipRows_) glPixelStorei(GL_PACK_SKIP_ROWS, packSkipRows_);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, name(boundPixelPack_));
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(readFB_));
+  glDeleteSync(r.copied);
+  staging_.push_back({ r.fbo, r.rb, (GLuint)r.width, (GLuint)r.height });
+  if (staging_.size() > 4) {
+    glDeleteFramebuffers(1, &staging_.front()[0]);
+    glDeleteRenderbuffers(1, &staging_.front()[1]);
+    staging_.erase(staging_.begin());
+  }
+  for (int id : r.fences) fences_.push_back({ id, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) });
+  if (!r.fences.empty()) glFlush();
+}
+
+/** Finishes the reads, oldest first, up to the last one into `pbo` (another fly's read into its own buffer waits on). */
+void Executor::finishReadsInto(GLuint pbo) {
+  for (size_t i = reads_.size(); i > 0; i--) {
+    if (reads_[i - 1].pbo != pbo) continue;
+    for (size_t k = 0; k < i; k++) finishRead();
+    return;
+  }
+}
+
+/** Reads whatever has been copied by now, oldest first, without waiting. */
+void Executor::pollReads() {
+  while (!reads_.empty()) {
+    GLenum r = glClientWaitSync(reads_.front().copied, 0, 0);
+    if (r != GL_ALREADY_SIGNALED && r != GL_CONDITION_SATISFIED) return;
+    finishRead();
+  }
+}
+
 // On A10X, copying the drawable with glCopyTexSubImage2D synchronously waits for
 // the source rendering (~10 ms). A same-format GPU blit keeps that dependency on
 // the GPU. Specialize only complete, in-bounds RGBA8 copies of the non-MSAA
-// drawable; all other WebGL copies retain the general implementation below.
+// world framebuffer; all other WebGL copies retain the general implementation below.
 bool Executor::blitTextureCopy(const int32_t *w) {
-  if (readFB_ || msaaFBO_ || !displayFBO_ || defaultReadBuffer_ != GL_COLOR_ATTACHMENT0 ||
+  if (readFB_ || msaaFBO_ || overlayPass_ || !displayFBO_ || defaultReadBuffer_ != GL_COLOR_ATTACHMENT0 ||
       w[1] != GL_TEXTURE_2D || w[2] != 0 || w[3] != 0 || w[4] != 0 || w[5] >= 0) return false;
   int texture = boundTexture(GL_TEXTURE_2D);
   auto found = rgba8Textures_.find(texture);
@@ -498,9 +655,12 @@ void Executor::runGL(int op, const int32_t *w, int words) {
   switch (op) {
     case OP_NOP: break;
     case OP_PRESENT: present(); break;
-    case OP_RESIZE_DEFAULT_FB: resizeDefault(w[1], w[2], w[3], w[4], w[5], w[6]); break;
+    case OP_RESIZE_DEFAULT_FB: resizeDefault(w[1], w[2], w[3], w[4], w[5], words >= 9 ? w[7] : 0, words >= 9 ? w[8] : 0); break;
+    case OP_BEGIN_OVERLAY: beginOverlay(words < 2 || w[1]); break;
     case OP_RELEASE_IMAGE: gPayloads.releaseImage(w[1]); break;
-    case OP_READ_PIXELS: readPixels(w[1], w[2], w[3], w[4], w[5], w[6], (void *)(intptr_t)w[7]); break;
+    case OP_READ_PIXELS:
+      if (!deferReads_ || !deferRead(w[1], w[2], w[3], w[4], w[5], w[6], w[7])) readPixels(w[1], w[2], w[3], w[4], w[5], w[6], (void *)(intptr_t)w[7]);
+      break;
 
     case OP_ACTIVE_TEXTURE: activeUnit_ = w[1] - GL_TEXTURE0; glActiveTexture(w[1]); break;
     case OP_BLEND_COLOR: glBlendColor(FL(1), FL(2), FL(3), FL(4)); break;
@@ -530,6 +690,9 @@ void Executor::runGL(int op, const int32_t *w, int words) {
         default:
           if (w[1] == GL_UNPACK_ALIGNMENT) unpackAlignment_ = w[2];
           else if (w[1] == GL_PACK_ALIGNMENT) packAlignment_ = w[2];
+          else if (w[1] == GL_PACK_ROW_LENGTH) packRowLength_ = w[2];
+          else if (w[1] == GL_PACK_SKIP_PIXELS) packSkipPixels_ = w[2];
+          else if (w[1] == GL_PACK_SKIP_ROWS) packSkipRows_ = w[2];
           else if (w[1] == GL_UNPACK_ROW_LENGTH) unpackRowLength_ = w[2];
           else if (w[1] == GL_UNPACK_IMAGE_HEIGHT) unpackImageHeight_ = w[2];
           else if (w[1] == GL_UNPACK_SKIP_PIXELS) unpackSkipPixels_ = w[2];
@@ -548,7 +711,10 @@ void Executor::runGL(int op, const int32_t *w, int words) {
       glStencilMaskSeparate(w[1], w[2]);
       break;
     case OP_STENCIL_OP_SEPARATE: glStencilOpSeparate(w[1], w[2], w[3], w[4]); break;
-    case OP_VIEWPORT: glViewport(w[1], w[2], w[3], w[4]); break;
+    case OP_VIEWPORT:
+      if (!overlayPass_) std::copy_n(w + 1, 4, worldViewport_);
+      glViewport(w[1], w[2], w[3], w[4]);
+      break;
     case OP_FLUSH: glFlush(); break;
 
     case OP_CREATE: {
@@ -571,7 +737,10 @@ void Executor::runGL(int op, const int32_t *w, int words) {
       GLuint n = name(w[2]);
       if (!n) break;
       switch (w[1]) {
-        case K_BUFFER: glDeleteBuffers(1, &n); break;
+        case K_BUFFER:
+          finishReadsInto(n);
+          glDeleteBuffers(1, &n);
+          break;
         case K_TEXTURE: glDeleteTextures(1, &n); rgba8Textures_.erase(w[2]); break;
         case K_PROGRAM: glDeleteProgram(n); break;
         case K_SHADER: glDeleteShader(n); break;
@@ -581,8 +750,8 @@ void Executor::runGL(int op, const int32_t *w, int words) {
           fbAttachments_.erase(w[2]);
           fbPending_.erase(w[2]);
           // GL falls back to framebuffer 0, which isn't WebGL's default framebuffer here.
-          if (drawFB_ == w[2]) { drawFB_ = 0; glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFBO_); }
-          if (readFB_ == w[2]) { readFB_ = 0; glBindFramebuffer(GL_READ_FRAMEBUFFER, defaultFBO_); }
+          if (drawFB_ == w[2]) { drawFB_ = 0; glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer(0)); }
+          if (readFB_ == w[2]) { readFB_ = 0; glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer(0)); }
           updatePending();
           break;
         case K_RENDERBUFFER: glDeleteRenderbuffers(1, &n); if (renderbuffer_ == w[2]) renderbuffer_ = 0; break;
@@ -594,6 +763,7 @@ void Executor::runGL(int op, const int32_t *w, int words) {
     }
     case OP_BIND_BUFFER:
       if (w[1] == GL_PIXEL_UNPACK_BUFFER) boundPixelUnpack_ = w[2];
+      if (w[1] == GL_PIXEL_PACK_BUFFER) boundPixelPack_ = w[2];
       glBindBuffer(w[1], name(w[2]));
       break;
     case OP_BIND_BUFFER_BASE: glBindBufferBase(w[1], w[2], name(w[3])); break;
@@ -610,6 +780,7 @@ void Executor::runGL(int op, const int32_t *w, int words) {
     case OP_BIND_VERTEX_ARRAY: glBindVertexArray(name(w[1])); break;
 
     case OP_BUFFER_DATA: {
+      if (w[1] == GL_PIXEL_PACK_BUFFER) finishReadsInto(name(boundPixelPack_));
       std::vector<uint8_t> holder;
       size_t length;
       const uint8_t *data = payload(w + 3, holder, &length);
@@ -617,13 +788,14 @@ void Executor::runGL(int op, const int32_t *w, int words) {
       break;
     }
     case OP_BUFFER_SUB_DATA: {
+      if (w[1] == GL_PIXEL_PACK_BUFFER) finishReadsInto(name(boundPixelPack_));
       std::vector<uint8_t> holder;
       size_t length;
       const uint8_t *data = payload(w + 3, holder, &length);
       glBufferSubData(w[1], w[2], length, data);
       break;
     }
-    case OP_COPY_BUFFER_SUB_DATA: glCopyBufferSubData(w[1], w[2], w[3], w[4], w[5]); break;
+    case OP_COPY_BUFFER_SUB_DATA: flushReads(); glCopyBufferSubData(w[1], w[2], w[3], w[4], w[5]); break;
 
     case OP_SHADER_SOURCE: {
       std::string src = gPayloads.takeString(w[2]);
@@ -764,7 +936,11 @@ void Executor::runGL(int op, const int32_t *w, int words) {
     case OP_CLEAR_BUFFERIV: glClearBufferiv(w[1], w[2], (const GLint *)(w + 3)); break;
     case OP_CLEAR_BUFFERUIV: glClearBufferuiv(w[1], w[2], (const GLuint *)(w + 3)); break;
     case OP_CLEAR_BUFFERFI: glClearBufferfi(w[1], w[2], FL(3), w[4]); break;
-    case OP_FENCE_SYNC: fences_.push_back({ w[1], glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) }); glFlush(); break;
+    case OP_FENCE_SYNC:
+      if (reads_.empty()) fences_.push_back({ w[1], glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) });
+      else reads_.back().fences.push_back(w[1]);
+      glFlush();
+      break;
     case OP_BEGIN_QUERY: glBeginQuery(w[1], name(w[2])); break;
     case OP_END_QUERY: glEndQuery(w[1]); break;
     default:
@@ -928,7 +1104,11 @@ id Executor::query(int kind, const double *a, void *out, size_t outLength) {
       return @(1);
     }
     case Q_BUFFER_SUB_DATA: {
-      GLenum target = a[0]; GLintptr offset = a[1]; GLsizeiptr length = a[2];
+      GLenum target = a[0];
+      // Its own read must be done; another fly's, into another buffer, needn't.
+      if (target == GL_PIXEL_PACK_BUFFER) finishReadsInto(name(boundPixelPack_));
+      else flushReads();
+      GLintptr offset = a[1]; GLsizeiptr length = a[2];
       void *src = glMapBufferRange(target, offset, length, GL_MAP_READ_BIT);
       if (src && out) memcpy(out, src, std::min((size_t)length, outLength));
       glUnmapBuffer(target);
@@ -939,7 +1119,7 @@ id Executor::query(int kind, const double *a, void *out, size_t outLength) {
       return @(1);
     case Q_FB_STATUS: return @(glCheckFramebufferStatus((GLenum)a[0]));
     case Q_IS_ENABLED: return @(glIsEnabled((GLenum)a[0]));
-    case Q_FINISH: glFinish(); return @(1);
+    case Q_FINISH: flushReads(); glFinish(); return @(1);
     case Q_INTERNALFORMAT: {
       GLint count = 0;
       glGetInternalformativ(a[0], a[1], GL_NUM_SAMPLE_COUNTS, 1, &count);

@@ -36,16 +36,67 @@ export interface BrainDriver {
    * slower than real time instead of falling further behind.
    */
   tick(dtMs: number, senses: BrainSenses): void;
+  /**
+   * What the fly's mushroom body has learned (`Brain.memory` in @fly/brain),
+   * as bytes to keep with the fly: versioned and tied to the connectome, a
+   * few bytes for each synapse that has changed. Resolves once the brain
+   * answers, or null if it isn't running or stops first. A stand-in has none.
+   */
+  exportMemory?(): Promise<Uint8Array | null>;
+  /**
+   * Gives the brain back what `exportMemory` gave, from this fly's last run:
+   * resolves true once it has taken it, false if it refused it (another
+   * connectome, another version, damaged bytes) or isn't running, keeping
+   * what it had. Given while it loads, it is taken as it starts.
+   */
+  importMemory?(memory: Uint8Array): Promise<boolean>;
   dispose(): void;
 }
 
 /**
- * The order the scalar senses are packed in for the native brain. `grounded` is 0 or 1; `hunger`, internal
- * state rather than a sense, is 1 when the body keeps no account of it (BrainSenses.hunger).
+ * The order the scalar senses are packed in for the native brain. `grounded` is 0 or 1; `hunger` and `thirst`, internal
+ * state rather than senses, are 1 when the body keeps no account of them (BrainSenses.hunger, .thirst); the daily clock and sleep, touch where it lands and the legs are 0 when left out.
+ * The temperature at each antenna (°C) is NaN when left out: no temperature felt.
  */
-export const SENSE_ORDER = ["loomLeft", "loomRight", "touch", "bumpLeft", "bumpRight", "wind", "sweet", "grounded", "maleTaste", "hunger"] as const;
+export const SENSE_ORDER = [
+  "loomLeft",
+  "loomRight",
+  "touch",
+  "bumpLeft",
+  "bumpRight",
+  "wind",
+  "sweet",
+  "grounded",
+  "maleTaste",
+  "hunger",
+  "wingbeat",
+  "clockMorning",
+  "clockEvening",
+  "clockSleep",
+  "sleepPressure",
+  "sleepDepth",
+  "bitter",
+  "water",
+  "thirst",
+  "temperatureLeft",
+  "temperatureRight",
+  "touchEyeLeft",
+  "touchEyeRight",
+  "touchFrontLeft",
+  "touchFrontRight",
+  "touchOcciputLeft",
+  "touchOcciputRight",
+  "touchMouthpartsLeft",
+  "touchMouthpartsRight",
+  "touchNotum",
+  "touchWings",
+  "touchAbdomen",
+  "touchLegs",
+  "legsLeft",
+  "legsRight",
+] as const;
 /** The order commands come back in from the native brain. */
-export const COMMAND_ORDER = ["walk", "turn", "back", "escape", "wings", "groom", "feed", "sing"] as const;
+export const COMMAND_ORDER = ["walk", "turn", "back", "escape", "wings", "groom", "feed", "sing", "lean"] as const;
 /** After the commands in a native state: simulated ms, wall ms, spikes and active neurons of the last step, then one rate per `rateNames()` entry. */
 export const STATE_STATS = ["simMs", "wallMs", "spikes", "active"] as const;
 
@@ -71,6 +122,7 @@ export interface NativeBrainBridge {
   rateNames(): string[];
   /**
    * Queues `dtMs` of fly time under these senses (`scalars` in SENSE_ORDER;
+   * then five odor strengths per antenna, left then right, in ODORANTS order;
    * the light arrays one value per facet, or null with the eyes shut).
    * Never blocks: the brain thread picks it up.
    */
@@ -81,4 +133,24 @@ export interface NativeBrainBridge {
    * caller can tell a new one from the one it already has. 0 means none yet.
    */
   read(out: Float32Array): number;
+  /**
+   * Another brain, a fly's own, on a thread of its own, from the same
+   * connectome: started with `start` as this one is. Only the first brain's
+   * bridge has it, and a host from before there could be several has none.
+   */
+  spawn?(): NativeBrainBridge;
+  /** Stops a spawned brain's thread and frees it: its fly is gone. Not the first's, which the host keeps. */
+  stop?(): void;
+  /**
+   * Asks the brain thread for what the brain has learned (fly_brain_memory),
+   * between its steps; returns the request's number, for `memory`. A host
+   * from before the brain learned has none of these four.
+   */
+  requestMemory?(): number;
+  /** The bytes the brain thread wrote for request `request` or a later one, or null until it has. */
+  memory?(request: number): Uint8Array | null;
+  /** Hands the brain thread a memory to take back (fly_brain_remember) before its next step, even while it loads; returns the request's number. */
+  remember?(memory: Uint8Array): number;
+  /** For request `request`: null until the brain thread has dealt with it, then "" if it took the memory or why it didn't. */
+  remembered?(request: number): string | null;
 }

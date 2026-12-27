@@ -7,7 +7,7 @@
 
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { AGAR_DISH, BEAKER, BENCH, BOTTLE, BRUSH, DROP, FLY_PAD, FORCEPS, LAB_DECOR, LAB_PATCHES, LAB_SOLIDS, LAMP, MICROSCOPE, NOTEBOOK, OPEN_VIAL, RACK, TIMER, VIAL_RADIUS, along, topHeight, topNormal } from "@fly/world";
 import type { Solid } from "@fly/world";
 import { Batch, canvas2d, canvasTexture, freeze, paint, random } from "../../scene/build.ts";
@@ -15,16 +15,16 @@ import type { ColorFn } from "../../scene/build.ts";
 import type { SceneSet } from "../types.ts";
 import { SUNBEAM, benchMaterial, clearMaterial, finish, glints, sunbeam, surfaceMaterial } from "./materials.ts";
 import type { Finish } from "./materials.ts";
-import { DISPLAY, INK, PAGES, labelRegion, pagesRegion, paperMaterial, paperTexture, tapeRegion } from "./paper.ts";
+import { DISPLAY, INK, PAGES, labelRegion, pagesRegion, paperMaterial, paperTexture, scaleRegion } from "./paper.ts";
 import type { Region } from "./paper.ts";
 
 /** The floor of the room, mm below the bench top. */
 export const FLOOR_Y = -900;
 
 /** The desk lamp's shade: the middle of its mouth, and the point on the bench it is turned to. */
-export const SHADE = { x: 108, y: 248, z: -14, aim: { x: 6, y: 0, z: 40 } };
+export const SHADE = { x: 108, y: 244, z: -113, aim: { x: 8, y: 0, z: 34 } };
 /** The lamp's light at full, candela: about the midday sun's brightness on the bench under it. */
-const LAMP_CANDELA = 125_000;
+const LAMP_CANDELA = 196_000;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const WHITE = new THREE.Color("#ffffff");
@@ -36,6 +36,16 @@ const frame = (x: number, z: number, angle = 0, y = 0) => new THREE.Matrix4().co
 
 /** Painted, with its finish, ready for a batch of the surface material. */
 const piece = (geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation | ColorFn, f: Finish) => finish(paint(geometry, color), f);
+
+/** The slab and the notebook each have their own textured top. Even
+ * fractionally burying a second face under it leaves visible bands at
+ * the far end of the camera's depth range. */
+function openBox(width: number, height: number, depth: number) {
+  const box = new THREE.BoxGeometry(width, height, depth);
+  const sides = Array.from(box.index!.array).filter((i) => box.attributes.normal.getY(i) !== 1);
+  box.clearGroups();
+  return box.setIndex(sides);
+}
 
 /** A knurled wheel: a cylinder with fine ridges round it (alternate edges sunk), its axis along y. */
 function knurl(r: number, length: number, ridges: number, depth = 0.45) {
@@ -98,13 +108,6 @@ function solidTop(solid: Solid, rings: number, segments: number, lift = 0) {
   return geometry;
 }
 
-/** A round thing lying on the bench (an ellipse footprint, its top half a dome of power ½ over its radius): drawn whole, so the half under the world's top is its mirror. */
-function lyingSpindle(solid: Solid, segments: number, rings: number) {
-  const f = solid.footprint as { x: number; z: number; rx: number; rz: number; angle: number };
-  const r = (solid.top as { base: number }).base;
-  return new THREE.SphereGeometry(1, segments, rings).scale(f.rx, r, f.rz).rotateY(f.angle).translate(f.x, r, f.z);
-}
-
 /** Paper for the paper material: tinted, with its uv moved into a region of the atlas. */
 function paperPiece(geometry: THREE.BufferGeometry, tint: THREE.ColorRepresentation, r: Region) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -132,7 +135,8 @@ function contactShadows(spots: readonly Spot[]) {
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 64);
   const pieces = spots.map((spot) => {
-    const quad = new THREE.PlaneGeometry(spot.rx * 2, spot.rz * 2).rotateX(-Math.PI / 2).rotateY(spot.angle).translate(spot.x, (spot.y ?? 0) + 0.02, spot.z);
+    // A lifted shadow would cut a dark band through the smallest grains.
+    const quad = new THREE.PlaneGeometry(spot.rx * 2, spot.rz * 2).rotateX(-Math.PI / 2).rotateY(spot.angle).translate(spot.x, spot.y ?? 0, spot.z);
     const tone = new Float32Array(quad.attributes.position.count * 4);
     const [r, gg, b] = spot.light ? [1, 0.98, 0.9] : [0.16, 0.17, 0.2];
     for (let i = 0; i < tone.length; i += 4) tone.set([r, gg, b, spot.strength], i);
@@ -144,11 +148,11 @@ function contactShadows(spots: readonly Spot[]) {
   const material = new THREE.ShaderMaterial({
     uniforms: { map: { value: canvasTexture(canvas, { srgb: false }) } },
     vertexShader: "attribute vec4 tone; varying vec2 vUv; varying vec4 vTone; void main() { vUv = uv; vTone = tone; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform sampler2D map; varying vec2 vUv; varying vec4 vTone; void main() { gl_FragColor = vec4(vTone.rgb, texture2D(map, vUv).r * vTone.a); }",
+    fragmentShader: "uniform sampler2D map; varying vec2 vUv; varying vec4 vTone; void main() { gl_FragColor = vec4(vTone.rgb, texture2D(map, vUv).a * vTone.a); }",
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
+    polygonOffsetFactor: -0.25,
     polygonOffsetUnits: -2,
   });
   const mesh = new THREE.Mesh(geometry, material);
@@ -165,7 +169,7 @@ function benchTexture() {
   const k = S / (BENCH.hx * 2);
   const px = (x: number) => (x + BENCH.hx) * k;
   const pz = (z: number) => (z + BENCH.hz) * k;
-  g.fillStyle = "#d9dad6";
+  g.fillStyle = "#d6dbdb";
   g.fillRect(0, 0, S, H);
   // Worn a little warmer and darker where hands and things rest most, toward the front middle.
   const worn = g.createRadialGradient(px(-20), pz(90), 0, px(-20), pz(90), 260 * k);
@@ -199,11 +203,22 @@ function benchTexture() {
     const f = solid.footprint;
     const tall = solid.name === "microscope base" || solid.name === "rack" || solid.name === "tip box" || solid.name === "timer";
     if (f.kind === "box" && tall) {
-      shadow(14, 0.5, box(f.x, f.z, f.hx, f.hz, f.angle, 1));
-      shadow(3, 0.45, box(f.x, f.z, f.hx, f.hz, f.angle, 0));
-    } else if (f.kind === "circle" && ["open vial", "beaker", "bottle", "lamp base", "agar dish"].includes(solid.name)) {
-      shadow(f.r * 0.35, 0.42, disc(f.x, f.z, f.r * 1.04));
-      shadow(2.5, 0.35, disc(f.x, f.z, f.r));
+      shadow(24, 0.26, box(f.x - 3, f.z + 10, f.hx, f.hz, f.angle, 1));
+      shadow(9, 0.42, box(f.x, f.z, f.hx, f.hz, f.angle, 1));
+      shadow(2.4, 0.5, box(f.x, f.z, f.hx, f.hz, f.angle, 0));
+    } else if (solid.name === "beaker" && f.kind === "circle") {
+      // Light gets through the water. Only the foot makes a dark ring.
+      shadow(12, 0.22, disc(f.x - 2, f.z + 5, f.r));
+      shadow(3, 0.45, () => {
+        g.beginPath();
+        g.arc(px(f.x), pz(f.z), (f.r - 1) * k, 0, Math.PI * 2);
+        g.lineWidth = 3 * k;
+        g.stroke();
+      });
+    } else if (f.kind === "circle" && ["open vial", "bottle", "lamp base", "agar dish"].includes(solid.name)) {
+      shadow(f.r * 0.45, 0.25, disc(f.x - 2, f.z + 5, f.r * 1.08));
+      shadow(6, 0.37, disc(f.x, f.z, f.r * 1.03));
+      shadow(2.5, 0.42, disc(f.x, f.z, f.r));
     } else if (solid.name === "wipe" && f.kind === "ellipse") {
       shadow(10, 0.35, () => {
         g.beginPath();
@@ -258,7 +273,7 @@ function dropMaterial(page: THREE.Texture) {
   vec2 uv = vec2(${p.u0.toFixed(5)} + mm.x / ${PAGES.width.toFixed(1)} * ${(p.u1 - p.u0).toFixed(5)}, ${p.v1.toFixed(5)} - mm.y / ${PAGES.height.toFixed(1)} * ${(p.v1 - p.v0).toFixed(5)});
   float rule = 1.0 - smoothstep(0.08, 0.2, abs(fract((mm.y - 22.0) / 8.0 + 0.5) - 0.5) * 8.0);
   vec3 page = mix(vec3(0.97, 0.96, 0.92), vec3(0.62, 0.76, 0.93), rule * 0.85);
-  vec3 c = labInk(page, texture2D(uPage, uv).rgb);
+  vec3 c = labInk(page, texture2D(uPage, uv).rgb, uv);
   // The rim bends the light away: a dark ring just inside the edge, then a bright edge.
   c *= 1.0 - smoothstep(0.62, 0.9, r) * 0.55;
   c += smoothstep(0.9, 1.0, r) * 0.25;
@@ -278,6 +293,7 @@ export function buildBench(): SceneSet {
   const beam = sunbeam();
   const surface = surfaceMaterial(shine, beam);
   const clear = clearMaterial(shine);
+  const liquid = clearMaterial(shine, true);
   const atlas = paperTexture();
   const paper = paperMaterial(atlas, beam);
   const bench = benchMaterial(benchTexture(), beam, shine);
@@ -289,11 +305,12 @@ export function buildBench(): SceneSet {
   const shadows: Spot[] = [];
   const seen: THREE.Object3D[] = [];
 
-  const ENAMEL: Finish = { rough: 0.32 };
+  const ENAMEL: Finish = { rough: 0.30 };
   const SATIN: Finish = { rough: 0.55 };
   const MATTE: Finish = { rough: 0.85 };
   const RUBBER: Finish = { rough: 0.7 };
-  const STEEL: Finish = { rough: 0.24, metal: 0.85 };
+  const STEEL: Finish = { rough: 0.25, metal: 0.86 };
+  const BRASS: Finish = { rough: 0.27, metal: 0.8 };
   const CHROME: Finish = { rough: 0.12, metal: 1 };
   const FOAM: Finish = { rough: 0.95, texture: 1 };
   const FOOD: Finish = { rough: 0.62, texture: -1 };
@@ -304,7 +321,7 @@ export function buildBench(): SceneSet {
     freeze(top);
     group.add(top);
     seen.push(top);
-    big.add(surface, piece(new RoundedBoxGeometry(BENCH.hx * 2, 26, BENCH.hz * 2, 2, 1.4).translate(0, -13.05, 0), (p) => (p.y > -1.5 ? "#e2e2de" : "#d6d7d3"), { rough: 0.42 }));
+    big.add(surface, piece(openBox(BENCH.hx * 2, 26, BENCH.hz * 2).translate(0, -13, 0), (p) => (p.y > -1.5 ? "#e2e2de" : "#d6d7d3"), { rough: 0.42 }));
     const grey = "#a7acb1";
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) fine.add(surface, piece(new THREE.BoxGeometry(36, -FLOOR_Y - 26, 36).translate(sx * (BENCH.hx - 40), (FLOOR_Y - 26) / 2, sz * (BENCH.hz - 36)), grey, SATIN));
@@ -319,8 +336,8 @@ export function buildBench(): SceneSet {
     fine.add(surface, piece(new THREE.BoxGeometry(400, 600, BENCH.hz * 2 - 110).translate(dx, -28 - 300, -10), "#c9ccce", SATIN));
     for (let i = 0; i < 3; i++) {
       const y = -28 - 100 - i * 200;
-      fine.add(surface, piece(new RoundedBoxGeometry(390, 188, 14, 2, 3).translate(dx, y, BENCH.hz - 62), "#dfe1e2", SATIN));
-      fine.add(surface, piece(new RoundedBoxGeometry(150, 12, 14, 2, 4).translate(dx, y + 60, BENCH.hz - 48), "#b5b9bd", STEEL));
+      fine.add(surface, piece(new RoundedBoxGeometry(390, 188, 14, 1, 3).translate(dx, y, BENCH.hz - 62), "#dfe1e2", SATIN));
+      fine.add(surface, piece(new RoundedBoxGeometry(150, 12, 14, 1, 4).translate(dx, y + 60, BENCH.hz - 48), "#b5b9bd", STEEL));
     }
     // On the shelf: a carton of vials and a box of gloves.
     fine.add(surface, piece(new THREE.BoxGeometry(300, 150, 220).translate(-190, FLOOR_Y + 225, -20), "#c7a77a", MATTE));
@@ -331,21 +348,23 @@ export function buildBench(): SceneSet {
   // The stereo microscope: built in its base's own frame.
   {
     const m = frame(MICROSCOPE.x, MICROSCOPE.z, MICROSCOPE.angle);
-    const cream = "#ebe9e2";
+    const cream = "#e7e5da";
     const dark = "#34373c";
     const add = (b: Batch, g: THREE.BufferGeometry, color: THREE.ColorRepresentation | ColorFn, f: Finish) => b.add(surface, piece(g, color, f), m);
     const H = MICROSCOPE.height;
-    add(big, new RoundedBoxGeometry(MICROSCOPE.hx * 2, H, MICROSCOPE.hz * 2, 3, 2.5).translate(0, H / 2, 0), (p) => (p.y < 3 ? "#d9d7cf" : cream), ENAMEL);
-    // A dark band round the base's foot, and the black stage plate let into its top with a chrome ring.
-    add(fine, new THREE.BoxGeometry(MICROSCOPE.hx * 2 + 0.6, 4, MICROSCOPE.hz * 2 + 0.6).translate(0, 4, 0), dark, SATIN);
-    // The seam where the casting meets its cover; the switch and its green light on the front; vents in its end, behind the dimmer.
-    add(fine, new THREE.BoxGeometry(MICROSCOPE.hx * 2 + 0.3, 0.6, MICROSCOPE.hz * 2 + 0.3).translate(0, H - 8, 0), "#b9b5aa", ENAMEL);
-    add(fine, new RoundedBoxGeometry(14, 8, 2.4, 2, 0.8).translate(-70, 15, MICROSCOPE.hz + 0.6), "#26282c", SATIN);
-    add(fine, new THREE.BoxGeometry(12, 3.4, 0.6).rotateX(0.25).translate(-70, 16.2, MICROSCOPE.hz + 1.8), "#3a3d42", SATIN);
-    add(fine, new THREE.CylinderGeometry(1.4, 1.4, 0.8, 12).rotateX(Math.PI / 2).translate(-52, 15, MICROSCOPE.hz + 0.3), "#5ee08a", { rough: 0.3, glow: 2 });
-    for (let i = 0; i < 6; i++) add(fine, new THREE.BoxGeometry(0.6, 1.8, 22).translate(MICROSCOPE.hx + 0.1, 11 + (i % 2) * 6, -72 + Math.floor(i / 2) * 26), "#2a2b2e", SATIN);
+    const { hx, hz } = MICROSCOPE;
+    // Stack the gaskets and the casting. Coplanar trim crawls across the
+    // whole field of view from a millimetre off the bench.
+    add(big, new RoundedBoxGeometry(hx * 2 - 1, 4, hz * 2 - 1, 1, 1).translate(0, 2, 0), "#454c4d", RUBBER);
+    add(big, new RoundedBoxGeometry(hx * 2, 17, hz * 2, 2, 1.5).translate(0, 12.5, 0), cream, SATIN);
+    add(fine, new RoundedBoxGeometry(hx * 2 - 1, 0.8, hz * 2 - 1, 1, 0.3).translate(0, 21.4, 0), "#817f76", RUBBER);
+    add(big, new RoundedBoxGeometry(hx * 2, H - 21.8, hz * 2, 2, 2.5).translate(0, (H + 21.8) / 2, 0), "#f3f1e8", ENAMEL);
+    add(fine, new RoundedBoxGeometry(14, 8, 2.4, 1, 0.8).translate(-70, 13, hz - 1.14), "#22282a", SATIN);
+    add(fine, new THREE.PlaneGeometry(11, 3.2).translate(-70, 14.7, hz + 0.1), "#555d5e", SATIN);
+    add(fine, new THREE.CircleGeometry(1.4, 16).translate(-52, 13, hz + 0.06), "#4b9777", { rough: 0.32, glow: 0.7 });
+    for (let i = 0; i < 6; i++) add(fine, new THREE.PlaneGeometry(22, 1.8).rotateY(Math.PI / 2).translate(hx + 0.06, 10 + (i % 2) * 5, -72 + Math.floor(i / 2) * 26), dark, SATIN);
     add(big, new THREE.CylinderGeometry(52, 52, 0.3, 64).translate(0, H + 0.15, 14), "#141518", { rough: 0.18 });
-    add(fine, new THREE.TorusGeometry(52.4, 0.7, 6, 64).rotateX(Math.PI / 2).translate(0, H, 14), "#d8dadd", CHROME);
+    add(fine, new THREE.RingGeometry(51.9, 53, 64).rotateX(-Math.PI / 2).translate(0, H + 0.08, 14), "#d8dadd", CHROME);
     // Two spring clips on the stage, flat enough not to matter underfoot.
     for (const s of [-1, 1]) {
       add(fine, new THREE.BoxGeometry(4, 0.4, 36).rotateY(s * 0.25).translate(s * 36, H + 0.2, 34), "#c9ccd0", CHROME);
@@ -356,7 +375,7 @@ export function buildBench(): SceneSet {
     add(fine, new THREE.CylinderGeometry(9, 9, 0.6, 24).rotateZ(Math.PI / 2).translate(MICROSCOPE.hx + 9.2, 13, 40), "#c9ccd0", CHROME);
     // The pillar, its cap, and the focus drive clamped to it.
     add(big, new THREE.CylinderGeometry(17, 17, 312, 36).translate(0, H + 156, -66), "#c3c7cc", STEEL);
-    add(big, new RoundedBoxGeometry(36, 10, 36, 2, 4).translate(0, H + 312, -66), dark, SATIN);
+    add(big, new THREE.CylinderGeometry(18, 18, 7, 28).translate(0, H + 312, -66), dark, SATIN);
     add(big, new RoundedBoxGeometry(66, 74, 66, 2, 6).translate(0, 205, -70), cream, ENAMEL);
     add(fine, knurl(9, 18, 16).rotateX(Math.PI / 2).translate(0, 205, -112), dark, RUBBER);
     for (const s of [-1, 1]) {
@@ -364,64 +383,78 @@ export function buildBench(): SceneSet {
       add(fine, new THREE.CylinderGeometry(15, 15, 1, 32).rotateZ(Math.PI / 2).translate(s * 46.6, 198, -64), "#cfd2d6", CHROME);
     }
     // The arm out to the head, the head, and its zoom knobs.
-    add(big, new RoundedBoxGeometry(54, 38, 44, 2, 6).translate(0, 214, -24), cream, ENAMEL);
-    add(big, new RoundedBoxGeometry(96, 64, 100, 3, 12).translate(0, 214, 12), cream, ENAMEL);
+    add(big, new RoundedBoxGeometry(56, 38, 44, 1, 5).translate(0, 214, -24), dark, SATIN);
+    add(big, new RoundedBoxGeometry(96, 52, 92, 3, 16).translate(0, 218, 12), cream, ENAMEL);
+    add(big, new THREE.CylinderGeometry(44, 37, 11, 40).translate(0, 187, 12), "#d7d6cf", ENAMEL);
+    add(fine, new THREE.CylinderGeometry(38, 38, 3, 40).translate(0, 182, 12), "#92989c", STEEL);
     for (const s of [-1, 1]) {
       add(big, knurl(22, 14, 44).rotateZ(Math.PI / 2).translate(s * 55, 214, 16), "#1d1e21", RUBBER);
-      add(fine, new THREE.CylinderGeometry(23, 23, 2, 44).rotateZ(Math.PI / 2).translate(s * 47, 214, 16), "#c9ccd0", CHROME);
+      add(fine, new THREE.CylinderGeometry(23, 23, 4, 36).rotateZ(Math.PI / 2).translate(s * 46, 214, 16), "#c9ccd0", CHROME);
+      add(fine, new THREE.CircleGeometry(15, 28).rotateY(s * Math.PI / 2).translate(s * 62.2, 214, 16), "#3b4143", SATIN);
+      add(fine, new THREE.PlaneGeometry(1.5, 8).rotateY(s * Math.PI / 2).translate(s * 62.3, 228, 16), "#ede6cd", MATTE);
     }
     // The objective under the head: a black nose, a chrome ring, a lens catching the light.
-    add(big, new THREE.CylinderGeometry(31, 33, 24, 40).translate(0, 170, 12), dark, SATIN);
+    add(big, new THREE.CylinderGeometry(31, 33, 24, 40).translate(0, 170, 12), "#22282b", SATIN);
+    add(fine, new THREE.CylinderGeometry(32.5, 32.7, 1.8, 40, 1, true).translate(0, 170, 12), "#d8ad66", BRASS);
     add(fine, new THREE.CylinderGeometry(33.5, 33.5, 2.5, 40).translate(0, 159, 12), "#cfd2d6", CHROME);
     add(fine, new THREE.CylinderGeometry(24, 24, 0.5, 32).translate(0, 157.8, 12), "#10161e", { rough: 0.05 });
     // The binocular tube leaning toward whoever sits there, and its two eyepieces with rubber cups.
     const lean = new THREE.Matrix4().compose(new THREE.Vector3(0, 252, 22), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.75), new THREE.Vector3(1, 1, 1));
-    add(big, new RoundedBoxGeometry(82, 30, 64, 2, 8).applyMatrix4(lean), cream, ENAMEL);
+    add(big, new THREE.CylinderGeometry(36, 38, 14, 36).translate(0, 246, 12), "#3a4144", SATIN);
+    add(big, new RoundedBoxGeometry(82, 30, 64, 2, 8).applyMatrix4(lean), "#f2f0e5", ENAMEL);
     for (const s of [-1, 1]) {
       const tube = new THREE.Matrix4().compose(new THREE.Vector3(s * 29, 274, 44), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.75), new THREE.Vector3(1, 1, 1));
-      add(big, new THREE.CylinderGeometry(11, 12, 40, 28).applyMatrix4(tube), "#2e3135", SATIN);
-      add(fine, new THREE.CylinderGeometry(12.6, 12.6, 1.5, 28).translate(0, -14, 0).applyMatrix4(tube), "#cfd2d6", CHROME);
-      add(big, new THREE.CylinderGeometry(14, 13, 14, 28, 1, true).translate(0, 26, 0).applyMatrix4(tube), "#121315", RUBBER);
+      add(big, new THREE.CylinderGeometry(11, 12, 41, 28).applyMatrix4(tube), "#2e3135", SATIN);
+      add(fine, new THREE.CylinderGeometry(14, 14, 6, 28).translate(0, -12, 0).applyMatrix4(tube), "#a7b2b7", STEEL);
+      add(fine, knurl(12.5, 10, 24, 0.6).translate(0, 9, 0).applyMatrix4(tube), "#252a2c", RUBBER);
+      // A hollow eyecup with a recessed, coated lens. From above the tube
+      // must close on glass even at angles that see past the rubber lip.
+      const cup = [[12, 18], [14, 29], [15, 33], [14, 35], [10, 35], [9, 20]].map(([r, y]) => new THREE.Vector2(r, y));
+      add(big, new THREE.LatheGeometry(cup, 24).applyMatrix4(tube), "#17191b", RUBBER);
+      add(fine, new THREE.CircleGeometry(9.5, 24).rotateX(-Math.PI / 2).translate(0, 25, 0).applyMatrix4(tube), "#203f49", { rough: 0.09, metal: 0.32 });
     }
   }
 
   // The desk lamp: a heavy domed base, a straight stem, a jointed arm and a deep shade, all in green enamel.
   const shade = new THREE.Vector3(SHADE.x, SHADE.y, SHADE.z);
   const axis = new THREE.Vector3(SHADE.aim.x, SHADE.aim.y, SHADE.aim.z).sub(shade).normalize();
-  const spot = new THREE.SpotLight("#ffd29e", 0, 0, 0.6, 0.85, 2);
+  const spot = new THREE.SpotLight("#ffdaab", 0, 0, 0.72, 0.84, 2);
   {
-    const green = "#2e5b4f";
+    const green = "#17594b";
     const base = one("lamp base");
-    const f = base.footprint as { x: number; z: number; r: number };
-    const profile = [new THREE.Vector2(0, 0), new THREE.Vector2(f.r - 2, 0), new THREE.Vector2(f.r, 2), new THREE.Vector2(f.r, LAMP.base)];
-    for (let i = 10; i >= 0; i--) {
-      const s = i / 10;
-      profile.push(new THREE.Vector2(f.r * s, topHeight(base, f.x + f.r * s * 0.9999, f.z)));
+    const { x, z, r, stem } = LAMP;
+    const profile = [[0, 0], [r - 3, 0], [r - 3, 2.5], [r - 1, 2.5], [r, 4], [r, LAMP.base - 2], [r - 0.5, LAMP.base - 0.6]].map(([d, y]) => new THREE.Vector2(d, y));
+    for (let i = 8; i >= 0; i--) {
+      const d = (r - 1.6) * i / 8;
+      profile.push(new THREE.Vector2(d, topHeight(base, x + d, z)));
     }
-    big.add(surface, piece(new THREE.LatheGeometry(profile, 56).translate(f.x, 0, f.z), green, ENAMEL));
-    big.add(surface, piece(new THREE.CylinderGeometry(LAMP.stem.r, LAMP.stem.r + 1.5, LAMP.stem.top, 20).translate(LAMP.stem.x, LAMP.stem.top / 2, LAMP.stem.z), "#c6cacf", STEEL));
-    const knuckle = new THREE.Vector3(LAMP.stem.x, LAMP.stem.top + 4, LAMP.stem.z);
-    big.add(surface, piece(new THREE.SphereGeometry(10, 20, 12).translate(knuckle.x, knuckle.y, knuckle.z), green, ENAMEL));
-    // Its arm, from the knuckle up and over to the back of the shade.
-    const back = shade.clone().addScaledVector(axis, -76);
-    const curve = new THREE.QuadraticBezierCurve3(knuckle, new THREE.Vector3((knuckle.x + back.x) / 2, Math.max(knuckle.y, back.y) + 34, (knuckle.z + back.z) / 2), back);
-    big.add(surface, piece(new THREE.TubeGeometry(curve, 16, 5, 10), "#c6cacf", STEEL));
-    big.add(surface, piece(new THREE.SphereGeometry(8.5, 16, 10).translate(back.x, back.y, back.z), green, ENAMEL));
-    // The shade, a deep bell open toward the bench: green outside, white inside.
-    const bell: THREE.Vector2[] = [];
-    for (let i = 0; i <= 16; i++) {
-      const t = i / 16;
-      bell.push(new THREE.Vector2(12 + 38 * Math.pow(Math.sin((t * Math.PI) / 2), 0.75), -t * 70 - 8 * t * t));
+    big.add(surface, piece(new THREE.LatheGeometry(profile, 56).translate(x, 0, z), (p) => p.y < 3 ? "#1d2528" : green, { rough: 0.27 }));
+    big.add(surface, piece(new THREE.CylinderGeometry(stem.r, stem.r, stem.top, 24).translate(stem.x, stem.top / 2, stem.z), "#aebbb9", STEEL));
+    for (const y of [28, stem.top - 13]) {
+      fine.add(surface, piece(new THREE.CylinderGeometry(stem.r + 0.1, stem.r + 0.1, 11, 24, 1, true).translate(stem.x, y, stem.z), "#c69d63", BRASS));
     }
+
+    // The curved arm pivots on a transverse pin. Its other end passes
+    // through a short socket on the crown of the spun shade.
+    const knuckle = new THREE.Vector3(stem.x, stem.top + 4, stem.z);
+    big.add(surface, piece(new THREE.CylinderGeometry(12, 12, 17, 28).rotateX(Math.PI / 2).translate(knuckle.x, knuckle.y, knuckle.z), green, ENAMEL));
+    fine.add(surface, piece(new THREE.CylinderGeometry(6, 6, 20, 20).rotateX(Math.PI / 2).translate(knuckle.x, knuckle.y, knuckle.z), "#cba673", BRASS));
+    const back = shade.clone().addScaledVector(axis, -78);
+    const joint = back.clone().addScaledVector(axis, -13);
+    const curve = new THREE.QuadraticBezierCurve3(knuckle, new THREE.Vector3((knuckle.x + joint.x) / 2, joint.y + 25, (knuckle.z + joint.z) / 2), joint);
+    big.add(surface, piece(new THREE.TubeGeometry(curve, 16, 5.5, 10), "#acb8ba", STEEL));
     const turn = new THREE.Matrix4().compose(back, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), axis), new THREE.Vector3(1, 1, 1));
-    // Drawn from the mouth up, its faces turn outward; the lining, drawn down, faces in.
-    big.add(surface, piece(new THREE.LatheGeometry([...bell].reverse(), 40), green, ENAMEL), turn);
-    const inner = bell.map((v) => new THREE.Vector2(v.x - 0.8, v.y));
-    fine.add(surface, piece(new THREE.LatheGeometry(inner, 40), "#f4efe4", { rough: 0.6, glow: 0.18 }), turn);
-    fine.add(surface, piece(new THREE.TorusGeometry(50.2, 1.6, 6, 40).rotateX(Math.PI / 2).translate(0, -78, 0), green, ENAMEL), turn);
-    // The bulb, which glows when the lamp is on.
-    fine.add(surface, piece(new THREE.SphereGeometry(15, 20, 14).translate(0, -34, 0), "#fff1d6", { rough: 0.3, glow: 2.2 }), turn);
-    spot.position.copy(back).addScaledVector(axis, 34);
+    big.add(surface, piece(new THREE.CylinderGeometry(10, 12, 20, 32).translate(0, 8, 0), green, ENAMEL), turn);
+    fine.add(surface, piece(new THREE.CylinderGeometry(12.5, 13, 4, 32).translate(0, 3.5, 0), "#d1a66c", BRASS), turn);
+    const bell = [[12, 0], [20, -2], [27, -6], [33, -13], [37, -22], [40, -32], [47, -59], [53, -73], [56, -78]].map(([r, y]) => new THREE.Vector2(r, y));
+    // Drawn from the mouth up, its faces turn outward. A rolled lip
+    // separates the green enamel from a warm ivory lining.
+    big.add(surface, piece(new THREE.LatheGeometry([...bell].reverse(), 48), green, ENAMEL), turn);
+    const inner = bell.map((v) => new THREE.Vector2(v.x - 1.2, v.y));
+    fine.add(surface, piece(new THREE.LatheGeometry(inner, 48), p => p.y < -60 ? "#f5e9ce" : "#d2bc96", { rough: 0.72, glow: 0.9 }), turn);
+    fine.add(surface, piece(new THREE.TorusGeometry(55.7, 1.8, 6, 48).rotateX(Math.PI / 2).translate(0, -78, 0), green, ENAMEL), turn);
+    fine.add(surface, piece(new THREE.SphereGeometry(16, 16, 12).translate(0, -38, 0), "#fff0cf", { rough: 0.42, glow: 1.45 }), turn);
+    spot.position.copy(back).addScaledVector(axis, 38);
     spot.target.position.set(SHADE.aim.x, SHADE.aim.y, SHADE.aim.z);
     // The eyes' cameras see by it too.
     spot.layers.enableAll();
@@ -431,23 +464,36 @@ export function buildBench(): SceneSet {
   }
 
   // Vials: clear tubes with a plug of cornmeal food at the bottom, foam plugs, labels in marker, and pupae up the walls.
+  // A rounded heel catches the bench reflection and joins the thin wall to
+  // the thicker glass under the contents, also on the beaker and agar dish.
+  const vessel = (x: number, z: number, r: number, bottom: number, top: number, sides: number) => {
+    const profile = [[r - 1.9, 0.05], [r - 0.8, 0.05], [r, 0.85], [r, 1.7], [r, top - bottom]].map(([d, y]) => new THREE.Vector2(d, y));
+    glass.add(clear, paint(new THREE.LatheGeometry(profile, sides).translate(x, bottom, z), "#e4f2f6"));
+  };
   const pupae: THREE.Matrix4[] = [];
-  const vial = (x: number, z: number, top: number, food: number, label: number, facing: number, plugColor: string, plug: { bottom: number; top: number; base: number } | null) => {
-    glass.add(clear, paint(new THREE.CylinderGeometry(VIAL_RADIUS, VIAL_RADIUS, top - 1, 40, 1, true).translate(x, (top + 1) / 2, z), "#f4fbff"));
-    glass.add(clear, paint(new THREE.TorusGeometry(VIAL_RADIUS - 0.4, 0.45, 5, 40).rotateX(Math.PI / 2).translate(x, top, z), "#ffffff"));
+  const molasses = new THREE.Color("#8c501e");
+  const cornmeal = new THREE.Color("#dfb464");
+  const tone = new THREE.Color();
+  const vial = (x: number, z: number, top: number, food: number, label: number, facing: number, plugColor: string, plug: { bottom: number; top: number; shape: Solid } | null) => {
+    const bottom = top - OPEN_VIAL.rim;
+    vessel(x, z, VIAL_RADIUS, bottom, top, 32);
+    glass.add(clear, paint(new THREE.TorusGeometry(VIAL_RADIUS - 0.4, 0.45, 5, 32).rotateX(Math.PI / 2).translate(x, top, z), "#ffffff"));
     // The food: golden, a little darker at the bottom where the molasses settles, its top a little sunken.
     const meal = new THREE.CylinderGeometry(VIAL_RADIUS - 0.9, VIAL_RADIUS - 0.9, food, 32, 3);
     {
       const pos = meal.attributes.position;
       for (let i = 0; i < pos.count; i++) if (pos.getY(i) > food / 2 - 0.01) pos.setY(i, pos.getY(i) - 1.4 * (1 - Math.hypot(pos.getX(i), pos.getZ(i)) / (VIAL_RADIUS - 0.9)));
     }
-    big.add(surface, piece(meal.translate(x, food / 2 + 1, z), (p) => new THREE.Color("#b07624").lerp(new THREE.Color("#ddb05a"), Math.min(1, (p.y - 1) / food) * 0.8 + 0.2), FOOD));
+    big.add(surface, piece(meal.translate(x, bottom + food / 2 + 1, z), (p) => tone.lerpColors(molasses, cornmeal, Math.sqrt(THREE.MathUtils.clamp((p.y - bottom - 1) / food, 0, 1))), FOOD));
+    shadows.push({ x, z, rx: 16, rz: 16, angle: 0, y: bottom, strength: 0.55 });
     // The plug: a foam cylinder, its top rounded, standing out of the rim.
     if (plug) {
-      const foam = new THREE.CylinderGeometry(VIAL_RADIUS - 1.2, VIAL_RADIUS - 1.4, plug.top - plug.bottom, 32, 2).translate(x, (plug.top + plug.bottom) / 2, z);
+      const cap = plug.shape.footprint;
+      const foam = new THREE.CylinderGeometry(cap.kind === "circle" ? cap.r : VIAL_RADIUS, VIAL_RADIUS - 1.4, plug.top - plug.bottom, 32, 1).translate(x, (plug.top + plug.bottom) / 2, z);
       big.add(surface, piece(foam, plugColor, FOAM));
-      const cap = new THREE.SphereGeometry(VIAL_RADIUS - 1.2, 32, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, (plug.base - plug.top) / (VIAL_RADIUS - 1.2), 1);
-      big.add(surface, piece(cap.translate(x, plug.top, z), plugColor, FOAM));
+      // Foam must follow the felt parabola; an ellipsoid stands proud midway out.
+      const shape = plug.shape;
+      big.add(surface, piece(solidTop(shape, 5, 32), plugColor, FOAM));
     }
     // The label, wrapped round the side that faces out.
     const band = new THREE.CylinderGeometry(VIAL_RADIUS + 0.12, VIAL_RADIUS + 0.12, 22, 16, 1, true, facing - 0.85, 1.7);
@@ -465,12 +511,12 @@ export function buildBench(): SceneSet {
     }
   };
   {
-    const plugs = ["#e9d7a9", "#efe9dc", "#f0d77a", "#e2cfa2"];
+    const plugs = ["#eddbb5", "#f1e7cf", "#f0deb6", "#eddfc3"];
     const vials = byName("vial");
     vials.forEach((v, i) => {
       const f = v.footprint as { x: number; z: number };
       const top = (v.top as { base: number }).base;
-      vial(f.x, f.z, top, rnd.range(16, 24), i, RACK.angle, plugs[i % plugs.length], { bottom: top - 14, top: top + 0.01, base: top + 5 });
+      vial(f.x, f.z, top, rnd.range(16, 24), i, RACK.angle, plugs[i % plugs.length], { bottom: top - 14, top: top + 0.01, shape: v });
     });
     // The rack: white plastic plates with holes for the vials, clear acrylic sides.
     const m = frame(RACK.x, RACK.z, RACK.angle);
@@ -497,7 +543,7 @@ export function buildBench(): SceneSet {
     }
   }
   // The open vial: its plug pulled up out of the rim, ready to tip the flies out.
-  vial(OPEN_VIAL.x, OPEN_VIAL.z, OPEN_VIAL.rim, OPEN_VIAL.food, 7, -0.4, "#e9d7a9", { bottom: OPEN_VIAL.rim - 8, top: OPEN_VIAL.plug - 3, base: OPEN_VIAL.plug });
+  vial(OPEN_VIAL.x, OPEN_VIAL.z, OPEN_VIAL.rim, OPEN_VIAL.food, 7, -0.4, "#e9d7a9", { bottom: OPEN_VIAL.rim - 8, top: OPEN_VIAL.plug - 3, shape: one("plug") });
   shadows.push({ x: OPEN_VIAL.x + 2, z: OPEN_VIAL.z + 3, rx: 15, rz: 15, angle: 0, strength: 0.35 });
   const pupaMesh = new THREE.InstancedMesh(piece(new THREE.SphereGeometry(1, 8, 6), (p) => (p.y > 0.6 ? "#8a5a2c" : "#6b3f1c"), { rough: 0.4 }), surface, pupae.length);
   pupae.forEach((m, i) => pupaMesh.setMatrixAt(i, m));
@@ -505,21 +551,26 @@ export function buildBench(): SceneSet {
   freeze(pupaMesh);
   group.add(pupaMesh);
 
-  // The dish of grape agar: a clear dish poured to the brim, the agar deep wine and wet, with a dab of yeast paste and eggs laid round it.
+  // The dish of grape agar: a clear dish poured to the brim, the agar deep plum and wet, with a dab of yeast paste and eggs laid round it.
   {
     const { x, z, r, rim, agar } = AGAR_DISH;
-    glass.add(clear, paint(new THREE.CylinderGeometry(r, r, rim - 0.2, 64, 1, true).translate(x, rim / 2, z), "#eaf4fb"));
+    vessel(x, z, r, 0, rim - 0.1, 64);
     glass.add(clear, paint(new THREE.TorusGeometry(r - 0.5, 0.55, 5, 64).rotateX(Math.PI / 2).translate(x, rim - 0.45, z), "#ffffff"));
     // The agar's top follows the dish's top in the world, up to its rim; its side shows dark through the wall.
     const dish = one("agar dish");
+    // The poured centre is flat. Spend the rings on the raised meniscus.
     const profile: THREE.Vector2[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const s = (i / 24) * 0.975;
+    for (const s of [0, 0.72, 0.90, 0.95, 0.958, 0.966, 0.975]) {
       profile.push(new THREE.Vector2(r * s, topHeight(dish, x + r * s, z)));
     }
-    profile.push(new THREE.Vector2(r * 0.975, 1.2));
+    profile.push(new THREE.Vector2(r * 0.975, agar - 0.5), new THREE.Vector2(r * 0.975, 1.9), new THREE.Vector2(r * 0.97, 1.2));
     profile.reverse();
-    big.add(surface, piece(new THREE.LatheGeometry(profile, 64).translate(x, 0, z), (p) => (p.y > agar - 0.2 ? "#6a1a45" : "#3e0d27"), { rough: 0.17 }));
+    big.add(surface, piece(new THREE.LatheGeometry(profile, 80).translate(x, 0, z), (p) => {
+      if (p.y < 2) return "#3d0a19";
+      if (p.y < agar - 0.2) return "#78102a";
+      const d = Math.hypot(p.x - x, p.z - z);
+      return d > r * 0.95 ? "#d63a48" : d > r * 0.88 ? "#a51032" : "#8e1233";
+    }, { rough: 0.23 }));
     const yeast = new THREE.Shape();
     const { yeast: y } = LAB_DECOR;
     for (let i = 0; i <= 36; i++) {
@@ -552,17 +603,22 @@ export function buildBench(): SceneSet {
 
   // The paintbrush: a lacquered handle, a crimped ferrule and a fine sable tip.
   {
-    const handle = lyingSpindle(one("brush"), 48, 10);
-    big.add(surface, piece(handle, (p) => {
-      const t = (p.x - BRUSH.x) * Math.cos(BRUSH.angle) - (p.z - BRUSH.z) * Math.sin(BRUSH.angle);
-      return t > BRUSH.handle * 0.72 ? "#e8d8b8" : t < -BRUSH.handle * 0.86 ? "#151214" : "#7d1820";
-    }, { rough: 0.22 }));
-    big.add(surface, piece(lyingSpindle(one("ferrule"), 32, 8), (p) => (Math.sin(p.x * 5 + p.z * 3) > 0.92 ? "#9ea3a8" : "#d3d6da"), CHROME));
-    big.add(surface, piece(lyingSpindle(one("bristles"), 40, 6), (_p, n) => (Math.abs(n.y) > 0.55 ? "#7a5232" : "#4a2e1b"), { rough: 0.75 }));
-    const b = one("brush").footprint as { x: number; z: number; rx: number; angle: number };
-    shadows.push({ x: b.x, z: b.z, rx: b.rx * 1.02, rz: 4, angle: b.angle, strength: 0.4 });
-    const tip = along(BRUSH.x, BRUSH.z, BRUSH.angle, -BRUSH.handle - 18);
-    shadows.push({ x: tip.x, z: tip.z, rx: 17, rz: 2.4, angle: BRUSH.angle, strength: 0.4 });
+    const { x, z, angle, handle: h, r, ferrule } = BRUSH;
+    const m = frame(x, z, angle, r);
+    const turned = (profile: [number, number][]) => new THREE.LatheGeometry(profile.map(([t, d]) => new THREE.Vector2(d, t)), 24).rotateZ(-Math.PI / 2);
+    // Closely spaced rings keep the ends of the paint sharp even at fly scale.
+    const handle = turned([[-h, r], [-h + 2, r], [-h + 2.05, r], [h - 8, r], [h - 7.95, r], [h - 7.2, r], [h - 7.15, r], [h - 0.6, r], [h - 0.18, r - 0.18], [h, r - 0.6], [h, 0]]);
+    big.add(surface, piece(handle, (p) => p.x < -h + 2.03 || p.x > h - 7.18 ? "#251b1d" : p.x > h - 7.98 ? "#d9b77f" : "#8c1e28", { rough: 0.22 }), m);
+    const lip = -h - ferrule;
+    const metal = turned([[lip, 0], [lip, r - 0.25], [lip + 0.25, r], [lip + 1, r], [-h - 4, r], [-h - 3.6, r - 0.15], [-h - 3.2, r], [-h - 2, r], [-h - 1.6, r - 0.15], [-h - 1.2, r], [-h, r]]);
+    big.add(surface, piece(metal, (p) => p.x < lip + 0.1 ? "#655749" : "#c6c8c3", STEEL), m);
+    const hair = one("bristles").footprint;
+    if (hair.kind === "ellipse") {
+      const tip = new THREE.SphereGeometry(1, 32, 10).scale(hair.rx, hair.rz, hair.rz);
+      big.add(surface, piece(tip, (p) => Math.sin(11 * Math.atan2(p.z, p.y)) > 0 ? "#945735" : "#513120", { rough: 0.75 }), frame(hair.x, hair.z, angle, r));
+    }
+    shadows.push({ x, z, rx: h * 1.05, rz: 4, angle, strength: 0.54 });
+    shadows.push({ ...along(x, z, angle, lip + 5), rx: 20, rz: 3.5, angle, strength: 0.45 });
   }
 
   // The forceps: two steel arms joined at the end, serrated where the fingers hold them, filed to fine points.
@@ -592,13 +648,12 @@ export function buildBench(): SceneSet {
     const f = one("notebook").footprint as { x: number; z: number; hx: number; hz: number; angle: number };
     const m = frame(f.x, f.z, f.angle);
     big.add(surface, piece(new THREE.BoxGeometry(f.hx * 2 + 1.2, 0.24, f.hz * 2 + 1.2).translate(0, 0.12, 0), "#25384a", MATTE), m);
-    big.add(surface, piece(new THREE.BoxGeometry(f.hx * 2, NOTEBOOK.thick - 0.26, f.hz * 2).translate(0, (NOTEBOOK.thick + 0.22) / 2, 0), "#efede6", MATTE), m);
+    big.add(surface, piece(openBox(f.hx * 2, NOTEBOOK.thick - 0.24, f.hz * 2).translate(0, (NOTEBOOK.thick + 0.24) / 2, 0), "#efede6", MATTE), m);
     sheets.add(paper, paperPiece(new THREE.PlaneGeometry(f.hx * 2, f.hz * 2).rotateX(-Math.PI / 2).translate(0, NOTEBOOK.thick, 0), "#fbfaf5", pagesRegion), m);
   }
-  // Tape on the bench, written on.
-  LAB_DECOR.tape.forEach((t, i) => {
-    sheets.add(paper, paperPiece(new THREE.PlaneGeometry(t.hx * 2, t.hz * 2).rotateX(-Math.PI / 2).translate(0, 0.07, 0), t.color, tapeRegion(i)), frame(t.x, t.z, t.angle));
-  });
+  // Thin enough that a footprint and the fly's shadow still fall on it.
+  const scale = LAB_DECOR.scale;
+  sheets.add(paper, paperPiece(new THREE.PlaneGeometry(scale.width, scale.height).rotateX(-Math.PI / 2).translate(0, 0.012, 0), "#f5f0df", scaleRegion), frame(scale.x, scale.z, scale.angle));
 
   // The drop on the page, magnifying the writing under it.
   const dropMesh = new THREE.Mesh(solidTop(one("drop"), 10, 40, 0.01), dropMaterial(atlas));
@@ -610,13 +665,17 @@ export function buildBench(): SceneSet {
   // The beaker, covered with crinkled foil, a little water in it, and its marks.
   {
     const { x, z, r, height } = BEAKER;
-    glass.add(clear, paint(new THREE.CylinderGeometry(r * 0.97, r * 0.97, 40, 40, 1, false).translate(x, 21, z), "#cfe7f4"));
-    glass.add(clear, paint(new THREE.CylinderGeometry(r, r, height - 16, 48, 1, true).translate(x, (height - 16) / 2, z), "#f2fbff"));
+    const waterProfile = [[0, 1], [r * 0.96, 1], [r * 0.96, 41], [r * 0.94, 41.2], [r * 0.88, 40.1], [r * 0.5, 39.8], [0, 39.8]].map(([radius, y]) => new THREE.Vector2(radius, y));
+    const water = new THREE.Mesh(paint(new THREE.LatheGeometry(waterProfile, 48).translate(x, 0, z), "#afd1da"), liquid);
+    water.renderOrder = 2;
+    freeze(water);
+    group.add(water);
+    vessel(x, z, r, 0, height - 16, 48);
     for (let i = 1; i <= 8; i++) {
       const long = i % 2 === 0;
       fine.add(surface, piece(new THREE.BoxGeometry(long ? 13 : 7, 0.5, 0.3).translate(-(long ? 0 : 3), i * 9, r + 0.2).rotateY(0.25).translate(x, 0, z), "#ffffff", MATTE));
     }
-    const foil = new THREE.CylinderGeometry(r + 0.6, r + 0.8, 20, 48, 6, false);
+    const foil = new THREE.CylinderGeometry(r + 0.6, r + 0.8, 20, 48, 5, false);
     {
       const pos = foil.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -639,55 +698,53 @@ export function buildBench(): SceneSet {
     }
   }
 
-  // The wash bottle: soft white plastic, a red cap, a bent spout, a label.
+  // The wash bottle: soft white plastic, a ribbed cap, a bent spout, a label.
   {
     const { x, z, r, height, cap, capTop } = BOTTLE;
     const profile = [new THREE.Vector2(0, 0), new THREE.Vector2(r - 3, 0), new THREE.Vector2(r, 4), new THREE.Vector2(r, height - 26), new THREE.Vector2(r - 4, height - 12), new THREE.Vector2(r - 16, height - 3), new THREE.Vector2(cap + 1, height), new THREE.Vector2(0, height)];
     big.add(surface, piece(new THREE.LatheGeometry(profile, 44).translate(x, 0, z), "#e9ecea", { rough: 0.48 }));
-    big.add(surface, piece(knurl(cap, capTop - height, 24, 0.5).translate(x, (height + capTop) / 2, z), "#c23b33", SATIN));
+    big.add(surface, piece(knurl(cap, capTop - height, 24, 0.5).translate(x, (height + capTop) / 2, z), "#6c8988", SATIN));
     const spout = new THREE.CatmullRomCurve3([new THREE.Vector3(x, capTop - 2, z), new THREE.Vector3(x, capTop + 22, z), new THREE.Vector3(x - 8, capTop + 34, z + 6), new THREE.Vector3(x - 34, capTop + 30, z + 22), new THREE.Vector3(x - 46, capTop + 18, z + 30)]);
     big.add(surface, piece(new THREE.TubeGeometry(spout, 24, 2.6, 8), "#eef1f0", { rough: 0.4 }));
-    sheets.add(paper, paperPiece(new THREE.CylinderGeometry(r + 0.15, r + 0.15, 54, 24, 1, true, -1.63, 2.2).translate(x, 70, z), "#f7f6ef", labelRegion(8)));
+    sheets.add(paper, paperPiece(new THREE.CylinderGeometry(r + 0.15, r + 0.15, 48, 24, 1, true, -0.84, 2.2).translate(x, 70, z), "#f7f6ef", labelRegion(8)));
   }
 
   // The timer: grey plastic, a green-grey display reading nought, three buttons.
   {
     const m = frame(TIMER.x, TIMER.z, TIMER.angle);
-    big.add(surface, piece(new RoundedBoxGeometry(TIMER.hx * 2, TIMER.height, TIMER.hz * 2, 3, 5).translate(0, TIMER.height / 2, 0), (p) => (p.y > TIMER.height - 2 ? "#e4e6e7" : "#cfd3d6"), SATIN), m);
-    sheets.add(paper, paperPiece(new THREE.PlaneGeometry(48, 22).rotateX(-Math.PI / 2).translate(0, TIMER.height + 0.02, -8), "#a9b6a0", labelRegion(DISPLAY)), m);
-    for (let i = 0; i < 3; i++) fine.add(surface, piece(new THREE.CylinderGeometry(4.5, 4.8, 0.9, 20).translate(-15 + i * 15, TIMER.height + 0.25, 15), ["#d24e3a", "#3a7fd2", "#5a5f66"][i], { rough: 0.45 }), m);
-    // The seam between its two halves, and the grey rubber band round its foot that keeps it from sliding.
-    fine.add(surface, piece(new THREE.BoxGeometry(TIMER.hx * 2 - 4, 0.5, TIMER.hz * 2 + 0.2).translate(0, 13, 0), "#9fa4a8", SATIN), m);
-    fine.add(surface, piece(new THREE.BoxGeometry(TIMER.hx * 2 + 0.2, 0.5, TIMER.hz * 2 - 4).translate(0, 13, 0), "#9fa4a8", SATIN), m);
-    fine.add(surface, piece(new RoundedBoxGeometry(TIMER.hx * 2 + 0.6, 3, TIMER.hz * 2 + 0.6, 2, 1.4).translate(0, 1.5, 0), "#7d8287", RUBBER), m);
+    big.add(surface, piece(new RoundedBoxGeometry(TIMER.hx * 2, TIMER.height - 3, TIMER.hz * 2, 2, 4).translate(0, (TIMER.height + 3) / 2, 0), "#e0e2db", SATIN), m);
+    sheets.add(paper, paperPiece(new THREE.PlaneGeometry(52, 26).rotateX(-Math.PI / 2).translate(0, TIMER.height + 0.08, -8), "#b4bfa9", labelRegion(DISPLAY)), m);
+    for (let i = 0; i < 3; i++) fine.add(surface, piece(new THREE.CylinderGeometry(4.5, 4.8, 0.9, 20).translate(-15 + i * 15, TIMER.height - 0.38, 15), ["#b9513f", "#515d60", "#515d60"][i], { rough: 0.45 }), m);
+    fine.add(surface, piece(new RoundedBoxGeometry(TIMER.hx * 2, 3, TIMER.hz * 2, 1, 1.4).translate(0, 1.5, 0), "#535e61", RUBBER), m);
   }
 
-  // The box of pipette tips: a blue box, a white plate of yellow tips, a clear lid.
+  // The box of pipette tips: a blue-grey box, a white plate of straw-coloured tips, a clear lid.
   {
     const box = one("tip box");
     const f = box.footprint as { x: number; z: number; hx: number; hz: number; angle: number };
     const m = frame(f.x, f.z, f.angle);
-    big.add(surface, piece(new RoundedBoxGeometry(f.hx * 2 - 2, 46, f.hz * 2 - 2, 2, 2).translate(0, 23, 0), "#2f6fb5", SATIN), m);
+    const plate = (box.top as { y: number }).y - 16;
+    big.add(surface, piece(new RoundedBoxGeometry(f.hx * 2 - 2, plate - 2, f.hz * 2 - 2, 2, 2).translate(0, plate / 2 - 1, 0), "#82999c", SATIN), m);
     // Moulded ribs up its long sides, a lip where the lid closes, and a strip of tape with what is in it.
-    for (const side of [-1, 1]) for (let i = -3; i <= 3; i++) fine.add(surface, piece(new THREE.BoxGeometry(3, 32, 2).translate(i * 15, 22, side * (f.hz - 1)), "#2c68aa", SATIN), m);
-    fine.add(surface, piece(new RoundedBoxGeometry(f.hx * 2, 3, f.hz * 2, 2, 1).translate(0, 44.5, 0), "#2a62a3", SATIN), m);
-    sheets.add(paper, paperPiece(new THREE.PlaneGeometry(52, 15).rotateY(Math.PI).translate(-2, 30, -f.hz - 0.1), "#f6f2df", labelRegion(5)), m);
-    big.add(surface, piece(new THREE.BoxGeometry(f.hx * 2 - 4, 2, f.hz * 2 - 4).translate(0, 47, 0), "#f4f4f1", SATIN), m);
+    for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) fine.add(surface, piece(new THREE.BoxGeometry(3, plate - 12, 2).translate(i * 15, plate / 2 - 2, side * (f.hz - 1)), "#759195", SATIN), m);
+    fine.add(surface, piece(new RoundedBoxGeometry(f.hx * 2, 3, f.hz * 2, 2, 1).translate(0, plate - 3.5, 0), "#4f6b6d", SATIN), m);
+    sheets.add(paper, paperPiece(new THREE.PlaneGeometry(52, 15).rotateY(Math.PI).translate(-2, plate / 2, -f.hz - 0.1), "#f6f2df", labelRegion(5)), m);
+    big.add(surface, piece(new THREE.BoxGeometry(f.hx * 2 - 4, 2, f.hz * 2 - 4).translate(0, plate - 1, 0), "#f4f4f1", SATIN), m);
     const tips: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 12; i++) {
-      for (let j = 0; j < 8; j++) tips.push(new THREE.CylinderGeometry(3.4, 2.6, 9, 10, 1, true).translate((i - 5.5) * 9, 52.5, (j - 3.5) * 9));
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 6; j++) tips.push(new THREE.CylinderGeometry(3.4, 2.6, 9, 8, 1, true).translate((i - 3.5) * 9, plate + 4.5, (j - 2.5) * 9));
     }
     const merged = mergeGeometries(tips);
     for (const t of tips) t.dispose();
-    fine.add(surface, piece(merged, "#f1cf55", { rough: 0.35 }), m);
-    glass.add(clear, paint(new RoundedBoxGeometry(f.hx * 2, 16, f.hz * 2, 2, 2).translate(0, 56, 0), "#eef7ff"), m);
+    fine.add(surface, piece(merged, "#e6d6a7", { rough: 0.35 }), m);
+    glass.add(clear, paint(new RoundedBoxGeometry(f.hx * 2, 16, f.hz * 2, 2, 2).translate(0, plate + 8, 0), "#eef7ff"), m);
   }
 
   // A used wipe, crumpled: the world's dome, creased and folded.
   {
     const wipe = one("wipe");
     // Its folds are a little below the world's dome (never above it), and its faces flat, so the creases catch the light.
-    const geometry = solidTop(wipe, 22, 64);
+    const geometry = solidTop(wipe, 18, 48);
     const pos = geometry.attributes.position;
     // Sharp ridges where the folds meet, a little deeper up on the heap than at its foot, never more than a millimetre or two under where the fly stands.
     const crease = (x: number, z: number) => Math.abs(Math.sin(x * 0.21 + Math.sin(z * 0.17) * 2.2) + Math.sin(z * 0.3 - x * 0.13) * 0.8 + Math.sin((x + z) * 0.5) * 0.35) + Math.abs(Math.sin(x * 0.9 - z * 0.7 + Math.sin(z * 0.5) * 1.5)) * 0.3;
@@ -697,7 +754,7 @@ export function buildBench(): SceneSet {
     }
     geometry.deleteAttribute("normal");
     geometry.computeVertexNormals();
-    big.add(surface, piece(geometry, "#f2f3f5", { rough: 0.95, texture: 0.12 }));
+    big.add(surface, piece(geometry, "#d9dfdc", { rough: 0.95, texture: 0.12 }));
   }
 
   // Fly food spilt when the vials were filled: flat drips, and dried crumbs to climb.
@@ -712,12 +769,18 @@ export function buildBench(): SceneSet {
     }
     // A drop of food set soft, domed over its middle and thin at its edge, wet with molasses.
     const drip = new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.22, bevelSize: patch.r * 0.35, bevelSegments: 5, curveSegments: 1 });
-    big.add(surface, piece(drip.rotateX(-Math.PI / 2).translate(patch.x, 0.0, patch.z), (p) => new THREE.Color("#9a5f1e").lerp(new THREE.Color("#d9a447"), Math.min(1, p.y / 0.4)), { rough: 0.32, texture: -0.7 }));
-    shadows.push({ x: patch.x, z: patch.z, rx: patch.r * 1.25, rz: patch.r * 1.25, angle: 0, strength: 0.18 });
+    // Extrusion splits every face for seams. The wet rim should reflect the
+    // window continuously as it curves into the top.
+    drip.deleteAttribute("uv").deleteAttribute("normal");
+    const soft = mergeVertices(drip);
+    drip.dispose();
+    soft.computeVertexNormals();
+    big.add(surface, piece(soft.rotateX(-Math.PI / 2).translate(patch.x, 0.0, patch.z), (p) => tone.lerpColors(molasses, cornmeal, THREE.MathUtils.clamp(p.y / 0.52, 0, 1)), { rough: 0.39, texture: -0.7 }));
+    shadows.push({ x: patch.x, z: patch.z, rx: patch.r * 1.6, rz: patch.r * 1.6, angle: 0, strength: 0.25 });
   }
   for (const crumb of byName("crumb")) {
     const f = crumb.footprint as { x: number; z: number; rx: number; rz: number; angle: number };
-    big.add(surface, piece(solidTop(crumb, 6, 18), (p) => (p.y > 0.5 ? "#d8a957" : "#a8742f"), FOOD));
+    big.add(surface, piece(solidTop(crumb, 6, 18), (p) => tone.lerpColors(molasses, cornmeal, p.y), FOOD));
     shadows.push({ x: f.x, z: f.z, rx: f.rx * 1.3, rz: f.rz * 1.3, angle: f.angle, strength: 0.5 });
   }
   // Grains of cornmeal round the drips, too small to feel underfoot, and the eggs on the agar: one instanced draw.
@@ -726,14 +789,17 @@ export function buildBench(): SceneSet {
     for (let i = 0; i < cluster.count; i++) {
       const a = rnd.range(0, Math.PI * 2);
       const r = Math.sqrt(rnd.next()) * cluster.r;
-      const size = rnd.range(0.12, 0.34);
+      const size = rnd.range(0.1, 0.27) * (cluster.scale ?? 1);
       const x = cluster.x + Math.cos(a) * r;
       const z = cluster.z + Math.sin(a) * r;
-      specks.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd.range(0, 3), rnd.range(0, 6), rnd.range(0, 3))), new THREE.Vector3(size, size * 0.7, size * rnd.range(0.8, 1.3))), c: new THREE.Color(rnd.next() < 0.3 ? "#9a6a2a" : "#e2b45c") });
-      if (size > 0.26) shadows.push({ x, z, rx: size * 1.7, rz: size * 1.7, angle: 0, strength: 0.25 });
+      const rotation = new THREE.Euler(rnd.range(-0.4, 0.4), rnd.range(0, 6), rnd.range(-0.3, 0.3), "YXZ");
+      const flake = new THREE.Vector3(size, size * 0.48, size * rnd.range(0.45, 0.85));
+      specks.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromEuler(rotation), flake), c: new THREE.Color(rnd.next() < 0.3 ? "#98632e" : "#d4a056") });
+      shadows.push({ x: x - size * 0.12, z: z + size * 0.2, rx: size * 1.5, rz: size * 1.1, angle: rotation.y, strength: 0.44 });
     }
   }
-  for (const m of eggs) specks.push({ m, c: new THREE.Color("#fbfaf2") });
+  const shell = new THREE.Color("#fbfaf2");
+  for (const m of eggs) specks.push({ m, c: shell });
   const speckMesh = new THREE.InstancedMesh(piece(new THREE.IcosahedronGeometry(1, 1), "#ffffff", { rough: 0.5 }), surface, specks.length);
   specks.forEach((s, i) => {
     speckMesh.setMatrixAt(i, s.m);
@@ -753,7 +819,7 @@ export function buildBench(): SceneSet {
   let lit = -1;
   return {
     group,
-    materials: [surface, clear, bench, paper, dropMesh.material as THREE.MeshStandardMaterial],
+    materials: [surface, clear, liquid, bench, paper, dropMesh.material as THREE.MeshStandardMaterial],
     seen,
     update(_time, light) {
       // The lamp comes on as the room darkens; by day the sun comes in at the windows.

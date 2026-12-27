@@ -3,6 +3,7 @@
 // 2.5 mm long. The sill's middle is the origin, its top is y = 0, the window
 // stands along its back edge (toward -z) and the kitchen lies toward +z.
 
+import { TASTES } from "./tastes.ts";
 import type { FoodPatch } from "./pantry.ts";
 import type { Solid } from "./shapes.ts";
 import { World } from "./world.ts";
@@ -49,248 +50,162 @@ const WINDOW_SOLIDS: Solid[] = [
   ...bar.at.map((x): Solid => ({ name: "bar", footprint: { kind: "box", x, z: glass + bar.depth / 2, hx: bar.half, hz: bar.depth / 2, angle: 0 }, top: { kind: "flat", y: ceiling } })),
 ];
 
-const BANANA_STALK = 0.88;
+/** A wheel-thrown pot with a wider rolled rim. The space under the rim and the leaves is open. */
+export const SUCCULENT_POT = { x: -194, z: -25, r: 46, lip: 54, shoulder: 66, rim: 82, soil: 75, saucer: 68, well: 1.6 };
+const pot = SUCCULENT_POT;
 
-/** A banana lying on the sill: its middle line from the tip to the stalk (a quadratic curve), and how thick it is along it. */
-export const BANANA = {
-  from: { x: -268, z: 82 },
-  via: { x: -178, z: 118 },
-  to: { x: -94, z: 84 },
-  /** Radius along it (0 at the tip, 1 at the stalk's cut end), mm. Past `stalk` it is the stalk. */
-  radius: (t: number) => (t < BANANA_STALK ? 4.6 + 13.5 * Math.pow(Math.sin((Math.PI * t) / BANANA_STALK), 0.75) * (1 - 0.2 * t) : 4.4 + Math.max(0, t - 0.96) * 30),
-  stalk: BANANA_STALK,
-  /** Rounds of it in the world. */
-  rings: 34,
+const leaves = 21;
+/**
+ * New leaves in a golden-angle spiral grow more upright. Stacking short
+ * ovals leaves room to fly underneath the blades that overhang the pot.
+ */
+export const ROSETTE = Array.from({ length: leaves }, (_, i) => {
+  const angle = i * Math.PI * (3 - Math.sqrt(5)) - 0.05;
+  const young = i / (leaves - 1);
+  const length = (71 - young ** 1.3 * 65) * (1 + 0.07 * Math.sin(i * 19.7));
+  const width = 5.5 + 14.5 * (1 - young) ** 0.72;
+  const root = pot.rim - 4 + i * 0.79 + Math.sin(angle - 1.4) * 2;
+  const lift = 12 + Math.sin(young * Math.PI * 0.59) * 30 + Math.sin(3.4 * i) * 2;
+  const steps = 9;
+  const height = lift * (0.34 + 0.075 * young);
+  // Arch the eighth leaf a little higher where it crosses the third leaf's
+  // sloping tip, leaving room for the fly to walk out from underneath.
+  const level = (n: number) => root + (n / steps) * (lift - height) + (i === 7 && n === 5 ? 0.25 : 0);
+  const layers = Array.from({ length: steps }, (_, j) => {
+    const t = (j + 1) / steps;
+    const along = (0.13 + t * 0.605) * length;
+    const size = Math.sqrt(1 - (1 - 1.39 * t) ** 2);
+    const footprint = {
+      kind: "ellipse", x: pot.x + Math.cos(angle) * along, z: pot.z - Math.sin(angle) * along,
+      rx: (length * 0.27 + 2.2) * size, rz: width * size, angle,
+    } as const;
+    const base = level(j + 1);
+    const top = j === steps - 1 ? { kind: "dome", base, height, power: 0.7 + young * 0.18 } as const : { kind: "flat", y: base } as const;
+    return { name: "succulent", footprint, top, bottom: level(j) };
+  });
+  return { layers, angle, length, width, young, lift };
+});
+
+/** A wind-up clock with a red enamel case, two bells and a little brass hammer. */
+export const ALARM_CLOCK = {
+  x: 182, z: -61, r: 46, y: 56, depth: 34, bezel: 4, segments: 96,
+  bells: { x: 22, r: 15, base: 103 }, hammer: { r: 3.5, base: 109 },
+  feet: { x: 27, r: 4.2 },
 };
 
-/** A point along the banana's middle line, t from 0 (tip) to 1 (stalk). */
-export function bananaAt(t: number, out: { x: number; z: number }) {
-  const { from: a, via: b, to: c } = BANANA;
-  const u = 1 - t;
-  out.x = u * u * a.x + 2 * u * t * b.x + t * t * c.x;
-  out.z = u * u * a.z + 2 * u * t * b.z + t * t * c.z;
-  return out;
-}
-
 /**
- * The banana as the fly feels it: a chain of overlapping ovals along it, each
- * long in the way the banana runs, so that its back is smooth to a fraction
- * of a step. Toward the tip they are low and gently sloped, so a fly can walk
- * up from the sill onto its back.
- */
-function bananaSolids(): Solid[] {
-  const out: Solid[] = [];
-  const p = { x: 0, z: 0 };
-  const q = { x: 0, z: 0 };
-  for (let i = 0; i < BANANA.rings; i++) {
-    const t = i / (BANANA.rings - 1);
-    bananaAt(t, p);
-    bananaAt(Math.min(1, t + 0.01), q);
-    const back = bananaAt(Math.max(0, t - 0.01), { x: 0, z: 0 });
-    const r = BANANA.radius(t);
-    // Round in section where it is thick; toward the tip a gentle cone a fly can climb. At the ends, round.
-    const climb = Math.max(0, 1 - t / 0.3);
-    const long = 1 + 0.9 * Math.min(1, t / 0.08, (1 - t) / 0.08);
-    out.push({ name: "banana", footprint: { kind: "ellipse", x: p.x, z: p.z, rx: r, rz: r * long, angle: Math.atan2(q.x - back.x, q.z - back.z) }, top: { kind: "dome", base: 0, height: r * (0.92 - 0.3 * climb), power: 0.62 + 0.38 * climb } });
-  }
-  return out;
-}
-
-/** The terracotta pot of basil, in its saucer. */
-export const BASIL_POT = { x: -225, z: -30, r: 54, rim: 96, soil: 89, saucer: 72 };
-
-/**
- * The basil: a dense mound of leaves no wider than the pot, so that it can be
- * a solid a fly lands on with nothing but the pot under it: the hull its
- * outermost leaves reach, none standing out of it, and a clump of shoots
- * standing up out of it. Domes (their middles from the pot's, mm, and
- * the height each rises from): one from the rim over all of it, and the
- * clump's, rising from inside the mound so that it swells smoothly out of it.
- * There is one clump only: where two met the mound together they would leave
- * a hollow a falling fly could be caught in.
- */
-export const BASIL_CROWN: readonly { x: number; z: number; r: number; base: number; top: number; power: number }[] = [
-  { x: 0, z: 0, r: 53, base: BASIL_POT.rim, top: 158, power: 0.6 },
-  { x: -8, z: -6, r: 24, base: 135, top: 174, power: 0.7 },
-];
-
-/** The basil's flowering tips: where each stands, and how high its top is. */
-export const BASIL_TIPS: readonly { x: number; z: number; top: number }[] = [
-  { x: BASIL_POT.x - 30, z: BASIL_POT.z + 14, top: 200 },
-  { x: BASIL_POT.x + 24, z: BASIL_POT.z - 20, top: 192 },
-];
-
-/**
- * A wind-up alarm clock in red enamel, standing toward the back of the sill
- * with its dial to the room: a drum on its side (`r`, its middle `y` high, as
- * deep as `depth` with a bezel `bezel` deep in front) on two splayed feet,
- * with two bells on top and the hammer between them.
- */
-export const ALARM_CLOCK = { x: 128, z: -70, r: 38, y: 45, depth: 30, bezel: 5, bells: { x: 16, r: 12, base: 84 }, hammer: { r: 3, base: 88 } };
-
-/** A jar of honey in the corner by the bottle, its lid screwed on: the honey the spoon was dipped in. */
-export const HONEY_JAR = { x: 289, z: -80, r: 20, top: 70 };
-
-/**
- * A postcard from the seaside propped up at the end of the sill, standing on
- * its edge with its top leaning on the wall of the window's opening, its
- * picture to the sill: its foot `foot` mm out from the wall, `width` along
- * it round `z`, `length` from its foot to its top.
- */
-export const POSTCARD = { foot: 8, z: 4, width: 105, length: 148 };
-
-/** The postcard as the fly feels it: a wall of card, and between it and the wall a wedge it can't get into, in slices as thick as a fly's toe. */
-function postcardSolids(): Solid[] {
-  const { foot, z, width, length } = POSTCARD;
-  const lean = Math.asin(foot / length);
-  const out: Solid[] = [];
-  for (let k = 0; k < foot; k++) {
-    // How high the card stands over a slice: where it is k mm in from its foot.
-    const y = (k / foot) * length * Math.cos(lean);
-    out.push({ name: "postcard", footprint: { kind: "box", x: SILL.hx - foot + k + 0.5, z, hx: 0.5, hz: width / 2, angle: 0 }, top: { kind: "flat", y: Math.max(y, 1) } });
-  }
-  return out;
-}
-
-/** Pebbles, shells and a piece of sea glass brought home from the beach, in little groups along the back of the sill: low and smooth enough to climb. */
-export const PEBBLES: readonly { name: string; x: number; z: number; rx: number; rz: number; angle: number; height: number }[] = [
-  { name: "pebble", x: -160, z: -90, rx: 10, rz: 7, angle: 0.2, height: 6 },
-  { name: "sea glass", x: -138, z: -94, rx: 7, rz: 5, angle: -0.4, height: 3.5 },
-  { name: "shell", x: -114, z: -90, rx: 9, rz: 7, angle: 0.7, height: 7 },
-  { name: "pebble", x: 21, z: -90, rx: 12, rz: 8.5, angle: 0.3, height: 7.5 },
-  { name: "pebble", x: 41, z: -94, rx: 8, rz: 6.5, angle: -0.6, height: 5.5 },
-  { name: "pebble", x: 58, z: -86, rx: 10, rz: 7.5, angle: 1.2, height: 6.5 },
-  { name: "shell", x: 77, z: -94, rx: 8.5, rz: 7.5, angle: 0.4, height: 5 },
-  { name: "shell", x: 182, z: -92, rx: 8, rz: 7, angle: -0.3, height: 5 },
-  { name: "pebble", x: 204, z: -95, rx: 11, rz: 6, angle: 0.1, height: 4 },
-  { name: "pebble", x: 222, z: -97, rx: 6, rz: 5, angle: 0.5, height: 4.5 },
-];
-
-/** The steepest a fly stands on, as rise over run. */
-const STANDABLE_SLOPE = Math.tan((65 * Math.PI) / 180);
-
-/**
- * The clock as the fly feels it. The world can't hold a drum on its side,
- * so its case is a row of thin boxes across it, each as deep as the case and
- * its bezel, each flat top within a third of a millimetre of the drum's curve
- * where a fly could stand on it (so it walks across the top in steps it
- * hardly notices), and in coarser steps down its steep sides. Under its belly
- * the column goes down to the sill, between its feet. The bells are domes,
- * the hammer's head a little one.
+ * A drum on its side. Each facet across the top is a ramp between the
+ * very same two vertices as the enamel. The bottom of each strip leaves
+ * room for a fly to walk under the case, between its feet.
  */
 function clockSolids(): Solid[] {
-  const { x, z, r, y, depth, bezel, bells, hammer } = ALARM_CLOCK;
-  const zMid = z + bezel / 2;
-  const hz = (depth + bezel) / 2;
-  const curve = (u: number) => y + Math.sqrt(Math.max(0, r * r - u * u));
-  const box = (u0: number, u1: number): Solid => ({ name: "clock", footprint: { kind: "box", x: x + (u0 + u1) / 2, z: zMid, hx: (u1 - u0) / 2, hz, angle: 0 }, top: { kind: "flat", y: curve(Math.abs(u0 + u1) / 2) } });
-  const out: Solid[] = [box(-3, 3)];
-  for (let a = 3; a < r; ) {
-    const step = a / Math.sqrt(r * r - a * a) < STANDABLE_SLOPE ? 0.6 : 2;
-    let b = Math.min(r, a + 6);
-    if (curve(a) - curve(b) > step) {
-      let lo = a;
-      for (let i = 0; i < 40; i++) {
-        const m = (lo + b) / 2;
-        if (curve(a) - curve(m) > step) b = m;
-        else lo = m;
-      }
-      b = lo;
-    }
-    if (r - b < 0.3) b = r;
-    out.push(box(a, b), box(-b, -a));
-    a = b;
+  const { x, z, r, y, depth, bezel, segments, bells, hammer, feet } = ALARM_CLOCK;
+  const out: Solid[] = [];
+  const curve = (u: number) => Math.sqrt(Math.max(0, r * r - u * u));
+  let left = -r;
+  for (let i = 1; i <= segments / 2; i++) {
+    const right = -r * Math.cos((2 * Math.PI * i) / segments);
+    const a = curve(left), b = curve(right);
+    // Overlap the seams by a micron. Footprint boundaries are open.
+    out.push({
+      name: "clock",
+      footprint: { kind: "box", x: x + (left + right) * 0.5, z: z + bezel / 2, hx: (right - left) * 0.5 + 0.001, hz: (depth + bezel) / 2, angle: 0 },
+      bottom: y - Math.max(a, b), top: { kind: "ramp", low: y + a, high: y + b },
+    });
+    left = right;
   }
-  for (const side of [-1, 1]) out.push({ name: "bell", footprint: { kind: "circle", x: x + side * bells.x, z, r: bells.r }, top: { kind: "dome", base: bells.base, height: bells.r, power: 0.5 } });
-  out.push({ name: "hammer", footprint: { kind: "circle", x, z, r: hammer.r }, top: { kind: "dome", base: hammer.base, height: hammer.r, power: 0.5 } });
+  for (const side of [-1, 1]) {
+    out.push(
+      { name: "clock foot", footprint: { kind: "circle", x: x + side * feet.x, z, r: feet.r }, top: { kind: "flat", y: y - curve(feet.x + feet.r) } },
+      { name: "bell post", footprint: { kind: "circle", x: x + side * bells.x, z, r: 1.8 }, bottom: y, top: { kind: "flat", y: bells.base } },
+      { name: "bell", footprint: { kind: "circle", x: x + side * bells.x, z, r: bells.r }, bottom: bells.base, top: { kind: "dome", base: bells.base, height: bells.r, power: 0.5 } },
+    );
+  }
+  out.push(
+    { name: "hammer post", footprint: { kind: "circle", x, z, r: 1.3 }, bottom: y, top: { kind: "flat", y: hammer.base } },
+    { name: "hammer", footprint: { kind: "circle", x, z, r: hammer.r }, bottom: hammer.base - 2, top: { kind: "dome", base: hammer.base, height: hammer.r, power: 0.5 } },
+  );
   return out;
 }
-/** The fruit bowl: shallow stoneware with a rim a fly can walk round. */
-export const FRUIT_BOWL = { x: -40, z: -20, r: 80 };
-/** The bottle of red wine, corked, at the right of the sill. */
-export const WINE_BOTTLE = { x: 236, z: -54, r: 36, shoulder: 206, neck: 13.5, top: 300 };
-/** The small plate with half a peach on it. */
-export const PEACH_PLATE = { x: 95, z: 75, r: 48 };
-/** The teaspoon: its bowl's middle, the way its handle points (radians, as a footprint's angle), and its handle's length. */
-export const TEASPOON = { x: 214, z: 92, angle: 2.034, rx: 12.5, rz: 18, handle: 88 };
 
-const spoonAxis = { x: Math.sin(TEASPOON.angle), z: Math.cos(TEASPOON.angle) };
+export const PEACH_PLATE = { x: 82, z: 53, r: 59, well: 2, rim: 5.5, lip: 0.92 };
+export const SILL_PEACH = { x: PEACH_PLATE.x - 7, z: PEACH_PLATE.z - 4, rx: 33, rz: 30, angle: -0.48, cut: 28, curvature: 0.94 };
+const peach = SILL_PEACH;
+export const PEACH_STONE = { x: peach.x, z: peach.z, rx: 8.4, rz: 12.5, angle: peach.angle };
 
-/** What each solid is, for the scene builder to draw it: the names below. */
+const bands = 32;
+/**
+ * The peach flattens where it rests on the plate. In the world the widest
+ * band comes first so the cut face is a single surface for tasting.
+ */
+export const SILL_PEACH_BANDS = Array.from({ length: bands }, (_, i) => {
+  const t = (i + 1) / bands;
+  const scale = Math.sqrt(1 - (1 - t) ** 2 * peach.curvature);
+  const bottom = PEACH_PLATE.well + ((peach.cut - PEACH_PLATE.well) * i) / bands;
+  return { scale, bottom };
+});
+
+/** The last slice of banana at the edge of the plate. */
+export const BANANA_SLICE = { x: PEACH_PLATE.x + 31, z: PEACH_PLATE.z + 14, rx: 9.5, rz: 10.5, angle: 0.2 };
+
+/** Small finds from the beach kept together in the corner by the flowerpot. */
+export const PEBBLES = [
+  { name: "pebble", x: -113, z: -85, rx: 11, rz: 7.5, angle: 0.25, height: 6 },
+  { name: "sea glass", x: -100, z: -71, rx: 7, rz: 5, angle: -0.4, height: 3.5 },
+  { name: "shell", x: -88, z: -89, rx: 9, rz: 7, angle: 0.7, height: 7 },
+];
+
 export const SILL_SOLIDS: readonly Solid[] = [
   ...WINDOW_SOLIDS,
-  // A saucer a fly can walk up into, with water standing round the pot's foot, and the pot.
-  { name: "saucer", footprint: { kind: "circle", x: BASIL_POT.x, z: BASIL_POT.z, r: BASIL_POT.saucer }, top: { kind: "dish", well: 1.4, rim: 6, inner: 0.84, lip: 0.92 } },
-  { name: "pot", footprint: { kind: "circle", x: BASIL_POT.x, z: BASIL_POT.z, r: BASIL_POT.r }, top: { kind: "dish", well: BASIL_POT.soil, rim: BASIL_POT.rim, inner: 0.8, lip: 0.92 } },
-  // The basil: a mound of leaves from the pot's rim, hiding the stems and the soil, and its flowering tips standing up out of it.
-  ...BASIL_CROWN.map((c): Solid => ({ name: "basil", footprint: { kind: "circle", x: BASIL_POT.x + c.x, z: BASIL_POT.z + c.z, r: c.r }, top: { kind: "dome", base: c.base, height: c.top - c.base, power: c.power } })),
-  ...BASIL_TIPS.map((t): Solid => ({ name: "basil tip", footprint: { kind: "circle", x: t.x, z: t.z, r: 6 }, top: { kind: "dome", base: t.top - 4, height: 4, power: 0.5 } })),
+  { name: "saucer", footprint: { kind: "circle", x: pot.x, z: pot.z, r: pot.saucer }, top: { kind: "dish", well: pot.well, rim: 7, inner: 0.8, lip: 0.91 } },
+  { name: "pot", footprint: { kind: "circle", x: pot.x, z: pot.z, r: pot.r }, top: { kind: "flat", y: pot.shoulder } },
+  { name: "pot rim", footprint: { kind: "circle", x: pot.x, z: pot.z, r: pot.lip }, bottom: pot.shoulder, top: { kind: "dish", well: pot.soil, rim: pot.rim, inner: 0.81, lip: 0.94 } },
+  { name: "stem", footprint: { kind: "circle", x: pot.x, z: pot.z, r: 14 }, bottom: pot.soil, top: { kind: "dome", base: 94, height: 14, power: 0.6 } },
+  ...ROSETTE.flatMap((leaf) => leaf.layers),
   ...clockSolids(),
   ...PEBBLES.map((p): Solid => ({ name: p.name, footprint: { kind: "ellipse", x: p.x, z: p.z, rx: p.rx, rz: p.rz, angle: p.angle }, top: { kind: "dome", base: 0, height: p.height, power: 0.85 } })),
-  { name: "honey jar", footprint: { kind: "circle", x: HONEY_JAR.x, z: HONEY_JAR.z, r: HONEY_JAR.r }, top: { kind: "flat", y: HONEY_JAR.top } },
-  ...postcardSolids(),
-  // The fruit bowl: up its outside, round its rim and down into it, among a peach and two plums.
-  { name: "bowl", footprint: { kind: "circle", x: FRUIT_BOWL.x, z: FRUIT_BOWL.z, r: FRUIT_BOWL.r }, top: { kind: "dish", well: 6, rim: 28, inner: 0.4, lip: 0.72 } },
-  { name: "peach", footprint: { kind: "circle", x: FRUIT_BOWL.x - 8, z: FRUIT_BOWL.z - 6, r: 26 }, top: { kind: "dome", base: 32, height: 26, power: 0.5 } },
-  { name: "plum", footprint: { kind: "circle", x: FRUIT_BOWL.x + 32, z: FRUIT_BOWL.z - 24, r: 17 }, top: { kind: "dome", base: 28, height: 17, power: 0.5 } },
-  { name: "plum", footprint: { kind: "circle", x: FRUIT_BOWL.x + 20, z: FRUIT_BOWL.z + 30, r: 17 }, top: { kind: "dome", base: 24.5, height: 17, power: 0.5 } },
-  // An overripe banana, freckled brown, its tip on the sill.
-  ...bananaSolids(),
-  // The bottle: its body, its shoulder and its neck up to the cork.
-  { name: "bottle", footprint: { kind: "circle", x: WINE_BOTTLE.x, z: WINE_BOTTLE.z, r: WINE_BOTTLE.r }, top: { kind: "dome", base: WINE_BOTTLE.shoulder, height: 26, power: 0.5 } },
-  { name: "neck", footprint: { kind: "circle", x: WINE_BOTTLE.x, z: WINE_BOTTLE.z, r: WINE_BOTTLE.neck }, top: { kind: "flat", y: WINE_BOTTLE.top } },
-  // Half a peach, cut face up on a plate, with its stone.
-  { name: "plate", footprint: { kind: "circle", x: PEACH_PLATE.x, z: PEACH_PLATE.z, r: PEACH_PLATE.r }, top: { kind: "dish", well: 1.2, rim: 5, inner: 0.7, lip: 0.86 } },
-  // Its cut face is nearly flat, its skin rounding steeply down to the plate: a perch for a fly that flies there.
-  { name: "peach half", footprint: { kind: "circle", x: PEACH_PLATE.x - 5, z: PEACH_PLATE.z - 3, r: 27 }, top: { kind: "dome", base: 1.2, height: 15.5, power: 0.4 } },
-  { name: "stone", footprint: { kind: "ellipse", x: PEACH_PLATE.x - 5, z: PEACH_PLATE.z - 3, rx: 7.5, rz: 10, angle: 0.5 }, top: { kind: "dome", base: 14.8, height: 6.5, power: 1 } },
-  // A teaspoon lying in its back: a shallow bowl to climb into, and a handle low enough to step over.
-  { name: "spoon", footprint: { kind: "ellipse", x: TEASPOON.x, z: TEASPOON.z, rx: TEASPOON.rx, rz: TEASPOON.rz, angle: TEASPOON.angle }, top: { kind: "dish", well: 0.9, rim: 3.6, inner: 0.45, lip: 0.72 } },
-  { name: "handle", footprint: { kind: "box", x: TEASPOON.x + spoonAxis.x * (TEASPOON.rz + TEASPOON.handle / 2 - 2), z: TEASPOON.z + spoonAxis.z * (TEASPOON.rz + TEASPOON.handle / 2 - 2), hx: 3.2, hz: TEASPOON.handle / 2, angle: TEASPOON.angle }, top: { kind: "flat", y: 0.8 } },
-  // Crumbs of toast near where the fly starts: boulders at its scale, low and round enough to climb.
-  { name: "crumb", footprint: { kind: "ellipse", x: 44, z: 36, rx: 3.4, rz: 2.6, angle: 0.3 }, top: { kind: "dome", base: 0, height: 2.1, power: 1 } },
-  { name: "crumb", footprint: { kind: "ellipse", x: 53, z: 44, rx: 2.4, rz: 1.9, angle: 1.1 }, top: { kind: "dome", base: 0, height: 1.4, power: 1 } },
-  { name: "crumb", footprint: { kind: "ellipse", x: 36, z: 47, rx: 2.0, rz: 1.6, angle: -0.4 }, top: { kind: "dome", base: 0, height: 1.2, power: 1 } },
-  { name: "crumb", footprint: { kind: "ellipse", x: 27, z: 30, rx: 1.6, rz: 1.3, angle: 0.8 }, top: { kind: "dome", base: 0, height: 0.95, power: 1 } },
-  // Drops of water, spilt watering the basil: low enough to see over, too steep to walk onto.
-  { name: "drop", footprint: { kind: "circle", x: -146, z: 40, r: 3.6 }, top: { kind: "dome", base: 0, height: 2.6, power: 0.5 } },
-  { name: "drop", footprint: { kind: "circle", x: -137, z: 52, r: 2.4 }, top: { kind: "dome", base: 0, height: 1.8, power: 0.5 } },
-  { name: "drop", footprint: { kind: "circle", x: -158, z: 58, r: 2.8 }, top: { kind: "dome", base: 0, height: 2.1, power: 0.5 } },
-  { name: "drop", footprint: { kind: "circle", x: -126, z: 34, r: 1.8 }, top: { kind: "dome", base: 0, height: 1.3, power: 0.5 } },
+  { name: "plate", footprint: { kind: "circle", x: PEACH_PLATE.x, z: PEACH_PLATE.z, r: PEACH_PLATE.r }, top: { kind: "dish", well: PEACH_PLATE.well, rim: PEACH_PLATE.rim, inner: 0.77, lip: PEACH_PLATE.lip } },
+  ...SILL_PEACH_BANDS.toReversed().map(({ scale, bottom }): Solid => ({
+    name: "peach half", bottom,
+    footprint: { kind: "ellipse", x: peach.x, z: peach.z, rx: peach.rx * scale, rz: peach.rz * scale, angle: peach.angle },
+    top: { kind: "flat", y: peach.cut },
+  })),
+  { name: "stone", footprint: { kind: "ellipse", ...PEACH_STONE }, bottom: peach.cut, top: { kind: "dome", base: peach.cut, height: 6.4, power: 0.75 } },
+  { name: "banana", footprint: { kind: "ellipse", ...BANANA_SLICE }, bottom: PEACH_PLATE.well, top: { kind: "dome", base: PEACH_PLATE.well, height: 4.8, power: 0.4 } },
+  // Toast crumbs are boulders at fly scale, low and round enough to climb.
+  { name: "crumb", footprint: { kind: "ellipse", x: -39, z: 51, rx: 2.7, rz: 2.3, angle: 0.3 }, top: { kind: "dome", base: 0, height: 1.85, power: 1 } },
+  { name: "crumb", footprint: { kind: "ellipse", x: -32, z: 46, rx: 1.6, rz: 1.3, angle: -0.4 }, top: { kind: "dome", base: 0, height: 1.1, power: 1 } },
+  { name: "crumb", footprint: { kind: "ellipse", x: -48, z: 48, rx: 1.4, rz: 1.1, angle: 0.8 }, top: { kind: "dome", base: 0, height: 0.85, power: 1 } },
+  // A little water spilt watering the succulent.
+  { name: "drop", footprint: { kind: "circle", x: -141, z: 40, r: 3.6 }, top: { kind: "dome", base: 0, height: 2.6, power: 0.5 } },
+  { name: "drop", footprint: { kind: "circle", x: -132, z: 48, r: 2.4 }, top: { kind: "dome", base: 0, height: 1.8, power: 0.5 } },
+  { name: "drop", footprint: { kind: "circle", x: -125, z: 45, r: 1.2 }, top: { kind: "dome", base: 0, height: 0.9, power: 0.5 } },
 ];
 
-/** The sill's own food. Heights come from the surface under each. */
+/** Keep the room's patch ids in order. The small spills remain after breakfast has been cleared away. */
 export const SILL_PATCHES: readonly FoodPatch[] = [
-  // Where the banana's skin has split, toward the stalk.
-  { name: "banana", x: -141.5, z: 97.6, r: 6, sweet: 0.9 },
-  { name: "peach juice", x: PEACH_PLATE.x + 7, z: PEACH_PLATE.z + 4, r: 8, sweet: 0.85 },
-  // Juice from a split plum, run down into the bowl.
-  { name: "plum juice", x: FRUIT_BOWL.x + 34, z: FRUIT_BOWL.z + 6, r: 6, sweet: 0.8 },
-  { name: "honey", x: TEASPOON.x, z: TEASPOON.z, r: 5, sweet: 1 },
-  // A drip of wine run down the bottle and pooled on the sill.
-  { name: "wine", x: WINE_BOTTLE.x - 47, z: WINE_BOTTLE.z + 32, r: 9, sweet: 0.6, pool: true },
-  // Water standing in the basil's saucer, round the pot's foot on the side toward the bowl.
-  { name: "water", x: BASIL_POT.x + 57, z: BASIL_POT.z + 6, r: 2.6, sweet: 0, pool: true },
-  { name: "spilt sugar", x: 38, z: 66, r: 4, sweet: 1 },
+  { name: "banana", x: BANANA_SLICE.x - 3, z: BANANA_SLICE.z - 1, r: 6, ...TASTES.banana },
+  { name: "peach juice", x: peach.x + 16, z: peach.z + 8, r: 8, ...TASTES.peach },
+  { name: "plum juice", x: -38, z: 63, r: 5, ...TASTES.plum },
+  { name: "honey", x: 213, z: 46, r: 4.5, ...TASTES.honey },
+  { name: "orange juice", x: 167, z: 1, r: 8, ...TASTES.orangeJuice, pool: true },
+  // The rim and the leaves also cover this spot. Water belongs on the saucer.
+  { name: "water", x: pot.x + 50, z: pot.z + 6, y: pot.well, r: 3.2, ...TASTES.water, pool: true },
+  { name: "spilt sugar", x: 10, z: 46, r: 4, ...TASTES.sugar },
 ];
 
-/** Where the fly first stands, and which way it faces: in the sun among the crumbs, toward the window. */
-export const SILL_START = { x: 66, z: 22, yaw: Math.PI - 0.55 };
+/** In the light between two panes, with room to turn and walk on the paint. */
+export const SILL_START = { x: -4, z: 18, yaw: 1.2 };
 
-/** Flat things lying on the sill that change nothing for the fly: drawn, not felt. */
+/** Things too thin to feel underfoot, in millimetres. */
 export const SILL_DECOR = {
-  /** A linen tea towel folded on the sill, its end hanging over the front edge. */
-  towel: { x: 245, z: 70, hx: 54, hz: 62 },
-  /** A ring left by a glass, and a dried drip. */
-  ring: { x: 165, z: -8, r: 30 },
-  /** Specks of toast no taller than half a millimetre: where they lie, how far round, and how many. */
+  towel: { x: 256, z: 67, width: 91, hang: 64 },
+  ring: { x: 190, z: 20, r: 30 },
   crumbs: [
-    { x: 42, z: 40, r: 16, count: 50 },
-    { x: -30, z: 92, r: 10, count: 16 },
-    { x: 150, z: 20, r: 9, count: 12 },
+    { x: -39, z: 51, r: 13, count: 25 },
+    { x: -13, z: 22, r: 4, count: 6 },
+    { x: 7, z: 12, r: 4, count: 5 },
   ],
-  /** A fallen basil leaf, dried flat. */
-  leaf: { x: -112, z: 46, length: 26, angle: 0.4 },
 };
 
 export const WINDOWSILL: Place = { floor: { kind: "rect", hx: SILL.hx, hz: SILL.hz }, solids: SILL_SOLIDS, patches: SILL_PATCHES, start: SILL_START, ceiling: 260 };

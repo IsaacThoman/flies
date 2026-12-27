@@ -2,15 +2,16 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { REGIONS } from "@fly/brain";
-import type { BrainCommand, BrainState } from "@fly/brain";
+import type { BrainCommand, BrainSenses, BrainState } from "@fly/brain";
 import type { BrainDriver } from "@fly/contracts";
+import { RHYTHM, Rhythm, SUMMER } from "@fly/body";
 import { World } from "@fly/world";
 import { Life } from "../src/life.ts";
 import { DEFAULT_CONNECTOME_PATH } from "../../../packages/brain/src/node.ts";
 import { InProcessBrain, brainData } from "../../../scripts/fuzz/brain.ts";
 import { checkBody, places } from "../../../scripts/fuzz/body.ts";
 import type { PlaceId } from "../../../scripts/fuzz/body.ts";
-import { checkMove, fuzzLife } from "../../../scripts/fuzz/life.ts";
+import { checkCommand, checkMove, fuzzLife } from "../../../scripts/fuzz/life.ts";
 
 class Commands implements BrainDriver {
   readonly status = "running";
@@ -20,10 +21,21 @@ class Commands implements BrainDriver {
   readonly eyes = null;
   readonly regionRates = new Float32Array(REGIONS.length);
   stateAt = 0;
-  state: BrainState = { command: { walk: 0, turn: 0, back: 0, escape: 0, wings: 0, groom: 0, feed: 0, sing: 0 }, stats: { simMs: 0, wallMs: 0, spikes: 0, active: 0, rates: {} } };
+  state: BrainState = { command: { walk: 0, turn: 0, back: 0, escape: 0, wings: 0, groom: 0, feed: 0, sing: 0, lean: 0 }, stats: { simMs: 0, wallMs: 0, spikes: 0, active: 0, rates: {} } };
   tick() { this.stateAt = performance.now(); }
   dispose() {}
 }
+
+test("life fuzz accepts backward lean and left turns, and rejects out-of-range commands", () => {
+  const command = new Commands().state.command;
+  checkCommand({ ...command, lean: -1, turn: -0.5 });
+  for (const key of Object.keys(command)) {
+    const minimum = key === "turn" || key === "lean" ? -1 : 0;
+    for (const value of [minimum - 0.01, 1.01, NaN]) {
+      assert.throws(() => checkCommand({ ...command, [key]: value }), new RegExp(key));
+    }
+  }
+});
 
 for (const id of Object.keys(places) as PlaceId[]) {
   for (const mode of ["walking", "airborne", "feeding"] as const) {
@@ -91,4 +103,84 @@ test("what it eats feeds its hunger, which goes to the brain, and fills its crop
   assert.ok(life.hunger.level < before - 0.1, `${life.hunger.level} after eating, ${before} before`);
   assert.ok(life.hunger.fullness > 0.1);
   assert.ok(life.sensed.hunger! < before - 0.1, "and the brain is sent the lower hunger");
+});
+
+test("it drinks plain water when the brain feeds there, which quenches its thirst and not its hunger", () => {
+  const brain = new Commands();
+  const life = new Life(new World(places.picnic), brain);
+  const start = life.thirst.level;
+  life.step(1 / 60, performance.now());
+  assert.equal(life.sensed.thirst, start, "the brain is sent the thirst");
+  assert.ok(life.thirst.level > start, "it grows thirstier while it doesn't drink");
+
+  const water = life.pantry.drop("water", life.body.position.x, life.body.position.z, life.body.position.y);
+  const thirsty = life.thirst.level;
+  for (let i = 0; i < 30; i++) life.step(1 / 60, performance.now());
+  assert.equal(water.amount, 1, "without the brain's feed, it only tastes it");
+  assert.equal(life.sensed.water, 1);
+
+  brain.state.command.feed = 1;
+  const hunger = life.hunger.level;
+  for (let i = 0; i < 60; i++) life.step(1 / 60, performance.now());
+  assert.ok(life.eating && life.activity === "feeding");
+  assert.ok(water.amount < 0.8, `${water.amount} left`);
+  assert.ok(life.thirst.level < thirsty - 0.15, `${life.thirst.level} after drinking, ${thirsty} before`);
+  assert.ok(life.hunger.level >= hunger, "water feeds nothing");
+  assert.equal(life.hunger.fullness, 0);
+});
+
+test("with a rhythm it tells the brain the clock and its sleep, and is asleep after five minutes still", () => {
+  const brain = new Commands();
+  const life = new Life(new World(places.picnic), brain);
+  life.step(1 / 30, performance.now());
+  assert.equal(life.sensed.clockSleep, undefined, "no rhythm, no internal state: the brain as it was");
+  life.rhythm = new Rhythm(1, SUMMER, 0.4);
+  for (let t = 0; t < RHYTHM.still - 1; t += 0.5) life.step(0.5, performance.now());
+  assert.equal(life.activity, "resting");
+  const last: BrainSenses = life.sensed;
+  assert.equal(last.clockSleep, 1);
+  assert.ok(Math.abs(last.sleepPressure! - 0.4) < 0.01, "awake so far, building slowly");
+  assert.ok(last.sleepDepth! > 0.5);
+  for (let t = 0; t < 2; t += 0.5) life.step(0.5, performance.now());
+  assert.equal(life.activity, "sleeping");
+  // The brain's walking ends it: the body only watches.
+  brain.state.command.walk = 1;
+  for (let k = 0; k < 10; k++) life.step(1 / 30, performance.now());
+  assert.equal(life.activity, "walking");
+  assert.equal(life.rhythm.depth, 0);
+  assert.equal(life.rhythm.bouts, 1);
+});
+
+test("the brain is told the air's temperature at its antennae only when the fly feels it, which the game leaves off", () => {
+  let told: BrainSenses | null = null;
+  const brain = new (class extends Commands {
+    override tick(_dt?: number, senses?: BrainSenses) { told = { ...senses! }; }
+  })();
+  const world = new World(places.picnic);
+  const life = new Life(world, brain);
+  life.step(1 / 60, performance.now());
+  assert.equal(told!.temperatureLeft, undefined);
+  assert.equal(told!.temperatureRight, undefined);
+  assert.equal(life.senses.senses.temperatureLeft, 25, "the body still feels it");
+  life.feelsTemperature = true;
+  world.temperature.ambient = 31;
+  life.step(1 / 60, performance.now());
+  assert.equal(told!.temperatureLeft, 31);
+  assert.equal(told!.temperatureRight, 31);
+  life.feelsTemperature = false;
+  life.step(1 / 60, performance.now());
+  assert.equal(told!.temperatureLeft, undefined);
+});
+
+test("replacing a fly starts a new clock, activity history and sensory sample", () => {
+  const life = new Life(new World(places.picnic), new Commands());
+  Object.assign(life, { time: 93, walked: 84, eaten: 2, meals: 3, takeOffs: 4, flown: 1, groomed: 7, walkedStep: 2, walkedOnto: 6 });
+  Object.assign(life.sensed, { sweet: 1, wind: 0.5, touch: 4, loomLeft: 80 });
+  life.restart(new Commands());
+  const fresh = new Life(new World(places.picnic), new Commands());
+  for (const key of ["time", "walked", "eaten", "meals", "takeOffs", "flown", "groomed", "walkedStep", "walkedOnto"] as const) {
+    assert.equal(life[key], fresh[key], key);
+  }
+  assert.deepEqual(life.sensed, fresh.sensed);
+  assert.equal(life.activity, "waiting");
 });

@@ -3,21 +3,37 @@
 //
 // On the Apple TV it is what it has always been: 640×480, laid out for 16:9,
 // the picture squeezed into the 4:3 buffer and stretched back out by the
-// host, as a widescreen console game of the mid-2000s did. Everywhere else
-// the frame takes the screen's shape with square pixels and the same number
-// of them, so the pixels are as chunky for the size of the screen and the
-// GPU fills as many. A 16:9 window is 740×416, a 4:3 one exactly 640×480, a
-// phone held upright 376×816.
+// host, as a widescreen console game of the mid-2000s did. Elsewhere the
+// frame takes the screen's shape with twice the pixels. The world can use
+// fewer as the device warms or falls behind, without moving the UI, changing
+// the camera's projection or resizing the frame read by the touch loupe.
 
-import { SAFE_AREA_PROPERTY } from "@fly/contracts";
-import type { SafeArea } from "@fly/contracts";
+import { SAFE_AREA_PROPERTY, UI_COMPOSITE_PROPERTY, UI_PREFERENCES_EVENT, UI_PREFERENCES_PROPERTY } from "@fly/contracts";
+import type { PlatformUiPreferences, SafeArea, UiComposite } from "@fly/contracts";
+import { uiPreferences } from "@fly/ui";
 
 /** The Apple TV's frame, and the shape of the screen it is shown on. */
 export const TV_WIDTH = 640;
 export const TV_HEIGHT = 480;
 export const TV_ASPECT = 16 / 9;
-/** How many pixels every frame has, about. */
-export const PIXEL_BUDGET = TV_WIDTH * TV_HEIGHT;
+/**
+ * How the camera follows a screen narrower than the TV's: the share of the
+ * extra height kept as field of view. 1 would keep the TV's width in the
+ * picture (the fly as small across as on the TV, with a great deal of sky
+ * and table); 0.5 would keep the fly as many pixels long (and on a phone held
+ * upright, too big to turn round in). Shots of the whole table keep its
+ * width: it must fit.
+ */
+export const NARROW_KEEP = 0.7;
+
+/** A vertical field of view (degrees), framed for the TV's 16:9, on a screen of this shape. */
+export function fieldOfView(fov: number, aspect: number, keep = NARROW_KEEP): number {
+  if (aspect >= TV_ASPECT) return fov;
+  const t = Math.tan((fov * Math.PI) / 360) * Math.pow(TV_ASPECT / aspect, keep);
+  return (Math.atan(t) * 360) / Math.PI;
+}
+/** The full world picture on iPhone, iPad and the web, before rounding. */
+export const PIXEL_BUDGET = 2 * TV_WIDTH * TV_HEIGHT;
 /** The TV's overlays are laid out in these units: 16:9, as wide as the screen looks. */
 export const TV_DESIGN_WIDTH = 854;
 export const TV_DESIGN_HEIGHT = 480;
@@ -47,13 +63,26 @@ export type Frame = {
   unit: number;
 };
 
+/**
+ * A television may cut its picture's edges, so the Apple TV keeps text and
+ * controls inside its title-safe area: 60 of 1080 lines in from the top and
+ * bottom and 80 of 1920 columns in from the sides, as tvOS's own safe area
+ * has it. Design units.
+ */
+export const TV_TITLE_SAFE: Insets = Object.freeze({
+  top: (60 / 1080) * TV_DESIGN_HEIGHT,
+  right: (80 / 1920) * TV_DESIGN_WIDTH,
+  bottom: (60 / 1080) * TV_DESIGN_HEIGHT,
+  left: (80 / 1920) * TV_DESIGN_WIDTH,
+});
+
 /** The Apple TV's frame. */
 export const TV_FRAME: Frame = Object.freeze({
   width: TV_WIDTH,
   height: TV_HEIGHT,
   aspect: TV_ASPECT,
   design: Object.freeze({ width: TV_DESIGN_WIDTH, height: TV_DESIGN_HEIGHT }),
-  safe: Object.freeze({ ...NO_INSETS }),
+  safe: TV_TITLE_SAFE,
   coarse: false,
   unit: 1080 / TV_DESIGN_HEIGHT,
 }) as Frame;
@@ -64,7 +93,8 @@ export function frameFor(width: number, height: number, insets: Insets = NO_INSE
   const h = Math.max(1, height);
   const aspect = Math.min(ASPECT_RANGE[1], Math.max(ASPECT_RANGE[0], w / h));
   const across = Math.max(2, Math.round(Math.sqrt(PIXEL_BUDGET * aspect)));
-  const down = Math.max(2, Math.round(across / aspect));
+  // Rounding each axis once keeps the very same pixels when a phone turns.
+  const down = Math.max(2, Math.round(Math.sqrt(PIXEL_BUDGET / aspect)));
   const unit = Math.max(coarse ? UNIT_COARSE : UNIT_FINE, Math.min(w, h) / DESIGN_SHORT);
   const inset = (n: number) => Math.max(0, Number.isFinite(n) ? n : 0) / unit;
   return {
@@ -79,16 +109,88 @@ export function frameFor(width: number, height: number, insets: Insets = NO_INSE
 }
 
 /** Frame pixels per design unit, across and down. */
-export const pixelsPerUnit = (frame: Frame) => ({ x: frame.width / frame.design.width, y: frame.height / frame.design.height });
+export const pixelsPerUnit = (frame: Frame, pixels: Pixels = frame) => ({ x: pixels.width / frame.design.width, y: pixels.height / frame.design.height });
 
-/** How chunky the world's pixels are: its render size is the frame's over this (the menus stay crisp at the frame's). */
+/** The chosen divisor for the world alone. The UI keeps its own resolution. */
 export const PIXEL_SIZES = { classic: 1, chunky: 2, chunkier: 3 } as const;
 export type PixelSize = keyof typeof PIXEL_SIZES;
 
-/** The world's render size at a pixel size: on the TV 640×480, 320×240 or 214×160. */
-export function worldSize(frame: Frame, pixels: PixelSize) {
-  const k = PIXEL_SIZES[pixels];
-  return { width: Math.ceil(frame.width / k), height: Math.ceil(frame.height / k) };
+/** The world pass, capped by both the chosen pixel size and the device's linear scale. */
+export function worldSize(frame: Frame, pixels: PixelSize, scale = 1, out: Pixels = { width: 0, height: 0 }): Pixels {
+  const divisor = PIXEL_SIZES[pixels];
+  if (frame === TV_FRAME || scale >= 1 / divisor) {
+    out.width = Math.ceil(frame.width / divisor);
+    out.height = Math.ceil(frame.height / divisor);
+  } else {
+    out.width = Math.max(1, Math.round(frame.width * scale));
+    out.height = Math.max(1, Math.round(frame.height * scale));
+  }
+  return out;
+}
+
+/** The world can recover several levels at once when cheaper pictures didn't help the brain. */
+export class WorldViewport implements Pixels {
+  width = TV_WIDTH;
+  height = TV_HEIGHT;
+  #pixels: PixelSize = "classic";
+  #scale = 1;
+  #goal = 1;
+  #drawn = false;
+
+  set(frame: Frame, pixels: PixelSize, scale = 1) {
+    this.#pixels = pixels;
+    this.#goal = Math.min(1 / PIXEL_SIZES[pixels], frame === TV_FRAME ? 1 : scale);
+    // Start at the saved quality. During a rotation or keyboard resize,
+    // carry the current scale over to the new frame without jumping ahead.
+    if (!this.#drawn || frame === TV_FRAME) this.#scale = this.#goal;
+    this.#fit(frame);
+  }
+
+  advance(frame: Frame) {
+    this.#drawn = true;
+    if (this.#scale === this.#goal) return;
+    // At most 4% each way per picture, including at low frame rates. Derive
+    // both axes from one scale so rounding doesn't accumulate as a stretch.
+    this.#scale = Math.max(this.#scale * 0.96, Math.min(this.#scale * 1.04, this.#goal));
+    this.#fit(frame);
+  }
+
+  #fit(frame: Frame) {
+    // Enforcing a new coarse mode before we reach it would skip the transition.
+    worldSize(frame, this.#scale === this.#goal ? this.#pixels : "classic", this.#scale, this);
+  }
+}
+
+/** The menus and HUD are drawn at the screen's own pixels, at most this many to a CSS pixel and this many in all, past which a phone or a 4K monitor fills more than it shows. */
+export const UI_MAX_RATIO = 2;
+export const UI_MAX_PIXELS = 2560 * 1600;
+
+export type Pixels = { width: number; height: number };
+
+/**
+ * The pixels the UI is composited at, for a window `width` × `height` CSS
+ * pixels at `ratio` device pixels each. Always leave room for the full frame,
+ * even at a lower world quality, so captures and layout never have to follow it.
+ */
+export function uiPixelsFor(frame: Frame, width: number, height: number, ratio: number): Pixels {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const r = Math.min(Math.max(1, Number.isFinite(ratio) ? ratio : 1), UI_MAX_RATIO, Math.sqrt(UI_MAX_PIXELS / (w * h)));
+  const across = Math.round(w * r);
+  const down = Math.round(h * r);
+  if (across <= frame.width || down <= frame.height) return { width: frame.width, height: frame.height };
+  return { width: across, height: down };
+}
+
+/** The card atlas's pages for a screen of these pixels: a power of two each way that holds a card the screen's size, at least 2048×1024 (the TV's), at most 4096 (every GPU's texture limit or more). */
+export function uiPageSize(pixels: Pixels): Pixels {
+  const fit = (n: number, least: number) => Math.min(4096, Math.max(least, 2 ** Math.ceil(Math.log2(Math.max(1, n + 2)))));
+  return { width: fit(pixels.width, 2048), height: fit(pixels.height, 1024) };
+}
+
+/** The Apple TV host's UI composite (contracts' UiComposite), if it has one. */
+export function uiComposite(): UiComposite | undefined {
+  return (globalThis as Record<string, unknown>)[UI_COMPOSITE_PROPERTY] as UiComposite | undefined;
 }
 
 /** Two frames the same, so nothing needs laying out again. */
@@ -133,23 +235,48 @@ export function keyboardInset(windowHeight: number, view: { offsetTop: number; h
  */
 export class Display {
   frame: Frame;
-  /** Counts the frame's changes, for the parts that follow it. */
+  /** The pixels the UI is composited at (`uiPixelsFor`; the TV host's composite there). */
+  pixels: Pixels;
+  /** Counts the frame's (or the pixels') changes, for the parts that follow it. */
   version = 0;
   #dirty = false;
   #probe: HTMLElement | null = null;
   #read: (() => Frame) | null = null;
+  #ratio = 1;
+  #reflow = false;
 
   constructor(tv: boolean) {
     this.frame = TV_FRAME;
-    if (tv || typeof document === "undefined" || typeof window === "undefined") return;
+    const composite = tv ? uiComposite() : undefined;
+    this.pixels = composite ? { width: composite.width, height: composite.height } : { width: TV_FRAME.width, height: TV_FRAME.height };
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const motion = !tv && typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const preferences = () => {
+      const host = (globalThis as Record<string, unknown>)[UI_PREFERENCES_PROPERTY] as PlatformUiPreferences | undefined;
+      uiPreferences.reduceMotion = host?.reduceMotion ?? motion?.matches ?? false;
+      const requested = host?.textScale ?? (tv ? 1 : parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
+      // The canvas can wrap and truncate labels but has fixed-height rows and a finite safe area.
+      const scale = Math.min(1.2, Math.max(1, Number.isFinite(requested) ? requested : 1));
+      if (scale === uiPreferences.textScale) return;
+      uiPreferences.textScale = scale;
+      this.#reflow = true;
+    };
+    window.addEventListener(UI_PREFERENCES_EVENT, preferences);
+    motion?.addEventListener("change", preferences);
+    preferences();
+    this.#reflow = false;
+    if (tv) return;
     const probe = document.createElement("div");
-    // Lays nothing out and is never seen: it only turns the CSS environment's insets into numbers.
-    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    // The rem catches browser text preferences and the padding reads the CSS environment's insets.
+    probe.style.cssText = "position:fixed;left:0;top:0;width:1rem;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
     document.body.appendChild(probe);
+    if (typeof ResizeObserver === "function") new ResizeObserver(preferences).observe(probe);
     this.#probe = probe;
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     this.#read = () => frameFor(window.innerWidth, window.innerHeight, this.#insets(), coarse);
     this.frame = this.#read();
+    this.#ratio = window.devicePixelRatio || 1;
+    this.pixels = this.#pixels();
     const mark = () => {
       this.#dirty = true;
     };
@@ -172,13 +299,29 @@ export class Display {
     return { top: parseFloat(style.paddingTop) || 0, right: parseFloat(style.paddingRight) || 0, bottom: parseFloat(style.paddingBottom) || 0, left: parseFloat(style.paddingLeft) || 0 };
   }
 
-  /** Once a frame: true when the frame has changed shape since the last call. */
+  #pixels(): Pixels {
+    return uiPixelsFor(this.frame, window.innerWidth, window.innerHeight, this.#ratio);
+  }
+
+  /** Once a frame: true when the screen's shape, density or type scale has changed. */
   update(): boolean {
-    if (!this.#dirty || !this.#read) return false;
+    const reflow = this.#reflow;
+    this.#reflow = false;
+    if (!this.#read) {
+      if (reflow) this.version++;
+      return reflow;
+    }
+    // No event says the ratio changed everywhere it can: it is one number to look at.
+    const ratio = window.devicePixelRatio || 1;
+    if (!reflow && !this.#dirty && ratio === this.#ratio) return false;
     this.#dirty = false;
+    this.#ratio = ratio;
     const next = this.#read();
-    if (sameFrame(next, this.frame)) return false;
-    this.frame = next;
+    const same = sameFrame(next, this.frame);
+    if (!same) this.frame = next;
+    const pixels = this.#pixels();
+    if (!reflow && same && pixels.width === this.pixels.width && pixels.height === this.pixels.height) return false;
+    this.pixels = pixels;
     this.version++;
     return true;
   }

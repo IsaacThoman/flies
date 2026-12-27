@@ -5,6 +5,7 @@
 
 #include "fly_brain.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <new>
@@ -86,6 +87,26 @@ int fly_brain_tick(fly_brain* brain, double dt_ms, const fly_senses* senses, fly
   return fly::tick(brain, dt_ms, senses, light, command, stats, rates, error, error_size);
 }
 
+size_t fly_brain_memory(const fly_brain* brain, uint8_t* out, size_t capacity) {
+  if (brain == nullptr) return 0;
+  try {
+    const std::vector<uint8_t> memory = brain->brain.memory();
+    if (out != nullptr && capacity >= memory.size()) std::copy(memory.begin(), memory.end(), out);
+    return memory.size();
+  } catch (...) {
+    return 0;
+  }
+}
+
+int fly_brain_remember(fly_brain* brain, const uint8_t* data, size_t length, char* error, size_t error_size) {
+  const bool ok = guarded(error, error_size, [&] {
+    if (brain == nullptr || (data == nullptr && length > 0)) throw std::invalid_argument("fly_brain_remember needs a brain and the memory's bytes");
+    static const uint8_t kNothing = 0;
+    brain->brain.remember(std::span<const uint8_t>(data != nullptr ? data : &kNothing, length));
+  });
+  return ok ? 0 : 1;
+}
+
 }  // extern "C"
 
 namespace fly {
@@ -105,12 +126,30 @@ int tick(fly_brain* brain, double dt_ms, const fly_senses* senses, const Light& 
     in.grounded = senses->grounded != 0;
     in.male_taste = senses->male_taste;
     in.hunger = senses->hunger;
+    in.wingbeat = senses->wingbeat;
+    in.state[fly::io::kClockMorning] = senses->clock_morning;
+    in.state[fly::io::kClockEvening] = senses->clock_evening;
+    in.state[fly::io::kClockSleep] = senses->clock_sleep;
+    in.state[fly::io::kSleepPressure] = senses->sleep_pressure;
+    in.state[fly::io::kSleepDepth] = senses->sleep_depth;
+    in.bitter = senses->bitter;
+    in.water = senses->water;
+    in.thirst = senses->thirst;
+    in.temperature_left = senses->temperature_left;
+    in.temperature_right = senses->temperature_right;
+    for (int k = 0; k < FLY_TOUCH_PARTS; k++) in.touch_parts[k] = senses->touch_parts[k];
+    in.legs_left = senses->legs_left;
+    in.legs_right = senses->legs_right;
+    for (size_t k = 0; k < 5; k++) {
+      in.odor_left[k] = senses->odor_left[k];
+      in.odor_right[k] = senses->odor_right[k];
+    }
     fly::TickStats out;
     const fly::io::Command c = brain->brain.tick(dt_ms, in, light, out);
     if (command != nullptr) {
       *command = fly_command{static_cast<float>(c.walk),  static_cast<float>(c.turn),  static_cast<float>(c.back), static_cast<float>(c.escape),
                              static_cast<float>(c.wings), static_cast<float>(c.groom), static_cast<float>(c.feed),
-                             static_cast<float>(c.sing)};
+                             static_cast<float>(c.sing), static_cast<float>(c.lean)};
     }
     if (stats != nullptr) *stats = fly_stats{out.sim_ms, out.wall_ms, static_cast<uint32_t>(out.spikes), out.active};
     if (rates != nullptr) {

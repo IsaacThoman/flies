@@ -2,7 +2,7 @@ import UIKit
 import WebKit
 
 /// The game: the web build in a web view that fills the window edge to edge, with the launch image
-/// over it until the game has drawn its first screen (`data-ready`, as the Apple TV's host waits for).
+/// over it until the game has drawn its first screen or the page offers a retry.
 ///
 /// While the game shouldn't run (nothing of the app can be seen, or the phone is critically hot),
 /// the web view leaves the window and a still of its last frame takes its place. Out of a window
@@ -11,8 +11,7 @@ import WebKit
 /// on from where it was. WebKit hides the page of an app in the background by itself; only the heat
 /// needs this, but one way for both keeps them the same.
 ///
-/// At a table with others the page keeps its own line to the room, a WebSocket (docs/ios.md,
-/// "Tables with others"); the app only says which table a link opened it for.
+/// The host can still forward old table links. The bundled page runs locally and ignores them.
 final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIScrollViewDelegate {
   private let webView: WKWebView
   private let schemeHandler: BundleSchemeHandler
@@ -38,9 +37,24 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     let configuration = WKWebViewConfiguration()
     configuration.setURLSchemeHandler(schemeHandler, forURLScheme: BundleSchemeHandler.scheme)
     configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.host, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    if Haptics.supported {
+      configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.haptics, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+    configuration.userContentController.addUserScript(WKUserScript(
+      source: "window.__flyVoiceOver = \(UIAccessibility.isVoiceOverRunning);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    #if FLIES_ICLOUD
+      configuration.userContentController.addUserScript(WKUserScript(source: PageScripts.save, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    #endif
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init(nibName: nil, bundle: nil)
     configuration.userContentController.add(WeakMessageHandler(self), name: PageScripts.channel)
+    if Haptics.supported {
+      configuration.userContentController.add(WeakMessageHandler(self), name: PageScripts.hapticChannel)
+    }
+    #if FLIES_ICLOUD
+      let save = SaveBridge(webView: webView, cloudSave: AppDelegate.cloudSave)
+      configuration.userContentController.addScriptMessageHandler(save, contentWorld: .page, name: PageScripts.saveChannel)
+    #endif
     report = Report.fromLaunchArguments(webView: webView, configuration: configuration)
     power.onRunningChange = { [weak self] running in self?.run(running) }
   }
@@ -84,9 +98,18 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    NotificationCenter.default.addObserver(self, selector: #selector(tellVoiceOver),
+      name: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(motionPreferenceChanged(_:)),
+      name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(stopHaptics),
+      name: UIScene.willDeactivateNotification, object: nil)
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: GameViewController, _: UITraitCollection) in
+      controller.tellUiPreferences()
+    }
     webView.load(URLRequest(url: page))
     // A page that never draws (a script error while loading) isn't hidden for good.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.reveal() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.reveal("splash timeout") }
   }
 
   override var prefersStatusBarHidden: Bool { true }
@@ -101,23 +124,37 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
 
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
     guard let body = message.body as? [String: Any] else { return }
+    if message.name == PageScripts.hapticChannel {
+      guard message.webView === webView, message.frameInfo.isMainFrame,
+            message.frameInfo.request.url?.scheme == BundleSchemeHandler.scheme,
+            let event = body["event"] as? String, let value = body["value"] as? Double else { return }
+      guard power.policy.running, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else {
+        return haptics.stop()
+      }
+      haptics.play(event, value: value)
+      return
+    }
     report?.received(body)
     if body["ready"] as? Bool == true {
-      reveal()
+      reveal("first screen")
       started = true
       if let table = invited {
         invited = nil
         invite(to: table)
       }
+    } else if body["failed"] as? Bool == true {
+      reveal("retry screen")
     }
-    guard let screen = body["screen"] as? String else { return }
-    let wallpaper = body["wallpaper"] as? Bool ?? false
-    power.wallpaper = wallpaper
-    haptics.update(screen: screen, wallpaper: wallpaper, tool: body["tool"] as? String,
-                   touch: body["touch"] as? Double ?? 0, takeoffs: body["takeoffs"] as? Int ?? 0)
+    if let wallpaper = body["wallpaper"] as? Bool { power.wallpaper = wallpaper }
   }
 
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { tellSafeArea() }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    haptics.stop()
+    if power.policy.running { haptics.prepare() }
+    tellSafeArea()
+    tellVoiceOver()
+    tellUiPreferences()
+  }
 
   /// A keyboard (an iPad's, or one paired with a phone) types into the first responder: the page,
   /// where the game reads its keys as the remote's buttons.
@@ -126,13 +163,13 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
   /// iOS may end the page's process to reclaim memory, mostly while the app is in the background:
   /// start the game again (its settings are kept, and the table it was at; the fly's moment is not).
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    haptics.stop()
     report?.log("web content process ended; reloading")
     started = false
     webView.load(URLRequest(url: Links.page(rooms: rooms, table: nil)))
   }
 
-  /// A table's link opened while the app runs: the game leaves the table it is at, if any, and
-  /// sits down there; one opened before the game has started waits till it has.
+  /// A development page can listen for table links once it has finished loading.
   func invite(to table: String) {
     report?.log("invited to a table")
     guard started else { return invited = table }
@@ -141,6 +178,10 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
 
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
     action.request.url?.scheme == BundleSchemeHandler.scheme ? .allow : .cancel
+  }
+
+  @objc private func tellVoiceOver() {
+    webView.evaluateJavaScript("window.__flyVoiceOver = \(UIAccessibility.isVoiceOverRunning); dispatchEvent(new Event('flyvoiceoverchange'));")
   }
 
   /// What the notch, the home indicator, rounded corners and a window's controls cover, in CSS
@@ -152,6 +193,19 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     webView.evaluateJavaScript(js)
   }
 
+  @objc private func motionPreferenceChanged(_ notification: Notification) { tellUiPreferences() }
+
+  @objc private func stopHaptics() { haptics.stop() }
+
+  private func tellUiPreferences() {
+    let scale = UIFontMetrics(forTextStyle: .body).scaledValue(for: 20, compatibleWith: traitCollection) / 20
+    let js = """
+    window.__flyUiPreferences = { reduceMotion: \(UIAccessibility.isReduceMotionEnabled), textScale: \(scale) };
+    dispatchEvent(new Event("flies-ui-preferences"));
+    """
+    webView.evaluateJavaScript(js)
+  }
+
   private func run(_ running: Bool) {
     report?.log(running ? "running" : "paused")
     if running {
@@ -159,8 +213,10 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
       view.insertSubview(webView, at: 0)
       still?.removeFromSuperview()
       still = nil
+      tellUiPreferences()
       webView.becomeFirstResponder()
     } else {
+      haptics.stop()
       let still = webView.snapshotView(afterScreenUpdates: false) ?? UIView()
       still.frame = webView.frame
       still.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -170,11 +226,15 @@ final class GameViewController: UIViewController, WKScriptMessageHandler, WKNavi
     }
   }
 
-  private func reveal() {
+  private func reveal(_ reason: String) {
     guard !shown else { return }
     shown = true
-    report?.log("first screen")
-    UIView.animate(withDuration: 0.4, animations: { self.splash.alpha = 0 }, completion: { _ in self.splash.removeFromSuperview() })
+    report?.log(reason)
+    UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.4,
+                   animations: { self.splash.alpha = 0 }) { _ in
+      self.splash.removeFromSuperview()
+      self.report?.log("splash removed")
+    }
   }
 }
 

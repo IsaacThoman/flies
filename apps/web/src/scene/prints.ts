@@ -32,26 +32,22 @@ export const WATER: Ink = { tint: 0x8c939c, wet: true };
  * (sugar, a crumb) and leaves nothing.
  */
 export const INKS: Readonly<Record<string, Ink>> = {
+  "tomato juice": sticky(0xc74725),
+  "fig flesh": sticky(0xb94862),
   honey: sticky(0xd8861a),
   jam: sticky(0xb02838),
   "strawberry juice": sticky(0xd23c4e),
   lemonade: sticky(0xe8d264),
   orange: sticky(0xf0a446),
+  "orange juice": sticky(0xf0962a),
   banana: sticky(0xdccb8e),
   "peach juice": sticky(0xf0a264),
+  "grape juice": sticky(0x773d66),
   "plum juice": sticky(0x86305e),
-  wine: sticky(0x7e1a32),
   "grape agar": sticky(0x9c5274),
   "fly food": sticky(0xb08444),
   syrup: sticky(0xd08a32),
-  "cherry syrup": sticky(0xb41a32),
-  cocktail: sticky(0xc8445e),
-  lime: sticky(0xc8d892),
-  beer: sticky(0xd8a446),
-  "beer foam": sticky(0xe6d6aa),
-  "red wine": sticky(0x7e1a32),
-  "white wine": sticky(0xe0d08a),
-  "wine ring": sticky(0x8e3a4a),
+  "juice ring": sticky(0xd88a34),
   ketchup: sticky(0xb02418),
   espresso: sticky(0x6a4426),
   peach: sticky(0xf0a264),
@@ -63,19 +59,32 @@ export const INKS: Readonly<Record<string, Ink>> = {
 };
 
 /** What the player drops leaves, by its kind. */
-export const DROPPED: Readonly<Record<FoodKind, Ink | null>> = { sugar: null, honey: INKS.honey, berry: sticky(0xc22c4c), water: WATER };
+export const DROPPED: Readonly<Record<FoodKind, Ink | null>> = {
+  sugar: null,
+  honey: INKS.honey,
+  berry: sticky(0xc22c4c),
+  water: WATER,
+  // A Coffee drop dries like water. Café espresso and the Restaurant's sugared dregs stain like Bitter.
+  coffee: { tint: INKS.espresso.tint, wet: true },
+  laced: INKS.espresso,
+  jam: INKS.jam,
+  banana: INKS.banana,
+  "scent-banana": null,
+  "scent-fruit": null,
+  "scent-vinegar": null,
+  "scent-fly-food": null,
+  "scent-soda": null,
+};
 
 export const inkOf = (food: Food): Ink | null => (isDropped(food) ? DROPPED[food.kind] : INKS[food.name]) ?? null;
 
 /** Things standing in the world that are water (dew, a drop): a foot set on one comes away wet. */
-export const WET_SOLIDS: ReadonlySet<string> = new Set(["dew", "drop", "ice"]);
-/**
- * Where a print would not lie on what is drawn: a drink's surface (the
- * restaurant's wine in its glass, the espresso's dregs in its cup), a head of
- * foam, water, and things drawn rougher than the world's smooth shape of them
- * (a heap of peanuts, a crumpled wipe, a brush's bristles, a bush of basil).
- */
-export const NO_PRINTS: ReadonlySet<string> = new Set(["cocktail", "beer", "wine glass", "espresso cup", "ice", "dew", "drop", "peanuts", "wipe", "bristles", "stems"]);
+export const WET_SOLIDS: ReadonlySet<string> = new Set(["dew", "drop"]);
+/** Where the drawing differs from the smooth solid enough for a print to float. */
+export const NO_PRINTS: ReadonlySet<string> = new Set([
+  "espresso cup", "kitchen glass", "juice glass", "water saucer", "dew", "drop",
+  "wipe", "bristles", "greenhouse leaves", "seedling crown",
+]);
 
 /** How many prints there can be at once; a new one takes the oldest's place. */
 export const PRINTS = 128;
@@ -319,6 +328,8 @@ export class Footprints {
     const ink = food ? inkOf(food) : wet ? WATER : null;
     const strength = this.feet.plant(leg, inFood, ink, this.#rnd.next());
     if (strength <= 0 || NO_PRINTS.has(solid) || Math.abs(p.y - surface.y) > TOUCHING) return;
+    // Keep marks off the rolled lips of the two open tumblers. The Restaurant's are upside down.
+    if (solid === "lemonade" || (solid === "tumbler" && world.solids[surface.solid].top.kind === "dish")) return;
     // The foot points out from the middle of the body, as its last segments do.
     const e = matrix.elements;
     const heading = Math.atan2(p.x - e[12], p.z - e[14]) + (this.#rnd.next() - 0.5) * 0.4;

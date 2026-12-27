@@ -2,10 +2,16 @@
 // the light of the day and the weather over it, the reflections that follow
 // them, the veil drawn while the fly is carried to another place, and the
 // frame's cost.
+//
+// The UI is drawn at the screen's pixels (`Display.pixels`). The world
+// scales straight to those pixels unless photos or the touch loupe need
+// their fixed frame in the canvas's bottom-left corner first. On Apple TV
+// the host scales it up itself (contracts' UiComposite).
 
 import * as THREE from "three";
-import { TV_FRAME, worldSize } from "./display.ts";
-import type { Frame, PixelSize } from "./display.ts";
+import { TV_FRAME, WorldViewport } from "./display.ts";
+import type { Frame, PixelSize, Pixels } from "./display.ts";
+import type { UiComposite } from "@fly/contracts";
 import type { Scene, SceneBackdrop, SceneSet } from "./places/types.ts";
 import { disposeAll } from "./scene/build.ts";
 import { Daylight } from "./scene/light.ts";
@@ -43,6 +49,35 @@ function buildEnvironment(light: Daylight) {
 
 const VEIL_CAMERA = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+function frameCopy(width: number, height: number) {
+  const copy = new THREE.FramebufferTexture(width, height);
+  copy.minFilter = copy.magFilter = THREE.LinearFilter;
+  return copy;
+}
+
+/** One quad for both the world and the copy of a frame the loupe has read. */
+function upscaler(width: number, height: number) {
+  const copy = frameCopy(width, height);
+  const uniforms = { map: { value: copy as THREE.Texture }, source: { value: new THREE.Vector2() }, blocks: { value: false }, linear: { value: false } };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+    // Clamp to the last drawn texel so linear filtering can't pull in
+    // the unused part of the frame along the top and right edges.
+    fragmentShader: `uniform sampler2D map; uniform vec2 source; uniform bool blocks, linear; varying vec2 vUv;
+      void main() {
+        vec2 p = min(vUv * source, source - 0.5);
+        vec4 color = blocks ? texelFetch(map, ivec2(p), 0) : texture2D(map, p / vec2(textureSize(map, 0)));
+        gl_FragColor = vec4(linear ? linearToOutputTexel(color).rgb : color.rgb, 1.0);
+      }`,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  return { scene: new THREE.Scene().add(quad), uniforms, copy, ready: false };
+}
+
 /** Three keeps light uniforms by light ID for a scene's lifetime, even after those lights leave. */
 export function renewScene(scene: THREE.Scene): THREE.Scene {
   const next = new THREE.Scene();
@@ -53,8 +88,38 @@ export function renewScene(scene: THREE.Scene): THREE.Scene {
 
 export type FrameCost = { calls: number; triangles: number; textures: number; geometries: number; programs: number };
 
+/** The world target's color and depth attachments must agree on an exact sample count. */
+export function worldSamples(gl: WebGL2RenderingContext) {
+  // Software rasterizers can advertise multisampling, but resolving the world
+  // every frame costs far more CPU time than drawing a single sample.
+  const debug = gl.getExtension("WEBGL_debug_renderer_info");
+  const renderer = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+  if (typeof renderer === "string" && /swiftshader|llvmpipe|softpipe/i.test(renderer)) return 0;
+  const color: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.SRGB8_ALPHA8, gl.SAMPLES);
+  const depth: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES);
+  return color.find((samples) => samples > 1 && samples <= 4 && depth.includes(samples)) ?? 0;
+}
+
+/**
+ * Queue the first picture's shaders together before any draw waits for a link.
+ * Three's compile traverses even hidden descendants. Give it just the visible
+ * leaves, with their real scene for lighting, so idle tools and eye-only
+ * meshes don't cost programs at launch.
+ */
+export function compileVisible(renderer: Pick<THREE.WebGLRenderer, "compile">, scene: THREE.Scene, camera: THREE.Camera) {
+  scene.updateMatrixWorld();
+  const projection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(projection);
+  scene.traverseVisible((o) => {
+    if (!(o instanceof THREE.Mesh) || o.children.length || !o.material.visible || !o.layers.test(camera.layers)) return;
+    if (!o.frustumCulled || o.intersectsFrustum(frustum)) renderer.compile(o, camera, scene);
+  });
+}
+
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
+  /** Link the first interaction's shaders alongside the opening view, without drawing them. */
+  firstAction: readonly THREE.Mesh[] = [];
   readonly light: Daylight;
   readonly weather = new WeatherNow();
   /** The place shown, its far pass and its table. */
@@ -74,9 +139,19 @@ export class Stage {
   reflected = false;
   /** The light the reflections were last built from, to tell when they are out of date. */
   #envLight = { zenith: new THREE.Color(), horizon: new THREE.Color(), ground: new THREE.Color(), sun: new THREE.Color(), direction: new THREE.Vector3() };
-  #lowRes: THREE.WebGLRenderTarget | null = null;
+  #worldTarget: THREE.WebGLRenderTarget | null = null;
+  #single: THREE.WebGLRenderTarget | null = null;
+  #world = new WorldViewport();
+  #scale = 1;
+  #worldSamples = 0;
+  #antialias = true;
   #blit: { scene: THREE.Scene; camera: THREE.OrthographicCamera; material: THREE.MeshBasicMaterial } | null = null;
   #veil: { scene: THREE.Scene; material: THREE.MeshBasicMaterial };
+  /** The world is waiting for a readback before it can fill the canvas. */
+  #enlargeForUi = false;
+  #up: ReturnType<typeof upscaler> | null = null;
+  #ui: Pixels = { width: TV_FRAME.width, height: TV_FRAME.height };
+  #composite: UiComposite | null = null;
   pixels: PixelSize = "classic";
   /** The frame rendered into. */
   frame: Frame = TV_FRAME;
@@ -115,10 +190,13 @@ export class Stage {
     this.scene.add(this.hemi, this.sun);
     this.#pmrem = new THREE.PMREMGenerator(renderer);
     this.#envScene = buildEnvironment(this.light);
-    const veil = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+    // Match the page's background while the fly is carried between places.
+    const veil = new THREE.MeshBasicMaterial({ color: "#24262a", transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), veil);
     quad.frustumCulled = false;
     this.#veil = { scene: new THREE.Scene().add(quad), material: veil };
+    this.#worldSamples = worldSamples(renderer.getContext() as WebGL2RenderingContext);
+    this.#rebuildWorldTarget();
     this.#applyLight();
   }
 
@@ -193,7 +271,8 @@ export class Stage {
     this.weather.update(dt);
     if (this.light.update(dt, this.weather)) {
       this.#applyLight();
-      this.#envDirty ||= this.#envStale();
+      // A sub-second flash uses direct light; rebuilding PMREM would stall it.
+      if (this.weather.lightning < 0.001) this.#envDirty ||= this.#envStale();
     }
     this.backdrop.update(time, camera, this.light, this.weather);
     this.set.update(time, this.light, this.weather, camera);
@@ -226,7 +305,7 @@ export class Stage {
   #envAge = 1;
 
   /** Rebuilds the reflections from the sky if they are out of date. */
-  #refreshEnvironment(dt: number) {
+  #refreshEnvironment(dt: number, camera: THREE.PerspectiveCamera) {
     this.#envAge += dt;
     if (!this.#envDirty || (this.#env && this.#envAge < 0.4)) return;
     this.#envDirty = false;
@@ -240,35 +319,168 @@ export class Stage {
     e.sun.copy(l.sunColor);
     e.direction.copy(l.sunDirection);
     const old = this.#env;
+    const first = !old && this.renderer.extensions.has("KHR_parallel_shader_compile");
+    if (first) {
+      // Queue the final copy and backdrop before filtering the sky. The
+      // table needs the filtered sky, so its programs have to wait.
+      if (this.#up) {
+        this.renderer.setRenderTarget(null);
+        this.renderer.compile(this.#up.scene, VEIL_CAMERA);
+      }
+      // Compile in the correct output color space. The sky always renders
+      // offscreen, even when the backdrop goes straight to the canvas.
+      this.renderer.setRenderTarget(this.#worldTarget);
+      if (this.#worldTarget) this.renderer.compile(this.#envScene, camera);
+      const far = camera.clone();
+      far.near = FAR.near;
+      far.far = FAR.far;
+      far.updateProjectionMatrix();
+      if (this.#throughOpening(far) !== "none") compileVisible(this.renderer, this.backdrop.scene, far);
+    }
     this.#env = this.#pmrem.fromScene(this.#envScene, 0.02, 0.1, 100);
     this.scene.environment = this.#env.texture;
     this.#renderScene.environment = this.#env.texture;
     old?.dispose();
+    if (first) {
+      compileVisible(this.renderer, this.#renderScene, camera);
+      for (const mesh of this.firstAction) if (!mesh.visible) this.renderer.compile(mesh, camera, this.#renderScene);
+    }
   }
 
-  /** After the graphics context was lost and given back: the reflections were in it, and are drawn again. */
+  /** The lost context already freed its targets. Disposing them through the new one is a WebGL error. */
   contextRestored() {
+    this.#env = null;
     this.#envDirty = true;
     this.#envAge = 1;
+    this.#worldTarget = null;
+    this.#single = null;
+    if (this.#up) this.#up = upscaler(this.frame.width, this.frame.height);
+    this.#worldSamples = worldSamples(this.renderer.getContext() as WebGL2RenderingContext);
+    this.#rebuildWorldTarget();
+    this.#fitTargets();
   }
 
   /** The screen changed shape: the frame (and the chunkier world's, if it is) follows. Nothing in the world is built again. */
   resize(frame: Frame) {
     this.frame = frame;
-    this.renderer.setSize(frame.width, frame.height, false);
-    if (this.#lowRes) {
-      const { width, height } = worldSize(frame, this.pixels);
-      this.#lowRes.setSize(width, height);
+    this.#world.set(frame, this.pixels, this.#scale);
+    this.#fitTargets();
+    this.#fitUi();
+  }
+
+  #fitTargets() {
+    const { width, height } = this.frame;
+    if (this.frame === TV_FRAME || !this.#worldTarget) {
+      this.#single?.dispose();
+      this.#single = null;
+      return;
+    }
+    // Switching from an sRGB target to the canvas makes Three compile
+    // another version of every world shader. Keep both sample counts in
+    // the same format and vary only the viewport when the quality changes.
+    this.#single ??= this.createWorldTarget(width, height, 0);
+    for (const target of [this.#worldTarget, this.#single]) {
+      target.setSize(width, height);
+      target.texture.minFilter = target.texture.magFilter = THREE.LinearFilter;
+      this.renderer.initRenderTarget(target);
     }
   }
 
-  setPixels(pixels: PixelSize) {
+  /** The UI is composited at `pixels`; on the Apple TV its host does that (`composite`). */
+  setUi(pixels: Pixels, composite: UiComposite | null = null) {
+    this.#ui = pixels;
+    if (composite && !this.#composite) composite.enable();
+    this.#composite = composite;
+    this.#fitUi();
+  }
+
+  get uiPixels(): Pixels {
+    return this.#ui;
+  }
+
+  #fitUi() {
+    const { width, height } = this.frame;
+    const crisp = !this.#composite && (this.#ui.width !== width || this.#ui.height !== height);
+    this.renderer.setSize(crisp ? this.#ui.width : width, crisp ? this.#ui.height : height, false);
+    // The canvas is already the screen's pixels: smoothing what little the page still scales beats doubling some of its pixels.
+    const style = (this.renderer.domElement as Partial<HTMLCanvasElement>).style;
+    if (style) style.imageRendering = crisp || this.frame !== TV_FRAME ? "auto" : "";
+    // Store captures use the TV's frame in a browser without the native composite.
+    if (this.frame === TV_FRAME && !crisp) return;
+    const up = this.#up ??= upscaler(width, height);
+    if (up.copy.image.width !== width || up.copy.image.height !== height) {
+      up.copy.dispose();
+      up.copy = frameCopy(width, height);
+      up.ready = false;
+    }
+  }
+
+  /** An sRGB target samples as linear light. A copy of the canvas already holds display values. */
+  #enlarge(from: Pixels, to: Pixels, target: THREE.WebGLRenderTarget | null = null) {
+    const up = this.#up!;
+    const r = this.renderer;
+    up.uniforms.source.value.set(from.width, from.height);
+    up.uniforms.blocks.value = this.pixels !== "classic";
+    up.uniforms.linear.value = !!target;
+    up.uniforms.map.value = target?.texture ?? up.copy;
+    if (!target) r.copyFramebufferToTexture(up.copy);
+    r.setViewport(0, 0, to.width, to.height);
+    r.render(up.scene, VEIL_CAMERA);
+    up.ready = true;
+  }
+
+  /** After the world and everything that reads it back, before the UI: the canvas at the UI's pixels, the world scaled into it. */
+  beginUi() {
+    const r = this.renderer;
+    r.setRenderTarget(null);
+    if (this.#composite) {
+      this.#composite.begin(this.pixels === "classic");
+      return;
+    }
+    if (this.#enlargeForUi) this.#enlarge(this.frame, this.#ui);
+  }
+
+  /** Actual coverage of the world pass, before either enlargement. */
+  get worldColumns() {
+    return this.#world.width;
+  }
+
+  get worldRows() {
+    return this.#world.height;
+  }
+
+  get worldSamples() {
+    const full = this.#world.width === this.frame.width && this.#world.height === this.frame.height;
+    return full && this.pixels === "classic" && this.#antialias ? this.#worldSamples : 0;
+  }
+
+  /** The world and alternate-camera prints use the same coverage and color format. */
+  createWorldTarget(width: number, height: number, samples = this.worldSamples) {
+    return new THREE.WebGLRenderTarget(width, height, {
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.SRGBColorSpace,
+      samples, resolveDepthBuffer: false,
+    });
+  }
+
+  setPixels(pixels: PixelSize, antialias: boolean, scale = 1) {
+    const samples = this.worldSamples;
+    const changed = pixels !== this.pixels;
     this.pixels = pixels;
-    this.#lowRes?.dispose();
-    this.#lowRes = null;
-    if (pixels === "classic") return;
-    const { width, height } = worldSize(this.frame, pixels);
-    this.#lowRes = new THREE.WebGLRenderTarget(width, height, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, colorSpace: THREE.SRGBColorSpace });
+    this.#antialias = antialias;
+    this.#scale = scale;
+    this.#world.set(this.frame, pixels, scale);
+    if (this.frame === TV_FRAME && (changed || samples !== this.worldSamples)) this.#rebuildWorldTarget();
+  }
+
+  #rebuildWorldTarget() {
+    this.#worldTarget?.dispose();
+    this.#worldTarget = null;
+    // On a software renderer the browser always draws into the canvas.
+    const tv = this.frame === TV_FRAME;
+    const samples = tv ? this.worldSamples : this.#worldSamples;
+    if (!samples && (!tv || this.pixels === "classic")) return;
+    const { width, height } = tv ? this.#world : this.frame;
+    this.#worldTarget = this.createWorldTarget(width, height, samples);
     if (!this.#blit) {
       const material = new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, toneMapped: false });
       const scene = new THREE.Scene();
@@ -277,21 +489,52 @@ export class Stage {
       scene.add(quad);
       this.#blit = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), material };
     }
-    this.#blit.material.map = this.#lowRes.texture;
+    this.#blit.material.map = this.#worldTarget.texture;
     this.#blit.material.needsUpdate = true;
   }
 
-  /** Draws the world into the frame (and, with `extra`, anything else in the table's pass). */
-  render(camera: THREE.PerspectiveCamera, dt: number) {
+  /** Resolve to the full frame for readback, or directly to the UI's pixels if nothing will read it. */
+  render(camera: THREE.PerspectiveCamera, dt: number, readFrame = true) {
     const r = this.renderer;
-    this.#refreshEnvironment(dt);
-    r.setRenderTarget(this.#lowRes);
-    r.clear(true, true, false);
-    this.renderPasses(camera);
-    if (this.#lowRes && this.#blit) {
-      r.setRenderTarget(null);
+    this.#refreshEnvironment(dt, camera);
+    const frame = this.frame;
+    const world = this.#world;
+    const tv = frame === TV_FRAME;
+    if (!tv) world.advance(frame);
+    const to = tv || readFrame ? frame : this.#ui;
+    this.#enlargeForUi = !this.#composite && (to.width !== this.#ui.width || to.height !== this.#ui.height);
+    if (tv && this.#enlargeForUi) r.setViewport(0, 0, frame.width, frame.height);
+    if (this.veil >= 1) {
+      // Nothing of the world shows through an opaque veil, but a place being built behind it is still
+      // drawn, so that its buffers and programs are on the GPU before it lifts: into one pixel, as
+      // shading a whole frame of a large place would make each of those frames as slow as the GPU.
+      if (!tv) r.setViewport(0, 0, to.width, to.height);
+      r.setRenderTarget(this.#single);
       r.clear(true, true, false);
-      r.render(this.#blit.scene, this.#blit.camera);
+      r.setScissor(0, 0, 1, 1);
+      r.setScissorTest(true);
+      this.renderPasses(camera);
+      r.setScissorTest(false);
+      if (this.#single) r.setRenderTarget(null);
+    } else {
+      const target = tv || this.worldSamples ? this.#worldTarget : this.#single;
+      if (!tv) {
+        if (target) target.viewport.set(0, 0, world.width, world.height);
+        else r.setViewport(0, 0, world.width, world.height);
+      }
+      r.setRenderTarget(target);
+      r.clear(true, true, false);
+      this.renderPasses(camera);
+      if (target) {
+        r.setRenderTarget(null);
+        r.clear(true, true, false);
+        if (tv && this.#blit) r.render(this.#blit.scene, this.#blit.camera);
+        else this.#enlarge(world, to, target);
+      } else if (!tv && (world.width !== to.width || world.height !== to.height || (!this.#enlargeForUi && !this.#up?.ready))) {
+        // Even a small window that starts at 1:1 warms the copy once, so
+        // the first quality drop won't allocate a texture or compile a shader.
+        this.#enlarge(world, to);
+      }
     }
     if (this.veil > 0.002) {
       this.#veil.material.opacity = Math.min(1, this.veil);
@@ -306,7 +549,19 @@ export class Stage {
     camera.near = FAR.near;
     camera.far = FAR.far;
     camera.updateProjectionMatrix();
-    r.render(this.backdrop.scene, camera);
+    // Through a room's one opening (SceneBackdrop.through): the GPU shades the backdrop only where it can show.
+    const shown = r.getScissorTest() ? null : this.#throughOpening(camera);
+    if (shown !== "none") {
+      if (shown) {
+        r.setScissor(shown);
+        r.setScissorTest(true);
+      }
+      r.render(this.backdrop.scene, camera);
+      if (shown) {
+        r.setScissorTest(false);
+        r.setScissor(0, 0, this.frame.width, this.frame.height);
+      }
+    }
     r.clearDepth();
     camera.near = NEAR.near;
     camera.far = this.current.camera.reach ?? NEAR.far;
@@ -314,6 +569,49 @@ export class Stage {
     r.render(scene, camera);
     camera.near = near;
     camera.far = far;
+  }
+
+  #corner = new THREE.Vector3();
+  #shown = new THREE.Vector4();
+
+  /**
+   * Where on the screen the backdrop's opening falls (pixels, a little
+   * over), "none" when it is wholly behind the camera, or null for the whole
+   * screen: no opening, or one reaching round behind the camera.
+   */
+  #throughOpening(camera: THREE.PerspectiveCamera): THREE.Vector4 | "none" | null {
+    const corners = this.backdrop.through;
+    if (!corners) return null;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let behind = 0;
+    for (const c of corners) {
+      const v = this.#corner.copy(c).applyMatrix4(camera.matrixWorldInverse);
+      if (v.z > -camera.near) {
+        behind++;
+        continue;
+      }
+      v.applyMatrix4(camera.projectionMatrix);
+      x0 = Math.min(x0, v.x);
+      x1 = Math.max(x1, v.x);
+      y0 = Math.min(y0, v.y);
+      y1 = Math.max(y1, v.y);
+    }
+    if (behind === corners.length) return "none";
+    if (behind) return null;
+    // The scissor is in the current pass's pixels, including while its
+    // viewport is easing between two quality levels.
+    const viewport = this.renderer.getCurrentViewport(this.#shown);
+    const w = viewport.z;
+    const h = viewport.w;
+    const left = Math.max(0, Math.floor((x0 * 0.5 + 0.5) * w) - 1);
+    const right = Math.min(w, Math.ceil((x1 * 0.5 + 0.5) * w) + 1);
+    const bottom = Math.max(0, Math.floor((y0 * 0.5 + 0.5) * h) - 1);
+    const top = Math.min(h, Math.ceil((y1 * 0.5 + 0.5) * h) + 1);
+    if (right <= left || top <= bottom) return "none";
+    return this.#shown.set(viewport.x + left, viewport.y + bottom, right - left, top - bottom);
   }
 
   /** Starts a frame's cost count. */

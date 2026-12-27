@@ -10,25 +10,88 @@ import { build } from "vite";
 import { serveSite } from "./serve.ts";
 import { startServer as startRooms } from "../apps/server/src/server.ts";
 import { fakeFly } from "./tables.ts";
+import type { FakeFly } from "./tables.ts";
 import { HANDS, HOLDING, PLAYING } from "@fly/net";
-import type { CDPSession, Page } from "playwright";
-import type { Object3D } from "three";
+import type { Browser, CDPSession, Page } from "playwright";
+import type { InstancedMesh, Mesh, Object3D } from "three";
 import type { Game } from "../apps/web/src/game.ts";
-import { PLACES } from "../apps/web/src/places/catalog.ts";
+import { availablePlaces } from "../apps/web/src/instrument.ts";
 import type { PlaceId } from "../apps/web/src/places/catalog.ts";
+import { LEVELS } from "../apps/web/src/quality.ts";
 import { TIMES } from "../apps/web/src/scene/light.ts";
-import { WEATHERS } from "@fly/world";
-import { TOOLS } from "../apps/web/src/tools/hands.ts";
-import { chromiumPath, fullChromiumPath, gameUp, gpuFlags, readState, startServer, waitFor } from "./play.ts";
+import { STALE } from "../apps/web/src/scene/outside.ts";
+import { WATER } from "../apps/web/src/scene/prints.ts";
+import type { WeatherKind } from "../apps/web/src/scene/weather.ts";
+import { feedWeather, focusPlate, weatherKinds } from "../apps/web/e2e/settings.ts";
+import { travelToPlace } from "../apps/web/e2e/places.ts";
+import { clickKit, goToDepth, openShelf, pickTool, useEdition } from "../apps/web/e2e/shell.ts";
+import { PUFF_SPEED, TOOLS, TRAY_TOOLS, toolToWire } from "../apps/web/src/tools/hands.ts";
+import { AT } from "../apps/web/src/why/recorder.ts";
+import { TOOL } from "../apps/web/src/why/signals.ts";
+import { checkEdition, chromiumPath, contextFor, fullChromiumPath, gameUp, gpuFlags, readState, startServer, stopServer, waitFor, waitForGameTime, waitWithin } from "./play.ts";
+import { LIGHT_HOURS, setClimate, watch } from "./webPerfControls.ts";
 
 declare global { var __fly: Game; }
 
 const PHASES = ["places", "climate", "tools", "menus", "eyes", "tables", "wallpaper"] as const;
 type Phase = typeof PHASES[number];
 type Sample = { seconds: number; phase: string; place: string; checkpoint: boolean; [metric: string]: number | string | boolean };
-const STATE = ["screen", "tab", "brainEngine", "weather", "time", "view", "eyes", "eyesInset", "variant", "quality", "fps", "pixels", "eyesDetail", "eyesRate", "frame", "hidden", "xray", "nerves", "prints", "statsPanel", "statsKind", "overlaySize", "overlayOpacity"];
+const STATE = [
+  "edition", "screen", "focus", "table", "online", "brainEngine", "weather", "weatherFrom", "time", "hours", "view", "depth", "slot", "variant",
+  "controls", "wallpaper", "rewind", "why", "whyPlaying", "eyes", "eyesView", "pictureOnly", "quality", "fps", "pixels", "world",
+  "eyesDetail", "eyesRate", "frame", "hidden", "bench", "xray", "prints", "traceIn", "traceOut", "traceHatched", "traceEvents",
+  "traceDraws", "uiDraws", "uiUploads", "food", "puffSpeed", "stroking", "ball", "whyHatched", "whyIndex", "whyCount",
+];
 const CLOCKS = ["gameSeconds", "eyesUpdates"];
 const METRICS = ["geometries", "textures", "programs", "calls", "triangles", "heap", "backing", "workerHeap", "workerBacking", "workerWasm", "nodes", "listeners", "frameMs", "brainSpeed", "storage"];
+const RESOURCE_ALLOWANCE = { geometries: 1, textures: 0, programs: 2 };
+const MIN_RELEASES = 4;
+
+/** Rejoining the same table doesn't rebuild the place. Each release must give back the whole hand. */
+export function checkReleases(samples: readonly Sample[]) {
+  let baseline: Sample | undefined;
+  let joined = false;
+  let releases = 0;
+  for (const row of samples) {
+    if (row.edition !== "rooms") continue;
+    if (row.checkpoint && row.phase === "rooms:baseline") {
+      assert.ok(!baseline && row.table === "", "rooms: expected one solo baseline");
+      baseline = row;
+    }
+    if (row.phase === "rooms:tables" && row.table === "yes" && row.online === "joined") joined = true;
+    if (!row.checkpoint || row.phase !== "rooms:release") continue;
+    assert.ok(baseline, "rooms: missing solo baseline before rejoining");
+    assert.ok(joined, "rooms: missing join before release");
+    joined = false;
+    releases++;
+    assert.equal(row.table, "", "still at a table after release");
+    for (const key of ["place", "screen", "view", "depth", "slot", "variant", "hours", "weather", "weatherFrom", "quality", "world"]) {
+      assert.equal(row[key], baseline[key], `rooms: unmatched ${key} after release`);
+    }
+    for (const key of Object.keys(RESOURCE_ALLOWANCE)) {
+      assert.ok(Number(row[key]) <= Number(baseline[key]), `rooms/${row.place}: released ${key} ${baseline[key]} → ${row[key]}`);
+    }
+  }
+  assert.ok(releases >= MIN_RELEASES, `rooms: need at least ${MIN_RELEASES} table releases`);
+  assert.ok(!joined, "rooms: missing release after the last join");
+}
+
+/** The Café and the old room's Restaurant share a wire ID but have different scenes. */
+export function checkResources(samples: readonly Sample[], edition: "full" | "rooms") {
+  for (const place of availablePlaces(edition)) {
+    const rows = samples.filter((s) => s.checkpoint && s.edition === edition && s.place === place &&
+      (s.phase.endsWith(":places") || s.phase.endsWith(":tables")));
+    const name = `${edition}/${place}`;
+    assert.ok(rows.length >= 3, `${name}: need three matched checkpoints`);
+    if (edition === "rooms") assert.ok(rows.some((s) => s.phase.endsWith(":tables")), `${name}: missing table cleanup`);
+    for (const [metric, extra] of Object.entries(RESOURCE_ALLOWANCE)) {
+      const baseline = Number(rows[0][metric]);
+      for (const row of rows) {
+        assert.ok(Number(row[metric]) <= baseline + extra, `${name}: ${metric} ${baseline} → ${row[metric]}`);
+      }
+    }
+  }
+}
 
 /** Disjoint early/late quarters avoid calling a warmup spike a sustained slope. */
 export function trend(rows: { seconds: number; value: number }[], tolerance: number) {
@@ -42,7 +105,7 @@ export function trend(rows: { seconds: number; value: number }[], tolerance: num
 }
 
 // Workers are separate V8 isolates: the page's Performance metrics omit the brain.
-class WorkerHeap {
+export class WorkerHeap {
   #cdp: CDPSession;
   #sessions = new Set<string>();
   #pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
@@ -92,25 +155,66 @@ class WorkerHeap {
 }
 
 async function move(page: Page, place: PlaceId) {
-  await page.evaluate((id) => {
-    const g = globalThis.__fly;
-    // Other pages' GPU load must not change the render target used for a place's baseline.
-    g.quality?.reset();
-    g.applySettings(false);
-    g.moveTo(id);
-  }, place);
-  await waitFor(page, `place=${place},moving=`, 60_000);
+  // Other pages' GPU load must not change the render target used for a place's baseline.
+  await page.evaluate(() => globalThis.__fly.quality?.reset());
+  await travelToPlace(page, place);
 }
 
-async function choose(page: Page, tool: string, variant: string) {
-  await page.evaluate(({ tool, variant }) => {
-    const hands = globalThis.__fly.hands;
-    for (let i = 0; i < 12 && hands.current.id !== tool; i++) hands.stepTool(1);
-    while (hands.stepVariant(-1)) { /* Start at the first choice, even after a previous phase. */ }
-    while (hands.variant.id !== variant) if (!hands.stepVariant(1)) throw Error(`No ${variant} on ${tool}`);
-  }, { tool, variant });
-  await waitFor(page, `tool=${tool},variant=${variant}`);
-  if (tool === "view") await page.evaluate(() => globalThis.__fly.play());
+type Checkpoint = boolean | "baseline" | "release";
+type SampleNow = (checkpoint?: Checkpoint, force?: boolean) => Promise<void>;
+
+async function visitTools(page: Page, sample?: SampleNow) {
+  for (const key of TRAY_TOOLS) {
+    await pickTool(page, key.id);
+    const first = await page.evaluate(() => globalThis.__fly.recorder.written);
+    if (key.hold) await page.keyboard.down("Enter");
+    else await page.keyboard.press("Enter");
+    try {
+      if (key.id === "air") await waitWithin(page, `puffSpeed=${PUFF_SPEED.strong}`, 4);
+      else await waitForGameTime(page, key.hold ? 0.4 : 0.25);
+      // A fly can take off before the feather touches it. The Trace records the
+      // press either way, so check the input and leave the response in the CSV.
+      const found = await page.evaluate(({ first, field, tool }) => {
+        const { recorder } = globalThis.__fly;
+        for (let i = first; i < recorder.written; i++) if (recorder.sampleAt(i, field) === tool) return true;
+        return false;
+      }, { first, field: AT.input, tool: TOOL[key.id] });
+      assert.ok(found, `Trace missed ${key.id}`);
+      await sample?.(false, true);
+      // A ball still in flight occupies the input lane even after picking Sugar.
+      if (key.id === "ball") await page.waitForFunction(() => !globalThis.__fly.hands.ball.active);
+    } finally { if (key.hold) await page.keyboard.up("Enter"); }
+  }
+}
+
+async function rewind(page: Page, sample?: SampleNow) {
+  await page.keyboard.press("Space");
+  const before = await waitWithin(page, "rewind=true,controls=false", 8);
+  await sample?.(false, true);
+  await page.keyboard.press("Enter");
+  await waitWithin(page, `rewind=true,whyPlaying=${before.whyPlaying !== "true"}`, 8);
+  await page.keyboard.press("ArrowLeft");
+  await waitForGameTime(page, 0.25);
+  await page.keyboard.press("ArrowRight");
+  await waitForGameTime(page, 0.25);
+  await sample?.(false, true);
+  await page.keyboard.press("Space");
+  await waitWithin(page, "rewind=false,controls=true", 8);
+}
+
+async function warmPictures(page: Page) {
+  // Public settings no longer choose pixels. Exercise every governor target,
+  // finishing at full resolution before the matched checkpoints.
+  for (let level = LEVELS.length - 1; level >= 0; level--) {
+    await page.evaluate((level) => {
+      const quality = globalThis.__fly.quality!;
+      quality.reset();
+      quality.level = level;
+      quality.changes++;
+    }, level);
+    await waitFor(page, `quality=${level},pixels=${LEVELS[level].pixels}`);
+    await waitForGameTime(page, 0.25);
+  }
 }
 
 async function canonical(page: Page) {
@@ -120,24 +224,84 @@ async function canonical(page: Page) {
   }
   await page.evaluate(() => {
     const g = globalThis.__fly;
-    g.play();
     g.settings.wallpaperAfter = 0;
-    g.settings.place = "turns";
-    g.settings.eyes = "low";
-    g.settings.eyesInset = "always";
-    g.settings.nerves = "always";
-    g.settings.statsPanel = "always";
-    g.settings.statsKind = "both";
-    g.settings.overlaySize = "medium";
-    g.settings.overlayOpacity = "full";
-    g.settings.xray = "off";
+    g.settings.eyes = "high";
     g.settings.pixels = "classic";
-    g.applySettings();
+    g.applySettings(false);
   });
-  await choose(page, "light", "noon");
-  await choose(page, "weather", "clear");
-  await choose(page, "view", "follow");
-  await page.waitForTimeout(2500);
+  await goToDepth(page, 2);
+  await pickTool(page, "sugar");
+  await setClimate(page, "noon", "clear");
+  await waitFor(page, "controls=true,hours=12.00,weather=clear,weatherFrom=outside");
+  await waitForGameTime(page, 2.5);
+}
+
+async function visitShelf(page: Page, sample: SampleNow) {
+  await openShelf(page);
+  await focusPlate(page, "light");
+  await page.keyboard.press("ArrowRight");
+  await waitWithin(page, "hours=13.00,sunFrom=chosen", 8);
+  await sample(false, true);
+  await page.keyboard.press("ArrowLeft");
+  await waitWithin(page, "hours=12.00,sunFrom=chosen", 8);
+  await focusPlate(page, "pace");
+  await page.keyboard.press("ArrowRight");
+  await waitWithin(page, "rhythm~pace natural", 8);
+  await sample(false, true);
+  await page.keyboard.press("ArrowLeft");
+  await waitWithin(page, "rhythm~pace lively", 8);
+  await focusPlate(page, "delay");
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForFunction(() => globalThis.__fly.settings.wallpaperAfter > 0);
+  await sample(false, true);
+  // Return to Never so the cameraman cannot change a later checkpoint.
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => globalThis.__fly.settings.wallpaperAfter === 0);
+  await focusPlate(page, "about");
+  await clickKit(page, "about");
+  await waitWithin(page, "screen=about", 8);
+  await sample(false, true);
+  await page.keyboard.press("Escape");
+  await waitWithin(page, "screen=shelf,focus=about", 8);
+  await page.keyboard.press("Space");
+  await waitWithin(page, "screen=play,controls=true", 8);
+  await openShelf(page);
+  await page.keyboard.press("Enter");
+  await waitWithin(page, "screen=play,depth=2.00", 8);
+}
+
+async function visitEyes(page: Page, sample: SampleNow) {
+  // Rotate the same touch surface through the narrow, short and bench layouts.
+  const original = page.viewportSize()!;
+  for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }, original]) {
+    await page.setViewportSize(size);
+    await page.waitForFunction(({ width, height }) => globalThis.__fly.shape.aspect === width / height, size);
+    await waitWithin(page, `bench=${size === original}`, 8);
+    for (const detail of ["off", "high", "low"] as const) for (const time of ["noon", "night"] as const) {
+      await setClimate(page, time, "clear");
+      await waitWithin(page, `time=${time}`, 8);
+      for (const depth of [1, 2, 3, 4, 3, 2] as const) {
+        await goToDepth(page, depth);
+        // Force the renderer's picture-only path even on hosts with a sighted brain.
+        await page.evaluate((detail) => {
+          const g = globalThis.__fly;
+          g.quality?.reset();
+          g.applySettings(false);
+          g.eyes.detail = detail;
+        }, detail);
+        await waitForGameTime(page, depth === 3 ? 1.5 : 0.5);
+        const eyes = depth === 4 ? `,eyesView=eyes,pictureOnly=${detail === "off"}` : "";
+        await waitWithin(page, `eyesDetail=${detail}${eyes}`, 8);
+        await sample(false, true);
+      }
+      await rewind(page, sample);
+      await watch(page);
+      await waitForGameTime(page, 0.5);
+      await sample(false, true);
+      await page.keyboard.press("Escape");
+      await waitWithin(page, "wallpaper=false,controls=true", 8);
+    }
+  }
 }
 
 async function checkArrivalActors(page: Page, to: PlaceId) {
@@ -149,10 +313,10 @@ async function checkArrivalActors(page: Page, to: PlaceId) {
     const labels = new Map<Object3D | undefined, string>([
       [g.fly.root, "fly"], [g.fly.shadow ?? undefined, "fly shadow"],
       [g.fly.model.object.getObjectByName("fly-nerves"), "X-ray nerves"],
-      [g.bubbles.mesh, "bubbles"], [g.handsView.group, "hands view"],
-      [g.fireflies.mesh, "fireflies"], [g.prints.prints.mesh, "footprints"],
+      [g.bubbles!.mesh, "bubbles"], [g.handsView.group, "hands view"],
+      [g.fireflies!.mesh, "fireflies"], [g.prints.prints.mesh, "footprints"],
       [parent.children.find((o) => o.renderOrder === -10), "eyes sky sphere"],
-      ...g.online!.others.list.map((o) => [o.view.root, `remote fly ${o.id}`] as const),
+      ...g.online!.others.list.flatMap((o) => (o.view ? [[o.view.root, `remote fly ${o.id}`] as const] : [])),
     ]);
     const retained: Object3D[] = [];
     for (const actor of actors) actor.traverse((o) => retained.push(o));
@@ -189,21 +353,111 @@ async function checkArrivalActors(page: Page, to: PlaceId) {
   await waitFor(page, `place=${to},moving=`);
 }
 
+/** The peer stays at the table so a long run needs only one room creation. */
+type SoakTable = { url: string; code?: string; peer?: FakeFly };
+
+async function settleTable(page: Page) {
+  await page.evaluate(() => globalThis.__fly.quality?.reset());
+  await waitFor(page, "screen=play,table=,moving=,controls=true,depth=2.00,hours=12.00,weather=clear,weatherFrom=outside,quality=0");
+  await waitForGameTime(page, 0.5);
+}
+
+async function visitTable(page: Page, table: SoakTable, sample?: SampleNow) {
+  await page.evaluate(() => globalThis.__fly.open("online"));
+  await waitFor(page, "screen=online");
+  await page.waitForFunction(() => globalThis.__fly.lobbyStatus === "open");
+  await sample?.(false, true);
+  await page.keyboard.press("Escape");
+  await waitFor(page, "screen=play");
+  await page.evaluate((code) => {
+    const g = globalThis.__fly;
+    if (code) g.joinRoom(code);
+    else g.startRoom({ name: "Soak", listed: false, password: "", place: g.here });
+  }, table.code);
+  await waitFor(page, "online=joined", 30_000);
+  if (!table.peer) {
+    table.code = await page.evaluate(() => globalThis.__fly.online!.code);
+    table.peer = await fakeFly(table.url, table.code, 0, new Set());
+  }
+  const peer = table.peer;
+  const at = await page.evaluate(() => globalThis.__fly.life.body.position);
+  const tool = toolToWire(TOOLS.findIndex((t) => t.id === "blow"));
+  Object.assign(peer.state.hand, { x: at.x, y: at.y, z: at.z, eyeX: at.x, eyeY: at.y + 10, eyeZ: at.z + 10, tool, variant: 1 });
+  peer.state.flags = HANDS | HOLDING | PLAYING;
+  await page.waitForFunction(({ id, flags, tool }) => {
+    const other = globalThis.__fly.online?.others.get(id);
+    return other?.present && !other.resting && (other.state.flags & flags) === flags && other.state.hand.tool === tool;
+  }, { id: peer.id, flags: peer.state.flags, tool });
+  if (!sample) {
+    // The peer can be close enough to pose but outside the player's field of view.
+    // Frame it once so the pooled body, wings and wing map actually reach the GPU.
+    await page.evaluate((id) => {
+      const g = globalThis.__fly;
+      const { x, y, z } = g.others!.get(id)!.position;
+      g.director.pinned = { eye: { x, y: y + 30, z: z + 20 }, target: { x, y, z } };
+    }, peer.id);
+    await waitFor(page, `others~${peer.id}:1:0:1`, 30_000);
+    await waitForGameTime(page, 0.25);
+    const from = (await readState(page)).place as PlaceId;
+    await checkArrivalActors(page, availablePlaces("rooms").find((p) => p !== from)!);
+    await page.evaluate((id) => {
+      globalThis.__fly.director.pinned = null;
+      globalThis.__fly.moveTo(id, true);
+    }, from);
+    await waitFor(page, `place=${from},moving=`);
+    // The distant stand-in and the shared aim texture are lazy too.
+    await goToDepth(page, 1);
+    await waitFor(page, `others~${peer.id}:1:0:0`, 30_000);
+    await goToDepth(page, 2);
+  }
+  // A posed fly's model must be attached to the visible place. Distant flies have none.
+  assert.ok(await page.evaluate(() => globalThis.__fly.online!.others.list.every((o) => {
+    if (!o.view) return true;
+    for (let p = o.view.root.parent; p; p = p.parent) if (p === globalThis.__fly.stage.scene) return true;
+    return false;
+  })), "joined fly is attached to the visible place");
+  await waitForGameTime(page, 1.5);
+  await sample?.(false, true);
+  peer.state.flags = PLAYING;
+  const released = await page.evaluate(() => {
+    const g = globalThis.__fly;
+    const hand = g.stage.scene.children.find((o) => o !== g.handsView.group && o.getObjectByName("aim"));
+    if (!hand) throw Error("missing remote hand at the table");
+    // Three's counters omit instance buffers. Check disposal even on the first,
+    // unmeasured visit, excluding the textures shared with the local hand.
+    const pending = new Set<{ addEventListener(type: "dispose", listener: () => void): void }>();
+    hand.traverse((o) => {
+      const mesh = o as Mesh;
+      if (mesh.isMesh) pending.add(mesh.geometry);
+      if ((o as InstancedMesh).isInstancedMesh) pending.add(o as InstancedMesh);
+      if (mesh.material) for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) pending.add(material);
+    });
+    for (const resource of pending) resource.addEventListener("dispose", () => pending.delete(resource));
+    g.leaveTable();
+    return { pending: pending.size, attached: !!hand.parent, peers: g.others!.list.length };
+  });
+  assert.deepEqual(released, { pending: 0, attached: false, peers: 0 }, "release frees the remote hand and clears the table");
+  await settleTable(page);
+  await sample?.("release");
+}
+
 export async function run(args = process.argv.slice(2)) {
   const flag = (name: string, fallback: string) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
   const quick = args.includes("--quick");
   const minutes = Number(flag("--minutes", quick ? "0.25" : "30"));
   const wallpaperMinutes = Number(flag("--wallpaper-minutes", "60"));
-  const wallpaperTime = flag("--wallpaper-time", "clock");
-  const wallpaperWeather = flag("--wallpaper-weather", "now");
-  const wallpaperPlaces = flag("--places", PLACES.map((p) => p.id).join(",")).split(",");
+  const publicPlaces = availablePlaces("full");
+  const wallpaperTime = flag("--wallpaper-time", "clock") as keyof typeof LIGHT_HOURS;
+  const wallpaperWeather = flag("--wallpaper-weather", "now") as WeatherKind | "now";
+  const wallpaperPlaces = flag("--places", publicPlaces.join(",")).split(",");
   assert.ok(["clock", ...TIMES].includes(wallpaperTime), "invalid --wallpaper-time");
-  assert.ok(["now", ...WEATHERS].includes(wallpaperWeather), "invalid --wallpaper-weather");
-  assert.ok(wallpaperPlaces.length && wallpaperPlaces.every((id) => PLACES.some((p) => p.id === id)), "invalid --places");
+  assert.ok(["now", ...weatherKinds].includes(wallpaperWeather), "invalid --wallpaper-weather");
+  assert.ok(wallpaperPlaces.length && wallpaperPlaces.every((id) => publicPlaces.some((p) => p === id)), "invalid --places");
   const cycles = Number(flag("--cycles", quick ? "4" : "200"));
   const interval = Number(flag("--interval", quick ? "5" : "10")) * 1000;
   const phases = flag("--phases", quick ? "places,tables" : PHASES.join(",")).split(",") as Phase[];
   assert.ok(phases.length && phases.every((p) => PHASES.includes(p)), `--phases: ${PHASES.join(",")}`);
+  if (quick) assert.ok(phases.includes("places"), "--quick requires the places phase for matched baselines");
   assert.ok([minutes, wallpaperMinutes, cycles, interval].every((n) => Number.isFinite(n) && n > 0), "durations, cycles and interval must be positive");
   const csv = path.resolve(flag("--csv", path.join(os.tmpdir(), `web-soak-${Date.now()}.csv`)));
   writeFileSync(csv, ["seconds", "phase", "place", "checkpoint", ...STATE, ...CLOCKS, ...METRICS].join(",") + "\n");
@@ -211,23 +465,18 @@ export async function run(args = process.argv.slice(2)) {
   let site: Awaited<ReturnType<typeof serveSite>> | undefined;
   let built: string | undefined;
   let rooms: Awaited<ReturnType<typeof startRooms>> | undefined;
+  let table: SoakTable | undefined;
   let url = flag("--url", "");
-  if (!url && args.includes("--built")) {
-    built = mkdtempSync(path.join(os.tmpdir(), "fly-soak-"));
-    await build({ configFile: path.join(import.meta.dirname, "../vite.config.ts"), logLevel: "warn", build: { outDir: built, emptyOutDir: true } });
-    site = await serveSite({ dir: built, base: "/fly/" });
-    url = site.url;
-  } else if (!url) ({ url, server } = await startServer());
-  const browser = await chromium.launch({ executablePath: args.includes("--built") ? fullChromiumPath() : chromiumPath(), args: [...gpuFlags(), "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"] });
-  console.log(`Chromium ${browser.version()}; ${os.cpus()[0]?.model ?? process.arch}; ${os.release()}`);
+  let browser: Browser | undefined;
   const samples: Sample[] = [];
   const errors: string[] = [];
-  const started = Date.now();
+  let started = Date.now();
   console.log(`CSV ${csv}; real time, ${cycles} circuits; ${minutes} min/interaction phase, ${wallpaperMinutes} min/place wallpaper`);
   console.log("GPU bytes unavailable in CDP; frameMs is CPU submission, not GPU/display time.");
 
-  async function lane(name: string, work: (page: Page, sample: (checkpoint?: boolean, force?: boolean) => Promise<void>, phase: (p: string) => void) => Promise<void>) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  async function lane(name: string, edition: "full" | "rooms", work: (page: Page, sample: SampleNow, phase: (p: string) => void) => Promise<void>) {
+    const context = await browser!.newContext({ ...contextFor({ url }), hasTouch: name === "eyes" });
+    await useEdition(context, edition);
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
     page.on("console", (m) => { if (m.type() === "error") errors.push(`${name}: ${m.text()}`); });
@@ -238,7 +487,7 @@ export async function run(args = process.argv.slice(2)) {
     await worker.start();
     let current = "warmup";
     let lastLive: { gameSeconds: number; eyesUpdates: number; at: number } | undefined;
-    const sample = async (checkpoint = false) => {
+    const sample = async (checkpoint: Checkpoint = false) => {
       await cdp.send("HeapProfiler.collectGarbage");
       const wm = await worker.sample();
       const perf = await cdp.send("Performance.getMetrics");
@@ -247,20 +496,23 @@ export async function run(args = process.argv.slice(2)) {
       const dom = await cdp.send("Memory.getDOMCounters");
       const state = await readState(page);
       assert.equal(state.brain, "running", `${name}: brain stopped`);
+      if (current === "wallpaper") {
+        assert.equal(state.wallpaper, "true", `${name}: left Watch`);
+        assert.equal(state.place, name, `${name}: Watch changed place`);
+        if (wallpaperWeather !== "now") assert.equal(state.weather, wallpaperWeather, `${name}: weather changed`);
+        if (wallpaperTime !== "clock") assert.equal(state.time, wallpaperTime, `${name}: light changed`);
+      }
       const live = await page.evaluate(() => ({
         storage: Object.entries(localStorage).reduce((n, [k, v]) => n + k.length + v.length, 0),
         gameSeconds: globalThis.__fly.time,
         eyesUpdates: globalThis.__fly.eyes.updates,
-        statsKind: globalThis.__fly.settings.statsKind,
-        overlaySize: globalThis.__fly.settings.overlaySize,
-        overlayOpacity: globalThis.__fly.settings.overlayOpacity,
       }));
       if (current === "wallpaper" && lastLive && Date.now() - lastLive.at >= 2000) {
         assert.ok(live.gameSeconds > lastLive.gameSeconds, `${name}: frames stopped`);
         if (state.eyes === "brain") assert.ok(live.eyesUpdates > lastLive.eyesUpdates, `${name}: eye readbacks stopped`);
       }
       lastLive = { ...live, at: Date.now() };
-      const row: Sample = { seconds: (Date.now() - started) / 1000, phase: `${name}:${current}`, place: state.place, checkpoint,
+      const row: Sample = { seconds: (Date.now() - started) / 1000, phase: `${name}:${typeof checkpoint === "string" ? checkpoint : current}`, place: state.place, checkpoint: !!checkpoint,
         ...Object.fromEntries(STATE.map((k) => [k, state[k]])),
         ...Object.fromEntries(["geometries", "textures", "programs", "calls", "triangles", "frameMs", "brainSpeed"].map((k) => [k, Number(state[k])])),
         heap: metrics.JSHeapUsedSize, backing: heap.backingStorageSize ?? NaN, ...wm, nodes: dom.nodes, listeners: dom.jsEventListeners, ...live };
@@ -271,21 +523,20 @@ export async function run(args = process.argv.slice(2)) {
     let sampling = false;
     let sampleError: unknown;
     let timer: ReturnType<typeof setInterval> | undefined;
-    const enqueue = (checkpoint: boolean) => {
+    const enqueue = (checkpoint: Checkpoint) => {
       const next = inSample.then(() => sample(checkpoint));
       inSample = next.catch((e) => { sampleError = e; });
       return next;
     };
-    const due = async (checkpoint = false, force = false) => {
+    const due: SampleNow = async (checkpoint = false, force = false) => {
       if (sampleError) throw sampleError;
       if (checkpoint || force) await enqueue(checkpoint);
     };
     try {
       await page.goto(url);
       await gameUp(page);
-      await waitFor(page, "brain=running,screen=title", 120_000);
-      await page.keyboard.press("Enter");
-      await waitFor(page, "screen=play");
+      await checkEdition(page, edition);
+      await waitFor(page, "brain=running,screen=play", 120_000);
       await canonical(page);
       console.log(`${name}: GPU ${await page.evaluate(() => {
         const gl = globalThis.__fly.stage.renderer.getContext();
@@ -293,25 +544,33 @@ export async function run(args = process.argv.slice(2)) {
         return debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "unavailable";
       })}`);
       // Upload the persistent, initially hidden tool/eye/blit resources before taking baselines.
-      for (const tool of TOOLS) for (const variant of tool.variants) {
-        if (tool.id === "place") continue;
-        await choose(page, tool.id, variant.id);
-        if (variant.id === "inside") await page.waitForTimeout(1500);
-        if (["feed", "swoop", "feather", "blow"].includes(tool.id)) await page.keyboard.press("Enter", { delay: 200 });
-      }
-      for (const pixels of ["chunky", "chunkier", "classic"] as const) {
-        await page.evaluate((pixels) => { const g = globalThis.__fly; g.settings.pixels = pixels; g.applySettings(); }, pixels);
-        await page.waitForTimeout(250);
+      await visitTools(page);
+      await goToDepth(page, 4);
+      await goToDepth(page, 2);
+      await rewind(page);
+      for (const weather of weatherKinds) {
+        await setClimate(page, "noon", weather);
+        await waitFor(page, `weather=${weather},weatherFrom=outside`);
       }
       await canonical(page);
       // Touch every place before measuring: shader variants are lazy.
-      for (const place of PLACES) {
-        await move(page, place.id);
-        for (const pixels of ["chunky", "chunkier", "classic"] as const) {
-          await page.evaluate((pixels) => { const g = globalThis.__fly; g.settings.pixels = pixels; g.applySettings(); }, pixels);
-          await page.waitForTimeout(250);
+      for (const place of availablePlaces(edition)) {
+        await move(page, place);
+        await warmPictures(page);
+        if (edition === "rooms" && place === "picnic") {
+          // The host clock may put the picnic after dark. Likewise the first wet
+          // footprint may come during a later circuit through the kitchen.
+          await setClimate(page, "night", "clear");
+          await page.evaluate((ink) => {
+            const g = globalThis.__fly;
+            const { x, y, z } = g.life.body.position;
+            g.prints.prints.add(x, y, z, 0, 0, 0, 1, ink, g.time);
+          }, WATER);
+          await page.waitForFunction(() => globalThis.__fly.fireflies!.mesh.visible && globalThis.__fly.prints.prints.mesh.visible);
+          await setClimate(page, "noon", "clear");
         }
       }
+      if (edition === "rooms") await visitTable(page, table!);
       timer = setInterval(() => {
         // Skip an overrun rather than queue GCs that could themselves slow the game indefinitely.
         if (sampling || sampleError) return;
@@ -322,141 +581,69 @@ export async function run(args = process.argv.slice(2)) {
       if (sampleError) throw sampleError;
     } finally {
       clearInterval(timer);
+      if (edition === "rooms") table?.peer?.close();
       await inSample;
       await context.close();
     }
   }
 
-  async function interaction(page: Page, sample: (checkpoint?: boolean, force?: boolean) => Promise<void>, phase: (p: string) => void) {
-    let actorsChecked = false;
-    for (const p of phases.filter((p) => p !== "wallpaper")) {
+  async function interaction(page: Page, sample: SampleNow, phase: (p: string) => void, selected: Phase[], places: readonly PlaceId[]) {
+    const checkpoints = async () => {
+      await canonical(page);
+      for (const place of places) {
+        await move(page, place);
+        await waitForGameTime(page, 2.5);
+        await sample(true);
+      }
+    };
+    for (const p of selected) {
       phase(p);
       if (p === "places") {
-        await canonical(page);
-        for (let cycle = 0; cycle < cycles; cycle++) for (const place of PLACES) {
-          await move(page, place.id);
-          await page.waitForTimeout(2500);
-          await sample(true);
-        }
+        for (let cycle = 0; cycle < cycles; cycle++) await checkpoints();
         continue;
+      }
+      await canonical(page);
+      if (p === "tables") {
+        await settleTable(page);
+        await sample("baseline");
       }
       const until = Date.now() + minutes * 60_000;
       let checkpointAt = Date.now() + 60_000;
-      const checkpoints = async () => {
-        await canonical(page);
-        for (const place of PLACES) { await move(page, place.id); await page.waitForTimeout(2500); await sample(true); }
-      };
+      let releases = 0;
       do {
         if (p === "climate") {
-          for (const place of PLACES) {
-            await move(page, place.id);
-            for (const weather of WEATHERS) {
-              await choose(page, "weather", weather);
-              await waitFor(page, `weather=${weather}`);
-              for (const time of [...TIMES, "clock"]) {
-                await choose(page, "light", time);
-                // Let the eased sky/rain and its PMREM rebuilds run, without advancing the clock.
-                for (let i = 0; i < 12; i++) { await page.waitForTimeout(1000); await sample(); }
+          for (const place of places) {
+            await move(page, place);
+            for (const weather of weatherKinds) {
+              // Let the sky and rain ease to a new observation before settling the light wheel.
+              await feedWeather(page, weather);
+              await waitFor(page, `weather=${weather},weatherFrom=outside`);
+              for (const time of [...TIMES, "clock"] as const) {
+                await page.evaluate((hours) => globalThis.__fly.setLight(hours), LIGHT_HOURS[time]);
+                await waitFor(page, time === "clock" ? "sunFrom=outside" : `time=${time},sunFrom=chosen`);
+                await waitForGameTime(page, 12);
                 await sample(false, true);
               }
               // A fresh copy after each weather gives comparable early/late climate samples.
               await canonical(page);
-              await move(page, PLACES.find((p) => p.id !== place.id)!.id);
-              await move(page, place.id);
-              await page.waitForTimeout(2500);
+              await move(page, places.find((p) => p !== place)!);
+              await move(page, place);
+              await waitForGameTime(page, 2.5);
               await sample(true);
             }
           }
         } else if (p === "tools") {
-          for (const tool of TOOLS) for (const variant of tool.variants) {
-            await choose(page, tool.id, variant.id);
-            await page.keyboard.press("Enter", { delay: tool.hold ? 400 : 40 });
-            if (tool.id === "place") await waitFor(page, `place=${variant.id},moving=`);
-            await page.waitForTimeout(100);
-            await sample();
+          for (const depth of [2, 3, 4, 1] as const) {
+            await goToDepth(page, depth);
+            await visitTools(page, sample);
           }
         } else if (p === "menus") {
-          await page.keyboard.press(" ");
-          await waitFor(page, "screen=title");
-          for (const screen of ["about", "settings", "online"] as const) {
-            await page.evaluate((screen) => globalThis.__fly.open(screen), screen);
-            await waitFor(page, `screen=${screen}`);
-            if (screen === "settings") {
-              for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowUp");
-              for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
-              for (const tab of ["wallpaper", "screen", "picture"]) {
-                await waitFor(page, `tab=${tab},focus=page`);
-                await page.keyboard.press("ArrowDown");
-                await page.keyboard.press("ArrowRight");
-                await page.keyboard.press("ArrowLeft");
-                await sample(false, true);
-                await page.keyboard.press("ArrowUp");
-                if (tab !== "picture") await page.keyboard.press("ArrowRight");
-              }
-            }
-            await sample(false, true);
-            await page.keyboard.press("Escape");
-            await waitFor(page, "screen=title");
-          }
-          await page.keyboard.press(" ");
-          await waitFor(page, "screen=play");
-          await page.keyboard.press("Escape");
-          await waitFor(page, "screen=title");
-          await page.keyboard.press("Escape");
-          await waitFor(page, "screen=play");
+          await visitShelf(page, sample);
         } else if (p === "tables") {
-          await page.evaluate(() => globalThis.__fly.startRoom({ name: "Soak", listed: false, password: "", place: globalThis.__fly.here }));
-          await waitFor(page, "online=joined", 30_000);
-          const code = await page.evaluate(() => globalThis.__fly.online!.code);
-          const peer = await fakeFly(`ws://127.0.0.1:${rooms!.port}/rooms`, code, 0, new Set());
-          try {
-            const at = await page.evaluate(() => globalThis.__fly.life.body.position);
-            peer.state.flags = HANDS | HOLDING | PLAYING;
-            Object.assign(peer.state.hand, { x: at.x, y: at.y, z: at.z, eyeX: at.x, eyeY: at.y + 10, eyeZ: at.z + 10, tool: TOOLS.findIndex((t) => t.id === "blow"), variant: 1 });
-            await waitFor(page, `others~${peer.id}:1`, 30_000);
-            assert.ok(await page.evaluate(() => globalThis.__fly.online!.others.list.every((o) => {
-              for (let p = o.view.root.parent; p; p = p.parent) if (p === globalThis.__fly.stage.scene) return true;
-              return false;
-            })), "joined fly is attached to the visible place");
-            if (quick && !actorsChecked) {
-              const from = (await readState(page)).place as PlaceId;
-              await checkArrivalActors(page, PLACES.find((p) => p.id !== from)!.id);
-              await page.evaluate((id) => globalThis.__fly.moveTo(id, true), from);
-              await waitFor(page, `place=${from},moving=`);
-              actorsChecked = true;
-            }
-            await page.waitForTimeout(1500);
-            await sample(false, true);
-          } finally {
-            peer.close();
-            await page.evaluate(() => globalThis.__fly.leaveTable());
-            await waitFor(page, "table=");
-          }
-          await page.waitForTimeout(500);
+          await visitTable(page, table!, sample);
+          releases++;
         } else if (p === "eyes") {
-          for (const eyes of ["off", "high", "low"] as const) for (const inset of ["off", "always", "wallpaper"] as const) {
-            await page.evaluate(({ eyes, inset }) => {
-              const g = globalThis.__fly;
-              g.settings.eyes = eyes; g.settings.eyesInset = inset;
-              g.settings.nerves = inset; g.settings.xray = inset; g.applySettings();
-            }, { eyes, inset });
-            for (const view of ["eyes", "inside", "follow"]) {
-              await choose(page, "view", view);
-              await page.waitForTimeout(view === "inside" ? 1500 : 500);
-              await sample();
-            }
-          }
-          for (const shown of ["off", "always", "wallpaper"] as const) for (const kind of ["brain", "day", "both", "signals"] as const) for (const size of ["small", "medium", "large"] as const) for (const opacity of ["full", "soft", "faint"] as const) {
-            await page.evaluate(({ shown, kind, size, opacity }) => {
-              const g = globalThis.__fly;
-              if (shown === "wallpaper") g.watch();
-              g.settings.statsPanel = shown; g.settings.statsKind = kind;
-              g.settings.overlaySize = size; g.settings.overlayOpacity = opacity;
-              g.applySettings();
-            }, { shown, kind, size, opacity });
-            await page.waitForTimeout(500);
-            await sample(false, true);
-          }
+          await visitEyes(page, sample);
         }
         await sample();
         if (Date.now() >= checkpointAt) {
@@ -464,44 +651,73 @@ export async function run(args = process.argv.slice(2)) {
           await checkpoints();
           checkpointAt = Date.now() + 60_000;
         }
-      } while (Date.now() < until);
+      } while (Date.now() < until || (p === "tables" && releases < MIN_RELEASES));
       await checkpoints();
     }
   }
   try {
+    if (!url && args.includes("--built")) {
+      built = mkdtempSync(path.join(os.tmpdir(), "fly-soak-"));
+      await build({ configFile: path.join(import.meta.dirname, "../vite.config.ts"), mode: "instrument-test", logLevel: "warn", build: { outDir: built, emptyOutDir: true } });
+      site = await serveSite({ dir: built, base: "/fly/" });
+      url = site.url;
+    } else if (!url) ({ url, server } = await startServer());
+    browser = await chromium.launch({ executablePath: args.includes("--built") ? fullChromiumPath() : chromiumPath(), args: [...gpuFlags(), "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"] });
+    console.log(`Chromium ${browser.version()}; ${os.cpus()[0]?.model ?? process.arch}; ${os.release()}`);
+    started = Date.now();
     if (phases.includes("tables")) {
       rooms = await startRooms({ port: 0, dataDir: null, log: () => {} });
       const at = new URL(url);
-      at.searchParams.set("rooms", `ws://127.0.0.1:${rooms.port}/rooms`);
+      table = { url: `ws://127.0.0.1:${rooms.port}/rooms` };
+      at.searchParams.set("rooms", table.url);
       url = at.href;
     }
+    const lanes: { name: string; edition: "full" | "rooms"; selected: Phase[] }[] = [
+      { name: "interaction", edition: "full", selected: phases.filter((p) => p !== "wallpaper" && p !== "tables" && p !== "eyes") },
+      { name: "eyes", edition: "full", selected: phases.filter((p) => p === "eyes") },
+    ];
+    if (rooms) lanes.push({ name: "rooms", edition: "rooms", selected: quick ? ["places", "tables"] : ["tables"] });
     const jobs: Promise<void>[] = [];
-    if (phases.some((p) => p !== "wallpaper")) jobs.push(lane("interaction", interaction));
-    if (phases.includes("wallpaper")) for (const place of PLACES.filter((p) => wallpaperPlaces.includes(p.id))) jobs.push(lane(place.id, async (page, sample, phase) => {
-      await move(page, place.id);
-      await page.evaluate((id) => { const g = globalThis.__fly; g.settings.place = id; g.settings.eyesInset = "wallpaper"; g.applySettings(); g.watch(); }, place.id);
-      await choose(page, "light", wallpaperTime);
-      await choose(page, "weather", wallpaperWeather);
+    // One interaction context at a time, alongside the uninterrupted wallpaper contexts.
+    jobs.push((async () => {
+      for (const { name, edition, selected } of lanes) {
+        if (selected.length) await lane(name, edition, (page, sample, phase) => interaction(page, sample, phase, selected, availablePlaces(edition)));
+      }
+    })());
+    if (phases.includes("wallpaper")) for (const place of publicPlaces.filter((p) => wallpaperPlaces.includes(p))) jobs.push(lane(place, "full", async (page, sample, phase) => {
+      await move(page, place);
+      await setClimate(page, wallpaperTime, wallpaperWeather);
+      await watch(page);
+      if (wallpaperWeather !== "now") await waitFor(page, `weather=${wallpaperWeather},weatherFrom=outside`);
+      else await waitFor(page, "weatherFrom=forecast");
+      if (wallpaperTime !== "clock") await waitFor(page, `time=${wallpaperTime},sunFrom=chosen`);
       phase("wallpaper");
       const until = Date.now() + wallpaperMinutes * 60_000;
-      while (Date.now() < until) { await sample(); await page.waitForTimeout(Math.min(1000, until - Date.now())); }
+      let refresh = Date.now() + STALE / 2;
+      while (Date.now() < until) {
+        // A fixed weather run can outlast the validity of a host observation.
+        if (wallpaperWeather !== "now" && Date.now() >= refresh) {
+          await feedWeather(page, wallpaperWeather);
+          refresh = Date.now() + STALE / 2;
+        }
+        await sample();
+        await page.waitForTimeout(Math.min(1000, until - Date.now()));
+      }
       await sample(true);
     }));
     await Promise.all(jobs);
     assert.deepEqual(errors, [], "browser errors");
+    if (rooms) checkReleases(samples);
     if (quick) {
-      for (const place of PLACES) for (const metric of ["geometries", "textures", "programs"]) {
-        const rows = samples.filter((s) => s.checkpoint && ["interaction:places", "interaction:tables"].includes(s.phase) && s.place === place.id);
-        const baseline = Number(rows[0]?.[metric]);
-        assert.ok(rows.length >= 3, `${place.id}: need three matched checkpoints`);
-        for (const row of rows) assert.ok(Number(row[metric]) <= baseline + (metric === "programs" ? 2 : metric === "geometries" ? 1 : 0), `${place.id}: ${metric} ${baseline} → ${row[metric]}`);
-      }
+      checkResources(samples, "full");
+      if (rooms) checkResources(samples, "rooms");
     }
   } finally {
-    await browser.close(); server?.kill();
-    await rooms?.stop();
-    await site?.close();
-    if (built) rmSync(built, { recursive: true, force: true });
+    try { await browser?.close(); }
+    finally {
+      try { await Promise.all([server && stopServer(server), rooms?.stop(), site?.close()]); }
+      finally { if (built) rmSync(built, { recursive: true, force: true }); }
+    }
     const groups = new Map<string, Sample[]>();
     for (const s of samples) {
       // Climate/tool/menu counts are intentionally variable. Only matched checkpoints or steady wallpaper have meaningful slopes.

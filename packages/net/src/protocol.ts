@@ -20,8 +20,19 @@ import type { BubbleSnapshot } from "./bubbles.ts";
  * know the restaurant would read at a tabletop's. 3: rooms have names, may
  * be listed and locked, and a device may browse them; a device speaking 2
  * would sit at a locked room's door forever, not knowing why it was refused.
+ * The rooms open to everyone (`everyoneCode`) came within 3: they only add
+ * to what is said, and a device that doesn't know them is seated there as at
+ * any room.
+ * 4: a device may bring several flies, each with an id and colour of its
+ * own: its FLY message is a batch, as FLIES is, and the room's seats are
+ * flies, not devices.
+ * 5: seasonal weather and precipitation phases must agree across devices.
+ * 6: a table seats 128 flies, not 8: fly ids and the lists of them run to
+ * MAX_FLIES, past what an older device accepts.
+ * 7: drops include jam, banana and odour-only beads. An older device
+ * cannot draw or taste these kinds from a snapshot.
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 7;
 
 /** Where the room server answers WebSockets, on the site's own host. */
 export const ROOMS_PATH = "/rooms";
@@ -31,8 +42,20 @@ export const FLY = 1;
 export const FLIES = 2;
 export const BITES = 3;
 
-/** At most this many flies at a table. Player ids are 1 to this: one byte on the wire. */
-export const MAX_PLAYERS = 8;
+/**
+ * At most this many flies at a table, whoever's they are. Fly ids are 1 to
+ * this: one byte on the wire. A device poses only the nearest of the others
+ * and draws the rest as one instanced stand-in (apps/web/src/online/others.ts),
+ * so a full table takes no more draws a frame than a table of eight
+ * (docs/online.md, Cost).
+ */
+export const MAX_FLIES = 128;
+/**
+ * At most this many flies from one device, at a table or alone: each is a
+ * whole brain of its own, and the Apple TV fits four (docs/online.md, Cost).
+ * At a table it leaves room for at least one other device.
+ */
+export const MAX_OWN = 4;
 
 /** How often a device sends its fly, and the room sends the batch, ms. */
 export const SEND_EVERY = 50;
@@ -109,14 +132,14 @@ export type Hand = {
 
 /** One fly as it travels. */
 export type FlyState = {
-  /** The player it belongs to (set by the room in a batch). */
+  /** Which fly it is at the table (the room gives each its id). */
   id: number;
   flags: number;
   /** Which place the table was in when this was sent (the room's count of moves, wrapping at 256): a state from before a move is dropped. */
   epoch: number;
   /** The sender's count, wrapping at 65536. */
   seq: number;
-  /** Room time when the fly was here, ms. */
+  /** Room time when the fly was here, ms; on the wire a u32 that wraps, read back with `roomTime`. */
   t: number;
   x: number;
   y: number;
@@ -290,15 +313,6 @@ export function readState(view: DataView, at: number, scale: WireScale, s: FlySt
   return end;
 }
 
-/** The biggest FLY message: type, state, hand. */
-export const FLY_MAX = 1 + STATE_BYTES + HANDS_BYTES;
-
-/** Encodes the device's own fly into `out` (at least FLY_MAX bytes). Returns its length. */
-export function encodeFly(out: DataView, scale: WireScale, s: FlyState): number {
-  out.setUint8(0, FLY);
-  return writeState(out, 1, scale, s);
-}
-
 /** A batch: type, count, then each fly's id and state. */
 export function batchLength(states: readonly FlyState[], count = states.length) {
   let n = 2;
@@ -306,11 +320,33 @@ export function batchLength(states: readonly FlyState[], count = states.length) 
   return n;
 }
 
-/** The biggest batch: every other fly at the table, each with its hand. */
-export const FLIES_MAX = 2 + MAX_PLAYERS * (1 + STATE_BYTES + HANDS_BYTES);
+/** The biggest FLY message: a device's flies, each by its id, the hand with one of them. */
+export const OWN_MAX = 2 + MAX_OWN * (1 + STATE_BYTES) + HANDS_BYTES;
+/** A FLY message of one fly, with the hand. */
+export const FLY_MAX = 2 + 1 + STATE_BYTES + HANDS_BYTES;
+
+/** The biggest batch: every other fly at the table, each with a hand. */
+export const FLIES_MAX = 2 + MAX_FLIES * (1 + STATE_BYTES + HANDS_BYTES);
+
+/** Encodes a device's own flies into `out` (OWN_MAX bytes holds them all), as a batch of type FLY: each state carries its fly's id. Returns its length. */
+export function encodeOwn(out: DataView, scale: WireScale, states: readonly FlyState[], count = states.length): number {
+  return encodeBatch(FLY, out, scale, states, count);
+}
+
+/** A device with one fly: encodes it alone (FLY_MAX bytes). */
+export function encodeFly(out: DataView, scale: WireScale, s: FlyState): number {
+  out.setUint8(0, FLY);
+  out.setUint8(1, 1);
+  out.setUint8(2, s.id);
+  return writeState(out, 3, scale, s);
+}
 
 export function encodeFlies(out: DataView, scale: WireScale, states: readonly FlyState[], count = states.length): number {
-  out.setUint8(0, FLIES);
+  return encodeBatch(FLIES, out, scale, states, count);
+}
+
+function encodeBatch(type: number, out: DataView, scale: WireScale, states: readonly FlyState[], count: number): number {
+  out.setUint8(0, type);
   out.setUint8(1, count);
   let at = 2;
   for (let i = 0; i < count; i++) {
@@ -324,10 +360,10 @@ export function encodeFlies(out: DataView, scale: WireScale, states: readonly Fl
  * Reads a batch at the scale of the place expected, handing every fly's
  * state in turn to `each` (the same `scratch` object each time: copy what you
  * keep, and drop one from another epoch). Returns how many, or -1 if the
- * batch is broken.
+ * batch is broken. `type`: FLY for a device's own, as the room reads them.
  */
-export function decodeFlies(view: DataView, scale: WireScale, scratch: FlyState, each: (s: FlyState) => void): number {
-  if (view.byteLength < 2 || view.getUint8(0) !== FLIES) return -1;
+export function decodeFlies(view: DataView, scale: WireScale, scratch: FlyState, each: (s: FlyState) => void, type = FLIES): number {
+  if (view.byteLength < 2 || view.getUint8(0) !== type) return -1;
   const count = view.getUint8(1);
   let at = 2;
   for (let i = 0; i < count; i++) {
@@ -340,12 +376,22 @@ export function decodeFlies(view: DataView, scale: WireScale, scratch: FlyState,
   return count;
 }
 
-/** Bites a fly took: the sender's count (for the room's acknowledgement), then each food's id and how much. */
+/**
+ * Bites a fly took: the sender's count (for the room's acknowledgement),
+ * then each food's id and how much, then the epoch of the place they were
+ * taken in. The epoch is one byte after the bites, so a room that reads
+ * only the bites takes them as before; without it (a device from before),
+ * the bites are taken wherever the table is.
+ */
 export type Bite = { food: number; amount: number };
 
+/** Bytes of `count` bites, without the epoch after them. */
 export const bitesLength = (count: number) => 4 + count * BITE_BYTES;
+/** The biggest bites message: as many as there may be, and the epoch. */
+export const BITES_MAX = bitesLength(MAX_BITES) + 1;
 
-export function encodeBites(out: DataView, seq: number, bites: readonly Bite[], count = bites.length): number {
+/** Encodes bites into `out` (at least BITES_MAX bytes), with the epoch of the place they were taken in, if given. Returns the length. */
+export function encodeBites(out: DataView, seq: number, bites: readonly Bite[], count = bites.length, epoch?: number): number {
   const n = Math.min(count, MAX_BITES);
   out.setUint8(0, BITES);
   out.setUint16(1, seq & 0xffff, true);
@@ -354,7 +400,9 @@ export function encodeBites(out: DataView, seq: number, bites: readonly Bite[], 
     out.setUint32(4 + i * BITE_BYTES, bites[i].food >>> 0, true);
     out.setFloat32(8 + i * BITE_BYTES, bites[i].amount, true);
   }
-  return bitesLength(n);
+  if (epoch === undefined) return bitesLength(n);
+  out.setUint8(bitesLength(n), epoch & 0xff);
+  return bitesLength(n) + 1;
 }
 
 /** Reads bites; `each` is called with each (food id, amount). Returns the sequence number, or -1 if broken. */
@@ -364,6 +412,24 @@ export function decodeBites(view: DataView, each: (food: number, amount: number)
   if (n > MAX_BITES || view.byteLength < bitesLength(n)) return -1;
   for (let i = 0; i < n; i++) each(view.getUint32(4 + i * BITE_BYTES, true), view.getFloat32(8 + i * BITE_BYTES, true));
   return view.getUint16(1, true);
+}
+
+/** The epoch of the place bites were taken in, or null if the message doesn't say (or isn't bites). */
+export function bitesEpoch(view: DataView): number | null {
+  if (view.byteLength < 4 || view.getUint8(0) !== BITES) return null;
+  const end = bitesLength(view.getUint8(3));
+  return view.byteLength === end + 1 ? view.getUint8(end) : null;
+}
+
+/**
+ * A time from the wire (a u32 of room ms, so it wraps every 2^32 ms, about
+ * 49.7 days of a room server's uptime) as room time: the time it can be
+ * that is nearest `now`, the reader's own room time, ms. Sent times are
+ * never more than a few seconds from it, so this is always the one meant.
+ */
+export function roomTime(wire: number, now: number): number {
+  const ahead = (((wire - now) % 2 ** 32) + 2 ** 32) % 2 ** 32;
+  return now + (ahead >= 2 ** 31 ? ahead - 2 ** 32 : ahead);
 }
 
 // The JSON messages.
@@ -386,10 +452,16 @@ export type WorldWire = { light: string; weather: string };
 
 /** The Light and Weather tools' kinds, as they travel. */
 export const TABLE_LIGHTS = ["clock", "morning", "noon", "golden", "dusk", "night"] as const;
-export const TABLE_WEATHERS = ["now", "clear", "overcast", "mist", "rain"] as const;
+export const TABLE_WEATHERS = ["now", "clear", "overcast", "mist", "rain", "heavyRain", "storm", "snow", "sleet"] as const;
 
-/** A player at the table: who, in what colour, and whether its device has stopped. */
-export type PlayerWire = { id: number; colour: string; away: boolean };
+/** Online places follow the worlds' order, including places added to the game later. */
+export { WORLD_IDS as TABLE_PLACES } from "@fly/world";
+
+/** A fly at the table: which, in what colour, whether its device has stopped, and which device's it is (`of`: the id of that device's first fly, the player's own id). */
+export type PlayerWire = { id: number; colour: string; away: boolean; of: number };
+
+/** One of this device's flies at the table: its id, its colour, and where it is to stand. */
+export type SeatedFly = { id: number; colour: string; at: Spot };
 
 /** What the one who starts a table says of it. */
 export type TableStart = {
@@ -404,11 +476,21 @@ export type TableStart = {
   listed?: boolean;
 };
 
-/** A room as the list shows it: its code (to join it), name, place, how many flies are there now, and whether it needs a password. */
-export type RoomWire = { code: string; name: string; place: string; flies: number; locked: boolean };
+/**
+ * A room as the list shows it: its code (to join it), name, place, how many of
+ * its seats are taken (`flies`: each fly shown there, and the one place a
+ * starter who has gone keeps), whether it needs a password, and whether it is
+ * one of the rooms open to everyone.
+ */
+export type RoomWire = { code: string; name: string; place: string; flies: number; locked: boolean; everyone?: boolean };
 
-/** What a table says of itself in its welcome: its name, whether it is listed, and whether it is locked. */
-export type RoomInfo = { name: string; listed: boolean; locked: boolean };
+/**
+ * What a table says of itself in its welcome: its name, whether it is listed,
+ * whether it is locked; its code, which for a room open to everyone may not
+ * be the one asked for (a full one sends the device on to the next); and
+ * whether it is one of those.
+ */
+export type RoomInfo = { name: string; listed: boolean; locked: boolean; code?: string; everyone?: boolean };
 
 export type ClientMessage =
   | {
@@ -426,21 +508,35 @@ export type ClientMessage =
        * over this socket, and only until welcomed.
        */
       password?: string;
-      /** Where this device's fly is, coming back to the table after a moment away (a reconnection), and the epoch of the place it is in: from before a move, it isn't anywhere at the table. */
-      at?: Spot;
+      /**
+       * How many flies this device brings, 1 to MAX_OWN (1 if left out): it
+       * is given as many of them as there are seats for.
+       */
+      flies?: number;
+      /** Where this device's flies are, in the order they were seated, coming back to the table after a moment away (a reconnection), and the epoch of the place they are in: from before a move, they aren't anywhere at the table. */
+      at?: Spot[];
       epoch?: number;
     }
   /** Instead of a hello: this connection only browses the listed rooms (answered with `rooms`, and again as they change). */
   | { type: "browse"; v: number }
   | { type: "ping"; t: number }
-  /** `y`: the surface it falls to, at or below this height (the floor under a table, or the table). */
-  | { type: "drop"; id: number; kind: string; x: number; z: number; y: number; at: number }
-  | ({ type: "ball" } & Omit<BallWire, "by">)
+  | { type: "clearFood"; epoch: number }
+  /**
+   * `y`: the surface it falls to, at or below this height (the floor under a table, or the table).
+   * `epoch`, on this and the others of a place's own (a ball, a burst bubble, found food): the
+   * place it was done in; the room drops one from a place it has since left. Left out (by a
+   * device from before), it is taken wherever the table is.
+   */
+  | { type: "drop"; id: number; kind: string; x: number; z: number; y: number; at: number; epoch?: number }
+  | ({ type: "ball"; epoch?: number } & Omit<BallWire, "by">)
   | { type: "world"; light?: string; weather?: string }
   | { type: "place"; place: string }
+  /** The starter takes a device off the table, by any of its flies: all of them go. */
   | { type: "remove"; id: number }
-  | { type: "pop"; slot: number; cycle: number; at: number }
-  | { type: "found"; id: number; name: string; x: number; z: number; y: number; r: number; sweet: number }
+  /** How many flies this device now wants at the table: answered with `seated`, as many as there are seats for. */
+  | { type: "flies"; count: number }
+  | { type: "pop"; slot: number; cycle: number; at: number; epoch?: number }
+  | { type: "found"; id: number; name: string; x: number; z: number; y: number; r: number; sweet: number; lasts?: number; epoch?: number }
   | { type: "bye" };
 
 /** Why the room turned a device away (and closed its connection with the matching code). */
@@ -464,9 +560,11 @@ export type ServerMessage =
   | {
       type: "welcome";
       v: number;
-      /** This player at the table, and its colour. */
+      /** This player at the table, its first fly's id, and that fly's colour. */
       id: number;
       colour: string;
+      /** Every fly of this device's at the table, the first included, each with its colour and where it is to stand. */
+      flies: SeatedFly[];
       /** Who started the table: they can remove a fly, and choose the place, the light and the weather. */
       starter: number;
       /** The table's seed, for its bubbles and its visitors. */
@@ -481,12 +579,14 @@ export type ServerMessage =
       epoch: number;
       world: WorldWire;
       players: PlayerWire[];
+      /** Supports exact nutrition receipts in food acknowledgements. */
+      meals?: boolean;
       foods: FoodWire[];
       balls: BallWire[];
       happenings: HappeningWire[];
       /** Each of the table's bubbles as it stands. */
       bubbles: BubbleSnapshot;
-      /** Where this player's fly is to stand: where it was, coming back; where the table finds room for it, new. */
+      /** Where this player's first fly is to stand: where it was, coming back; where the table finds room for it, new. */
       at: Spot;
       room: RoomInfo;
     }
@@ -496,13 +596,18 @@ export type ServerMessage =
   | { type: "rooms"; rooms: RoomWire[] }
   | { type: "pong"; t: number; now: number }
   | ({ type: "joined" } & PlayerWire)
+  /**
+   * This device's flies now, after it asked for another count (`flies`): as many as there were seats for, each new one with where it is to
+   * stand. `asked`: the count this answers.
+   */
+  | { type: "seated"; flies: SeatedFly[]; asked: number }
   | { type: "away"; id: number; away: boolean }
   | { type: "left"; id: number }
   | { type: "drop"; by: number; id: number; kind: string; x: number; z: number; y: number; at: number }
   | ({ type: "ball" } & BallWire)
   | ({ type: "world"; offset: number } & WorldWire)
-  /** The table is carried to another place: everyone's fly is set down there, where `spots` says. */
-  | { type: "place"; place: string; epoch: number; foods: FoodWire[]; spots: Record<number, Spot> }
+  /** The table is carried to another place: everyone's fly is set down there, where `spots` says, and its bubbles are as `bubbles` says (the picnic's; a room from before it said starts them at 0). */
+  | { type: "place"; place: string; epoch: number; foods: FoodWire[]; spots: Record<number, Spot>; bubbles?: BubbleSnapshot }
   | ({ type: "happening" } & HappeningWire)
   | { type: "pop"; slot: number; cycle: number; at: number }
   | { type: "found"; food: FoodWire }
@@ -511,13 +616,13 @@ export type ServerMessage =
    * player has eaten by the room's account, and the last of its bites the
    * room has counted.
    */
-  | { type: "food"; ack: number; amounts: [number, number][]; gone: number[]; eaten: number };
+  | { type: "food"; ack: number; amounts: [number, number][]; gone: number[]; eaten: number; meal?: [amount: number, sugar: number] };
 
-/** Each player's colour, as a dab of paint on the thorax: bright enamels, as researchers mark flies. By player id. */
+/** Each fly's colour, as a dab of paint on the thorax: bright enamels, as researchers mark flies. By fly id, round again past the eighth. */
 export const COLOURS = ["#ffd21f", "#2fb8ff", "#ff4fa3", "#59e05a", "#ff7a1a", "#f4f4f4", "#a466ff", "#ff2a2a"] as const;
 
 /**
- * Food a player drops is named by its device, so its fly can eat it before
+ * Food a player drops is named by its device, so its flies can eat it before
  * the room has heard of it: the player's id times this, plus the device's count.
  */
 export const DROP_ID = 1_000_000;
@@ -554,4 +659,74 @@ export function tableCode(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array
     code += CODE_ALPHABET[b % CODE_ALPHABET.length];
   }
   return code;
+}
+
+/**
+ * The rooms open to everyone, which the room server keeps and nobody starts
+ * (docs/online.md, "Everyone"). They come in series: Everyone, whose place
+ * takes turns by the clock, then one for each place, which stays there. Each
+ * series has this many rooms at most; a hello for any of a series' codes is a
+ * hello for whichever of that series has room, that one first.
+ */
+export const EVERYONE_ROOMS = 64;
+const EVERYONE_PREFIX = "222222";
+
+/**
+ * The places with a series of rooms of their own, in the order their codes
+ * were given out: a place added to the game is added at the end, so no code
+ * ever leads somewhere else. Each with what its rooms are called.
+ */
+export const SCENE_ROOMS: readonly (readonly [place: string, name: string])[] = Object.freeze([
+  ["picnic", "Picnic table"],
+  ["windowsill", "Windowsill"],
+  ["lab", "Lab bench"],
+  ["greenhouse", "Greenhouse"],
+  ["restaurant", "Restaurant"],
+  ["kitchen", "Kitchen counter"],
+] as const);
+
+/** How many series of rooms open to everyone there are: Everyone's, then each place's. */
+export const EVERYONE_SERIES = 1 + SCENE_ROOMS.length;
+
+/** The code of the `i`th room open to everyone, counted across the series: "2222222222", "2222222223", …, plainly a code where it is shown, never a word. */
+export function everyoneCode(i: number): string {
+  let code = "";
+  for (let k = 0, n = i; k < CODE_LENGTH - EVERYONE_PREFIX.length; k++, n = Math.floor(n / CODE_ALPHABET.length)) code = CODE_ALPHABET[n % CODE_ALPHABET.length] + code;
+  return EVERYONE_PREFIX + code;
+}
+
+/** Which room open to everyone a code is, counted across the series, or -1 if it isn't one. */
+export function everyoneIndex(code: string): number {
+  if (!isTableCode(code) || !code.startsWith(EVERYONE_PREFIX)) return -1;
+  let i = 0;
+  for (const c of code.slice(EVERYONE_PREFIX.length)) i = i * CODE_ALPHABET.length + CODE_ALPHABET.indexOf(c);
+  return i < EVERYONE_ROOMS * EVERYONE_SERIES ? i : -1;
+}
+
+/** The series a room open to everyone is in (0: Everyone, whose place takes turns), or -1 for any other room. */
+export function everyoneSeries(code: string): number {
+  const i = everyoneIndex(code);
+  return i < 0 ? -1 : Math.floor(i / EVERYONE_ROOMS);
+}
+
+/** The series for a place's rooms; for anything else ("turns", a place without rooms of its own), Everyone's. */
+export function seriesFor(place: string): number {
+  return 1 + SCENE_ROOMS.findIndex(([p]) => p === place);
+}
+
+/** The place a series' rooms stay in, or null for Everyone's, which take turns. */
+export const seriesPlace = (series: number): string | null => SCENE_ROOMS[series - 1]?.[0] ?? null;
+
+/** The code of the `n`th room of a series. */
+export const seriesCode = (series: number, n = 0) => everyoneCode(series * EVERYONE_ROOMS + n);
+
+/** The first room open to everyone: where a device goes to be with others. */
+export const EVERYONE = everyoneCode(0);
+
+/** What the `i`th room open to everyone (counted across the series) is called: "Everyone", "Everyone 2", …, "Picnic table", "Picnic table 2", …. */
+export function everyoneName(i: number): string {
+  const series = Math.floor(i / EVERYONE_ROOMS);
+  const n = i % EVERYONE_ROOMS;
+  const name = series === 0 ? "Everyone" : SCENE_ROOMS[series - 1][1];
+  return n === 0 ? name : `${name} ${n + 1}`;
 }

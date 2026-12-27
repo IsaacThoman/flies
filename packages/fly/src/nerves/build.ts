@@ -13,6 +13,7 @@ import { NerveBuilder, add, lerp3, scale, unit } from "./builder.ts";
 import { AMMC, BLOB_GRID, BRAIN_BLOBS, BRAIN_NERVES, BRAIN_RIND, BRAIN_RODS, CONNECTIVE_EXIT, CORD_BLOBS, CORD_NERVES, ELLIPSOID_BODY, LAMINA } from "./measured.ts";
 import type { Blob } from "./measured.ts";
 import { LEG_NAMES, SIDES } from "./parts.ts";
+import { SOMA_GROUPS } from "./somata.ts";
 
 type Sign = 1 | -1;
 type Place = (p: readonly number[], m: number) => V3;
@@ -25,6 +26,21 @@ const LEFT_RIGHT = [1, -1] as const;
  */
 export function restFrames(): Float32Array {
   return new FlyRig().joints.slice();
+}
+
+/**
+ * Where each readout group's somata are drawn on the fly standing at rest, in
+ * its own units, seen from above as the panel sees them: x toward its left,
+ * z forward. The drawing puts them here; a picture can mark them.
+ */
+export function somaPlaces(): { rate: string; points: [number, number][] }[] {
+  return SOMA_GROUPS.map((group) => ({
+    rate: group.rate,
+    points: group.neurons.map((neuron): [number, number] => {
+      const p = neuron.cord ? cordPoint(neuron.p, 1) : brainPoint(neuron.p, 1);
+      return [p[0], p[2]];
+    }),
+  }));
 }
 
 export function buildNerves(rest: Float32Array = restFrames()): THREE.BufferGeometry {
@@ -45,6 +61,13 @@ export function buildNerves(rest: Float32Array = restFrames()): THREE.BufferGeom
   for (let leg = 0; leg < LEG_COUNT; leg++) legNerves(b, rest, leg);
   abdominalNerves(b);
   bristles(b);
+  // Built last so the panel's transparent volumes cannot bury tiny somata.
+  for (const group of SOMA_GROUPS) {
+    for (const neuron of group.neurons) {
+      const p = neuron.cord ? cordPoint(neuron.p, 1) : brainPoint(neuron.p, 1);
+      b.ellipsoid(group.id, neuron.cord ? J.thorax : J.head, p, [0.0015, 0.0015, 0.0015], { nu: 4, nv: 2, dot: true });
+    }
+  }
   const missing = b.missing();
   if (missing.length) throw new Error(`Nerve parts with nothing drawn: ${missing.join(", ")}`);
   return b.build();

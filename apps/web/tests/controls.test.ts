@@ -1,42 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { KIT_HIT } from "@fly/ui";
 import type { Hit } from "@fly/ui";
-import { DRAG_ROUND, NOTCH_EASE, NOTCH_ZOOM, PlayControls } from "../src/controls.ts";
+import { DRAG_ROUND, NOTCH_ZOOM, PlayControls } from "../src/controls.ts";
 import type { PlayTarget, ToolUse } from "../src/controls.ts";
 import type { Gesture } from "../src/input.ts";
-import { HUD_HITS } from "../src/ui/hud.ts";
 
 /**
- * A stand-in for the game: the bottom fifth of the screen is the shelf, the
+ * A stand-in for the game: the bottom fifth of the screen is the HUD, the
  * top third is the air, the rest the table. It writes down what it is asked.
  */
 function rig(tool: ToolUse = "once") {
   const asked: string[] = [];
-  const shelf: Hit = { kind: HUD_HITS.tool, index: 2, value: 0, x: 0, y: 0, w: 0, h: 0 };
+  const hand: Hit = { kind: KIT_HIT, id: "in-hand", index: 2, value: 0, x: 0, y: 0, w: 0, h: 0 };
   const target: PlayTarget = {
     tool: () => tool,
-    hudAt: (_x, y) => (y > 0.8 ? shelf : null),
+    hudAt: (_x, y) => (y > 0.8 ? hand : null),
     aim: (_x, y, follow) => {
       asked.push(`aim${follow ? "" : " (hover)"}`);
       return y > 1 / 3;
     },
     unaim: () => asked.push("unaim"),
     use: () => asked.push("use"),
-    pressHud: (hit) => asked.push(`press ${hit.kind}`),
-    stepKind: (dir) => asked.push(`kind ${dir}`),
-    stepTool: (dir) => asked.push(`tool ${dir}`),
+    hud: (type, _x, _y, hit, tap) => asked.push(`${type} ${hit?.id ?? "-"}${tap ? " tap" : ""}`),
     turn: (yaw, pitch) => asked.push(`turn ${yaw.toFixed(2)} ${pitch.toFixed(2)}`),
     zoom: (factor) => asked.push(`zoom ${factor.toFixed(3)}`),
     holdCamera: (held) => asked.push(held ? "hold" : "let go"),
-    keepCamera: () => asked.push("keep"),
-    handBack: () => asked.push("hand back"),
+    home: () => asked.push("home"),
   };
-  let now = 0;
-  const controls = new PlayControls(() => ({ width: 800, height: 450 }), () => now);
+  const controls = new PlayControls();
   const send = (mouse: boolean, ...gestures: Gesture[]) => {
     for (const g of gestures) controls.gesture(g, target, mouse);
   };
-  return { asked, target, controls, send, tick: (ms: number) => (now += ms) };
+  return { asked, target, controls, send };
 }
 const down = (x: number, y: number, button = 0, touch = false): Gesture => ({ type: "down", x, y, button, touch });
 const drag = (x: number, y: number, far = true): Gesture => ({ type: "drag", x, y, far });
@@ -46,7 +42,7 @@ const wheel = (dy: number, notch: boolean, zoom = false, dx = 0): Gesture => ({ 
 test("a click on the table uses the tool there when it lifts; a drag from the table turns the camera instead", () => {
   const { asked, send } = rig("once");
   send(true, down(0.5, 0.6), drag(0.501, 0.6, false), up(0.501, 0.6));
-  assert.deepEqual(asked, ["aim", "use"], "a click that wobbled a little is still a click");
+  assert.deepEqual(asked, ["aim", "aim", "use"], "a click that wobbled a little is still a click");
   asked.length = 0;
   send(true, down(0.5, 0.6), drag(0.6, 0.6), drag(0.7, 0.65), up(0.7, 0.65, false));
   assert.deepEqual(asked.slice(0, 3), ["aim", "unaim", "hold"]);
@@ -69,7 +65,16 @@ test("a held tool (the feather, the air) is carried by a drag over the table, an
   assert.equal(controls.turning, false);
 });
 
-test("the right and middle buttons turn the camera wherever they go down, even over the table, and use nothing", () => {
+test("a finger can pick up a held tool in the sky and move it to the table until lifted", () => {
+  const { asked, send, controls } = rig("hold");
+  send(false, down(0.5, 0.2, 0, true), drag(0.6, 0.6));
+  assert.equal(controls.holding, true);
+  send(false, up(0.6, 0.6, false));
+  assert.equal(controls.holding, false);
+  assert.deepEqual(asked, ["aim", "aim", "unaim"]);
+});
+
+test("right and middle buttons turn from the table without using a tool", () => {
   for (const button of [1, 2]) {
     const { asked, send, controls } = rig("once");
     send(true, down(0.5, 0.6, button));
@@ -79,96 +84,61 @@ test("the right and middle buttons turn the camera wherever they go down, even o
   }
 });
 
-test("a double click or tap in the air gives the camera back to the cameraman", () => {
-  const { asked, send } = rig();
-  send(true, down(0.5, 0.2), up(0.5, 0.2), down(0.5, 0.2), up(0.5, 0.2, true, true));
-  assert.equal(asked.filter((a) => a === "hand back").length, 1);
-  asked.length = 0;
-  send(false, down(0.5, 0.2, 0, true), up(0.5, 0.2), down(0.5, 0.2, 0, true), up(0.5, 0.2, true, true));
-  assert.ok(asked.includes("hand back"));
-});
-
-test("a trackpad: a scroll and a pinch bring the camera in or out, and a sideways scroll turns it; over the shelf the wheel and the trackpad step the tools", () => {
-  const { asked, send, tick } = rig();
-  send(true, wheel(-20, false), wheel(-6, false, true), wheel(0, false, false, 30));
-  const moves = asked.filter((a) => a !== "keep");
-  assert.ok(moves[0].startsWith("zoom 0.9") && Number(moves[1].split(" ")[1]) < 1, `a trackpad's scroll up and its pinch both bring it in: ${asked}`);
-  assert.ok(moves[2].startsWith("turn 0.18"), "across: round");
-  assert.equal(asked.filter((a) => a === "keep").length, 3, "and the camera stays where they put it");
-  asked.length = 0;
-  const overShelf: Gesture = { type: "wheel", x: 0.5, y: 0.9, dx: 0, dy: 100, notch: true, zoom: false };
-  send(true, overShelf);
-  assert.deepEqual(asked, ["tool 1"]);
-  asked.length = 0;
-  // A trackpad's small steps over the shelf add up to a tool; left alone, they start again.
-  for (let i = 0; i < 5; i++) send(true, { ...overShelf, dy: 20, notch: false });
-  assert.deepEqual(asked, []);
-  tick(400);
-  for (let i = 0; i < 7; i++) send(true, { ...overShelf, dy: 20, notch: false });
-  assert.deepEqual(asked, ["tool 1"]);
-});
-
-test("a click of the mouse wheel eases in over a fifth of a second or so, and a turn of the wheel runs its clicks together into one glide", () => {
-  const { asked, send, controls, target } = rig();
-  let zoom = 1;
-  const steps: number[] = [];
-  target.zoom = (factor) => {
-    zoom *= factor;
-    steps.push(factor);
-  };
-  const frames = (seconds: number) => {
-    for (let t = 0; t < seconds; t += 1 / 60) controls.glide(1 / 60, target);
-  };
-  send(true, wheel(100, true));
-  assert.deepEqual(asked, ["keep"], "nothing yet, but the camera is the mouse's");
-  frames(0.1);
-  assert.ok(zoom > 1 && zoom < NOTCH_ZOOM, `on its way out: ${zoom.toFixed(3)}`);
-  frames(10 * NOTCH_EASE);
-  assert.ok(Math.abs(zoom - NOTCH_ZOOM) < 1e-9, `the whole click: ${zoom}`);
-  assert.ok(Math.max(...steps) < Math.pow(NOTCH_ZOOM, 0.3), "never a hop");
-  const done = steps.length;
-  frames(1);
-  assert.equal(steps.length, done, "and then still");
-  // Four clicks in quick succession, in: the camera keeps moving between them, and arrives four clicks in.
-  zoom = 1;
-  steps.length = 0;
-  for (let i = 0; i < 4; i++) {
-    send(true, wheel(-100, true));
-    frames(0.05);
+test("a double click resets the camera while two taps are two independent actions", () => {
+  for (const y of [0.2, 0.6]) {
+    for (const tool of ["once", "hold"] as const) {
+      for (const mouse of [true, false]) {
+        const { asked, send } = rig(tool);
+        send(mouse, down(0.5, y, 0, !mouse), up(0.5, y), down(0.5, y, 0, !mouse), up(0.5, y, true, true));
+        const uses = tool === "once" && y > 1 / 3 ? (mouse ? 1 : 2) : 0;
+        assert.equal(asked.filter((a) => a === "use").length, uses);
+        assert.equal(asked.filter((a) => a === "home").length, mouse ? 1 : 0);
+      }
+    }
   }
-  assert.ok(steps.length >= 10 && steps.every((f) => f < 1), "a glide in, a frame at a time");
-  frames(1);
-  assert.ok(Math.abs(zoom - Math.pow(NOTCH_ZOOM, -4)) < 1e-9, `four clicks in all: ${zoom}`);
-  // Let go of everything (the wallpaper came), the rest of a click is dropped.
-  send(true, wheel(100, true));
-  controls.reset();
-  steps.length = 0;
-  frames(1);
-  assert.deepEqual(steps, []);
 });
 
-test("a mouse orbits freely: a drag that turns the camera keeps it where it is put; a finger's drag doesn't, nor a click in the air", () => {
+test("a trackpad pinch zooms, scrolling orbits, and both leave the Tray alone", () => {
   const { asked, send } = rig();
-  send(true, down(0.5, 0.2), drag(0.6, 0.15), up(0.6, 0.15, false));
-  assert.ok(asked.includes("keep"), `${asked}`);
+  send(true, wheel(-6, false, true), wheel(0, false, false, 30), wheel(-30, false), wheel(20, false));
+  assert.ok(asked[0].startsWith("zoom 0.9"));
+  assert.deepEqual(asked.slice(1), ["turn 0.18 0.00", "turn 0.00 0.10", "turn 0.00 -0.06"]);
   asked.length = 0;
-  send(true, down(0.5, 0.2), up(0.5, 0.2));
-  assert.ok(!asked.includes("keep"), "a click that turned nothing keeps nothing");
-  asked.length = 0;
-  send(false, down(0.5, 0.2, 0, true), drag(0.6, 0.15), up(0.6, 0.15, false));
-  assert.ok(asked.includes("turn -0.30 -0.08") && !asked.includes("keep"), `a finger's camera goes back to the cameraman after a while: ${asked}`);
+  const overHand: Gesture = { type: "wheel", x: 0.5, y: 0.9, dx: 0, dy: 100, notch: true, zoom: false };
+  send(true, overHand, { ...overHand, zoom: true }, { ...overHand, notch: false });
+  assert.deepEqual(asked, []);
 });
 
-test("two fingers: spread brings the camera in, moved together they turn it; a finger already down lets go", () => {
+test("each click of a mouse wheel is the same step in or out", () => {
   const { asked, send } = rig();
-  send(false, down(0.5, 0.2, 0, true), { type: "cancel" }, { type: "pinch", scale: 2, dx: 0.1, dy: 0 }, { type: "pinchEnd" });
-  assert.deepEqual(asked, ["aim", "unaim", "hold", "let go", "unaim", "zoom 0.500", `turn ${(-0.1 * DRAG_ROUND).toFixed(2)} 0.00`]);
+  send(true, wheel(100, true), wheel(-100, true), wheel(-100, true));
+  assert.deepEqual(asked, ["zoom " + NOTCH_ZOOM.toFixed(3), "zoom " + (1 / NOTCH_ZOOM).toFixed(3), "zoom " + (1 / NOTCH_ZOOM).toFixed(3)]);
 });
 
-test("a tap on the shelf presses it; a press the game spent does nothing more until it lifts", () => {
+test("one finger can drag a drop across the scene, and lifting over sky or a key cancels it", () => {
+  for (const y of [0.2, 0.5, 0.9]) {
+    const { asked, send } = rig();
+    send(false, down(0.5, 0.2, 0, true), drag(0.6, 0.5), up(0.61, y, false));
+    assert.equal(asked.filter((a) => a === "use").length, y === 0.5 ? 1 : 0);
+    assert.equal(asked.some((a) => a.startsWith("turn")), false);
+    assert.equal(asked.at(-1), "unaim");
+  }
+});
+
+test("a second finger cancels a pending drop or stroke before moving the camera", () => {
+  for (const tool of ["once", "hold"] as const) {
+    const { asked, send, controls } = rig(tool);
+    send(false, down(0.5, 0.6, 0, true), drag(0.6, 0.6), { type: "cancel" },
+      { type: "pinch", scale: 2, dx: 0.1, dy: 0 }, { type: "pinchEnd" }, up(0.6, 0.6));
+    assert.equal(controls.pressed, false);
+    assert.deepEqual(asked, ["aim", "aim", "unaim", "unaim", "zoom 0.500", "turn -0.30 0.00"]);
+  }
+});
+
+test("a tap on the Tray presses it; a press the game spent does nothing more until it lifts", () => {
   const { asked, send, controls } = rig();
   send(false, down(0.5, 0.9, 0, true), up(0.5, 0.9));
-  assert.deepEqual(asked, ["press tool"]);
+  assert.deepEqual(asked, ["down in-hand", "up in-hand tap"]);
   asked.length = 0;
   send(false, down(0.5, 0.6, 0, true));
   controls.spend();
@@ -177,11 +147,53 @@ test("a tap on the shelf presses it; a press the game spent does nothing more un
   assert.equal(controls.pressed, false);
 });
 
-test("a mouse hovering puts the hand under it, but not over the shelf", () => {
+test("a mouse hovering puts the hand under it, but not over the Tray", () => {
   const { asked, send } = rig();
   send(true, { type: "hover", x: 0.5, y: 0.5 }, { type: "hover", x: 0.5, y: 0.9 });
-  assert.deepEqual(asked, ["aim", "aim (hover)"]);
+  assert.deepEqual(asked, ["hover -", "aim", "hover in-hand", "aim (hover)"]);
   asked.length = 0;
-  send(false, { type: "hover", x: 0.5, y: 0.5 });
-  assert.deepEqual(asked, [], "a finger doesn't hover");
+  send(false, { type: "hover", x: 0.5, y: 0.5 }, { type: "leave" });
+  assert.deepEqual(asked, ["hover -", "leave -", "unaim"]);
+});
+
+test("a release over another HUD target cancels, including a boundary crossed within tap slop", () => {
+  const { target, send, asked } = rig();
+  target.hudAt = (x) => ({ kind: KIT_HIT, id: "in-hand", index: x < 0.5 ? 0 : 1, value: 0, x: 0, y: 0, w: 1, h: 1 });
+  send(false, down(0.499, 0.9, 0, true), up(0.501, 0.9));
+  assert.deepEqual(asked, ["down in-hand", "up in-hand"]);
+  asked.length = 0;
+  send(false, down(0.4, 0.9, 0, true), up(0.4, 0.9));
+  assert.deepEqual(asked, ["down in-hand", "up in-hand tap"]);
+});
+
+test("a non-tap release cannot use a one-shot tool when its final move was lost", () => {
+  const { send, asked } = rig();
+  send(false, down(0.5, 0.6, 0, true), up(0.7, 0.6, false));
+  assert.deepEqual(asked, ["aim", "unaim"]);
+});
+
+test("dragging up and down over the Tray cannot press a key", () => {
+  const { target, send, asked } = rig();
+  target.hudAt = () => ({ kind: KIT_HIT, id: "in-hand", index: 0, value: 1, x: 0, y: 0, w: 1, h: 1 });
+  send(false, down(0.4, 0.7, 0, true), drag(0.46, 0.9), up(0.46, 0.9, false));
+  assert.deepEqual(asked, ["down in-hand", "up in-hand"]);
+});
+
+test("a world press released over the HUD cannot drop food underneath it", () => {
+  const { send, asked } = rig();
+  send(false, down(0.5, 0.79, 0, true), up(0.5, 0.801));
+  assert.deepEqual(asked, ["aim", "unaim"]);
+});
+
+test("a drag across the Tray leaves the selected key alone", () => {
+  const { send, asked } = rig();
+  send(false, down(0.5, 0.9, 0, true), drag(0.4, 0.9), up(0.4, 0.9));
+  assert.deepEqual(asked, ["down in-hand", "up in-hand"]);
+});
+
+test("drag controls track motion and release cleanly on cancellation", () => {
+  const { target, send, asked } = rig();
+  target.hudDrag = () => asked.push("track");
+  send(true, down(0.5, 0.9), drag(0.4, 0.9), { type: "cancel" }, up(0.4, 0.9));
+  assert.deepEqual(asked, ["down in-hand", "track", "cancel -", "unaim"]);
 });

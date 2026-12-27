@@ -1,5 +1,5 @@
-// Everything far beyond the table: sky, clouds, rolling hills with lollipop
-// trees, the lawn the table stands on, and the lake. Drawn in its own pass
+// Beyond the table are a low meadow, a lake, groves of trees and long,
+// overlapping hills under the clouds. Drawn in its own pass
 // with its own depth range (the table is millimetres from the camera, the
 // hills hundreds of metres), in six draws, and one more for each of a gull
 // gliding over or a sailboat on the lake while they're there. Under the
@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { TABLE_RADIUS } from "@fly/world";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Batch, canvas2d, canvasTexture, freeze, paint, random } from "../../scene/build.ts";
+import { snowDust } from "../../scene/snow.ts";
 import type { Daylight } from "../../scene/light.ts";
 import type { Weather } from "../../scene/weather.ts";
 import type { SceneBackdrop } from "../types.ts";
@@ -33,6 +34,7 @@ const SKY_FS = /* glsl */ `
 uniform vec3 zenith; uniform vec3 middle; uniform vec3 horizon;
 uniform vec3 sunDir; uniform vec3 sunColor; uniform float glow; uniform float stars; uniform float time;
 uniform vec3 ground;
+uniform float flash; uniform float squall;
 uniform float cover; uniform float mist; uniform float bow; uniform vec2 drift;
 varying vec3 vDir;
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -49,15 +51,20 @@ void main() {
   float h = d.y;
   vec3 c = mix(horizon, middle, smoothstep(0.0, 0.22, h));
   c = mix(c, zenith, smoothstep(0.18, 0.85, h));
+  // Air over the lake softens the blue, leaving the evening sky warm.
+  float blue = smoothstep(0.0, 0.34, c.b - c.r);
+  c = mix(c, vec3(dot(c, vec3(0.32, 0.56, 0.12))) * vec3(0.96, 1.08, 1.1), blue * 0.46);
   float s = max(dot(d, sunDir), 0.0);
   // The underside of an overcast: soft rolls of cloud drifting on the wind, lighter where the sun is behind them.
   float deck = 0.5;
   if (cover > 0.01 && h > -0.05) {
     vec2 p = d.xz / (max(h, 0.0) + 0.1) * 1.4 + drift;
     deck = noise(p) * 0.5 + noise(p * 2.3 + 7.0) * 0.3 + noise(p * 5.1 + 3.0) * 0.2;
-    float shade = mix(1.0, 0.82 + 0.3 * deck, cover);
-    c *= mix(shade, 1.0, smoothstep(0.25, -0.02, h) * 0.6);
+    float underside = mix(0.82 + 0.3 * deck, 0.42 + 0.82 * deck, squall);
+    float shade = mix(1.0, underside, cover);
+    c *= mix(shade, 1.0, (1.0 - smoothstep(-0.02, 0.25, h)) * 0.6);
     c += sunColor * pow(s, 4.0) * 0.18 * cover * deck;
+    c += vec3(0.10,0.13,0.20) * flash * cover * deck * deck;
   }
   // The glow round the sun, wide at sunset.
   c += sunColor * (pow(s, 6.0) * glow + pow(s, 48.0) * 0.35);
@@ -74,12 +81,22 @@ void main() {
   if (bow > 0.0 && h > 0.0) {
     float a = acos(clamp(dot(d, -sunDir), -1.0, 1.0));
     float t = (a - 0.698) / 0.046;
-    float band = smoothstep(0.0, 0.18, t) * smoothstep(1.0, 0.82, t);
+    float band = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.82, 1.0, t));
     float fade = smoothstep(0.0, 0.12, h);
     c += spectrum(clamp(t, 0.0, 1.0)) * band * bow * 0.3 * fade;
-    c += vec3(0.04) * bow * fade * smoothstep(0.72, 0.6, a);
+    c += vec3(0.04) * bow * fade * (1.0 - smoothstep(0.6, 0.72, a));
   }
-  if (h < 0.0) c = mix(horizon, ground, smoothstep(0.0, -0.08, h));
+  if (h < 0.0) c = mix(horizon, ground, smoothstep(0.0, 0.08, -h));
+  float strike = floor(time / 19.0);
+  float forkShown = step(0.45, hash2(vec2(strike, 17.0)));
+  float bearing = (hash2(vec2(strike, 5.0)) - 0.5) * 0.5;
+  if (flash > 0.02 && forkShown > 0.5 && h > 0.025 && h < 0.4) {
+    float y = h;
+    float fork = bearing + 0.13 + sin(floor(y * 85.0) * 5.3 + strike) * 0.012 + y * 0.3;
+    float bolt = 1.0 - smoothstep(0.001, 0.003 + fwidth(d.x), abs(d.x - fork));
+    float branch = 1.0 - smoothstep(0.001, 0.003 + fwidth(d.x), abs(d.x - (bearing + 0.15 - y * 0.5 + sin(floor(y * 100.0) + strike) * 0.008)));
+    c += vec3(0.7, 0.8, 1.0) * (bolt + branch * step(y, 0.18)) * flash * 2.5;
+  }
   gl_FragColor = vec4(c, 1.0);
 }`;
 
@@ -99,9 +116,6 @@ uniform vec3 water; uniform vec3 zenith; uniform vec3 horizon; uniform vec3 sunD
 uniform float rain; uniform float rough; uniform vec3 gust; uniform vec2 drift;
 varying vec3 vWorld;
 #include <fog_pars_fragment>
-float wave(vec2 p) {
-  return (sin(p.x * 0.011 + time * 0.9) * 0.5 + sin(p.y * 0.017 - time * 1.3) * 0.35 + sin((p.x + p.y) * 0.031 + time * 2.1) * 0.15) * rough;
-}
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -111,20 +125,29 @@ float noise(vec2 p) {
 void main() {
   vec3 view = normalize(vWorld - cameraPosition);
   vec2 p = vWorld.xz;
-  float e = 3.0;
-  vec3 n = normalize(vec3(wave(p + vec2(e, 0.0)) - wave(p - vec2(e, 0.0)), 6.0, wave(p + vec2(0.0, e)) - wave(p - vec2(0.0, e))));
-  // A gust darkens the water in patches as it ruffles it, running downwind ("cat's paws").
+  // Distant waves are longer than they are wide in the picture. Fade out
+  // the ripples once a pixel covers a whole wave, keeping the broad swells.
+  vec2 q = p * vec2(0.00026, 0.00073);
+  float px = length(fwidth(q));
+  float breeze = noise(q * 0.24 - drift * 0.15);
+  float ripples = noise(q + breeze * 2.0 + vec2(time * 0.39, -time * 0.65));
+  float wave = mix(ripples, 0.5, smoothstep(0.6, 2.4, px)) - 0.5;
+  float tilt = (wave * 0.33 + (breeze - 0.5) * 0.11) * rough;
+  vec3 n = normalize(vec3(tilt * 0.37, 1.0, tilt));
   float paws = smoothstep(0.45, 0.8, noise(p * 0.00006 - drift)) * gust.z;
-  // Rain roughens it all over: duller, less of the sky in it.
   float matte = clamp(paws * 0.8 + rain * 0.6, 0.0, 1.0);
   vec3 r = reflect(view, n);
-  float fres = pow(1.0 - max(dot(-view, n), 0.0), 3.0) * (1.0 - matte * 0.6);
-  vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.5, r.y));
-  vec3 c = mix(water, sky, 0.25 + 0.65 * fres);
-  c *= 1.0 - paws * 0.22;
-  float glint = pow(max(dot(r, sunDir), 0.0), 220.0) * (1.0 - matte);
-  float sparkle = step(0.6, fract(sin(dot(floor(p * 0.02), vec2(12.9, 78.2))) * 4375.5 + time * 0.7));
-  c += sunColor * glint * (1.5 + sparkle * 2.5);
+  float fres = pow(1.0 - max(dot(-view, n), 0.0), 3.0) * (1.0 - matte * 0.45);
+  vec3 sky = mix(horizon, zenith, smoothstep(0.0, 0.42, r.y));
+  vec3 slate = mix(water * vec3(0.82, 0.87, 0.52), horizon * vec3(0.15, 0.25, 0.3), 0.52);
+  vec3 c = mix(slate, sky, 0.052 + 0.16 * fres + 0.23 * wave);
+  float reflections = smoothstep(0.08, 0.48, length(p) * 0.000001);
+  c *= 0.91 + 0.14 * breeze - 0.19 * paws - 0.4 * reflections;
+  float glint = pow(max(dot(r, sunDir), 0.0), 180.0) * (1.0 - matte);
+  c += sunColor * glint * (0.76 + 1.35 * ripples);
+  float crest = sin(p.y * 0.0042 + breeze * 3.1 + time * 1.6);
+  float lines = smoothstep(0.91, 1.0, crest) * smoothstep(0.48, 0.68, ripples) * (1.0 - smoothstep(0.4, 1.3, px));
+  c += horizon * (smoothstep(0.24, 0.42, wave) * 0.21 + lines * 0.31) * (1.0 - matte * 0.8);
   // Drops landing: a speckle of tiny bright rings, each there for an instant.
   float drop = step(1.0 - 0.06 * rain, hash2(floor(p * 0.0025) + floor(time * 9.0) * 17.0));
   c = mix(c, mix(horizon, vec3(1.0), 0.4), drop * 0.5);
@@ -152,7 +175,7 @@ varying float vLayer;
 void main() {
   vec2 uv = vec2((vUv.x + vLayer) * 0.25, vUv.y);
   vec4 t = texture2D(map, uv);
-  vec3 c = mix(shade, tint, t.r);
+  vec3 c = mix(shade, tint * vec3(0.96, 0.945, 0.9), t.r);
   gl_FragColor = vec4(c, t.a * clear);
 }`;
 
@@ -164,13 +187,13 @@ function cloudTexture() {
   const rnd = random(77);
   for (let k = 0; k < 4; k++) {
     const ox = k * 256;
-    for (let i = 0; i < 26; i++) {
-      const x = ox + 128 + rnd.range(-80, 80) * (1 - i / 40);
-      const y = 150 + rnd.range(-36, 18) - Math.max(0, 46 - Math.abs(x - ox - 128) * 0.55) * rnd.next();
-      const r = rnd.range(26, 54);
+    for (let i = 0; i < 16; i++) {
+      const x = ox + 128 + rnd.range(-82, 82) * (1 - i / 32);
+      const y = 157 + rnd.range(-14, 10) - Math.max(0, 78 - Math.abs(x - ox - 128) * 0.94) * rnd.next();
+      const r = rnd.range(23, 43);
       const grad = g.createRadialGradient(x, y, 0, x, y, r);
       grad.addColorStop(0, "rgba(255,255,255,1)");
-      grad.addColorStop(0.6, "rgba(255,255,255,0.88)");
+      grad.addColorStop(0.78, "rgba(255,255,255,0.94)");
       grad.addColorStop(1, "rgba(255,255,255,0)");
       g.fillStyle = grad;
       g.fillRect(x - r, y - r, r * 2, r * 2);
@@ -189,38 +212,56 @@ function cloudTexture() {
 
 function grassTexture() {
   const { canvas, g } = canvas2d(256, 256);
-  g.fillStyle = "#7fd14a";
+  g.fillStyle = "#e8ecd9";
   g.fillRect(0, 0, 256, 256);
   const rnd = random(3);
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < 1700; i++) {
     const x = rnd.range(0, 256);
     const y = rnd.range(0, 256);
     const shade = rnd.next();
-    g.strokeStyle = shade > 0.6 ? "rgba(190, 240, 110, 0.7)" : shade > 0.3 ? "rgba(70, 160, 50, 0.6)" : "rgba(120, 210, 70, 0.6)";
-    g.lineWidth = 1.2;
+    g.strokeStyle = shade > 0.66 ? "rgba(255,255,233,0.72)" : shade > 0.31 ? "rgba(136,157,129,0.57)" : "rgba(211,204,146,0.53)";
+    g.lineWidth = 0.95;
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x + rnd.range(-2, 2), y - rnd.range(4, 9));
+    g.lineTo(x + rnd.range(-2, 2), y - rnd.range(3, 8));
     g.stroke();
   }
-  const texture = canvasTexture(canvas, { repeat: true });
-  texture.repeat.set(160, 160);
-  return texture;
+  return canvasTexture(canvas, { repeat: true });
 }
 
-function daisyTexture() {
-  const { canvas, g } = canvas2d(64, 64);
-  g.fillStyle = "#ffffff";
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
+/** A small clump of meadow grass, with daisies growing through it. */
+function meadowTexture() {
+  const { canvas, g } = canvas2d(192, 128);
+  const rnd = random(1118);
+  for (let i = 0; i < 72; i++) {
+    const x = rnd.range(15, 177);
+    const h = rnd.range(10, 64);
+    g.fillStyle = ["#829353", "#647c4a", "#adb46c", "#778755"][i % 4];
     g.beginPath();
-    g.ellipse(32 + Math.cos(a) * 15, 32 + Math.sin(a) * 15, 13, 5, a, 0, Math.PI * 2);
+    g.moveTo(x, 128);
+    g.lineTo(x + rnd.range(-14, 14), 128 - h);
+    g.lineTo(x + rnd.range(2, 5), 128);
     g.fill();
   }
-  g.fillStyle = "#ffd21a";
-  g.beginPath();
-  g.arc(32, 32, 8, 0, Math.PI * 2);
-  g.fill();
+  for (const [x, y, r] of [[48, 62, 9], [84, 28, 12], [138, 48, 8], [119, 82, 7]]) {
+    g.strokeStyle = "#697d4d";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + 5, 128);
+    g.stroke();
+    g.fillStyle = "#fffae6";
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.beginPath();
+      g.ellipse(x + Math.cos(a) * r * 0.56, y + Math.sin(a) * r * 0.56, r * 0.55, r * 0.238, a, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = "#d7a440";
+    g.beginPath();
+    g.arc(x, y, r * 0.32, 0, Math.PI * 2);
+    g.fill();
+  }
   return canvasTexture(canvas);
 }
 
@@ -273,38 +314,35 @@ function boatGeometry() {
 }
 
 /** The lake: an ellipse toward -z, its centre and radii (mm). */
-const LAKE = { z: -210_000, rx: 340_000, rz: 150_000 };
+const LAKE = { z: -210_000, rx: 340_000, rz: 174_000 };
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-/** The height of the land at a point (mm): the lawn round the table, sloping down to the lake toward -z, rolling hills elsewhere, mountains far off. */
+/** The meadow slopes down to a broken shoreline. Beyond the water, each
+ * ridge is paler than the one before it. Dimensions are still millimetres. */
 export function hillHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
   const a = Math.atan2(x, -z);
-  // How much this direction looks out over the lake (1 straight toward it).
-  const lakeward = 1 - smooth(0.7, 1.3, Math.abs(a));
-  const rolling = 7000 * Math.sin(a * 3 + 1.3) + 5000 * Math.sin(a * 7 + r * 0.00002) + 3000 * Math.sin(x * 0.000031 + z * 0.000017);
-  const hills = smooth(18_000, 120_000, r) * (rolling + 11_000) + Math.max(0, r - 500_000) * 0.16;
-  // Down toward the shore on the lake side.
-  const lx = x / LAKE.rx;
-  const lz = (z - LAKE.z) / LAKE.rz;
-  const toLake = Math.sqrt(lx * lx + lz * lz);
-  const shore = LAWN_Y - 2600 * smooth(1.6, 1.0, toLake);
-  if (toLake < 1) return LAKE_Y - 2500 * smooth(1, 0.7, toLake);
-  // Beyond the lake the hills rise again.
-  const beyond = smooth(1.0, 1.6, toLake);
-  return lakeward > 0 && z < 0 ? shore * lakeward + (LAWN_Y + hills * (1 - lakeward * (1 - beyond))) * (1 - lakeward) + hills * beyond * lakeward : LAWN_Y + hills;
+  const edge = Math.hypot(x / LAKE.rx, (z - LAKE.z) / LAKE.rz) + 0.019 * Math.sin(x * 0.00014) + 0.008 * Math.cos((x + z) * 0.00027);
+  const shore = (LAKE_Y - LAWN_Y - 480) * (1 - smooth(0.95, 1.18, edge));
+  const folds = 0.5 + 0.23 * Math.sin(a * 4 + 1.1) + 0.12 * Math.sin(a * 11 + r * 0.000021) + 0.15 * Math.sin(x * 0.000086 + z * 0.000055);
+  const near = smooth(5400, 35_000, r) * (350 + folds * 1800);
+  const rolling = smooth(40_000, 190_000, r) * (folds * 10_000 + 2200);
+  const ridge = Math.max(0, r - 530_000) * (0.086 + Math.sin(a * 6.0 + 2.1) * 0.031 + Math.cos(a * 15) * 0.012);
+  return LAWN_Y + shore + (near + rolling) * smooth(1, 1.32, edge) + ridge;
 }
 
 export function buildBackdrop(light: Daylight): SceneBackdrop {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(light.haze.getHex(), 120_000, 1_400_000);
+  scene.fog = new THREE.Fog(light.haze.getHex(), 85_000, 890_000);
   scene.matrixWorldAutoUpdate = true;
 
   const skyUniforms = {
+    flash: { value: 0 },
+    squall: { value: 0 },
     zenith: { value: light.zenith },
     middle: { value: light.middle },
     horizon: { value: light.horizon },
@@ -320,7 +358,7 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
     drift: { value: new THREE.Vector2() },
   };
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(2_000_000, 32, 16),
+    new THREE.BoxGeometry(2_000_000, 2_000_000, 2_000_000),
     new THREE.ShaderMaterial({ uniforms: skyUniforms, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false }),
   );
   sky.renderOrder = -10;
@@ -332,59 +370,56 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
   const sun = new THREE.DirectionalLight(light.sunColor, light.sunIntensity);
   scene.add(hemi, sun);
 
-  // Hills and lawn: one mesh, a polar grid with heights and colours.
-  const rings = 56;
-  const segments = 120;
-  const radii: number[] = [];
-  for (let i = 0; i <= rings; i++) radii.push(1500 * Math.pow(1_500_000 / 1500, i / rings));
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const grass = new THREE.Color("#79d64b");
-  const meadow = new THREE.Color("#b8ec5a");
-  const dark = new THREE.Color("#4fae3e");
-  const sand = new THREE.Color("#f2e6b8");
-  const far = new THREE.Color("#8fb8d8");
+  // One continuous slope, with most of the rings around the shore. Share
+  // the vertices so the evening light can rake across it without seams.
+  const groves = [[-6600, -26_500, 2130, 5], [17_600, -28_300, 2230, 6], [32_200, -22_800, 2710, 5]];
+  const rings = 43;
+  const segments = 96;
+  const positions = [0, LAWN_Y, 0];
+  const grass = new THREE.Color("#97ac87");
+  const meadow = new THREE.Color("#c5be80");
+  const dark = new THREE.Color("#42776b");
+  const sand = new THREE.Color("#cdb77c");
+  const far = new THREE.Color("#779eaa");
   const c = new THREE.Color();
-  const vertex = (r: number, a: number) => {
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const y = hillHeight(x, z);
-    positions.push(x, y, z);
-    const shore = y < LAKE_Y + 600 ? 1 : 0;
-    const k = 0.5 + 0.5 * Math.sin(x * 0.00011 + z * 0.00007) * Math.cos(z * 0.00013);
-    c.copy(grass).lerp(meadow, k * 0.7).lerp(dark, Math.min(1, Math.max(0, (y - 4000) / 30000)) * 0.5);
-    if (shore) c.copy(sand);
-    c.lerp(far, smooth(250_000, 1_200_000, r) * 0.85);
-    colors.push(c.r, c.g, c.b);
-  };
+  const colors = grass.toArray();
+  const uv = [0, 0], indices: number[] = [];
   for (let i = 0; i < rings; i++) {
+    const r = 1900 * Math.pow(1_500_000 / 1900, i / (rings - 1));
     for (let j = 0; j < segments; j++) {
-      const a0 = (j / segments) * Math.PI * 2;
-      const a1 = ((j + 1) / segments) * Math.PI * 2;
-      const r0 = radii[i];
-      const r1 = radii[i + 1];
-      vertex(r0, a0);
-      vertex(r1, a1);
-      vertex(r1, a0);
-      vertex(r0, a0);
-      vertex(r0, a1);
-      vertex(r1, a1);
+      const a = (j / segments) * Math.PI * 2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const y = hillHeight(x, z);
+      positions.push(x, y, z);
+      uv.push(x / 1250, z / 1250);
+      const k = 0.5 + 0.5 * Math.sin(x * 0.00053 + z * 0.00021) * Math.cos(z * 0.0004);
+      const patch = 0.5 + 0.5 * Math.sin(x * 0.00024 + Math.sin(z * 0.00029) * 2.3);
+      c.copy(grass).lerp(meadow, k * k * 0.58).lerp(dark, 0.68 * patch * patch + 0.3 * smooth(5000, 25_000, y));
+      if (r > 15_000 && r < 50_000) {
+        for (const [gx, gz, size] of groves) {
+          const d = Math.hypot((gx - x) * 0.71, gz - z) / size;
+          c.multiplyScalar(0.52 + 0.48 * smooth(1.25, 2.64, d));
+        }
+      }
+      c.lerp(sand, 1 - smooth(LAKE_Y + 80, LAKE_Y + 720, y));
+      c.lerp(far, smooth(45_000, 380_000, r) * 0.8);
+      colors.push(c.r, c.g, c.b);
+      const first = 1 + i * segments, here = first + j, next = first + (j + 1) % segments;
+      if (i === 0) indices.push(0, next, here);
+      else indices.push(here - segments, next, here, here - segments, next - segments, next);
     }
   }
   const hillGeometry = new THREE.BufferGeometry();
+  hillGeometry.setIndex(indices);
   hillGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   hillGeometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  hillGeometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   hillGeometry.computeVertexNormals();
-  const hills = new THREE.Mesh(hillGeometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  freeze(hills);
-  scene.add(hills);
 
-  // The lawn round the table: grass you can almost see the blades of, mown in stripes, and daisies.
-  // A gust runs across it in waves of lighter and darker grass, as the blades bend.
-  // The table shades it, where the sunlight carried up from the grass meets the table top or the
-  // pedestal, and under the table less of the sky reaches it.
+  // A gust crosses the grass. Trace the table and pedestal towards the sun
+  // so their shadow stays attached to the ground at any time of day.
   const lawnUniforms = { uWave: { value: new THREE.Vector3() }, uTime: { value: 0 }, uSunDir: { value: light.sunDirection } };
-  const lawnMaterial = new THREE.MeshLambertMaterial({ map: grassTexture(), color: "#ffffff" });
+  const lawnMaterial = new THREE.MeshLambertMaterial({ map: grassTexture(), vertexColors: true });
   lawnMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, lawnUniforms);
     shader.vertexShader = shader.vertexShader
@@ -397,7 +432,8 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
         /* glsl */ `#include <map_fragment>
 float along = dot(vLawn, uWave.xy);
 diffuseColor.rgb *= 1.0 + uWave.z * 0.16 * sin(along * 0.0021 - uTime * 3.2) * (0.6 + 0.4 * sin(dot(vLawn, vec2(-uWave.y, uWave.x)) * 0.0009));
-diffuseColor.rgb *= 1.0 + 0.05 * smoothstep(-0.15, 0.15, sin(dot(vLawn, vec2(0.96, 0.28)) * 0.0036)) - 0.025 + 0.04 * sin(vLawn.x * 0.0011 + sin(vLawn.y * 0.0013) * 2.0) * sin(vLawn.y * 0.0009 + 1.7);`,
+float local = 1.0 - smoothstep(16000.0, 31000.0, length(vLawn));
+diffuseColor.rgb *= 1.0 + local * 0.132 * sin(vLawn.x * 0.0031 + sin(vLawn.y * 0.0013) * 2.0) * sin(vLawn.y * 0.0029 + 1.7);`,
       )
       .replace(
         "#include <lights_fragment_end>",
@@ -415,16 +451,30 @@ diffuseColor.rgb *= 1.0 + 0.05 * smoothstep(-0.15, 0.15, sin(dot(vLawn, vec2(0.9
       );
   };
   lawnMaterial.customProgramCacheKey = () => "lawn";
-  const lawn = new THREE.Mesh(new THREE.CircleGeometry(26_000, 48).rotateX(-Math.PI / 2).translate(0, LAWN_Y + 4, 0), lawnMaterial);
+  const lawn = new THREE.Mesh(hillGeometry, lawnMaterial);
   freeze(lawn);
   scene.add(lawn);
+
+  // Low flowers grow in drifts. From anywhere on the table we see the
+  // same side of each tuft, so a pair of triangles is enough for a clump.
   const daisyRnd = random(31);
-  const daisies = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: daisyTexture(), transparent: true, alphaTest: 0.4 }), 260);
-  for (let i = 0; i < 260; i++) {
+  const daisies = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
+    new THREE.MeshLambertMaterial({ map: meadowTexture(), alphaTest: 0.35 }), 206);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const s = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < daisies.count;) {
     const a = daisyRnd.range(0, Math.PI * 2);
-    const r = 500 + Math.pow(daisyRnd.next(), 0.7) * 9000;
-    const size = daisyRnd.range(28, 46);
-    daisies.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * r, LAWN_Y + 10 + daisyRnd.range(0, 40), Math.sin(a) * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), daisyRnd.range(0, 6)), new THREE.Vector3(size, 1, size)));
+    const r = daisyRnd.range(1900, 9100);
+    const count = Math.min(daisies.count - i, Math.floor(daisyRnd.range(2, 8)));
+    for (let j = 0; j < count; j++) {
+      const x = Math.sin(a) * r + daisyRnd.range(-450, 450);
+      const z = -Math.cos(a) * r + daisyRnd.range(-300, 300);
+      const h = daisyRnd.range(72, 172);
+      q.setFromEuler(new THREE.Euler(-0.64, Math.atan2(-x, -z), daisyRnd.range(-0.12, 0.12), "YXZ"));
+      daisies.setMatrixAt(i++, m.compose(p.set(x, hillHeight(x, z) - 6, z), q, s.set(h * daisyRnd.range(1.1, 1.85), h, 1)));
+    }
   }
   daisies.computeBoundingSphere();
   freeze(daisies);
@@ -434,13 +484,13 @@ diffuseColor.rgb *= 1.0 + 0.05 * smoothstep(-0.15, 0.15, sin(dot(vLawn, vec2(0.9
   const waterUniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, rain: { value: 0 }, rough: { value: 1 }, gust: { value: new THREE.Vector3() }, drift: { value: new THREE.Vector2() } }]);
   Object.assign(waterUniforms, { water: { value: light.water }, zenith: { value: light.zenith }, horizon: { value: light.horizon }, sunDir: { value: light.sunDirection }, sunColor: { value: light.sunColor } });
   const lake = new THREE.Mesh(
-    new THREE.PlaneGeometry(700_000, 420_000).rotateX(-Math.PI / 2).translate(0, LAKE_Y, -240_000),
+    new THREE.PlaneGeometry(730_000, 440_000).rotateX(-Math.PI / 2).translate(0, LAKE_Y, -230_000),
     new THREE.ShaderMaterial({ uniforms: waterUniforms, vertexShader: WATER_VS, fragmentShader: WATER_FS, fog: true }),
   );
   freeze(lake);
   scene.add(lake);
 
-  // Lollipop trees on the hills, one instanced draw.
+  // Coppices and tall, slender trees use one instanced crown.
   const rnd = random(5);
   const tree = new Batch();
   const treeMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -463,28 +513,50 @@ gl_Position = projectionMatrix * mvPosition;`,
     );
   };
   treeMaterial.customProgramCacheKey = () => "tree";
-  tree.add(treeMaterial, paint(new THREE.CylinderGeometry(0.05, 0.08, 1, 6).translate(0, 0.5, 0), "#9a6a40"));
-  tree.add(treeMaterial, paint(new THREE.IcosahedronGeometry(0.55, 2).translate(0, 1.25, 0), (p) => (p.y > 1.45 ? "#b6f070" : p.y > 1.15 ? "#78d84a" : "#4fb83a")));
-  const holder = new THREE.Group();
-  const [treeMesh] = tree.build(holder);
-  const placed: THREE.Matrix4[] = [];
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  for (let tries = 0; tries < 2000 && placed.length < 160; tries++) {
-    const a = rnd.range(0, Math.PI * 2);
-    const r = rnd.range(45_000, 420_000);
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const y = hillHeight(x, z);
-    if (y < LAKE_Y + 1200) continue;
-    const size = rnd.range(3500, 6500) * (r > 200_000 ? 1.8 : 1);
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd.range(0, 6.28));
-    placed.push(m.compose(p.set(x, y - 200, z), q, s.set(size, size * rnd.range(0.9, 1.3), size)).clone());
+  tree.add(treeMaterial, paint(new THREE.CylinderGeometry(0.046, 0.071, 1, 5, 1, true).translate(0, 0.5, 0), "#6b4c36"));
+  const under = new THREE.Color("#406458"), leaves = new THREE.Color("#79955c"), tips = new THREE.Color("#b8bf75");
+  // Offset lobes catch the sun at different heights. Keep the undersides
+  // cool where the outer leaves shelter the rest of the crown.
+  for (const [x, y, z, w, h] of [[0, 1.38, 0, 0.49, 0.62], [-0.33, 1.08, 0.1, 0.4, 0.51],
+    [0.23, 1.17, -0.24, 0.43, 0.52], [0.14, 1.03, 0.21, 0.42, 0.43]]) {
+    const lobe = new THREE.IcosahedronGeometry(1, y > 1.3 ? 1 : 0).rotateZ(0.37 + z * 1.2).rotateX(0.11 + x);
+    const vertices = lobe.attributes.position, normals = lobe.attributes.normal;
+    // Each lobe keeps just enough of its facets to catch the changing sun.
+    const n = new THREE.Vector3(), radial = new THREE.Vector3();
+    for (let i = 0; i < vertices.count; i++) {
+      n.fromBufferAttribute(normals, i).lerp(radial.fromBufferAttribute(vertices, i), 0.78).normalize();
+      normals.setXYZ(i, n.x, n.y, n.z);
+    }
+    lobe.scale(w, h, w).translate(x, y, z);
+    tree.add(treeMaterial, paint(lobe, v => c.copy(under).lerp(leaves, smooth(0.68, 1.42, v.y)).lerp(tips, smooth(1.16, 2.1, v.y))));
   }
-  const trees = new THREE.InstancedMesh(treeMesh.geometry, treeMaterial, placed.length);
-  placed.forEach((matrix, i) => trees.setMatrixAt(i, matrix));
+  const [treeMesh] = tree.build(new THREE.Group());
+  const trees = new THREE.InstancedMesh(treeMesh.geometry, treeMaterial, 113);
+  let planted = 0;
+  const grove = (x: number, z: number, height: number, count: number) => {
+    const slender = rnd.next() < 0.36;
+    for (let i = 0; i < count && planted < trees.count; i++) {
+      const tx = x + rnd.range(-1.2, 1.2) * height;
+      const tz = z + rnd.range(-0.81, 0.81) * height;
+      const ty = hillHeight(tx, tz);
+      if (ty < LAKE_Y + 230) continue;
+      const size = height * rnd.range(0.54, 1.19);
+      const width = size * (slender ? 0.47 : rnd.range(0.7, 1.12));
+      q.setFromEuler(new THREE.Euler(0.044 * Math.sin(tx), rnd.range(0, 6.28), 0.055 * Math.sin(tz), "YXZ"));
+      trees.setMatrixAt(planted, m.compose(p.set(tx, ty - size * 0.18, tz), q, s.set(width, size, width)));
+      trees.setColorAt(planted++, c.setRGB(rnd.range(0.58, 1.08), rnd.range(0.73, 1), rnd.range(0.81, 1.28)));
+    }
+  };
+  for (const [x, z, height, count] of groves) grove(x, z, height, count);
+  // Far-bank copses break up the line where the hills meet the water.
+  grove(42_000, -393_000, 5050, 9);
+  grove(161_000, -377_000, 4800, 7);
+  for (let i = 0; i < 48 && planted < trees.count; i++) {
+    const a = rnd.range(0, Math.PI * 2);
+    const r = rnd.range(42_000, 322_000);
+    grove(Math.sin(a) * r, -Math.cos(a) * r, rnd.range(2300, 5400) + r * 0.012, Math.floor(rnd.range(3, 8)));
+  }
+  trees.count = planted;
   trees.computeBoundingSphere();
   freeze(trees);
   scene.add(trees);
@@ -501,7 +573,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   for (let i = 0; i < cloudCount; i++) {
     const a = cloudRnd.range(-Math.PI, Math.PI);
     const r = cloudRnd.range(500_000, 1_100_000);
-    cloudData.set([Math.sin(a) * r, cloudRnd.range(90_000, 260_000), -Math.cos(a) * r, cloudRnd.range(260_000, 520_000)], i * 4);
+    cloudData.set([Math.sin(a) * r, cloudRnd.range(70_000, 285_000), -Math.cos(a) * r, cloudRnd.range(109_000, 247_000)], i * 4);
     layers[i] = Math.floor(cloudRnd.next() * 4);
   }
   // Farthest first, so they overlap properly from the table.
@@ -542,6 +614,15 @@ gl_Position = projectionMatrix * mvPosition;`,
   boat.visible = false;
   scene.add(gull, boat);
 
+  const snowCover = { value: 0 };
+  const snowy = new Set<THREE.Material>();
+  scene.traverse(o => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = o.material;
+    if ((m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshLambertMaterial) && !snowy.has(m)) {
+      snowy.add(m); snowDust(m, snowCover);
+    }
+  });
   const drift = new Float32Array(sortedClouds);
   let last = -1;
   const deck = skyUniforms.drift.value;
@@ -549,6 +630,9 @@ gl_Position = projectionMatrix * mvPosition;`,
   return {
     scene,
     update(time, camera, daylight, weather: Weather) {
+      snowCover.value = weather.snowCover;
+      skyUniforms.flash.value = weather.lightning;
+      skyUniforms.squall.value = weather.heavy;
       const dt = last < 0 ? 0 : Math.min(0.1, Math.max(0, time - last));
       last = time;
       sky.position.copy(camera.position);
@@ -559,11 +643,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       waterUniforms.time.value = time;
       hemi.color.copy(daylight.skyColor);
       hemi.groundColor.copy(daylight.groundColor);
-      hemi.intensity = daylight.hemiIntensity * 0.9;
+      hemi.intensity = daylight.hemiIntensity * 0.95 + daylight.stars * 0.3;
       sun.color.copy(daylight.sunColor);
       sun.intensity = daylight.sunIntensity * 0.8;
       sun.position.copy(daylight.sunDirection);
-      (scene.fog as THREE.Fog).color.copy(daylight.haze);
+      (scene.fog as THREE.Fog).color.copy(daylight.haze).lerp(daylight.horizon, 0.18).multiplyScalar(0.89);
       cloudUniforms.shade.value.copy(daylight.cloud).lerp(daylight.middle, 0.45);
       // The clouds drift slowly with the breeze.
       const arr = cloudAttr.array as Float32Array;
@@ -584,9 +668,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       skyUniforms.bow.value = smooth(0.15, 0.55, weather.wet) * (1 - smooth(0.2, 0.55, weather.cloud)) * (1 - weather.mist) * day * smooth(0, 0.08, daylight.sunUp) * (1 - smooth(0.6, 0.75, daylight.sunUp));
       // Rain and mist close the distance in.
       const fog = scene.fog as THREE.Fog;
-      fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(120_000, 35_000, weather.rain), 5_000, weather.mist);
-      fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1_400_000, 450_000, weather.rain), 80_000, weather.mist) * (1 - 0.3 * weather.cloud);
-      cloudUniforms.clear.value = 1 - weather.mist * 0.9;
+      fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(85_000, 35_000, weather.rain), 5_000, weather.mist);
+      fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(890_000, 385_000, weather.rain), 80_000, weather.mist) * (1 - 0.3 * weather.cloud);
+      cloudUniforms.clear.value = (0.87 - 0.56 * daylight.stars) * (1 - weather.mist * 0.9) * (1 - 0.68 * weather.cloud);
       waterUniforms.rain.value = weather.rain;
       waterUniforms.rough.value = 0.7 + weather.wind * 0.8;
       (waterUniforms.gust.value as THREE.Vector3).set(wx, wz, gust.strength);

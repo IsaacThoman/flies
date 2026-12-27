@@ -1,3 +1,4 @@
+import { Snow, snowDust } from "../../scene/snow.ts";
 // The view from the kitchen window: a back garden with a striped lawn, an
 // apple tree and a washing line, a fence with hollyhocks, and over it the
 // backs of a little street of houses, their chimneys and roofs against the
@@ -84,12 +85,21 @@ void main() {
 /** One house at the back of the street: its width, wall height, colour, roof, and whether it shows its gable. */
 type House = { x: number; width: number; height: number; wall: string; roof: string; gable: boolean };
 
-export function buildBackdrop(light: Daylight): SceneBackdrop {
+// The greenhouse shares the garden. From indoors the softened distance
+// keeps the foreground legible, and the washing line clears the clock.
+export function buildBackdrop(light: Daylight, view: "greenhouse" | "windowsill" = "greenhouse"): SceneBackdrop {
+  const sill = view === "windowsill";
+  const fogRange = sill
+    ? { near: 950, far: 30_000, rainNear: 550, rainFar: 19_000, mistNear: 400, mistFar: 13_000 }
+    : { near: 7000, far: 110_000, rainNear: 4000, rainFar: 55_000, mistNear: 2500, mistFar: 20_000 };
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(light.haze.getHex(), 20_000, 260_000);
+  scene.fog = new THREE.Fog(light.haze.getHex(), fogRange.near, fogRange.far);
   scene.matrixWorldAutoUpdate = true;
   const rnd = random(41);
 
+  const snow = new Snow(14000, GARDEN_Y, true);
+  scene.add(snow.mesh);
+  const snowCover = { value: 0 };
   const skyUniforms = {
     zenith: { value: light.zenith },
     middle: { value: light.middle },
@@ -128,6 +138,7 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.72, 0.36) * vGlow * uNight * 1.3;");
   };
   lambert.customProgramCacheKey = () => "windowsill-outside";
+  snowDust(lambert, snowCover);
   const batch = new Batch();
   const lit = (g: THREE.BufferGeometry, c: THREE.ColorRepresentation | ((p: THREE.Vector3, n: THREE.Vector3) => THREE.ColorRepresentation | THREE.Color), glow = 0) => {
     const painted = paint(g, c as THREE.ColorRepresentation);
@@ -141,9 +152,10 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
   const FENCE_Z = -9500;
   {
     const lawn = new THREE.PlaneGeometry(14_000, -FENCE_Z - 600, 28, 1).rotateX(-Math.PI / 2).translate(0, G, (FENCE_Z - 600) / 2);
+    const grass = sill ? [tone("#95aa69"), tone("#a7b67a")] : [tone("#6ab246"), tone("#7cc456")];
     lit(lawn.toNonIndexed(), (p) => {
       const stripe = Math.floor((p.x + 7000) / 500 + 0.001) % 2;
-      return stripe ? tone("#7cc456") : tone("#6ab246");
+      return grass[stripe];
     });
     lit(new THREE.PlaneGeometry(900, -FENCE_Z - 600).rotateX(-Math.PI / 2).translate(800, G + 6, (FENCE_Z - 600) / 2), "#d9c9a4");
     lit(new THREE.PlaneGeometry(14_000, 1400).rotateX(-Math.PI / 2).translate(0, G + 4, FENCE_Z + 700), "#6a4a32");
@@ -165,8 +177,12 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
     // The gate, a little open.
     lit(box(400, 1200, G + 50, G + 1150, FENCE_Z - 20, FENCE_Z + 20).rotateY(0.3).translate(-120, 0, 260), "#e8e4d8");
     // The border along the fence: rounded shrubs, some in flower, and hollyhocks and foxgloves standing over them.
-    const greens = ["#4a8a38", "#3c7632", "#5c9842", "#69a64b"].map((c) => new THREE.Color(c));
-    const blooms = ["#f2a0b8", "#e8607a", "#fbe6ea", "#f6c45a", "#c8376a", "#ffffff"];
+    const greens = (sill ? ["#638559", "#59794c", "#739465", "#8ca66c"] : ["#4a8a38", "#3c7632", "#5c9842", "#69a64b"]).map(tone);
+    const pink = sill ? "#d98778" : "#e8607a";
+    const rose = sill ? "#c77879" : "#c8376a";
+    const blooms = ["#f2a0b8", pink, "#fbe6ea", "#f6c45a", rose, "#ffffff"];
+    const foxgloves = [sill ? "#ab809c" : "#c870b8", "#e6a0d8", "#f2e2ee"];
+    const hollyhocks = [pink, "#f2a0b4", rose, "#fbe0e6", sill ? "#b47865" : "#9a2a5a"];
     for (let x = -6900; x < 6900; x += rnd.range(650, 1000)) {
       if (Math.abs(x - 800) < 700) continue;
       const size = rnd.range(420, 720);
@@ -186,17 +202,18 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
     for (let i = 0; i < 18; i++) {
       const x = rnd.range(-6600, 6600);
       if (Math.abs(x - 800) < 750) continue;
-      const height = rnd.range(1700, 2500);
+      const height = sill ? rnd.range(1480, 2140) : rnd.range(1700, 2500);
       const foxglove = rnd.next() < 0.4;
-      const color = foxglove ? ["#c870b8", "#e6a0d8", "#f2e2ee"][Math.floor(rnd.next() * 3)] : ["#e8607a", "#f2a0b4", "#c8376a", "#fbe0e6", "#9a2a5a"][Math.floor(rnd.next() * 5)];
+      const palette = foxglove ? foxgloves : hollyhocks;
+      const color = palette[Math.floor(rnd.next() * palette.length)];
       const z = FENCE_Z + 300 + rnd.range(-100, 100);
       lit(new THREE.CylinderGeometry(16, 24, height, 5).translate(x, G + height / 2, z), "#4f8a36");
       const flowers = foxglove ? 12 : 9;
       for (let k = 0; k < flowers; k++) {
         const y = G + height - 80 - k * (foxglove ? 75 : 120);
-        const r = (foxglove ? 55 : 100) + k * (foxglove ? 3 : 4);
+        const r = sill ? (foxglove ? 45 : 70) + k * (foxglove ? 2 : 3) : (foxglove ? 55 : 100) + k * (foxglove ? 3 : 4);
         const side = k % 2 ? 1 : -1;
-        lit(new THREE.IcosahedronGeometry(r, 0).scale(1, 0.75, 0.9).translate(x + side * r * 0.45, y, z + r * 0.6), k < 2 ? "#7cb84e" : color);
+        lit(new THREE.IcosahedronGeometry(r, 0).scale(1, sill ? 0.8 : 0.75, 0.9).translate(x + side * r * (sill ? 0.65 : 0.45), y, z + r * 0.6), k < 2 ? "#7cb84e" : color);
       }
       for (let k = 0; k < 3; k++) lit(new THREE.IcosahedronGeometry(260, 0).scale(1.2, 0.45, 1).translate(x + (k - 1) * 180, G + 200 + k * 90, z + 120), "#4c8f39");
     }
@@ -332,10 +349,12 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
   {
     const y = G + 1800;
     const z = -6800;
-    lit(new THREE.CylinderGeometry(12, 12, 6400, 4).rotateZ(Math.PI / 2).translate(3700, y, z), "#e0e0e0");
-    for (const x of [500, 6900]) lit(new THREE.CylinderGeometry(40, 50, 1900, 6).translate(x, G + 950, z), "#9a8a7a");
-    const items: [number, number, number, string][] = [[1300, 650, 560, "#8ab8e8"], [2100, 600, 520, "#f4d24a"], [3200, 1300, 780, "#f6f2ea"], [4500, 620, 560, "#e86a6a"], [5300, 420, 300, "#ffffff"], [5800, 420, 300, "#ffffff"]];
-    for (const [x, w, h, c] of items) laundry.push({ g: new THREE.PlaneGeometry(w, h, 6, 4).translate(x, y - h / 2, z), c });
+    const left = sill ? 2250 : 500;
+    const right = 6900;
+    lit(new THREE.CylinderGeometry(12, 12, right - left, 4).rotateZ(Math.PI / 2).translate((left + right) / 2, y, z), "#e0e0e0");
+    for (const x of [left, right]) lit(new THREE.CylinderGeometry(40, 50, 1900, 6).translate(x, G + 950, z), "#9a8a7a");
+    const items: [number, number, number, string][] = [[1300, 650, 560, "#8ab8e8"], [2100, 600, 520, "#f4d24a"], [3200, 1300, 780, "#f6f2ea"], [4500, 620, 560, sill ? "#db8c7b" : "#e86a6a"], [5300, 420, 300, "#ffffff"], [5800, 420, 300, "#ffffff"]];
+    for (const [x, w, h, c] of items) if (x >= left) laundry.push({ g: new THREE.PlaneGeometry(w, h, 6, 4).translate(x, y - h / 2, z), c });
   }
 
   batch.build(scene);
@@ -347,16 +366,27 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
   swayMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = sway;
     shader.uniforms.uBreeze = breeze;
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uBreeze;\nattribute float give;").replace(
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uBreeze;\nattribute float give;\nvarying vec3 vWorld;").replace(
       "#include <begin_vertex>",
       /* glsl */ `#include <begin_vertex>
 {
+  vWorld = position;
   float t = uTime;
   float gust = (0.6 + 0.4 * sin(t * 0.31) * sin(t * 0.17 + 1.0)) * uBreeze;
   transformed.x += give * (sin(t * 1.3 + position.x * 0.0004 + position.y * 0.0003) * 0.6 + sin(t * 2.7 + position.z * 0.001) * 0.25) * gust;
   transformed.z += give * sin(t * 1.1 + position.x * 0.0005) * 0.5 * gust;
 }`,
     );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vWorld;\n${NOISE}`)
+      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+// A crown reads as overlapping clusters, with smaller leaves catching the sky.
+float foliage = step(diffuseColor.r * 1.25, diffuseColor.g) * step(diffuseColor.b * 1.4, diffuseColor.g);
+float cluster = vnoise3(vWorld * 0.005);
+float leaves = vnoise3(vWorld * 0.025);
+float leafDetail = 1.0 - smoothstep(0.5, 2.0, length(fwidth(vWorld)) * 0.025);
+diffuseColor.rgb *= mix(1.0, mix(0.68, 1.2, cluster) * mix(1.0, mix(0.8, 1.12, leaves), leafDetail), foliage);
+`);
   };
   swayMaterial.customProgramCacheKey = () => "windowsill-sway";
   const swaying = new Batch();
@@ -381,13 +411,14 @@ export function buildBackdrop(light: Daylight): SceneBackdrop {
       swayed(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(crown, crown.clone().lerp(end, 0.5).add(new THREE.Vector3(0, 300, 0)), end), 5, 70, 5), "#6e5440", fromTrunk);
     }
     const leaves = [new THREE.Color("#4f9a3c"), new THREE.Color("#63b048"), new THREE.Color("#3f8432"), new THREE.Color("#77c055")];
-    for (let i = 0; i < 26; i++) {
+    const leafTint = new THREE.Color();
+    for (let i = 0; i < 48; i++) {
       const a = rnd.range(0, Math.PI * 2);
       const r = Math.sqrt(rnd.next()) * 1700;
       const at = crown.clone().add(new THREE.Vector3(Math.cos(a) * r, rnd.range(-200, 1300) - r * 0.25, Math.sin(a) * r * 0.8));
-      const s = rnd.range(650, 1050);
+      const s = rnd.range(420, 720);
       const color = leaves[i % 4];
-      swayed(new THREE.IcosahedronGeometry(s, 1).translate(at.x, at.y, at.z), (p) => color.clone().multiplyScalar(0.8 + 0.3 * Math.max(0, (p.y - at.y) / s)), fromTrunk);
+      swayed(new THREE.IcosahedronGeometry(s, 1).translate(at.x, at.y, at.z), (p) => leafTint.copy(color).multiplyScalar(0.8 + 0.3 * Math.max(0, (p.y - at.y) / s)), fromTrunk);
     }
     for (let i = 0; i < 30; i++) {
       const a = rnd.range(0, Math.PI * 2);
@@ -551,9 +582,11 @@ void main() {
   scene.add(rain);
 
   const moonColor = new THREE.Color("#9fb4e8");
-    return {
+  return {
     scene,
     update(time: number, camera: THREE.Camera, daylight: Daylight, weather: Weather) {
+      snow.update(time, daylight, weather);
+      snowCover.value = weather.snowCover;
       sky.position.copy(camera.position);
       sky.updateMatrixWorld();
       // By day the light coming in is the sun's; from dusk the "sun" is the kitchen's lamp, and outside it is the moon.
@@ -577,8 +610,8 @@ void main() {
       // Rain and mist close the distance in: in mist the houses are ghosts, and the hills gone.
       const fog = scene.fog as THREE.Fog;
       fog.color.copy(daylight.haze).lerp(skyUniforms.veil.value, weather.mist * 0.7);
-      fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(20_000, 8000, weather.rain), 2500, weather.mist);
-      fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(260_000, 90_000, weather.rain), 20_000, weather.mist);
+      fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(fogRange.near, fogRange.rainNear, weather.rain), fogRange.mistNear, weather.mist);
+      fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(fogRange.far, fogRange.rainFar, weather.rain), fogRange.mistFar, weather.mist);
       // Lights come on as it gets dark, and on a grey day a few already.
       nightUniform.value = Math.min(1, daylight.stars * 1.4 + weather.cloud * 0.3);
       sway.value = time;

@@ -10,7 +10,7 @@
 // what it does into a few gestures (a press, a drag, a tap, a pinch, the
 // wheel). A pad's buttons arrive as the remote's buttons.
 
-import { REMOTE_KEYS, REMOTE_TOUCH_EVENT } from "@fly/contracts";
+import { REMOTE_KEYS, REMOTE_SWIPE_CODE, REMOTE_TOUCH_EVENT } from "@fly/contracts";
 import type { RemoteButton, RemoteTouch } from "@fly/contracts";
 
 /** What the player is holding. */
@@ -42,17 +42,45 @@ export function initialDevice(tv: boolean, coarse: boolean): Device {
   return tv ? "remote" : coarse ? "touch" : "mouse";
 }
 
-export type Press = { button: RemoteButton; repeat: boolean };
+export type Press = { button: RemoteButton; repeat: boolean; swipe?: boolean };
 
-/** A finger moving this fast (surface widths per second) is swiping: arrow presses during it are the swipe's, not the ring's. */
-const SWIPE_SPEED = 1.5;
-/** How long after a swipe arrow presses are still taken for it, ms. */
-const SWIPE_GRACE = 160;
+/**
+ * How long (ms) a centre/Select press holds touch-surface aim steady so clicking
+ * the clickpad dome doesn't jolt the pointer off a 2.5 mm fly.
+ */
+export const SELECT_AIM_FREEZE = 80;
+
+/**
+ * Whether a remote press should act discretely in Play vs. a menu.
+ * Touch-surface swipes (`code: "Swipe"`) already move the hand via continuous
+ * `remotetouch` in Play, so they are ignored there and only step focus in menus.
+ */
+export function acceptsPress(press: Press, inPlay: boolean): boolean {
+  return !inPlay || !press.swipe;
+}
+
+type InputTarget = Pick<Window, "addEventListener"> & { document?: Pick<Document, "addEventListener" | "hidden"> };
+
+/** Lost releases cannot be recovered from key events: discard them when the system takes input. */
+function onInputLost(target: InputTarget, reset: () => void) {
+  target.addEventListener("blur", reset);
+  target.addEventListener("pagehide", reset);
+  target.document?.addEventListener("visibilitychange", () => {
+    if (target.document?.hidden) reset();
+  });
+  target.addEventListener("focusin", (event) => {
+    const element = (event.composedPath?.()[0] ?? event.target) as HTMLElement | null;
+    if (element?.tagName === "INPUT" || element?.tagName === "TEXTAREA" || element?.isContentEditable) reset();
+  });
+}
 
 export class Remote {
   /** Presses since the last frame, oldest first. */
   readonly presses: Press[] = [];
   readonly held = new Set<RemoteButton>();
+  /** Actual button lifts since the last frame. Input resets only clear held state. */
+  readonly released = new Set<RemoteButton>();
+  readonly #sources = new Map<RemoteButton, Map<string, Device>>();
   /** Where the finger is, -1 to 1 with y up, and whether it's down. */
   readonly touch: RemoteTouch = { x: 0, y: 0, touching: false };
   /** How far the finger moved since the last frame, in surface units (a pad's stick adds to it too). */
@@ -61,41 +89,91 @@ export class Remote {
   /** performance.now() of the last press, release or touch. */
   lastInputAt = 0;
   #last: { x: number; y: number; at: number } | null = null;
-  #swipingUntil = 0;
+  #aimFreezeUntil = 0;
   #now: () => number;
   #devices: Devices | null;
   /** What the keys are: the remote's buttons (the TV host sends them), or a keyboard's. */
   #keys: Device;
+  /** Keys left to the page (Tab, which moves focus into the accessible controls when they are on). */
+  readonly #leave: Set<string>;
 
-  constructor(target: Pick<Window, "addEventListener">, now: () => number = () => performance.now(), devices: Devices | null = null, keys: Device = "remote") {
+  constructor(target: InputTarget, now: () => number = () => performance.now(), devices: Devices | null = null, keys: Device = "remote", leave: readonly string[] = []) {
     this.#now = now;
     this.#devices = devices;
     this.#keys = keys;
+    this.#leave = new Set(leave);
     target.addEventListener("keydown", (event) => this.#key(event as KeyboardEvent, true));
     target.addEventListener("keyup", (event) => this.#key(event as KeyboardEvent, false));
     target.addEventListener(REMOTE_TOUCH_EVENT, (event) => this.receiveTouch((event as CustomEvent<RemoteTouch>).detail));
+    onInputLost(target, () => {
+      this.release();
+      this.released.clear();
+      this.presses.length = 0;
+      this.touch.touching = false;
+      this.#last = null;
+      this.#aimFreezeUntil = 0;
+      this.dx = this.dy = 0;
+    });
+  }
+
+  leaveKey(key: string, leave: boolean) {
+    if (leave) this.#leave.add(key);
+    else this.#leave.delete(key);
   }
 
   #key(event: KeyboardEvent, down: boolean) {
     const button = REMOTE_KEYS[event.key];
-    if (!button) return;
+    if (!button || this.#leave.has(event.key)) return;
     event.preventDefault?.();
-    this.button(button, down, !!event.repeat, this.#keys);
+    const arrow = button === "up" || button === "down" || button === "left" || button === "right";
+    const swipe = arrow && event.code === REMOTE_SWIPE_CODE;
+    if (swipe) {
+      if (down && event.repeat) return;
+      this.button(button, down, false, this.#keys, `key:${REMOTE_SWIPE_CODE}`, true);
+      return;
+    }
+    const source = `key:${event.code || event.key}`;
+    if (down && event.repeat && !this.#sources.get(button)?.has(source)) return;
+    this.button(button, down, !!event.repeat, this.#keys, source);
   }
 
   /** A button going down or up: the remote's, a key's, or a pad's. Letting go is not doing something new: only a press says which device is in hand. */
-  button(button: RemoteButton, down: boolean, repeat: boolean, device: Device) {
+  button(button: RemoteButton, down: boolean, repeat: boolean, device: Device, source: string = device, swipe = false) {
     const now = this.#now();
     this.lastInputAt = now;
     if (down) this.#devices?.use(device, now);
-    if (!down) {
-      this.held.delete(button);
+    if (swipe) {
+      // Swipes are instantaneous gestures, never held physical buttons.
+      if (down && !repeat) this.presses.push({ button, repeat: false, swipe: true });
       return;
     }
-    const arrow = button === "up" || button === "down" || button === "left" || button === "right";
-    if (arrow && now < this.#swipingUntil) return;
+    if (!down) {
+      const sources = this.#sources.get(button);
+      sources?.delete(source);
+      if (!sources?.size && this.held.delete(button)) this.released.add(button);
+      return;
+    }
+    let sources = this.#sources.get(button);
+    if (!sources) this.#sources.set(button, sources = new Map());
+    sources.set(source, device);
+    this.released.delete(button);
     this.held.add(button);
     this.presses.push({ button, repeat });
+    if (button === "select" && !repeat) {
+      this.#aimFreezeUntil = now + SELECT_AIM_FREEZE;
+      if (device === "remote" || this.touch.touching) {
+        this.dx = 0;
+        this.dy = 0;
+      }
+    }
+  }
+
+  /** Losing one device must not release another device's copy of the same button. */
+  release(device?: Device) {
+    for (const [button, sources] of this.#sources) {
+      for (const [source, owner] of sources) if (!device || device === owner) sources.delete(source);
+      if (!sources.size) this.held.delete(button);
+    }
   }
 
   receiveTouch(detail: RemoteTouch) {
@@ -103,13 +181,9 @@ export class Remote {
     const now = this.#now();
     this.lastInputAt = now;
     if (detail.touching) this.#devices?.use("remote", now);
-    if (detail.touching && this.touch.touching && this.#last) {
-      const mx = detail.x - this.#last.x;
-      const my = detail.y - this.#last.y;
-      this.dx += mx;
-      this.dy += my;
-      const dt = Math.max(1, now - this.#last.at) / 1000;
-      if (Math.hypot(mx, my) / dt > SWIPE_SPEED * 2) this.#swipingUntil = now + SWIPE_GRACE;
+    if (detail.touching && this.touch.touching && this.#last && now >= this.#aimFreezeUntil) {
+      this.dx += detail.x - this.#last.x;
+      this.dy += detail.y - this.#last.y;
     }
     this.touch.x = detail.x;
     this.touch.y = detail.y;
@@ -119,6 +193,7 @@ export class Remote {
 
   /** Called once a frame, after the frame has read the input. */
   endFrame() {
+    this.released.clear();
     this.presses.length = 0;
     this.dx = 0;
     this.dy = 0;
@@ -154,8 +229,12 @@ const MOVE_WINDOW = 400;
 const DOUBLE_WITHIN = 350;
 const DOUBLE_NEAR = 24;
 
-/** A raw pointer event, as Pointers needs it (the DOM's, or a test's). */
-export type RawPointer = { pointerId: number; pointerType: string; clientX: number; clientY: number; button: number; buttons: number };
+/**
+ * A raw pointer event, as Pointers needs it (the DOM's, or a test's). `timeStamp` is when it
+ * happened, on performance.now()'s clock: a busy frame hands events over late, and how far apart
+ * two clicks were, or how quickly a mouse moved, is told from when they happened.
+ */
+export type RawPointer = { pointerId: number; pointerType: string; clientX: number; clientY: number; button: number; buttons: number; timeStamp?: number };
 type Box = { left: number; top: number; width: number; height: number };
 
 /**
@@ -168,6 +247,10 @@ type Box = { left: number; top: number; width: number; height: number };
  */
 export class Pointers {
   readonly gestures: Gesture[] = [];
+  /** Captures the identity under the first press, before asynchronous menu updates can replace it. */
+  onDown: ((x: number, y: number) => void) | null = null;
+  /** Runs during a recognized release, while WebKit still permits a touch to raise its keyboard. */
+  onTap: ((x: number, y: number, fromX: number, fromY: number) => void) | null = null;
   /** Something meant since the last frame, to wake the wallpaper with. */
   deliberate = false;
   /** performance.now() of the last deliberate input. */
@@ -177,10 +260,11 @@ export class Pointers {
   readonly #devices: Devices | null;
   #primary = -1;
   #touch = false;
+  #button = 0;
   #start = { x: 0, y: 0 };
   #moved = 0;
   readonly #fingers = new Map<number, { x: number; y: number }>();
-  #pinch: { distance: number; x: number; y: number } | null = null;
+  #pinch: { a: number; b: number; distance: number; x: number; y: number } | null = null;
   /** A pinch ended, or the system cancelled: ignore what is left until every finger is up. */
   #spent = false;
   #travel = 0;
@@ -188,6 +272,8 @@ export class Pointers {
   #hover = { x: 0, y: 0, known: false };
   /** The last tap's lift, for telling a double one. */
   #lastTap = { x: 0, y: 0, at: -Infinity };
+  /** Safari's trackpad pinch, as far as it has spread so far (1 when none is under way). */
+  #trackpadPinch = 1;
 
   constructor(box: () => Box, now: () => number = () => performance.now(), devices: Devices | null = null) {
     this.#box = box;
@@ -199,12 +285,21 @@ export class Pointers {
   attach(canvas: HTMLCanvasElement) {
     const opts = { passive: false } as const;
     canvas.addEventListener("pointerdown", (e) => {
+      // Compatibility mouse events must not blur a field focused on the touch's release.
+      e.preventDefault();
       canvas.setPointerCapture?.(e.pointerId);
       this.down(e);
     });
     canvas.addEventListener("pointermove", (e) => {
-      // A fast mouse sends several moves a frame; the browser has them all.
       const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+      // A batch can leave tap slop and return. Preserve that travel without queuing every sample.
+      if (events.length > 1 && e.pointerId === this.#primary) {
+        const box = this.#box();
+        for (let i = 0; i < events.length - 1; i++) {
+          const p = events[i];
+          this.#moved = Math.max(this.#moved, Math.hypot(p.clientX - box.left - this.#start.x * box.width, p.clientY - box.top - this.#start.y * box.height));
+        }
+      }
       this.move(events.length ? events[events.length - 1] : e);
     });
     canvas.addEventListener("pointerup", (e) => this.up(e, false));
@@ -219,9 +314,26 @@ export class Pointers {
       this.wheel(e);
     }, opts);
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-    // Safari's own pinch and double-tap zoom, and the page's rubber band.
-    for (const type of ["gesturestart", "gesturechange", "dblclick"]) document.addEventListener(type, (e) => e.preventDefault(), opts);
+    // Safari's own pinch and double-tap zoom, and the page's rubber band. A trackpad's pinch in Safari comes only as these, not as a wheel with Ctrl.
+    document.addEventListener("dblclick", (e) => e.preventDefault(), opts);
+    for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+      document.addEventListener(type, (e) => {
+        e.preventDefault();
+        this.trackpadPinch(type, (e as Event & { scale?: number }).scale ?? 1);
+      }, opts);
+    }
     document.addEventListener("touchmove", (e) => e.preventDefault(), opts);
+    // Field focus happens in pointerup, before the next game frame can apply a resize.
+    window.addEventListener("resize", () => this.cancel());
+    window.addEventListener("orientationchange", () => this.cancel());
+    window.visualViewport?.addEventListener("resize", () => this.cancel());
+    window.addEventListener("blur", () => this.cancel(true));
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.cancel(true); });
+  }
+
+  /** When an event happened: its own time if it has one, else now. */
+  #when(e: RawPointer) {
+    return e.timeStamp !== undefined && e.timeStamp > 0 ? e.timeStamp : this.#now();
   }
 
   #at(e: { clientX: number; clientY: number }) {
@@ -245,8 +357,11 @@ export class Pointers {
       if (this.#fingers.size === 2 && !this.#spent) {
         if (this.#primary >= 0) this.gestures.push({ type: "cancel" });
         this.#primary = -1;
-        const [a, b] = [...this.#fingers.values()];
-        this.#pinch = { distance: this.#distance(a, b), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const [aId, bId] = [...this.#fingers.keys()];
+        const a = this.#fingers.get(aId)!;
+        const b = this.#fingers.get(bId)!;
+        this.#lastTap.at = -Infinity;
+        this.#pinch = { a: aId, b: bId, distance: this.#distance(a, b), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         return;
       }
       if (this.#fingers.size > 1 || this.#spent) return;
@@ -257,9 +372,11 @@ export class Pointers {
     }
     this.#primary = e.pointerId;
     this.#touch = touch;
+    this.#button = e.button;
     this.#start = p;
     this.#moved = 0;
     this.gestures.push({ type: "down", x: p.x, y: p.y, touch, button: e.button });
+    this.onDown?.(p.x, p.y);
   }
 
   move(e: RawPointer) {
@@ -269,7 +386,9 @@ export class Pointers {
       this.#fingers.set(e.pointerId, p);
       const pinch = this.#pinch;
       if (pinch) {
-        const [a, b] = [...this.#fingers.values()];
+        if (e.pointerId !== pinch.a && e.pointerId !== pinch.b) return;
+        const a = this.#fingers.get(pinch.a)!;
+        const b = this.#fingers.get(pinch.b)!;
         const distance = this.#distance(a, b);
         const x = (a.x + b.x) / 2;
         const y = (a.y + b.y) / 2;
@@ -296,13 +415,12 @@ export class Pointers {
       last.x = p.x;
       last.y = p.y;
     } else this.gestures.push({ type: "hover", x: p.x, y: p.y });
-    this.#hovered(p);
+    this.#hovered(p, this.#when(e));
   }
 
   /** A mouse moved: deliberate once it has gone far enough, quickly enough. */
-  #hovered(p: { x: number; y: number }) {
+  #hovered(p: { x: number; y: number }, now: number) {
     const box = this.#box();
-    const now = this.#now();
     if (this.#hover.known) {
       // What it travelled lately, forgetting what is older than the window.
       const k = Math.max(0, 1 - (now - this.#travelAt) / MOVE_WINDOW);
@@ -321,7 +439,7 @@ export class Pointers {
   up(e: RawPointer, cancelled: boolean) {
     if (e.pointerType === "touch") {
       this.#fingers.delete(e.pointerId);
-      if (this.#pinch) {
+      if (this.#pinch && (e.pointerId === this.#pinch.a || e.pointerId === this.#pinch.b)) {
         this.#pinch = null;
         this.#spent = this.#fingers.size > 0;
         this.gestures.push({ type: "pinchEnd" });
@@ -332,20 +450,45 @@ export class Pointers {
     if (e.pointerId !== this.#primary) return;
     this.#primary = -1;
     if (cancelled) {
+      this.#lastTap.at = -Infinity;
       this.gestures.push({ type: "cancel" });
       return;
     }
     const p = this.#at(e);
-    const tap = this.#moved < (this.#touch ? TAP_SLOP.touch : TAP_SLOP.mouse);
-    const now = this.#now();
-    const last = this.#lastTap;
     const box = this.#box();
+    this.#moved = Math.max(this.#moved, Math.hypot((p.x - this.#start.x) * box.width, (p.y - this.#start.y) * box.height));
+    const tap = this.#moved < (this.#touch ? TAP_SLOP.touch : TAP_SLOP.mouse);
+    const now = this.#when(e);
+    const last = this.#lastTap;
     const double = tap && now - last.at < DOUBLE_WITHIN && Math.hypot((p.x - last.x) * box.width, (p.y - last.y) * box.height) < DOUBLE_NEAR;
     // A third tap starts again rather than making a second double.
     last.at = tap && !double ? now : -Infinity;
     last.x = p.x;
     last.y = p.y;
     this.gestures.push({ type: "up", x: p.x, y: p.y, tap, double });
+    if (tap && this.#button === 0) this.onTap?.(p.x, p.y, this.#start.x, this.#start.y);
+  }
+
+  /** Geometry or focus changed: coordinates from the previous screen cannot commit an action. */
+  cancel(forget = false) {
+    if (forget) this.#fingers.clear();
+    this.gestures.length = 0;
+    this.gestures.push({ type: "cancel" });
+    this.#primary = -1;
+    this.#pinch = null;
+    this.#spent = this.#fingers.size > 0;
+    this.#lastTap.at = -Infinity;
+  }
+
+  /** Safari's gesture events: a trackpad's pinch, `scale` its spread since it began. A touch screen's fingers are pinches of their own. */
+  trackpadPinch(type: string, scale: number) {
+    if (this.#fingers.size > 0 || !(scale > 0)) return;
+    if (type === "gesturestart") this.#trackpadPinch = 1;
+    else if (type === "gesturechange") {
+      this.#meant(false);
+      this.gestures.push({ type: "pinch", scale: scale / this.#trackpadPinch, dx: 0, dy: 0 });
+      this.#trackpadPinch = scale;
+    } else this.#trackpadPinch = 1;
   }
 
   wheel(e: { clientX: number; clientY: number; deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey?: boolean }) {
@@ -374,24 +517,28 @@ export class Pointers {
 }
 
 /**
- * The keys a keyboard has that the remote hasn't (the arrows, Enter, Escape
- * and the space bar are the remote's): the number keys pick a tool, R or
- * Home gives the camera back to the cameraman; held, Q and E turn the camera
- * round the fly and + and − bring it in and take it out.
+ * The keys a keyboard has that the remote hasn't (the arrows, Enter, Escape,
+ * and the space bar are the remote's). The number keys pick a tool. R or Home takes the camera back to Follow's distance and height;
+ * held, Q and E turn the camera round the fly, W and S up and down, and + and
+ * − bring it in and take it out.
  */
-export type KeyAction = { kind: "tool"; index: number } | { kind: "handBack" };
+export type KeyAction = { kind: "slot"; index: number } | { kind: "home" };
 
 export function keyAction(code: string, key: string): KeyAction | null {
-  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
-  if (digit) return { kind: "tool", index: Number(digit[1]) - 1 };
-  if (code === "KeyR" || key === "Home") return { kind: "handBack" };
+  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
+  if (digit) return { kind: "slot", index: Number(digit[1]) - 1 };
+  if (code === "KeyR" || key === "Home") return { kind: "home" };
   return null;
 }
 
-/** Which way a held key moves the camera: round (−1 left, 1 right) or in and out (−1 nearer, 1 farther). */
-export function keyAxis(code: string, key: string): { axis: "turn" | "zoom"; dir: -1 | 1 } | null {
+/** Which way a held key moves the camera: round (−1 left, 1 right), up (−1 lower, 1 higher) or in and out (−1 nearer, 1 farther). */
+export type KeyAxis = { axis: "turn" | "tilt" | "zoom"; dir: -1 | 1 };
+
+export function keyAxis(code: string, key: string): KeyAxis | null {
   if (code === "KeyQ") return { axis: "turn", dir: -1 };
   if (code === "KeyE") return { axis: "turn", dir: 1 };
+  if (code === "KeyW") return { axis: "tilt", dir: 1 };
+  if (code === "KeyS") return { axis: "tilt", dir: -1 };
   if (key === "+" || key === "=" || code === "NumpadAdd") return { axis: "zoom", dir: -1 };
   if (key === "-" || key === "_" || code === "NumpadSubtract") return { axis: "zoom", dir: 1 };
   return null;
@@ -400,15 +547,16 @@ export function keyAxis(code: string, key: string): { axis: "turn" | "zoom"; dir
 export class Keyboard {
   readonly actions: KeyAction[] = [];
   /** The keys held now, by code, and the way each moves the camera. */
-  readonly #held = new Map<string, { axis: "turn" | "zoom"; dir: -1 | 1 }>();
-  /** Where the held keys push the camera: -1 to 1 round, and in (−) or out (+). */
+  readonly #held = new Map<string, KeyAxis>();
+  /** Where the held keys push the camera: -1 to 1 round, up, and in (−) or out (+). */
   turn = 0;
+  tilt = 0;
   zoom = 0;
 
-  constructor(target: Pick<Window, "addEventListener">, remote: Remote, devices: Devices, now: () => number = () => performance.now()) {
+  constructor(target: InputTarget, remote: Remote, devices: Devices, now: () => number = () => performance.now()) {
     target.addEventListener("keydown", (event) => {
       const e = event as KeyboardEvent;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.repeat && !this.#held.has(e.code))) return;
       const action = keyAction(e.code, e.key);
       const axis = action ? null : keyAxis(e.code, e.key);
       if (!action && !axis) return;
@@ -423,7 +571,8 @@ export class Keyboard {
       if (this.#held.delete((event as KeyboardEvent).code)) this.#sum();
     });
     // A key let go in another window never comes up here.
-    target.addEventListener("blur", () => {
+    onInputLost(target, () => {
+      this.actions.length = 0;
       this.#held.clear();
       this.#sum();
     });
@@ -431,12 +580,11 @@ export class Keyboard {
 
   #sum() {
     this.turn = 0;
+    this.tilt = 0;
     this.zoom = 0;
-    for (const { axis, dir } of this.#held.values()) {
-      if (axis === "turn") this.turn += dir;
-      else this.zoom += dir;
-    }
+    for (const { axis, dir } of this.#held.values()) this[axis] += dir;
     this.turn = Math.max(-1, Math.min(1, this.turn));
+    this.tilt = Math.max(-1, Math.min(1, this.tilt));
     this.zoom = Math.max(-1, Math.min(1, this.zoom));
   }
 
@@ -456,17 +604,19 @@ export const STICK_DEAD = 0.22;
 const REPEAT_FIRST = 400;
 const REPEAT_EVERY = 100;
 
-/** The standard pad's buttons that are the remote's (the W3C standard mapping): A, B, Start, the d-pad. */
+/** The standard pad's buttons that are the remote's (the W3C standard mapping): A, B, Y and Start (the Ring), the right stick pressed in (the next framing, as Down), the d-pad. */
 const PAD_BUTTONS: readonly [number, RemoteButton][] = [
   [0, "select"],
   [1, "back"],
+  [3, "playPause"],
   [9, "playPause"],
+  [11, "down"],
   [12, "up"],
   [13, "down"],
   [14, "left"],
   [15, "right"],
 ];
-/** Its shoulder buttons step through the tools, as left and right do. */
+/** Its shoulder buttons step through the kinds, as left and right do. */
 const PAD_SHOULDERS: readonly [number, RemoteButton][] = [
   [4, "left"],
   [5, "right"],
@@ -477,10 +627,10 @@ type PadLike = { connected: boolean; mapping: string; buttons: readonly { presse
 /**
  * A game pad, through the web's Gamepad API: polled once a frame, and only
  * once one has been connected. Its buttons are the remote's (A is Select, B
- * is Back, Start is Play/Pause, the d-pad the arrows, the shoulders the
- * tools); the left stick moves the hand as a finger on the touch surface
+ * is Back, Y and Start are Play/Pause, the d-pad the arrows, the shoulders
+ * the kinds); the left stick moves the hand as a finger on the touch surface
  * does, or, in a menu, steps as the arrows do; the right stick turns the
- * camera round the fly, and pressed in gives it back to the cameraman; the
+ * camera round the fly, and pressed in is Down (the next framing); the
  * triggers bring it in (right) and take it out (left), as far as they are
  * pressed.
  */
@@ -489,25 +639,40 @@ export class Gamepads {
   readonly look = { x: 0, y: 0 };
   /** The triggers: -1 (right, all the way: nearer) to 1 (left: farther). */
   zoom = 0;
-  /** The right stick was pressed in since the last frame. */
-  handBack = false;
   #active = false;
+  #padIndex = -1;
+  #awaitingNeutral = false;
   readonly #pressed = new Map<number, boolean>();
   readonly #repeatAt = new Map<RemoteButton, number>();
   #stickHeld: RemoteButton | null = null;
-  #stickIn = false;
   readonly #remote: Remote;
   readonly #devices: Devices;
   readonly #pads: () => readonly (PadLike | null)[];
 
-  constructor(remote: Remote, devices: Devices, pads: () => readonly (PadLike | null)[], target?: Pick<Window, "addEventListener">) {
+  constructor(remote: Remote, devices: Devices, pads: () => readonly (PadLike | null)[], target?: InputTarget) {
     this.#remote = remote;
     this.#devices = devices;
     this.#pads = pads;
     target?.addEventListener("gamepadconnected", () => {
       this.#active = true;
     });
+    target?.addEventListener("gamepaddisconnected", (event) => {
+      if ((event as GamepadEvent).gamepad?.index === this.#padIndex) this.#reset();
+    });
+    if (target) onInputLost(target, () => {
+      this.#reset();
+      this.#awaitingNeutral = true;
+    });
     if (!target) this.#active = true;
+  }
+
+  #reset() {
+    this.#remote.release("pad");
+    this.#padIndex = -1;
+    this.#pressed.clear();
+    this.#repeatAt.clear();
+    this.#stickHeld = null;
+    this.look.x = this.look.y = this.zoom = 0;
   }
 
   /** Once a frame: `menus` says whether the left stick steps (a menu) or moves the hand (play). */
@@ -515,30 +680,42 @@ export class Gamepads {
     this.look.x = 0;
     this.look.y = 0;
     this.zoom = 0;
-    this.handBack = false;
     if (!this.#active) return;
-    const pad = this.#pads().find((p) => p?.connected && p.mapping === "standard");
-    if (!pad) return;
+    const available = this.#pads();
+    const index = available.findIndex((p) => p?.connected && p.mapping === "standard");
+    const pad = available[index];
+    if (!pad) {
+      if (this.#padIndex >= 0) this.#reset();
+      return;
+    }
+    if (index !== this.#padIndex) {
+      this.#reset();
+      this.#padIndex = index;
+    }
+    // A stale pressed snapshot after blur or keyboard takeover is not a fresh press.
+    if (this.#awaitingNeutral) {
+      for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i].pressed || pad.buttons[i].value > 0.08) return;
+      for (let i = 0; i < pad.axes.length; i++) if (Math.abs(pad.axes[i]) >= STICK_DEAD) return;
+      this.#awaitingNeutral = false;
+      return;
+    }
     const remote = this.#remote;
     const press = (index: number, button: RemoteButton) => {
       const down = !!pad.buttons[index]?.pressed;
       const was = this.#pressed.get(index) ?? false;
       if (down !== was) {
         this.#pressed.set(index, down);
-        remote.button(button, down, false, "pad");
+        remote.button(button, down, false, "pad", `pad:${index}`);
         if (down) this.#repeatAt.set(button, now + REPEAT_FIRST);
       } else if (down && button !== "select" && button !== "back" && button !== "playPause" && now >= (this.#repeatAt.get(button) ?? Infinity)) {
-        remote.button(button, true, true, "pad");
+        remote.button(button, true, true, "pad", `pad:${index}`);
         this.#repeatAt.set(button, now + REPEAT_EVERY);
       }
     };
     for (const [index, button] of PAD_BUTTONS) press(index, button);
     for (const [index, button] of PAD_SHOULDERS) press(index, button);
     const triggers = trigger(pad.buttons[6]?.value ?? 0) - trigger(pad.buttons[7]?.value ?? 0);
-    const stickIn = !!pad.buttons[11]?.pressed;
-    if (stickIn && !this.#stickIn) this.handBack = true;
-    this.#stickIn = stickIn;
-    if (triggers !== 0 || this.handBack) {
+    if (triggers !== 0) {
       this.zoom = triggers;
       this.#devices.use("pad", now);
       remote.lastInputAt = now;
@@ -551,18 +728,18 @@ export class Gamepads {
       // The stick as the arrows, with their repeat.
       const dir: RemoteButton | null = Math.abs(lx) > 0.5 || Math.abs(ly) > 0.5 ? (Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? "right" : "left") : ly > 0 ? "up" : "down") : null;
       if (dir !== this.#stickHeld) {
-        if (this.#stickHeld) remote.button(this.#stickHeld, false, false, "pad");
+        if (this.#stickHeld) remote.button(this.#stickHeld, false, false, "pad", "pad:stick");
         if (dir) {
-          remote.button(dir, true, false, "pad");
+          remote.button(dir, true, false, "pad", "pad:stick");
           this.#repeatAt.set(dir, now + REPEAT_FIRST);
         }
         this.#stickHeld = dir;
       } else if (dir && now >= (this.#repeatAt.get(dir) ?? Infinity)) {
-        remote.button(dir, true, true, "pad");
+        remote.button(dir, true, true, "pad", "pad:stick");
         this.#repeatAt.set(dir, now + REPEAT_EVERY);
       }
     } else {
-      if (this.#stickHeld) remote.button(this.#stickHeld, false, false, "pad");
+      if (this.#stickHeld) remote.button(this.#stickHeld, false, false, "pad", "pad:stick");
       this.#stickHeld = null;
       if (lx !== 0 || ly !== 0) {
         // About a screen's width a second, at full tilt; gently, finely.

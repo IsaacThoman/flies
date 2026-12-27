@@ -4,14 +4,17 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ALARM_CLOCK, BANANA, BASIL_CROWN, BASIL_POT, BASIL_TIPS, FRUIT_BOWL, HONEY_JAR, PEBBLES, POSTCARD, Pantry, SILL, SILL_PATCHES, SILL_SOLIDS, WINDOW, WINDOWSILL, World, bananaAt, createSurface, inside, topHeight } from "../src/index.ts";
+import {
+  ALARM_CLOCK, BANANA_SLICE, PEACH_PLATE, PEBBLES, Pantry, ROSETTE, SILL, SILL_PATCHES, SILL_PEACH, SILL_SOLIDS,
+  SUCCULENT_POT, WINDOW, WINDOWSILL, World, createSurface, inside, topPeak,
+} from "../src/index.ts";
 import type { RayHit } from "../src/index.ts";
 
 const world = new World(WINDOWSILL);
 /** The steepest slope a fly can stand on (packages/body, MAX_SLOPE_COS): 65° from level. */
 const STANDABLE = Math.cos((65 * Math.PI) / 180);
 const hit = (): RayHit => ({ point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, solid: -1, t: 0 });
-const solid = (name: string) => SILL_SOLIDS.find((s) => s.name === name)!;
+const patch = (name: string) => SILL_PATCHES.find((p) => p.name === name)!;
 
 test("the glass and the walls either side of it stop a fly and a camera: from the room, a ray into the window meets the glass", () => {
   const n = { x: 0, y: 0, z: 0 };
@@ -30,66 +33,71 @@ test("at the foot of the glass is a ledge, too tall to step up onto, level to st
   assert.ok(s.onTable && s.normal.y > 0.99);
 });
 
-test("the banana can be walked from its tip all along its back, where its split skin is sweet", () => {
-  const p = { x: 0, z: 0 };
-  const s = createSurface();
-  let last = 0;
-  for (let t = 0; t <= BANANA.stalk; t += 0.002) {
-    bananaAt(t, p);
-    world.surface(p.x, p.z, s);
-    assert.ok(s.normal.y >= STANDABLE, `too steep at ${t.toFixed(3)}`);
-    if (t > 0) assert.ok(Math.abs(s.y - last) < 0.9, `a step at ${t.toFixed(3)}`);
-    last = s.y;
-  }
-  const split = SILL_PATCHES.find((f) => f.name === "banana")!;
-  const pantry = new Pantry(world, SILL_PATCHES);
-  assert.ok(world.heightAt(split.x, split.z) > 8, "on its back");
-  assert.equal(pantry.touching(split.x, world.heightAt(split.x, split.z), split.z, 0.3)?.name, "banana");
-});
-
-test("the fruit bowl: up its side, round its rim, down inside among the fruit to plum juice", () => {
+test("the plate can be crossed from the sill over the rim to the fruit", () => {
+  const { x, z, r, well, rim } = PEACH_PLATE;
   const s = createSurface();
   let peak = 0;
-  // From the sill across the bowl toward its middle, between the fruit.
-  for (let r = FRUIT_BOWL.r + 2; r > 0.42 * FRUIT_BOWL.r; r -= 0.25) {
-    world.surface(FRUIT_BOWL.x + r, FRUIT_BOWL.z + 6, s);
-    assert.ok(s.normal.y >= STANDABLE, `too steep ${r} mm out`);
+  for (let d = r + 1; d >= 38; d -= 0.1) {
+    world.surface(x, z + d, s);
+    assert.ok(s.normal.y >= STANDABLE, `too steep ${d} mm out`);
     peak = Math.max(peak, s.y);
   }
-  assert.ok(peak > 25, "over the rim");
-  const juice = SILL_PATCHES.find((f) => f.name === "plum juice")!;
-  assert.ok(world.heightAt(juice.x, juice.z) < 8, "down in the bowl");
+  assert.ok(Math.abs(peak - rim) < 0.01, "over the rim");
+  assert.equal(s.y, well, "down onto the porcelain");
+  const banana = patch("banana");
+  assert.ok(world.heightAt(banana.x, banana.z) > well);
+  assert.ok(world.heightAt(BANANA_SLICE.x, BANANA_SLICE.z) > world.heightAt(banana.x, banana.z));
 });
 
-test("the basil's saucer holds water round the pot's foot, walkable from the sill", () => {
-  const s = createSurface();
-  for (let r = BASIL_POT.saucer + 1; r > BASIL_POT.r + 0.5; r -= 0.25) assert.ok(world.surface(BASIL_POT.x + r, BASIL_POT.z, s).normal.y >= STANDABLE, `saucer too steep ${r} mm out`);
-  const water = SILL_PATCHES.find((f) => f.name === "water")!;
-  assert.ok(water.pool);
-  assert.equal(new Pantry(world, SILL_PATCHES).touching(water.x, world.heightAt(water.x, water.z), water.z, 0.3)?.name, "water");
+test("the peach has a flat cut face, a raised stone and air under the overhanging skin", () => {
+  const { x, z, rx, angle, cut } = SILL_PEACH;
+  const juice = patch("peach juice");
+  const s = world.surface(juice.x, juice.z, createSurface());
+  assert.equal(s.y, cut);
+  assert.equal(s.normal.y, 1);
+  assert.ok(world.heightAt(x, z) > cut);
+  assert.equal(world.underside(x, z, PEACH_PLATE.well), PEACH_PLATE.well);
+  const u = x + 0.88 * rx * Math.cos(angle);
+  const v = z - 0.88 * rx * Math.sin(angle);
+  assert.equal(world.heightAt(u, v), cut);
+  assert.equal(world.heightAt(u, v, 5), PEACH_PLATE.well);
+  const under = world.underside(u, v, PEACH_PLATE.well);
+  assert.ok(under > PEACH_PLATE.well + 6 && under < cut, "can walk under its edge");
+  assert.ok(world.solidAt(u, under + 0.1, v) >= 0);
 });
 
-test("the basil is a mound of leaves a fly lands on, from the pot's rim up, with its flowering tips standing out of it", () => {
-  const { x, z, rim } = BASIL_POT;
+test("the fly can cross the saucer to water and shelter beneath the pot's rim", () => {
+  const { x, z, r, saucer, shoulder } = SUCCULENT_POT;
   const s = createSurface();
-  const crown = SILL_SOLIDS.filter((c) => c.name === "basil");
-  const leaves = (px: number, pz: number) => Math.max(rim, ...crown.filter((c) => inside(c.footprint, px, pz)).map((c) => topHeight(c, px, pz)));
-  const highest = BASIL_CROWN.reduce((a, b) => (b.top > a.top ? b : a));
-  assert.ok(highest.top < WINDOWSILL.ceiling, "within a fly's reach");
-  // Its top is a perch: level enough to stand on round the highest clump's crest, and smooth.
-  let last = world.heightAt(x + highest.x, z + highest.z);
-  assert.equal(last, highest.top);
-  for (let r = 0; r < highest.r * 0.45; r += 0.25) {
-    world.surface(x + highest.x + r * 0.6, z + highest.z - r * 0.8, s);
-    assert.ok(s.normal.y >= STANDABLE, `too steep ${r} mm out`);
-    assert.ok(Math.abs(s.y - last) < 0.9, `a step ${r} mm out`);
-    last = s.y;
+  for (let d = saucer + 1; d > r + 0.5; d -= 0.25) {
+    world.surface(x + d, z, s, 10);
+    assert.ok(s.normal.y >= STANDABLE, `saucer too steep ${d} mm out`);
   }
-  // It fills the pot, hiding the soil, and comes down to the rim at its edge; no wider than the pot, so the saucer round it stays open to the sky.
-  assert.ok(world.heightAt(x + 20, z + 10) > rim + 50, "over the soil");
-  assert.ok(Math.abs(leaves(x + BASIL_CROWN[0].r * 0.9999, z) - rim) < 2, "at the rim");
-  for (const c of BASIL_CROWN) assert.ok(Math.hypot(c.x, c.z) + c.r <= BASIL_POT.r, "within the pot");
-  for (const tip of BASIL_TIPS) assert.ok(world.heightAt(tip.x, tip.z) > leaves(tip.x, tip.z) + 10, "a flowering tip stands out of the leaves");
+  assert.equal(s.underside, shoulder);
+  const water = patch("water");
+  assert.ok(water.pool);
+  assert.equal(world.heightAt(water.x, water.z, water.y), s.y);
+  assert.equal(new Pantry(world, [water]).foods[0].y, SUCCULENT_POT.well);
+  assert.ok(world.solidAt(x + r - 0.1, 12, z) >= 0, "the pot's wall");
+});
+
+test("the leaves of the rosette are individual perches with space under their tips", () => {
+  const { x, z, rim, lip } = SUCCULENT_POT;
+  const tips = ROSETTE.map((leaf) => leaf.layers[leaf.layers.length - 1]);
+  const highest = tips.reduce((a, b) => topPeak(a.top) > topPeak(b.top) ? a : b);
+  const f = highest.footprint;
+  const s = world.surface(f.x, f.z, createSurface());
+  assert.equal(s.y, topPeak(highest.top));
+  assert.ok(s.y > rim + 30 && s.y < WINDOWSILL.ceiling);
+  assert.ok(s.normal.y >= STANDABLE);
+  assert.ok(tips.some((tip) => {
+    const { footprint: leaf } = tip;
+    const u = leaf.x + leaf.rx * 0.6 * Math.cos(leaf.angle);
+    const v = leaf.z - leaf.rx * 0.6 * Math.sin(leaf.angle);
+    if (Math.hypot(u - x, v - z) <= lip) return false;
+    const under = world.underside(u, v, 10);
+    return under > rim && under < world.heightAt(u, v);
+  }), "a leaf projects over the saucer");
 });
 
 test("the alarm clock stands on the sill: a fly can land on its case and walk across its top, round as the drum is, and on its bells", () => {
@@ -120,30 +128,11 @@ test("the alarm clock stands on the sill: a fly can land on its case and walk ac
   }
   assert.equal(world.heightAt(x, z), hammer.base + hammer.r, "the hammer's head");
   assert.ok(bells.base + bells.r < WINDOWSILL.ceiling, "within a fly's reach");
-  // It stands on the sill, clear of the window's ledge and of the bowl and the bottle beside it.
   assert.ok(z - depth / 2 > WINDOW.glass + WINDOW.rail.depth, "in front of the ledge");
-  for (const name of ["bowl", "bottle"]) {
-    const f = solid(name).footprint as { x: number; z: number; r: number };
-    assert.ok(Math.abs(f.x - x) > f.r + r, `clear of the ${name}`);
-  }
-});
-
-test("the honey jar's lid is a perch, and the postcard propped at the end of the sill is a wall a fly can't get behind", () => {
-  const s = createSurface();
-  assert.ok(world.surface(HONEY_JAR.x + 5, HONEY_JAR.z - 4, s).y === HONEY_JAR.top && s.normal.y > 0.99, "the lid");
-  assert.ok(HONEY_JAR.top < WINDOWSILL.ceiling);
-  const n = { x: 0, y: 0, z: 0 };
-  // At the card's foot it rises sheer from the sill, facing the sill's middle; behind it the wedge up to the wall is solid, higher toward the wall, as the card leans.
-  assert.ok(world.wallNormal(SILL.hx - POSTCARD.foot + 0.1, POSTCARD.z, 0.5, n) && n.x < -0.99, "its face");
-  let last = 0;
-  for (let x = SILL.hx - POSTCARD.foot + 1.5; x < SILL.hx; x += 1) {
-    const y = world.heightAt(x, POSTCARD.z + POSTCARD.width / 2 - 1);
-    assert.ok(y > last, `higher toward the wall at ${x}`);
-    last = y;
-  }
-  assert.ok(last > POSTCARD.length * 0.8, "up to its top");
-  assert.equal(world.heightAt(SILL.hx - POSTCARD.foot - 0.5, POSTCARD.z), 0, "the sill in front of it");
-  assert.equal(world.heightAt(SILL.hx - 4, POSTCARD.z + POSTCARD.width / 2 + 0.5), 0, "the sill beside it");
+  assert.ok(z + depth / 2 + bezel < PEACH_PLATE.z - PEACH_PLATE.r, "clear of the plate");
+  assert.equal(world.heightAt(x, z, y - r - 1), 0, "the sill continues under the case");
+  assert.equal(world.underside(x, z, 1), y - r);
+  assert.ok(world.solidAt(x + ALARM_CLOCK.feet.x, 1, z) >= 0, "one of the feet");
 });
 
 test("the pebbles, shells and sea glass at the back of the sill can be climbed from the sill, and are clear of everything else", () => {
@@ -168,11 +157,16 @@ test("the pebbles, shells and sea glass at the back of the sill can be climbed f
   }
 });
 
-test("the wine is a pool on the sill, and everything to eat lies within reach of the sill", () => {
-  const wine = SILL_PATCHES.find((f) => f.name === "wine")!;
-  assert.ok(wine.pool);
-  assert.equal(world.heightAt(wine.x, wine.z), 0);
-  for (const f of SILL_PATCHES) assert.ok(Math.abs(f.x) < SILL.hx && Math.abs(f.z) < SILL.hz, f.name);
+test("room food IDs retain their order and each patch can be tasted at its surface", () => {
+  assert.deepEqual(SILL_PATCHES.map((p) => p.name), ["banana", "peach juice", "plum juice", "honey", "orange juice", "water", "spilt sugar"]);
+  const pantry = new Pantry(world, SILL_PATCHES);
+  for (const food of pantry.foods) {
+    assert.ok(Math.abs(food.x) < SILL.hx && Math.abs(food.z) < SILL.hz, food.name);
+    assert.equal(pantry.touching(food.x, food.y, food.z, 0.3)?.name, food.name);
+  }
+  const juice = patch("orange juice");
+  assert.ok(juice.pool);
+  assert.equal(world.heightAt(juice.x, juice.z), 0);
 });
 
 test("the window and surrounding wall close every allowed ceiling excursion", () => {

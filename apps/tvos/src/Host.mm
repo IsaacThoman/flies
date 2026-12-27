@@ -7,9 +7,14 @@
 #import "KeyboardBridge.h"
 #import "Remote.h"
 #import "SocketBridge.h"
+#import "VoiceOverBridge.h"
 #import "WeatherBridge.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <ImageIO/ImageIO.h>
+#if FLIES_ICLOUD
+#import <UIKit/UIKit.h>
+#import "Flies-Swift.h"
+#endif
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
@@ -65,6 +70,7 @@ std::shared_ptr<DecodedImage> Payloads::image(int h) {
 void Payloads::releaseImage(int h) { std::lock_guard<std::mutex> g(lock_); images_.erase(h); }
 
 static constexpr size_t kFrameRing = 4096;
+void FrameStats::trackDraws() { jsThroughFrame_.resize(kFrameRing); }
 void FrameStats::beginFrame(double start) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty()) records_.resize(kFrameRing);
@@ -72,16 +78,31 @@ void FrameStats::beginFrame(double start) {
   records_[frame_ % kFrameRing] = FrameRecord();
   records_[frame_ % kFrameRing].start = start;
 }
-void FrameStats::js(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].jsMs = ms; }
+void FrameStats::js(double ms) {
+  std::lock_guard<std::mutex> g(lock_);
+  if (records_.empty()) return;
+  records_[frame_ % kFrameRing].jsMs = ms;
+  if (trackingDraws()) {
+    totalJsMs_ += ms;
+    jsThroughFrame_[frame_ % kFrameRing] = totalJsMs_;
+  }
+}
 void FrameStats::submitted(double ms) { std::lock_guard<std::mutex> g(lock_); if (!records_.empty()) records_[frame_ % kFrameRing].submitMs = ms; }
-void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs) {
+void FrameStats::executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes, double presentedAt) {
   std::lock_guard<std::mutex> g(lock_);
   if (records_.empty() || frame + kFrameRing <= frame_) return;
   FrameRecord &r = records_[frame % kFrameRing];
   r.execMs += ms; r.commands += words;
   r.copyMs += copyMs; r.presentMs += presentMs;
+  r.bitmapUploadBytes += bitmapUploadBytes;
   r.completedAt = NowMs();
   if (gpuMs >= 0) r.gpuMs = gpuMs;
+  // JavaScript may already be ahead. Publish the cost only through the frame that made it to GL.
+  if (presentedAt > 0 && frame && trackingDraws()) {
+    drawn_++;
+    drawnAt_ = presentedAt;
+    drawnJsMs_ = jsThroughFrame_[frame % kFrameRing];
+  }
 }
 /** The process's memory as jetsam counts it (phys_footprint), in MB. */
 static double PhysFootprintMB() {
@@ -89,6 +110,53 @@ static double PhysFootprintMB() {
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
   if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return -1;
   return info.phys_footprint / 1048576.0;
+}
+
+/**
+ * CPU each named thread used since the last call, as a percentage of one core: the JavaScript and
+ * render threads, each brain's (one per fly, so a brain that can't keep up shows near 100), the
+ * rest as "other", and the whole process as "total". Called from the stats interval only.
+ */
+static NSDictionary *ThreadCpu() {
+  static std::unordered_map<uint64_t, double> lastNs;
+  static double lastAt = -1;
+  double now = NowMs();
+  thread_act_array_t threads;
+  mach_msg_type_number_t count = 0;
+  if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return @{};
+  std::unordered_map<uint64_t, double> seen;
+  NSMutableDictionary<NSString *, NSNumber *> *ms = [NSMutableDictionary dictionary];
+  for (mach_msg_type_number_t i = 0; i < count; i++) {
+    thread_extended_info_data_t info;
+    mach_msg_type_number_t n = THREAD_EXTENDED_INFO_COUNT;
+    thread_identifier_info_data_t ident;
+    mach_msg_type_number_t m = THREAD_IDENTIFIER_INFO_COUNT;
+    if (thread_info(threads[i], THREAD_EXTENDED_INFO, (thread_info_t)&info, &n) == KERN_SUCCESS &&
+        thread_info(threads[i], THREAD_IDENTIFIER_INFO, (thread_info_t)&ident, &m) == KERN_SUCCESS) {
+      double used = (double)(info.pth_user_time + info.pth_system_time);
+      seen[ident.thread_id] = used;
+      auto before = lastNs.find(ident.thread_id);
+      double delta = (used - (before == lastNs.end() ? 0 : before->second)) / 1e6;
+      NSString *name = [NSString stringWithUTF8String:info.pth_name];
+      if (![name hasPrefix:@"flies."]) name = @"other";
+      ms[name] = @(ms[name].doubleValue + delta);
+    }
+    mach_port_deallocate(mach_task_self(), threads[i]);
+  }
+  vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof(thread_act_t));
+  double span = now - lastAt;
+  bool first = lastAt < 0;
+  lastNs.swap(seen);
+  lastAt = now;
+  if (first || span <= 0) return @{};
+  double total = 0;
+  NSMutableDictionary *percent = [NSMutableDictionary dictionary];
+  for (NSString *name in ms) {
+    total += ms[name].doubleValue;
+    percent[name] = @(std::round(ms[name].doubleValue / span * 1000) / 10);
+  }
+  percent[@"total"] = @(std::round(total / span * 1000) / 10);
+  return percent;
 }
 
 static NSDictionary *Stat(std::vector<double> v) {
@@ -103,12 +171,14 @@ static NSDictionary *Stat(std::vector<double> v) {
 NSString *FrameStats::summary(double fromMs, double toMs) {
   std::lock_guard<std::mutex> g(lock_);
   std::vector<double> js, submit, exec, gpu, words, interval, copy, present, completedInterval;
+  uint64_t bitmapUploadBytes = 0;
   double last = -1, lastCompleted = -1;
   for (uint64_t f = frame_ > kFrameRing ? frame_ - kFrameRing + 1 : 1; f <= frame_; f++) {
     const FrameRecord &r = records_[f % kFrameRing];
     if (r.start < fromMs || r.start > toMs) continue;
     js.push_back(r.jsMs); submit.push_back(r.submitMs); exec.push_back(r.execMs); words.push_back(r.commands);
     copy.push_back(r.copyMs); present.push_back(r.presentMs);
+    bitmapUploadBytes += r.bitmapUploadBytes;
     if (r.gpuMs >= 0) gpu.push_back(r.gpuMs);
     if (last >= 0) interval.push_back(r.start - last);
     last = r.start;
@@ -119,7 +189,9 @@ NSString *FrameStats::summary(double fromMs, double toMs) {
   }
   NSDictionary *d = @{ @"memMB": @(std::round(PhysFootprintMB() * 10) / 10), @"frames": @(js.size()), @"jsMs": Stat(js), @"submitMs": Stat(submit), @"execMs": Stat(exec),
                        @"gpuFinishMs": gpu.empty() ? [NSNull null] : Stat(gpu), @"copyMs": Stat(copy), @"presentMs": Stat(present), @"wordsPerFrame": Stat(words), @"intervalMs": Stat(interval),
-                       @"completedIntervalMs": Stat(completedInterval), @"thermalState": @(NSProcessInfo.processInfo.thermalState) };
+                       @"completedIntervalMs": Stat(completedInterval), @"bitmapUploadBytes": @(bitmapUploadBytes),
+                       @"nativeDrawn": @(drawn_), @"nativeDrawnAt": @(drawnAt_), @"nativeJsMs": @(drawnJsMs_),
+                       @"thermalState": @(NSProcessInfo.processInfo.thermalState), @"cpu": ThreadCpu() };
   NSData *data = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
   return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
@@ -292,22 +364,72 @@ NATIVE(N_readFile) {
 NATIVE(N_wake) { [gHost wakeAfter:Num(ctx, argc, argv, 0)]; return JSValueMakeUndefined(ctx); }
 NATIVE(N_now) { return JSValueMakeNumber(ctx, NowMs()); }
 NATIVE(N_log) { HostLog((int)Num(ctx, argc, argv, 0), ToNS(ctx, argv[1])); return JSValueMakeUndefined(ctx); }
-static NSString *const kStorageKey = @"flies.localStorage";
+static NSString *gStorageKey;
 NATIVE(N_storageGet) {
-  NSString *v = [NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey][ToNS(ctx, argv[0])];
+  NSString *v = [NSUserDefaults.standardUserDefaults dictionaryForKey:gStorageKey][ToNS(ctx, argv[0])];
   return v ? MakeString(ctx, v) : JSValueMakeNull(ctx);
 }
 NATIVE(N_storageSet) {
-  NSMutableDictionary *d = [[NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey] mutableCopy] ?: [NSMutableDictionary dictionary];
+  NSMutableDictionary *d = [[NSUserDefaults.standardUserDefaults dictionaryForKey:gStorageKey] mutableCopy] ?: [NSMutableDictionary dictionary];
   NSString *k = ToNS(ctx, argv[0]);
   if (argc < 2 || JSValueIsNull(ctx, argv[1])) [d removeObjectForKey:k]; else d[k] = ToNS(ctx, argv[1]);
-  [NSUserDefaults.standardUserDefaults setObject:d forKey:kStorageKey];
+  [NSUserDefaults.standardUserDefaults setObject:d forKey:gStorageKey];
   return JSValueMakeUndefined(ctx);
 }
 NATIVE(N_storageKeys) {
-  NSArray *keys = [NSUserDefaults.standardUserDefaults dictionaryForKey:kStorageKey].allKeys ?: @[];
+  NSArray *keys = [NSUserDefaults.standardUserDefaults dictionaryForKey:gStorageKey].allKeys ?: @[];
   return MakeString(ctx, [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:keys options:0 error:nil] encoding:NSUTF8StringEncoding]);
 }
+#if FLIES_ICLOUD
+static CloudSave *gCloudSave;  // main thread
+
+NATIVE(N_saveNow) {
+  static const double msPerTick = [] {
+    mach_timebase_info_data_t timebase;
+    mach_timebase_info(&timebase);
+    return (double)timebase.numer / timebase.denom / 1e6;
+  }();
+  return JSValueMakeNumber(ctx, mach_continuous_time() * msPerTick);
+}
+
+NATIVE(N_save) {
+  if (argc != 2 || !JSValueIsString(ctx, argv[0]) || !JSValueIsObject(ctx, argv[1]) ||
+      !JSObjectIsFunction(ctx, (JSObjectRef)argv[1])) {
+    if (exc) *exc = MakeString(ctx, @"Invalid save request");
+    return JSValueMakeUndefined(ctx);
+  }
+  NSString *json = ToNS(ctx, argv[0]);
+  JSObjectRef done = (JSObjectRef)argv[1];
+  JSValueProtect(ctx, done);
+  JSHost *host = gHost;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!gCloudSave) {
+      gCloudSave = [[CloudSave alloc] initWithDevice:@"Apple TV"];
+      [NSNotificationCenter.defaultCenter addObserverForName:CloudSave.didChange object:gCloudSave queue:nil usingBlock:^(NSNotification *note) {
+        [host perform:^(JSGlobalContextRef) { [host callHost:"saveChanged" args:nullptr count:0]; }];
+      }];
+      [UIApplication.sharedApplication registerForRemoteNotifications];
+    }
+    // The visibility handler can request a final checkpoint after the room has closed.
+    UIApplication *app = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    void (^finish)(void) = ^{
+      if (task != UIBackgroundTaskInvalid) [app endBackgroundTask:task];
+      task = UIBackgroundTaskInvalid;
+    };
+    if (app.applicationState != UIApplicationStateActive) task = [app beginBackgroundTaskWithExpirationHandler:finish];
+    [gCloudSave request:json completion:^(NSString *reply) {
+      [host perform:^(JSGlobalContextRef c) {
+        JSValueRef arg = MakeString(c, reply);
+        [host call:done args:&arg count:1];
+        JSValueUnprotect(c, done);
+        dispatch_async(dispatch_get_main_queue(), finish);
+      }];
+    }];
+  });
+  return JSValueMakeUndefined(ctx);
+}
+#endif
 NATIVE(N_randomBytes) {
   size_t len;
   uint8_t *b = BytesOf(ctx, argv[0], &len);
@@ -319,6 +441,26 @@ NATIVE(N_randomBytes) {
 NATIVE(N_setAtRoot) {
   gHost.atRoot = argc && JSValueToBoolean(ctx, argv[0]);
   return JSValueMakeUndefined(ctx);
+}
+NATIVE(N_publishVoiceOver) {
+  if (!argc || !JSValueIsString(ctx, argv[0])) return JSValueMakeUndefined(ctx);
+  NSData *json = [ToNS(ctx, argv[0]) dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *screen = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+  if (![screen isKindOfClass:NSDictionary.class]) return JSValueMakeUndefined(ctx);
+  NSString *announcement = argc > 1 && JSValueIsString(ctx, argv[1]) ? ToNS(ctx, argv[1]) : nil;
+  NSString *adjustedId = argc > 2 && JSValueIsString(ctx, argv[2]) ? ToNS(ctx, argv[2]) : nil;
+  BOOL focusEcho = argc > 3 && JSValueToBoolean(ctx, argv[3]);
+  JSHost *host = gHost;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [host.voiceOver publish:screen announcement:announcement adjustedId:adjustedId focusEcho:focusEcho];
+  });
+  return JSValueMakeUndefined(ctx);
+}
+// thermalState(): how hot the device is, as tvOS says (ProcessInfo.thermalState): 0 nominal, 1 fair, 2 serious, 3
+// critical; or as the launch config's "thermal" says, to check what the game does as a device warms.
+static NSNumber *gPretendThermal;
+NATIVE(N_thermalState) {
+  return JSValueMakeNumber(ctx, gPretendThermal ? gPretendThermal.doubleValue : (double)NSProcessInfo.processInfo.thermalState);
 }
 NATIVE(N_ready) {
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -347,7 +489,7 @@ NATIVE(N_input) {
   dispatch_async(dispatch_get_main_queue(), ^{
     Remote *remote = gHost.remote;
     if ([kind isEqual:@"press"]) [remote scriptedPress:key holdMs:hold];
-    else if ([kind isEqual:@"swipe"]) [remote tap:key];
+    else if ([kind isEqual:@"swipe"]) [remote swipe:key];
     else if ([kind isEqual:@"touch"]) [remote touchAtX:a y:b touching:touching];
   });
   return JSValueMakeUndefined(ctx);
@@ -379,7 +521,17 @@ NATIVE(N_input) {
     _display = display;
     _wwwRoot = [[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"www"] stringByStandardizingPath];
     gHost = self;
+    // An unattended run (the launch config's "storage") keeps a profile of its own, leaving the player's untouched.
+    NSString *storage = config[@"storage"];
+    gStorageKey = [storage isKindOfClass:NSString.class] ? [@"flies.localStorage." stringByAppendingString:storage] : @"flies.localStorage";
+    gPretendThermal = [config[@"thermal"] isKindOfClass:NSNumber.class] ? config[@"thermal"] : nil;
     _pending = [NSMutableArray array];
+    // Every change of the thermal state, in the log: the stats only sample it every few seconds.
+    [NSNotificationCenter.defaultCenter addObserverForName:NSProcessInfoThermalStateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *) {
+      static NSString *const names[] = { @"nominal", @"fair", @"serious", @"critical" };
+      NSInteger state = NSProcessInfo.processInfo.thermalState;
+      HostLog(0, [NSString stringWithFormat:@"thermal state: %@", state >= 0 && state < 4 ? names[state] : @(state).stringValue]);
+    }];
   }
   return self;
 }
@@ -479,8 +631,11 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
     { "measureText", N_measureText }, { "decodeImage", N_decodeImage }, { "releaseImage", N_releaseImage },
     { "readFile", N_readFile }, { "wake", N_wake }, { "now", N_now }, { "log", N_log },
     { "storageGet", N_storageGet }, { "storageSet", N_storageSet }, { "storageKeys", N_storageKeys },
+#if FLIES_ICLOUD
+    { "save", N_save }, { "saveNow", N_saveNow },
+#endif
     { "randomBytes", N_randomBytes }, { "setAtRoot", N_setAtRoot }, { "ready", N_ready },
-    { "registerFont", N_registerFont }, { "input", N_input },
+    { "registerFont", N_registerFont }, { "input", N_input }, { "thermalState", N_thermalState },
   };
   for (auto &f : fns) {
     JSStringRef s = JSStringCreateWithUTF8CString(f.name);
@@ -504,6 +659,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   // A table's line to its room, and tvOS's keyboard for typing its code.
   Define(ctx, native, "socket", MakeSocketBridge(ctx));
   Define(ctx, native, "keyboard", MakeKeyboardBridge(ctx, self.config[@"typed"]));
+  JSObjectRef voiceOver = JSObjectMake(ctx, nullptr, nullptr);
+  Define(ctx, native, "voiceOver", voiceOver);
+  Define(ctx, voiceOver, "session", JSValueMakeNumber(ctx, 0));
+  Define(ctx, voiceOver, "publish", JSObjectMakeFunctionWithCallback(ctx, nullptr, N_publishVoiceOver));
   NSData *json = [NSJSONSerialization dataWithJSONObject:self.config options:0 error:nil];
   Define(ctx, native, "config", MakeString(ctx, [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]));
   Define(ctx, JSContextGetGlobalObject(ctx), "__native", native);
@@ -522,7 +681,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
   self.runLoop = CFRunLoopGetCurrent();
   NSDictionary *c = self.config;
   int mode = c[@"mode"] ? [c[@"mode"] intValue] : 2;
-  _renderer = std::make_unique<Renderer>(mode, self.display, [c[@"gpuTiming"] boolValue], [c[@"glDebug"] boolValue]);
+  if ([c[@"stats"] doubleValue] > 0) gFrameStats.trackDraws();
+  // The simulator renders in software, with no GPU for a read to wait for: it reads at once, as a device did before.
+  bool deferReads = c[@"deferReads"] ? [c[@"deferReads"] boolValue] : !TARGET_OS_SIMULATOR;
+  _renderer = std::make_unique<Renderer>(mode, self.display, [c[@"gpuTiming"] boolValue], [c[@"glDebug"] boolValue], deferReads);
   JSContextGroupRef group = JSContextGroupCreate();
   self.context = JSGlobalContextCreateInGroup(group, nullptr);
   [self installNatives];
@@ -561,8 +723,10 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
     [self callHost:"frame" args:&ts count:1];
   }
   double t1 = NowMs();
+  // Even the threaded renderer can finish the presentation before endFrame returns.
+  if (frame) gFrameStats.js(t1 - t0);
   [self callHost:"endFrame" args:nullptr count:0];
-  if (frame) { gFrameStats.js(t1 - t0); gFrameStats.submitted(NowMs() - t1); }
+  if (frame) gFrameStats.submitted(NowMs() - t1);
 }
 
 - (void)wakeAfter:(double)ms {
@@ -593,9 +757,19 @@ static void Define(JSContextRef ctx, JSObjectRef obj, const char *name, JSValueR
 }
 
 - (void)setHidden:(BOOL)hidden {
+#if FLIES_ICLOUD
+  if (!hidden) [gCloudSave foreground];
+#endif
   [self perform:^(JSGlobalContextRef ctx) {
     JSValueRef arg = JSValueMakeBoolean(ctx, hidden);
     [self callHost:"visibility" args:&arg count:1];
+  }];
+}
+
+- (void)setReduceMotion:(BOOL)reduceMotion textScale:(CGFloat)textScale {
+  [self perform:^(JSGlobalContextRef ctx) {
+    JSValueRef args[] = { JSValueMakeBoolean(ctx, reduceMotion), JSValueMakeNumber(ctx, textScale) };
+    [self callHost:"uiPreferences" args:args count:2];
   }];
 }
 

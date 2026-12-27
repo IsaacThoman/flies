@@ -1,0 +1,21 @@
+# Included only with FLIES_ICLOUD=1. The shipping iOS and tvOS apps share one iCloud container
+# and use the same team and bundle identifier for the key-value store.
+targets:
+  Flies:
+    sources:
+      - path: ../apple-sync
+    entitlements:
+      path: Flies.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.isaacthoman.flies
+        com.apple.developer.icloud-services:
+          - CloudKit
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+    info:
+      properties:
+        UIBackgroundModes:
+          - remote-notification
+    settings:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: ["$(inherited)", FLIES_ICLOUD]

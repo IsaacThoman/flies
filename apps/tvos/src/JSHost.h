@@ -4,7 +4,7 @@
 #import <JavaScriptCore/JavaScriptCore.h>
 
 class Renderer;
-@class Remote;
+@class Remote, VoiceOverBridge;
 
 @interface JSHost : NSObject
 @property(nonatomic, readonly) NSString *wwwRoot;
@@ -14,6 +14,8 @@ class Renderer;
 @property(atomic) BOOL atRoot;
 /** Where scripted input (the launch config's "drive") goes. */
 @property(nonatomic, weak) Remote *remote;
+/** The game view's accessibility container. Main thread. */
+@property(nonatomic, strong) VoiceOverBridge *voiceOver;
 /** Called once on the main thread when the page is showing its first screen. */
 @property(nonatomic, copy) void (^onReady)(void);
 - (instancetype)initWithConfig:(NSDictionary *)config display:(DisplayTarget *)display;
@@ -28,6 +30,7 @@ class Renderer;
 /** A remotetouch event: the finger on the touch surface, -1 to 1 with y up. */
 - (void)sendTouchX:(float)x y:(float)y touching:(BOOL)touching;
 - (void)setHidden:(BOOL)hidden;
+- (void)setReduceMotion:(BOOL)reduceMotion textScale:(CGFloat)textScale;
 /** Pauses frames (and finishes GL work) while the app isn't active. Main thread. */
 - (void)setActive:(BOOL)active;
 @end

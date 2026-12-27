@@ -64,13 +64,17 @@ struct FrameRecord {
   double presentMs = 0; // CPU time presenting the drawable (may wait for the display/GPU)
   double completedAt = 0; // ms, when the render thread finished the frame
   int commands = 0;     // command words executed
+  uint64_t bitmapUploadBytes = 0;
 };
 class FrameStats {
  public:
+  /** Enabled before the render thread starts, only for launches that log stats. */
+  void trackDraws();
+  bool trackingDraws() const { return !jsThroughFrame_.empty(); }
   void beginFrame(double start);
   void js(double ms);
   void submitted(double ms);
-  void executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs);
+  void executed(uint64_t frame, double ms, double gpuMs, int words, double copyMs, double presentMs, uint64_t bitmapUploadBytes, double presentedAt);
   uint64_t current() const { return frame_; }
   /** JSON summary of frames that began in [fromMs, toMs]. */
   NSString *summary(double fromMs, double toMs);
@@ -79,6 +83,10 @@ class FrameStats {
   std::mutex lock_;
   uint64_t frame_ = 0;
   std::vector<FrameRecord> records_;  // ring, indexed by frame % size
+  std::vector<double> jsThroughFrame_;  // same ring index, including callbacks that skipped drawing
+  double totalJsMs_ = 0;
+  uint64_t drawn_ = 0;
+  double drawnAt_ = 0, drawnJsMs_ = 0;
 };
 extern FrameStats gFrameStats;
 

@@ -44,6 +44,7 @@ export const GL_OPS = [
   'READ_PIXELS',
   // fenceSync
   'FENCE_SYNC',
+  'BEGIN_OVERLAY',
 ] as const;
 
 // Canvas 2D commands draw on the canvas chosen by the last C_SELECT.

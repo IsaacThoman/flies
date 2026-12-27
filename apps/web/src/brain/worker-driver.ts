@@ -6,22 +6,25 @@
 // beyond that is dropped, so a slow brain runs slower than real time instead
 // of falling further behind.
 
-import { REGION_RATE_NAMES } from "@fly/brain";
+import { REGION_RATE_NAMES, RESTING_SENSES } from "@fly/brain";
 import type { BrainEngine, BrainRequest, BrainResponse, BrainSenses, BrainState, EyeMap } from "@fly/brain";
 import type { BrainDriver, BrainStatus } from "@fly/contracts";
 import { BrainLoadError } from "./download.ts";
 import type { LoadFailure } from "./download.ts";
 
 export type BrainWorkerPort = {
+  /** Snapshots the request synchronously, as Worker.postMessage does, before returning. */
   post(request: BrainRequest, transfer?: Transferable[]): void;
   terminate(): void;
+  /** Checks for a stall after the browser has had a chance to dispatch queued replies. */
+  afterMessages(check: () => void): void;
 };
 export type BrainWorkerFactory = (onMessage: (response: BrainResponse) => void, onError: (message: string) => void) => BrainWorkerPort;
 
 /** Most fly time one tick covers, ms. */
 export const MAX_TICK_MS = 100;
-/** A tick unanswered for this long while the game runs means the brain has stalled. */
-export const STALL_MS = 2000;
+/** How long to wait for a tick while the game is running before checking for a stall. */
+export const STALL_MS = 10_000;
 /** Building the brain may take a while, but not this long. */
 export const LOAD_TIMEOUT_MS = 30_000;
 /**
@@ -83,8 +86,15 @@ export class WorkerBrainDriver implements BrainDriver {
   #postedAt = 0;
   #waitedMs = 0;
   #inFlight = false;
+  #watchdogQueued = false;
   #pendingMs = 0;
   #disposed = false;
+  readonly #tickRequest: Extract<BrainRequest, { type: "tick" }> = { type: "tick", dtMs: 0, senses: RESTING_SENSES };
+  // The worker answers in order. A retry needs the last confirmed memory and
+  // every import it hadn't answered yet: a later one might be refused.
+  #memories: ((memory: Uint8Array | null) => void)[] = [];
+  #lastMemory: Uint8Array | null = null;
+  #remembering: { memory: Uint8Array; taken?: (taken: boolean) => void }[] = [];
 
   constructor({ createWorker, source, now = () => performance.now() }: { createWorker: BrainWorkerFactory; source: BrainSource; now?: () => number }) {
     this.#createWorker = createWorker;
@@ -115,7 +125,8 @@ export class WorkerBrainDriver implements BrainDriver {
   }
 
   #start() {
-    const attempt = ++this.#attempt;
+    if (this.#disposed) return;
+    const attempt = this.#attempt;
     this.#buildingMs = 0;
     this.source.load(() => {}).then(
       ({ data, module }) => {
@@ -148,14 +159,14 @@ export class WorkerBrainDriver implements BrainDriver {
     if (this.status === "loading") {
       if (!this.#worker) return;
       this.#buildingMs += waited;
-      if (this.#buildingMs > LOAD_TIMEOUT_MS) this.#fail("The fly's brain took too long to start.", "brain");
+      if (this.#buildingMs > LOAD_TIMEOUT_MS) this.#checkTimeout();
       return;
     }
     if (this.status !== "running" || !this.#worker) return;
     this.#pendingMs = Math.min(this.#pendingMs + Math.max(0, Number.isFinite(dtMs) ? dtMs : 0), MAX_TICK_MS);
     if (this.#inFlight) {
       this.#waitedMs += waited;
-      if (this.#waitedMs > STALL_MS) this.#fail("The fly's brain stopped responding.", "brain");
+      if (this.#waitedMs > STALL_MS) this.#checkTimeout();
       return;
     }
     if (this.#pendingMs <= 0) return;
@@ -163,13 +174,82 @@ export class WorkerBrainDriver implements BrainDriver {
     this.#waitedMs = 0;
     const dt = this.#pendingMs;
     this.#pendingMs = 0;
-    const { light, ...scalars } = senses;
-    // Copied: the caller reuses its senses and light arrays every frame.
-    const sent: BrainSenses = light ? { ...scalars, light: { left: Float32Array.from(light.left), right: Float32Array.from(light.right) } } : { ...scalars };
-    this.#worker.post({ type: "tick", dtMs: dt, senses: sent });
+    const light = senses.light;
+    let sent = senses;
+    if (light && (!wholeFloat32(light.left) || !wholeFloat32(light.right))) {
+      // Keep Float32 rounding for other array-likes, and never clone a large backing store or share mutable memory.
+      const { light: input, ...scalars } = senses;
+      sent = { ...scalars, light: { left: Float32Array.from(input!.left), right: Float32Array.from(input!.right) } };
+    }
+    // postMessage already copies the game's full Float32 buffers before the caller can reuse them.
+    const request = this.#tickRequest;
+    request.dtMs = dt;
+    request.senses = sent;
+    try { this.#worker.post(request); }
+    finally { request.senses = RESTING_SENSES; }
+  }
+
+  #checkTimeout() {
+    const worker = this.#worker;
+    if (!worker || this.#watchdogQueued) return;
+    this.#watchdogQueued = true;
+    worker.afterMessages(() => {
+      this.#watchdogQueued = false;
+      if (worker !== this.#worker) return;
+      if (this.status === "loading" && this.#buildingMs > LOAD_TIMEOUT_MS) {
+        this.#fail("The fly's brain took too long to start.", "brain");
+      } else if (this.#inFlight && this.#waitedMs > STALL_MS) {
+        this.#fail("The fly's brain stopped responding.", "brain");
+      }
+    });
+  }
+
+  exportMemory(): Promise<Uint8Array | null> {
+    if (this.status !== "running" || !this.#worker || this.#disposed) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      this.#memories.push(resolve);
+      this.#worker!.post({ type: "memory" });
+    });
+  }
+
+  importMemory(memory: Uint8Array): Promise<boolean> {
+    if (this.status === "failed" || this.#disposed) return Promise.resolve(false);
+    return new Promise((taken) => {
+      const snapshot = new Uint8Array(memory);
+      this.#remembering.push({ memory: snapshot, taken });
+      if (this.status === "running") this.#remember(snapshot);
+    });
+  }
+
+  #remember(memory: Uint8Array) {
+    const copy = memory.slice().buffer;
+    this.#worker!.post({ type: "remember", memory: copy }, [copy]);
+  }
+
+  // A running brain can be saved immediately. Wait for the worker to take
+  // back the fly's learning before it can export its initial weights.
+  #finishLoading() {
+    const next = this.#remembering[0];
+    if (next) this.#remember(next.memory);
+    else {
+      this.status = "running";
+      this.phase = "done";
+    }
+  }
+
+  // Finish the calls for this attempt without losing the bytes for a retry.
+  #abandon() {
+    for (const resolve of this.#memories.splice(0)) resolve(null);
+    for (const pending of this.#remembering) {
+      pending.taken?.(false);
+      pending.taken = undefined;
+    }
   }
 
   dispose(): void {
+    this.#abandon();
+    this.#remembering.length = 0;
+    this.#lastMemory = null;
     this.#disposed = true;
     this.#worker?.terminate();
     this.#worker = null;
@@ -186,9 +266,23 @@ export class WorkerBrainDriver implements BrainDriver {
         this.eyes = response.eyes;
         this.engine = response.engine;
         this.buildMs = this.#now() - this.#postedAt;
-        this.status = "running";
-        this.phase = "done";
+        this.#finishLoading();
         break;
+      case "memory": {
+        const resolve = this.#memories.shift();
+        if (!resolve) return;
+        this.#lastMemory = new Uint8Array(response.memory);
+        resolve(this.#lastMemory.slice());
+        break;
+      }
+      case "remembered": {
+        const pending = this.#remembering.shift();
+        if (!pending) return;
+        if (response.refused === null) this.#lastMemory = pending.memory;
+        pending.taken?.(response.refused === null);
+        if (this.status === "loading") this.#finishLoading();
+        break;
+      }
       case "state":
         if (!this.#inFlight) return;
         this.#inFlight = false;
@@ -204,6 +298,13 @@ export class WorkerBrainDriver implements BrainDriver {
 
   #fail(message: string, failure: BrainFailure = failureOf(message, this.phase === "build")) {
     if (this.#disposed) return;
+    // Late replies are stale even while retry waits for a damaged file to be discarded.
+    this.#attempt++;
+    this.#abandon();
+    if (this.#lastMemory) {
+      this.#remembering.unshift({ memory: this.#lastMemory });
+      this.#lastMemory = null;
+    }
     this.#worker?.terminate();
     this.#worker = null;
     this.#inFlight = false;
@@ -212,4 +313,8 @@ export class WorkerBrainDriver implements BrainDriver {
     this.error = message;
     this.failure = failure;
   }
+}
+
+function wholeFloat32(values: ArrayLike<number>): values is Float32Array<ArrayBuffer> {
+  return values instanceof Float32Array && values.buffer instanceof ArrayBuffer && values.byteOffset === 0 && values.byteLength === values.buffer.byteLength;
 }

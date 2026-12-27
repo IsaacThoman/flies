@@ -24,8 +24,13 @@ COPY . .
 ARG FLY_SITE_URL
 # Coolify's address for the web service, a preview's own in a preview.
 ARG SERVICE_URL_WEB
-# The owner's Apple Team ID: with it the site vouches for the iPhone and iPad app (docs/deploy.md).
+# Legacy Associated Domains for hosts that opt in with a Team ID.
 ARG APPLE_TEAM_ID
+# Both /privacy/ and /support/ need all four public values.
+ARG FLIES_OPERATOR_NAME
+ARG FLIES_CONTACT_EMAIL
+ARG FLIES_SUPPORT_URL
+ARG FLIES_MARKETING_URL
 RUN --mount=type=cache,target=/app/node_modules/.cache \
   FLY_SITE_URL="${FLY_SITE_URL:-$SERVICE_URL_WEB}" npm run build
 

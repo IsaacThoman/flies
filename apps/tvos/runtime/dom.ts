@@ -3,7 +3,7 @@
 // size.
 import { PAYLOAD } from './ops.ts';
 import { native } from './native.ts';
-import { CanvasRenderingContext2D, canvasCommands } from './canvas2d.ts';
+import { CanvasRenderingContext2D, canvasCommands, clearTextMetrics } from './canvas2d.ts';
 import { WebGL2RenderingContext, releaseImage } from './webgl.ts';
 import { BlobShim, URLShim, blobForUrl, fetchShim, pageUrl, reportError, setTimeoutShim } from './web.ts';
 
@@ -512,8 +512,10 @@ export class FontFaceShim {
     const weight = this.weight === 'bold' ? 700 : parseInt(this.weight, 10) || 400;
     const done = bytes.then((b) => {
       const view = b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-      if (N.registerFont(view, this.family, weight, this.style === 'italic' || this.style === 'oblique')) this._settle(true);
-      else this._settle(false, `font ${this.family}: not a font CoreText can read`);
+      if (N.registerFont(view, this.family, weight, this.style === 'italic' || this.style === 'oblique')) {
+        clearTextMetrics();
+        this._settle(true);
+      } else this._settle(false, `font ${this.family}: not a font CoreText can read`);
     }, (e: unknown) => this._settle(false, String(e)));
     fontLoads.add(done);
     void done.then(() => fontLoads.delete(done));

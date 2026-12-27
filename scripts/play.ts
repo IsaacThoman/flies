@@ -2,11 +2,13 @@
 // looking at it and for scripted checks. Starts its own Vite server unless
 // --url is given.
 //
-//   node scripts/play.ts [--url http://localhost:5173/] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
+//   node scripts/play.ts [--url http://localhost:5173/] [--edition full|rooms] [--query ui=gallery] [--size 1280x720] [--device "iPhone 15"] [--landscape] [--headed] <step>...
 //
 // --device takes one of Playwright's device descriptors (a phone or a tablet,
 // with its screen, touch and pixel ratio); --landscape turns it on its side.
-// --size sets the window's size (with a device, its screen's).
+// --size sets the window's size (with a device, its screen's). --query adds to
+// the page's query (`ui=gallery` shows the UI layer's gallery).
+// --edition selects a test edition on Vite or an instrument-test build.
 //
 // Steps run in order. Points on the screen (x,y) run from 0 to 1 across and
 // down the canvas.
@@ -21,9 +23,13 @@
 //   wheel:<x>,<y>:<dy>[:ctrl|:<dx>] the wheel there (ctrl: a trackpad's pinch; a number: scrolled across too)
 //   tap:<x>,<y>[:<ms>]        a finger taps there (held for ms)
 //   touchdrag:<x0>,<y0>:<x1>,<y1>[:<ms>]  a finger drags between points
+//   twofingerdrag:<x0>,<y0>:<x1>,<y1> two fingers move together, without changing spread
 //   pinch:<x>,<y>:<from>:<to> two fingers about a point, from one spread to another (shares of the width)
-//   tapon:<kind>[:<index>]    a finger taps the middle of a target drawn on screen (from the game's hit map: tool, kind, label, go, menu, row, step, tab, back...)
-//   clickon:<kind>[:<index>]  the mouse clicks one
+//   tapon:tray:<0-4>          tap a tool, Sugar through Ball
+//   tapon:depth:<0-4>         tap a Fader stop, Shelf through Eyes
+//   tapon:trace               tap the Trace
+//   tapon:kit:<widget id>[:<index>]  tap a kit target (e.g. place:lab, light, about)
+//   clickon:<target>          click any of the same targets
 //   resize:<w>x<h>            the window (or the device's screen) changes shape
 //   sleep:<ms>                wait
 //   shot:<file.png>           screenshot the game as shown
@@ -38,22 +44,26 @@ import { existsSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium, devices } from "playwright";
-import type { BrowserContextOptions, CDPSession, Page } from "playwright";
+import type { BrowserContext, BrowserContextOptions, CDPSession, Page } from "playwright";
 
 const root = path.join(import.meta.dirname, "..");
 
 /** Playwright's Chromium, or the newest one in its cache (another checkout may have installed a different version). */
 export function chromiumPath(): string | undefined {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
-  if (existsSync(chromium.executablePath())) return undefined;
+  const full = chromium.executablePath();
+  const revision = full.split(path.sep).find((part) => /^chromium-\d+$/.test(part))?.slice("chromium-".length);
   const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
   const builds = existsSync(cache) ? readdirSync(cache) : [];
   const shells = builds.filter((d) => /^chromium_headless_shell-\d+$/.test(d)).sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
+  const shellPath = (build: string) => path.join(cache, build, `chrome-headless-shell-${process.platform === "darwin" ? `mac-${process.arch}` : "linux64"}`, "chrome-headless-shell");
+  // A full browser install alone does not provide the executable Playwright uses for headless runs.
+  if (revision && existsSync(shellPath(`chromium_headless_shell-${revision}`))) return undefined;
   for (const d of shells) {
-    const binary = path.join(cache, d, `chrome-headless-shell-${process.platform === "darwin" ? `mac-${process.arch}` : "linux64"}`, "chrome-headless-shell");
+    const binary = shellPath(d);
     if (existsSync(binary)) return binary;
   }
-  return undefined;
+  return existsSync(full) ? full : undefined;
 }
 
 /**
@@ -74,23 +84,63 @@ export function fullChromiumPath(): string | undefined {
   return chromiumPath();
 }
 
-/** Headless Chromium falls back to software WebGL unless told to use the GPU. */
-export const gpuFlags = () => (process.platform === "darwin" ? ["--use-angle=metal"] : ["--ignore-gpu-blocklist", "--enable-gpu"]);
+/** Select the software renderer explicitly on Linux CI so it matches local CI reproductions. */
+export function gpuFlags() {
+  if (process.platform === "darwin") return ["--use-angle=metal"];
+  const flags = ["--ignore-gpu-blocklist", "--enable-gpu"];
+  if (process.platform === "linux" && process.env.CI === "true") flags.push("--use-angle=swiftshader", "--enable-unsafe-swiftshader");
+  return flags;
+}
 
-/** Starts Vite on a free port; resolves with its URL. */
-export function startServer(): Promise<{ url: string; server: ChildProcess }> {
+/** Waits for the owned server to exit; an unresponsive child cannot hold cleanup open. */
+export async function stopServer(server: ChildProcess) {
+  if (!server.pid || server.exitCode !== null || server.signalCode !== null) return;
+  await new Promise<void>((resolve) => {
+    const killed = setTimeout(() => server.kill("SIGKILL"), 1_000);
+    server.once("close", () => { clearTimeout(killed); resolve(); });
+    server.kill();
+  });
+}
+
+/** Starts Vite on a free port; ownership is handed over before waiting for readiness. */
+export function startServer(own: (server: ChildProcess) => void = () => {}): Promise<{ url: string; server: ChildProcess }> {
   return new Promise((resolve, reject) => {
     const server = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "--port", "0", "--strictPort", "false"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    own(server);
     let output = "";
+    let settled = false;
+    const detach = () => {
+      clearTimeout(timeout);
+      server.stdout.off("data", onData);
+      server.stderr.off("data", onData);
+      server.off("close", onExit);
+      server.off("error", onError);
+      server.stdout.resume();
+      server.stderr.resume();
+    };
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      detach();
+      void stopServer(server).then(() => reject(new Error(`${message}: ${output}`)));
+    };
     const onData = (chunk: Buffer) => {
-      output += chunk.toString();
+      output = (output + chunk.toString()).slice(-32_768);
       // eslint-disable-next-line no-control-regex
       const match = output.replace(/\x1b\[[0-9;]*m/g, "").match(/Local:\s+(http:\/\/\S+)/);
-      if (match) resolve({ url: match[1], server });
+      if (match) {
+        settled = true;
+        detach();
+        resolve({ url: match[1], server });
+      }
     };
+    const onExit = (code: number | null) => fail(`vite exited (${code})`);
+    const onError = (error: Error) => fail(`vite failed (${error.message})`);
+    const timeout = setTimeout(() => fail("Timed out starting vite"), 30_000);
     server.stdout.on("data", onData);
     server.stderr.on("data", onData);
-    server.on("exit", (code) => reject(new Error(`vite exited (${code}): ${output}`)));
+    server.once("close", onExit);
+    server.once("error", onError);
   });
 }
 
@@ -121,13 +171,44 @@ export async function waitFor(page: Page, spec: string, timeout = 60_000) {
   }
 }
 
+/**
+ * Waits for the canvas's state to match within `seconds` of the game's time, however long that
+ * takes on the clock: for what the brain chooses to do in its own time (a fly landing).
+ */
+export async function waitWithin(page: Page, spec: string, seconds: number) {
+  const conditions = parseConditions(spec);
+  const time = () => page.evaluate(() => (globalThis as unknown as { __fly: { time: number } }).__fly.time);
+  const until = (await time()) + seconds;
+  for (;;) {
+    const state = await readState(page);
+    if (conditions.every((c) => c(state))) return state;
+    if ((await time()) > until) throw new Error(`No ${spec} within ${seconds} s of game time: ${JSON.stringify(state)}`);
+    await page.waitForTimeout(100);
+  }
+}
+
+/**
+ * A double click at a point on the page whose clicks happened 40 ms apart, however long a busy
+ * page takes to be handed them: Playwright's own sends each event only once the page has taken the
+ * last, so a slow frame between them would stretch them apart.
+ */
+export async function doubleClick(page: Page, x: number, y: number) {
+  const cdp = await page.context().newCDPSession(page);
+  const at = Date.now() / 1000;
+  const events = [["mousePressed", 0, 1], ["mouseReleased", 0.04, 1], ["mousePressed", 0.08, 2], ["mouseReleased", 0.12, 2]] as const;
+  for (const [type, after, clickCount] of events) {
+    await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount, timestamp: at + after });
+  }
+  await cdp.detach();
+}
+
 /** Waits for frames to advance the game's clock, even when long wall-clock frames are capped. */
 export async function waitForGameTime(page: Page, seconds: number, timeout = 120_000) {
   const until = await page.evaluate((seconds) => (globalThis as unknown as { __fly: { time: number } }).__fly.time + seconds, seconds);
   await page.waitForFunction((until) => (globalThis as unknown as { __fly: { time: number } }).__fly.time >= until, until, { timeout });
 }
 
-type Pt = [number, number];
+export type Pt = [number, number];
 
 /** A finger across the remote's touch surface (x, y in -1..1, y up), as the Apple TV host sends it. */
 export async function swipe(page: Page, from: Pt, to: Pt, steps = 12) {
@@ -140,7 +221,7 @@ export async function swipe(page: Page, from: Pt, to: Pt, steps = 12) {
 }
 
 /** Until the game is drawing and has published its state. */
-export const gameUp = (page: Page) => page.waitForFunction(() => !!(document.getElementById("game") as HTMLCanvasElement | null)?.dataset.screen, null, { timeout: 30_000 });
+export const gameUp = (page: Page, timeout = 30_000) => page.waitForFunction(() => !!(document.getElementById("game") as HTMLCanvasElement | null)?.dataset.screen, null, { timeout });
 
 /** A point on the canvas (0 to 1 across and down) in the page's CSS pixels. */
 export async function canvasPoint(page: Page, [x, y]: Pt) {
@@ -167,6 +248,7 @@ export async function mouseDrag(page: Page, from: Pt, to: Pt, button: "left" | "
 export class Fingers {
   #cdp: CDPSession;
   #page: Page;
+  #active = false;
 
   private constructor(page: Page, cdp: CDPSession) {
     this.#page = page;
@@ -177,13 +259,19 @@ export class Fingers {
     return new Fingers(page, await page.context().newCDPSession(page));
   }
 
-  async #send(type: "touchStart" | "touchMove" | "touchEnd", points: Pt[]) {
+  async #send(type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", points: Pt[]) {
     const touchPoints = [];
     for (let i = 0; i < points.length; i++) {
       const p = await canvasPoint(this.#page, points[i]);
       touchPoints.push({ x: p.x, y: p.y, id: i, radiusX: 8, radiusY: 8, force: 1 });
     }
-    await this.#cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : touchPoints });
+    await this.#cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : touchPoints });
+    this.#active = type === "touchStart" || type === "touchMove";
+  }
+
+  /** The system took the contacts; no pending press should commit. */
+  async cancel() {
+    await this.#send("touchCancel", []);
   }
 
   async tap(at: Pt, ms = 60) {
@@ -196,7 +284,7 @@ export class Fingers {
     try {
       return await until();
     } finally {
-      await this.#send("touchEnd", []);
+      if (this.#active) await this.#send("touchEnd", []);
     }
   }
 
@@ -206,6 +294,18 @@ export class Fingers {
       const k = i / steps;
       await this.#page.waitForTimeout(ms / steps);
       await this.#send("touchMove", [[from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k]]);
+    }
+    await this.#send("touchEnd", []);
+  }
+
+  /** Two fingers moving together at a constant spread: orbit without pinching. */
+  async pan(from: Pt, to: Pt, spread = 0.2, steps = 14) {
+    const pair = (x: number, y: number): Pt[] => [[x - spread / 2, y], [x + spread / 2, y]];
+    await this.#send("touchStart", pair(...from));
+    for (let i = 1; i <= steps; i++) {
+      await this.#page.waitForTimeout(24);
+      const k = i / steps;
+      await this.#send("touchMove", pair(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k));
     }
     await this.#send("touchEnd", []);
   }
@@ -222,31 +322,86 @@ export class Fingers {
   }
 }
 
-/** The middle of a target drawn on screen (0 to 1 across and down the canvas), found in the game's hit map by its kind and index. */
+/** The centre of a drawn target, normalized to the canvas. Use `kit:<id>` for a widget. */
 export async function targetOf(page: Page, kind: string, index?: number): Promise<Pt> {
-  // A screen just opened may not have been drawn yet: give it a moment.
-  const until = Date.now() + 60_000;
-  for (;;) {
-    const found = await findTarget(page, kind, index);
-    if (found) return found;
-    if (Date.now() > until) throw new Error(`Nothing drawn on screen is a ${kind}${index === undefined ? "" : ` ${index}`}`);
-    await page.waitForTimeout(100);
+  if ((kind === "tray" || kind === "depth") && (index === undefined || !Number.isInteger(index) || index < 0 || index > 4)) {
+    throw new Error(`${kind} needs an index from 0 through 4`);
   }
-}
-
-function findTarget(page: Page, kind: string, index?: number): Promise<Pt | null> {
-  return page.evaluate(
+  const result = await page.waitForFunction(
     ([kind, index]) => {
-      const game = (globalThis as unknown as { __fly: { overlay: { hits: { count: number; get(i: number): { kind: string; index: number; value: number; x: number; y: number; w: number; h: number } } }; shape: { design: { width: number; height: number } } } }).__fly;
+      const game = (globalThis as unknown as { __fly?: import("../apps/web/src/game.ts").Game }).__fly;
+      if (!game) return null;
+      const { width, height } = game.shape.design;
+      if (kind === "tray" || kind === "depth" || kind === "trace") {
+        if (game.screen !== "play" || !game.controlsVisible || game.replaying || !game.panel.root.visible) return null;
+        if (kind === "depth") {
+          const { root } = game.fader;
+          return [(root.x + root.w / 2) / width, game.fader.stopY(index!) / height] as Pt;
+        }
+        const r = kind === "trace" ? game.tray.traceRect : game.tray.keyRect(index!);
+        return [(r.x + r.w / 2) / width, (r.y + r.h / 2) / height] as Pt;
+      }
+      if (kind.startsWith("kit:")) {
+        const id = kind.slice(4);
+        const owner = game.screen;
+        const { ui } = game;
+        // Run the hit test where the tap will land after the widget moves.
+        function settled(card: import("@fly/ui").Quad) {
+          for (let q: import("@fly/ui").Quad | null = card; q; q = q.parent) {
+            const m = q.springs;
+            if (m && (Math.abs(m.dx.target - q.dx) > 1 || Math.abs(m.dy.target - q.dy) > 1 || Math.abs(m.scale.target - q.scale) > 0.02)) return false;
+          }
+          return true;
+        }
+        for (let i = ui.quads.length - 1; i >= 0; i--) {
+          const q = ui.quads[i] as import("@fly/ui").Card | import("@fly/ui").Target;
+          if (!("hits" in q) || q.owner !== owner || q.culled || q.wOpacity < 0.05) continue;
+          for (let n = q.hits.count - 1; n >= 0; n--) {
+            const h = q.hits.get(n)!;
+            if (h.kind !== "kit" || h.id !== id || (index !== null && h.index !== index) || !settled(q)) continue;
+            // A row's steppers can cover its centre. Check the middle first,
+            // then the rest of its face, with the same clipping and z order as a tap.
+            for (const u of [0.5, 0.25, 0.75, 0.125, 0.875]) {
+              for (const v of [0.5, 0.25, 0.75]) {
+                const x = h.x + h.w * u;
+                const y = h.y + h.h * v;
+                const sx = q.wx + q.wa * x + q.wc * y;
+                const sy = q.wy + q.wb * x + q.wd * y;
+                const found = ui.hitAt(sx, sy, 0, owner);
+                if (found?.card === q && found.hit === h) return [sx / width, sy / height] as Pt;
+              }
+            }
+          }
+        }
+        return null;
+      }
       const hits = game.overlay.hits;
       for (let i = hits.count - 1; i >= 0; i--) {
-        const h = hits.get(i);
-        if (h.kind === kind && (index === null || ((kind === "kind" || kind === "tab") ? h.value === index : h.index === index))) return [(h.x + h.w / 2) / game.shape.design.width, (h.y + h.h / 2) / game.shape.design.height];
+        const h = hits.get(i)!;
+        if (h.kind === kind && (index === null || h.index === index)) {
+          return [(h.x + h.w / 2) / width, (h.y + h.h / 2) / height] as Pt;
+        }
       }
       return null;
     },
     [kind, index ?? null] as const,
-  ) as Promise<Pt | null>;
+    { timeout: 60_000 },
+  ).catch((error: unknown) => {
+    throw new Error(`Could not find drawn target ${kind}${index === undefined ? "" : `:${index}`}`, { cause: error });
+  });
+  try {
+    return (await result.jsonValue())!;
+  } finally {
+    await result.dispose();
+  }
+}
+
+function targetArgs(parts: string[]): [kind: string, index?: number] {
+  const [kind, index] = parts;
+  if (kind !== "kit") return [kind, index === undefined ? undefined : Number(index)];
+  const last = parts.at(-1) ?? "";
+  const hasIndex = parts.length > 2 && /^-?\d+$/.test(last);
+  return [parts.slice(0, hasIndex ? -1 : undefined).join(":"), hasIndex ? Number(last) : undefined];
 }
 
 /** Where something in the fly's world is on the screen (0 to 1 across and down the canvas): the fly's middle, or the hand. */
@@ -261,7 +416,59 @@ export async function screenOf(page: Page, what: "fly" | "hand"): Promise<Pt> {
   }, what)) as Pt;
 }
 
-export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean };
+export type OpenOptions = { url: string; width?: number; height?: number; headed?: boolean; device?: string; landscape?: boolean; steady?: boolean; edition?: "full" | "rooms" };
+
+/** A public build ignores test editions. Fail here instead of timing out on a missing world or room. */
+export async function checkEdition(page: Page, edition: NonNullable<OpenOptions["edition"]>) {
+  const actual = await page.evaluate(() => (globalThis as unknown as { __fly?: import("../apps/web/src/game.ts").Game }).__fly?.edition);
+  if (!actual) throw new Error(`The game could not start (${(await readState(page)).failure || "edition unavailable"})`);
+  if (actual !== edition) throw new Error(`Expected the ${edition} edition, got ${actual}. Use Vite or build with --mode instrument-test.`);
+}
+
+/**
+ * The local hour every page's clock reads when the run starts: just after sunrise, when a fly is up and about
+ * (packages/body/src/rhythm.ts) and the day is light. One shift for the whole run, so that tabs at
+ * one table agree; the clocks run on from there.
+ */
+const MORNING = 6;
+const start = new Date();
+const CLOCK_SHIFT = ((((MORNING - start.getHours() - start.getMinutes() / 60 - start.getSeconds() / 3600) % 24) + 36) % 24 - 12) * 3_600_000;
+
+/**
+ * In every page the context opens, reloads included, holds still what would otherwise change under
+ * a test with the machine or the hour it runs at: the picture stays at one of the levels in
+ * apps/web/src/quality.ts (0, the full one) instead of following how fast this machine draws,
+ * which without a GPU would draw the fly in pixels too big for the X-ray; the screensaver never
+ * comes by itself (Never, as the saved setting), however long a step takes; the fly is at home,
+ * as every launch is, unless `visit` takes it to a series of rooms open to everyone from the
+ * first launch (a visit chosen in the game is kept across reloads, as it would be); and the clock
+ * reads morning, whatever the hour, so the fly is awake rather than
+ * asleep on the real night's clock. The tests check what the game does; the steps about the
+ * screensaver bring it themselves.
+ */
+export const holdSteady = (context: BrowserContext, quality = 0, { visit = null as number | null } = {}) =>
+  context.addInitScript(([quality, shift, visit]) => {
+    (globalThis as { __quality?: number }).__quality = quality;
+    try {
+      // apps/web/src/settings.ts's key; the rest of what was saved stays as it was.
+      const saved = JSON.parse(localStorage.getItem("flies.settings") ?? "{}") as Record<string, unknown>;
+      const first = !("visit" in saved) && visit !== null ? { visit } : {};
+      localStorage.setItem("flies.settings", JSON.stringify({ ...saved, wallpaperAfter: 0, ...first }));
+    } catch {
+      // A page with no storage of its own (about:blank) has no game in it either.
+    }
+    const Real = Date;
+    class Shifted extends Real {
+      constructor(...args: unknown[]) {
+        if (args.length === 0) super(Real.now() + shift);
+        else super(...(args as [number]));
+      }
+      static now() {
+        return Real.now() + shift;
+      }
+    }
+    globalThis.Date = Shifted as DateConstructor;
+  }, [quality, CLOCK_SHIFT, visit] as const);
 
 /** The browser context for a window of a size, or a device (a phone, a tablet) held either way. */
 export function contextFor({ width = 1280, height = 720, device, landscape = false }: OpenOptions): BrowserContextOptions {
@@ -273,31 +480,61 @@ export function contextFor({ width = 1280, height = 720, device, landscape = fal
   return { ...d, viewport: { width: w, height: h }, screen: { width: w, height: h } };
 }
 
-export async function openGame(options: OpenOptions) {
+export async function openGame(options: OpenOptions, own: (stop: () => Promise<void>) => void = () => {}, errors: string[] = []) {
   const { url, headed = false } = options;
-  const browser = await chromium.launch({ headless: !headed, executablePath: chromiumPath(), args: gpuFlags() });
-  const context = await browser.newContext(contextFor(options));
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  await page.goto(url);
-  await gameUp(page);
-  return { browser, page, errors };
+  // Playwright kills a pending launch's process group on process exit too. The CLI's
+  // signal deadline below reaches that hook even before launchServer returns ownership.
+  const launched = await chromium.launchServer({ headless: !headed, executablePath: headed ? process.env.CHROMIUM_PATH || fullChromiumPath() : chromiumPath(), args: gpuFlags(), handleSIGINT: false, handleSIGTERM: false });
+  let stopping: Promise<void> | undefined;
+  const stop = () => stopping ??= launched.kill();
+  own(stop);
+  try {
+    const browser = await chromium.connect(launched.wsEndpoint());
+    const close = browser.close.bind(browser);
+    browser.close = async (...args) => {
+      let timeout: ReturnType<typeof setTimeout>;
+      const forced = new Promise<void>((resolve, reject) => { timeout = setTimeout(() => void stop().then(resolve, reject), 1_000); });
+      try { await Promise.race([close(...args), forced]); }
+      finally { clearTimeout(timeout!); await stop(); }
+    };
+    const context = await browser.newContext(contextFor(options));
+    if (options.steady) await holdSteady(context);
+    if (options.edition) await context.addInitScript((edition) => {
+      (globalThis as { __flyEdition?: string }).__flyEdition = edition;
+    }, options.edition);
+    const page = await context.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await page.goto(url);
+    await gameUp(page);
+    if (options.edition) await checkEdition(page, options.edition);
+    return { browser, page, errors };
+  } catch (error) {
+    await stop().catch((cleanupError: unknown) => console.error("Stopping browser:", cleanupError));
+    throw error;
+  }
 }
 
 async function main() {
   const args = process.argv.slice(2);
   let url = "";
+  let query = "";
   let size = "";
   let headed = false;
   let device: string | undefined;
+  let edition: OpenOptions["edition"];
   let landscape = false;
   const steps: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--url") url = args[++i];
+    else if (args[i] === "--edition") {
+      const value = args[++i];
+      if (value !== "full" && value !== "rooms") throw new Error("--edition needs full or rooms");
+      edition = value;
+    }
+    else if (args[i] === "--query") query = args[++i].replace(/^\?/, "");
     else if (args[i] === "--size") size = args[++i];
     else if (args[i] === "--device") device = args[++i];
     else if (args[i] === "--landscape") landscape = true;
@@ -305,17 +542,34 @@ async function main() {
     else steps.push(args[i]);
   }
   let server: ChildProcess | null = null;
-  if (!url) {
-    const started = await startServer();
-    url = started.url;
-    server = started.server;
-  }
-  const [width, height] = (size || "1280x720").split("x").map(Number);
-  const { browser, page, errors } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape });
-  if (device && size) await page.setViewportSize({ width, height });
-  const fingers = await Fingers.on(page);
-  const pt = (spec: string) => spec.split(",").map(Number) as Pt;
+  let stopBrowser: (() => Promise<void>) | undefined;
+  const errors: string[] = [];
+  let closing: Promise<void> | undefined;
+  const cleanup = () => closing ??= (async () => {
+    const stopped = server ? stopServer(server) : Promise.resolve();
+    try { await stopBrowser?.(); } finally { await stopped; }
+  })();
+  const report = () => { if (errors.length) console.log("page errors:\n" + errors.join("\n")); };
+  const quit = (code: number) => {
+    const exit = () => { report(); process.exit(code); };
+    const deadline = setTimeout(exit, 3_000);
+    void cleanup().finally(() => { clearTimeout(deadline); exit(); });
+  };
+  const interrupted = () => quit(130);
+  const terminated = () => quit(143);
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", terminated);
   try {
+    if (!url) {
+      const started = await startServer((owned) => { server = owned; });
+      url = started.url;
+    }
+    if (query) url += (url.includes("?") ? "&" : "?") + query;
+    const [width, height] = (size || "1280x720").split("x").map(Number);
+    const { page } = await openGame({ url, width: size || !device ? width : undefined, height: size || !device ? height : undefined, headed, device, landscape, edition }, (owned) => { stopBrowser = owned; }, errors);
+    if (device && size) await page.setViewportSize({ width, height });
+    const fingers = await Fingers.on(page);
+    const pt = (spec: string) => spec.split(",").map(Number) as Pt;
     for (const step of steps) {
       const [kind, ...rest] = step.split(":");
       const arg = rest.join(":");
@@ -355,12 +609,13 @@ async function main() {
         await page.mouse.wheel(rest[2] && rest[2] !== "ctrl" ? Number(rest[2]) : 0, Number(rest[1]));
         if (rest[2] === "ctrl") await page.keyboard.up("Control");
       } else if (kind === "tap") await fingers.tap(pt(rest[0]), Number(rest[1] ?? 60));
-      else if (kind === "tapon") await fingers.tap(await targetOf(page, rest[0], rest[1] === undefined ? undefined : Number(rest[1])));
+      else if (kind === "tapon") await fingers.tap(await targetOf(page, ...targetArgs(rest)));
       else if (kind === "clickon") {
-        const p = await canvasPoint(page, await targetOf(page, rest[0], rest[1] === undefined ? undefined : Number(rest[1])));
+        const p = await canvasPoint(page, await targetOf(page, ...targetArgs(rest)));
         await page.mouse.click(p.x, p.y);
       }
       else if (kind === "touchdrag") await fingers.drag(pt(rest[0]), pt(rest[1]), Number(rest[2] ?? 400));
+      else if (kind === "twofingerdrag") await fingers.pan(pt(rest[0]), pt(rest[1]));
       else if (kind === "pinch") await fingers.pinch(pt(rest[0]), Number(rest[1]), Number(rest[2]));
       else if (kind === "resize") {
         const [w, h] = arg.split("x").map(Number);
@@ -378,9 +633,11 @@ async function main() {
       else throw new Error(`Unknown step: ${step}`);
     }
   } finally {
-    if (errors.length) console.log("page errors:\n" + errors.join("\n"));
-    await browser.close();
-    server?.kill();
+    try { await cleanup(); } finally {
+      process.off("SIGINT", interrupted);
+      process.off("SIGTERM", terminated);
+      report();
+    }
   }
 }
 

@@ -4,16 +4,18 @@
 //
 //   fly-brain-harness brain <connectome.bin> <seed> [--light <frames>] [--columns <columns>]
 //     ticks from stdin, one per line:
-//       <dt, f64 bits> <loomLeft> <loomRight> <touch> <bumpLeft> <bumpRight> <wind> <sweet> <maleTaste>  (f32 bits)  <grounded 0|1>  [<light> [<hunger>]]
+//       <dt, f64 bits> <loomLeft> <loomRight> <touch> <bumpLeft> <bumpRight> <wind> <sweet> <maleTaste> <wingbeat> <bitter> <water>  (f32 bits)  <grounded 0|1>
+//       <clockMorning> <clockEvening> <clockSleep> <sleepPressure> <sleepDepth>  (f32 bits)  [<light> [<hunger> [<thirst> [<temperatureLeft> <temperatureRight> [<touch parts> [<legsLeft> <legsRight>]]]]]]
 //     where <light> is - (the eyes shut) or <left>,<right>, each the index of a frame in the frames file or x for an eye left out,
-//     and <hunger> f32 bits (1 when left out).
+//     and <hunger> and <thirst> f32 bits (1 when left out); temperatures f32 bits (NaN when left out); <touch parts> the 12 of
+//     fly_senses.touch_parts as f32 bits, comma-separated (0 when left out); the legs f32 bits (0 when left out).
 //     The frames file is the frames one after another, each a u32 count and that many f32 (little-endian). Light the C
 //     interface can express goes through fly_brain_tick; the rest (a wrong length, both eyes left out) through fly::tick.
 //     The columns file replaces eye-columns.ts's table, a line per column: <left|right> <hex1> <hex2> <kind> <L1> <L2> <L3>.
 //     Prints "ready <neurons> <connections> <rate names, |-separated>" or "error <message>", then per tick
 //       <spikes> <active> <simMs> | <command, f64 ×8> | <rates, f64> | <command as the C interface gives it, f32 ×8> | <rates, f32>
-//       | <arousal> <scene left> <scene right> (f64) | <digest of both retinas' rates, or - without eyes>
-//       | <digest of every neuron's v, g and a every 50th tick, else ->
+//       | <arousal> <scene left> <scene right> <sleep term> (f64) | <digest of both retinas' rates, or - without eyes>
+//       | <digest of every neuron's v, g and a, then of the learning synapses' factors (- without), every 50th tick, else ->
 //     or "error <message>".
 //   fly-brain-harness eyes <connectome.bin> [--columns <columns>]
 //     prints "ready", the facets of each eye and the acceptance (f32 bits) through the C interface, then a line per facet,
@@ -29,6 +31,7 @@
 //     (an index into them) on one line; or "error <message>".
 
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -107,17 +110,53 @@ std::string digest(const fly::Simulation& sim) {
   return buffer;
 }
 
-// FNV-1a over the bits of both retinas' rates, as doubles (tests/compare.ts has the same).
+// FNV-1a over the bits of every learning synapse's factor, as doubles, or - when the brain doesn't learn (tests/compare.ts has the same).
+std::string learning_digest(const fly::Brain& brain) {
+  if (!brain.learning()) return "-";
+  uint32_t h = 2166136261u;
+  for (double x : brain.learning()->factors()) {
+    uint32_t words[2];
+    std::memcpy(words, &x, 8);
+    for (uint32_t bits : words) h = (h ^ bits) * 16777619u;
+  }
+  char buffer[12];
+  std::snprintf(buffer, sizeof buffer, "%08" PRIx32, h);
+  return buffer;
+}
+
+// FNV-1a over the bits of both retinas' rates, then their withdrawals, as doubles (tests/compare.ts has the same).
 std::string retina_digest(const fly::Brain& brain) {
   if (brain.retinas().empty()) return "-";
   uint32_t h = 2166136261u;
   for (const fly::vision::Retina& retina : brain.retinas()) {
-    for (double x : retina.rates()) {
-      uint32_t words[2];
-      std::memcpy(words, &x, 8);
-      for (uint32_t bits : words) h = (h ^ bits) * 16777619u;
+    for (const std::vector<double>* list : {&retina.rates(), &retina.withdrawals()}) {
+      for (double x : *list) {
+        uint32_t words[2];
+        std::memcpy(words, &x, 8);
+        for (uint32_t bits : words) h = (h ^ bits) * 16777619u;
+      }
     }
   }
+  char buffer[12];
+  std::snprintf(buffer, sizeof buffer, "%08" PRIx32, h);
+  return buffer;
+}
+
+std::string modulation_digest(const fly::Modulation& m) {
+  uint32_t h = 2166136261u;
+  const auto add = [&](double x) {
+    uint64_t bits;
+    std::memcpy(&bits, &x, 8);
+    h = (h ^ static_cast<uint32_t>(bits)) * 16777619u;
+    h = (h ^ static_cast<uint32_t>(bits >> 32)) * 16777619u;
+  };
+  for (double x : m.level) add(x);
+  for (const auto& s : m.stand_ins) { add(s.level); add(s.target); }
+  for (const auto& r : m.routes) {
+    for (double x : r.engaged) add(x);
+    for (double x : r.factors) add(x);
+  }
+  for (double x : m.bias) add(x);
   char buffer[12];
   std::snprintf(buffer, sizeof buffer, "%08" PRIx32, h);
   return buffer;
@@ -206,10 +245,24 @@ int brain(const char* path, uint32_t seed, const Options& options) {
   uint32_t tick = 0;
   while (std::getline(std::cin, line)) {
     std::istringstream in(line);
-    std::string dt, v[8], light = "-", hunger = "3f800000";
+    std::string dt, v[11], s[5], light = "-", hunger = "3f800000", thirst = "3f800000", temperature[2] = {"7fc00000", "7fc00000"}, parts, legs[2] = {"0", "0"};
     int grounded = 0;
-    in >> dt >> v[0] >> v[1] >> v[2] >> v[3] >> v[4] >> v[5] >> v[6] >> v[7] >> grounded >> light >> hunger;
-    fly_senses senses{f32(v[0]), f32(v[1]), f32(v[2]), f32(v[3]), f32(v[4]), f32(v[5]), f32(v[6]), grounded, nullptr, nullptr, f32(v[7]), f32(hunger)};
+    in >> dt >> v[0] >> v[1] >> v[2] >> v[3] >> v[4] >> v[5] >> v[6] >> v[7] >> v[8] >> v[9] >> v[10] >> grounded >> s[0] >> s[1] >> s[2] >> s[3] >> s[4] >> light >>
+        hunger >> thirst >> temperature[0] >> temperature[1] >> parts >> legs[0] >> legs[1];
+    fly_senses senses{f32(v[0]),  f32(v[1]),  f32(v[2]),          f32(v[3]),          f32(v[4]), f32(v[5]), f32(v[6]), grounded,  nullptr,
+                      nullptr,    f32(v[7]),  f32(hunger),        f32(v[8]),          f32(s[0]), f32(s[1]), f32(s[2]), f32(s[3]), f32(s[4]),
+                      f32(v[9]),  f32(v[10]), f32(thirst), f32(temperature[0]), f32(temperature[1]), {},
+                      f32(legs[0]),  f32(legs[1]), {}, {}};
+    std::istringstream each(parts);
+    std::string part;
+    for (int k = 0; k < FLY_TOUCH_PARTS && std::getline(each, part, ','); k++) senses.touch_parts[k] = f32(part);
+    for (float* side : {senses.odor_left, senses.odor_right}) {
+      for (size_t k = 0; k < 5; k++) {
+        std::string odor = "00000000";
+        in >> odor;
+        side[k] = f32(odor);
+      }
+    }
     fly_command command;
     fly_stats stats;
     int failed;
@@ -243,17 +296,23 @@ int brain(const char* path, uint32_t seed, const Options& options) {
     }
     const fly::io::Command c = fly::io::decode(b->brain.rates());
     std::string out = std::to_string(stats.spikes) + " " + std::to_string(stats.active) + " " + hex64(stats.sim_ms) + " |";
-    for (double x : {c.walk, c.turn, c.back, c.escape, c.wings, c.groom, c.feed, c.sing}) out += " " + hex64(x);
+    for (double x : {c.walk, c.turn, c.back, c.escape, c.wings, c.groom, c.feed, c.sing, c.lean}) out += " " + hex64(x);
     out += " |";
     for (double x : b->brain.rates()) out += " " + hex64(x);
     out += " |";
-    for (float x : {command.walk, command.turn, command.back, command.escape, command.wings, command.groom, command.feed, command.sing}) out += " " + hex32(x);
+    for (float x : {command.walk, command.turn, command.back, command.escape, command.wings, command.groom, command.feed, command.sing, command.lean}) out += " " + hex32(x);
     out += " |";
     for (float x : rates) out += " " + hex32(x);
     const fly::InternalState& state = b->brain.state();
-    out += " | " + hex64(state.arousal()) + " " + hex64(state.scene(fly::io::kLeft)) + " " + hex64(state.scene(fly::io::kRight)) + " | ";
+    out += " | " + hex64(state.arousal()) + " " + hex64(state.scene(fly::io::kLeft)) + " " + hex64(state.scene(fly::io::kRight)) + " " + hex64(state.sleep()) + " | ";
+    for (fly::io::Side side : {fly::io::kLeft, fly::io::kRight}) {
+      const double adapted = b->brain.adapted(side);
+      out += (std::isnan(adapted) ? std::string("nan") : hex64(adapted)) + " ";
+    }
+    out += "| ";
     out += retina_digest(b->brain) + " | ";
-    out += tick++ % 50 == 49 ? digest(b->brain.sim()) : "-";
+    out += modulation_digest(b->brain.modulation()) + " | ";
+    out += tick++ % 50 == 49 ? digest(b->brain.sim()) + " " + learning_digest(b->brain) : "-";
     std::puts(out.c_str());
   }
   fly_brain_destroy(b);
@@ -343,8 +402,15 @@ int engine() {
   }
   // Rated inputs follow the group inputs, so their indices do too.
   const fly::json::Value* rated = doc.member(spec, "rated");
-  for (uint32_t k = 0; k < rated->items.size(); k++) sim.add_rated_input("rated " + std::to_string(k), indices(doc.member(doc.at(rated->items[k]), "neurons")));
+  for (uint32_t k = 0; k < rated->items.size(); k++) {
+    const fly::json::Value& input = doc.at(rated->items[k]);
+    sim.add_rated_input("rated " + std::to_string(k), indices(doc.member(input, "neurons")), doc.member(input, "withdraw")->type == fly::json::Type::True);
+  }
   // Changes, each applied just before its step: {step, input, rate}, {step, rated, rates} or {step, bias}.
+  const uint32_t release = sim.add_output_gain("release", std::vector<uint32_t>{5, 0, 5, 2});
+  if (sim.output_gain_members(release) != std::vector<uint32_t>{0, 2, 5}) throw std::runtime_error("output gain order");
+  sim.set_tally(std::vector<uint32_t>{7, 0, 2, 7});
+  uint32_t tone = 0;
   const fly::json::Value* changes = doc.member(spec, "changes");
   size_t next = 0;
   const auto steps = static_cast<uint32_t>(number(spec, "steps"));
@@ -356,6 +422,20 @@ int engine() {
         sim.set_rate(static_cast<uint32_t>(number(change, "input")), number(change, "rate"));
       } else if (doc.member(change, "rates") != nullptr) {
         sim.set_rates(static_cast<uint32_t>(inputs->items.size() + number(change, "rated")), numbers(doc.member(change, "rates")));
+      } else if (doc.member(change, "factors") != nullptr) {
+        sim.set_output_gains(release, numbers(doc.member(change, "factors")));
+      } else if (doc.member(change, "weights") != nullptr) {
+        const auto changed_gain = floats(doc.member(change, "weights"));
+        std::vector<float> weights(post.size());
+        for (size_t i = 0; i + 1 < ptr.size(); i++) for (uint32_t e = ptr[i]; e < ptr[i + 1]; e++)
+          weights[e] = post_scale.empty() ? fly::Simulation::weight(count[e], changed_gain[i]) : fly::Simulation::weight(count[e], changed_gain[i], post_scale[post[e]]);
+        sim.set_weights(weights);
+      } else if (doc.member(change, "mv") != nullptr) {
+        if (doc.member(change, "excite") != nullptr) {
+          tone = sim.add_excitability("tone", indices(doc.member(change, "excite")));
+          if (sim.excitability_members(tone) != std::vector<uint32_t>{0, 2, 7}) throw std::runtime_error("excitability order");
+        }
+        sim.set_excitability(tone, numbers(doc.member(change, "mv")));
       } else {
         sim.set_bias(floats(doc.member(change, "bias")));
       }
@@ -365,9 +445,32 @@ int engine() {
     for (uint32_t i : sim.last_spikes()) out += (out.empty() ? "" : " ") + std::to_string(i);
     std::printf("%u %u: %s\n", s, sim.active(), out.c_str());
   }
+  std::vector<uint32_t> tally;
+  for (int k = 0; k < 2; k++) {
+    sim.drain_tally(tally);
+    std::printf("tally");
+    for (uint32_t x : tally) std::printf(" %u", x);
+    std::printf("\n");
+  }
   for (uint32_t i = 0; i < sim.neurons(); i++) {
     std::printf("%s %s %s\n", hex32(sim.potential(i)).c_str(), hex32(sim.drive(i)).c_str(), hex32(sim.adaptation(i)).c_str());
   }
+  sim.step();
+  sim.reset();
+  sim.drain_tally(tally);
+  std::printf("reset tally");
+  for (uint32_t x : tally) std::printf(" %u", x);
+  std::printf("\n");
+  for (uint32_t s = 0; s < 40; s++) {
+    sim.step();
+    out.clear();
+    for (uint32_t i : sim.last_spikes()) out += (out.empty() ? "" : " ") + std::to_string(i);
+    std::printf("reset %u %u: %s\n", s, sim.active(), out.c_str());
+  }
+  sim.drain_tally(tally);
+  std::printf("reset tally");
+  for (uint32_t x : tally) std::printf(" %u", x);
+  std::printf("\n");
   return 0;
 }
 
@@ -390,7 +493,7 @@ int hypot() {
 int patterns() {
   std::string type;
   while (std::getline(std::cin, type)) {
-    std::printf("%d %d %d\n", fly::params::columnar_class(type) ? 1 : 0, fly::vision::t4_t5(type) ? 1 : 0, fly::vision::lobula_columnar(type) ? 1 : 0);
+    std::printf("%d %d %d %d %d %d\n", fly::params::columnar_class(type) ? 1 : 0, fly::vision::t4_t5(type) ? 1 : 0, fly::vision::lobula_columnar(type) ? 1 : 0, fly::params::octopaminergic(type) ? 1 : 0, fly::params::dfb_dopaminergic(type) ? 1 : 0, fly::io::dfb_sleep(type) ? 1 : 0);
   }
   return 0;
 }

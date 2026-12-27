@@ -1,36 +1,59 @@
-// The brain's regions on the drawing of its nervous system: every region has
-// a place, every part one region, each lit by its region's real rate and by
-// nothing else; and when the fly is drawn as glass.
+// Activity belongs only at an anatomically supported place; unplaced rates
+// remain available to inspect without being assigned an invented location.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { REGIONS } from "@fly/brain";
-import { NERVE_PARTS } from "@fly/fly";
+import { NERVE_PARTS, SOMA_GROUPS } from "@fly/fly";
 import { GLOW_FALL, GLOW_RISE, NerveGlow, glowTarget } from "../src/nerves/glow.ts";
-import { REGION_PARTS, partRegions } from "../src/nerves/regions.ts";
+import { REGION_PARTS, UNLIT_PARTS, partRegions } from "../src/nerves/regions.ts";
 import { XRAY_PIXELS, xrayForSize, xrayWanted } from "../src/nerves/xray.ts";
 import { DEFAULT_SETTINGS } from "../src/settings.ts";
 
 const SENSORY = /^(retina|antenna-smell|johnston|head-bristles|mouthparts|head-sensory-other|leg-sensory|thorax-sensory|abdomen-sensory|proprioceptors|bristles)/;
 const MOTOR = /(motor|endocrine|efferent)/;
 
-test("every region is drawn, and every part of the drawing is lit by exactly one region", () => {
+const UNLOCATED = ["unplaced", "head-sensory-other"];
+
+test("placed regions have unique anatomy; unknown locations light no anatomical part", () => {
   const parts = new Map(NERVE_PARTS.map((p) => [p.id, p]));
   const owner = new Map<string, string>();
   for (const region of REGIONS) {
     const ids = REGION_PARTS[region.id];
-    assert.ok(ids && ids.length > 0, `${region.id} has a place`);
+    assert.ok(ids, `${region.id} has a mapping`);
+    assert.equal(ids.length === 0, UNLOCATED.includes(region.id), `${region.id}: only known locations are drawn`);
     for (const id of ids) {
       assert.ok(parts.has(id), `${region.id}: no part ${id}`);
       assert.ok(!owner.has(id), `${id} lit by both ${owner.get(id)} and ${region.id}`);
       owner.set(id, region.id);
     }
   }
-  for (const part of NERVE_PARTS) assert.ok(owner.has(part.id), `${part.id} is lit by a region`);
+  for (const id of UNLIT_PARTS) {
+    assert.ok(parts.has(id), `${id} is drawn`);
+    assert.ok(!owner.has(id), `${id} has no assignable rate`);
+  }
+  for (const part of NERVE_PARTS) assert.ok(owner.has(part.id) || UNLIT_PARTS.some((id) => id === part.id) || SOMA_GROUPS.some((g) => g.id === part.id), `${part.id} is accounted for`);
   assert.deepEqual(Object.keys(REGION_PARTS).sort(), REGIONS.map((r) => r.id).sort(), "no place for a region the brain doesn't report");
-  assert.ok(!partRegions().includes(-1));
+  assert.equal([...partRegions()].filter((r) => r < 0).length, UNLIT_PARTS.length + SOMA_GROUPS.length);
+});
+
+test("activity of unknown location or organ is retained but lights no anatomical part", () => {
+  const parts = new Float32Array(NERVE_PARTS.length), glow = new NerveGlow(parts);
+  const rates = new Float32Array(REGIONS.length);
+  for (const id of UNLOCATED) {
+    glow.clear();
+    rates.fill(0);
+    const r = REGIONS.findIndex((region) => region.id === id);
+    rates[r] = REGIONS[r].fullHz;
+    for (let i = 0; i < 120; i++) glow.update(rates, 1 / 60);
+    assert.ok(glow.regions[r] > 0.99, `${id}: the measured rate is preserved`);
+    assert.ok(parts.every((g) => g === 0), `${id}: no invented location lights`);
+    for (const part of UNLIT_PARTS) parts[NERVE_PARTS.findIndex((p) => p.id === part)] = 1;
+    glow.update(rates, 0);
+    assert.ok(parts.every((g) => g === 0), "a prior display value cannot leave the context lit");
+  }
 });
 
 test("a region is drawn on its own side, in its role's parts", () => {
@@ -79,6 +102,21 @@ test("a glow is the rate on its region's own full scale, and nothing else", () =
   assert.ok(glow.regions[lamina] < 0.01);
 });
 
+test("command somata show only their actual group's rate, including missing native readouts", () => {
+  const parts = new Float32Array(NERVE_PARTS.length + 3), glow = new NerveGlow(parts);
+  const rates = new Float32Array(REGIONS.length);
+  for (const group of SOMA_GROUPS) {
+    glow.clear();
+    const readouts = { [group.rate]: group.fullHz * 0.5 };
+    for (let i = 0; i < 120; i++) glow.update(rates, 1 / 60, readouts);
+    for (let p = 0; p < NERVE_PARTS.length; p++) {
+      assert.ok(Math.abs(parts[p] - (NERVE_PARTS[p].id === group.id ? 0.5 : 0)) < 1e-5);
+    }
+    for (let i = 0; i < 240; i++) glow.update(rates, 1 / 60);
+    assert.ok(parts.every((g) => g < 0.0001));
+  }
+});
+
 test("the X-ray: asked for by the setting or the View tool, and only where the fly is big enough to see inside", () => {
   assert.equal(xrayWanted("off", "play", true, false), false);
   assert.equal(xrayWanted("wallpaper", "play", false, false), false);
@@ -94,7 +132,6 @@ test("the X-ray: asked for by the setting or the View tool, and only where the f
   assert.equal(xrayForSize(170), 1);
   assert.equal(xrayForSize(57), 0);
   assert.equal(DEFAULT_SETTINGS.xray, "off");
-  assert.equal(DEFAULT_SETTINGS.nerves, "wallpaper");
 });
 
 // As the fly's own probe does: the game's part of drawing the nervous system
@@ -104,7 +141,7 @@ test("the nervous system's per-frame work allocates nothing but boxed numbers, e
   const result = spawnSync(process.execPath, ["--no-opt", "--no-maglev", "--no-sparkplug", probe], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   const { micros, numberSize, sizes } = JSON.parse(result.stdout) as { micros: number; numberSize: number; sizes: Record<string, string[]> };
-  console.log(`  glow, X-ray and corners: ${micros.toFixed(0)} µs a frame in V8's interpreter (no JIT)`);
+  console.log(`  glow, X-ray, Eyes and bench: ${micros.toFixed(0)} µs a frame in V8's interpreter (no JIT)`);
   const others = Object.entries(sizes).filter(([size]) => Number(size) !== numberSize);
   assert.deepEqual(others, [], `allocations other than ${numberSize}-byte numbers`);
 });

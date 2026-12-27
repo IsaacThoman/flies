@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { mulberry32 } from "@fly/brain";
@@ -23,10 +23,18 @@ if (!Number.isSafeInteger(steps) || steps < 1000 || !Number.isSafeInteger(rounds
 const ref = execFileSync("git", ["rev-parse", values.baseline], { encoding: "utf8" }).trim();
 const temp = mkdtempSync(join(tmpdir(), "fly-body-cost-"));
 try {
-  for (const [file, source] of Object.entries({ "motion.ts": "packages/body/src/motion.ts", "behavior.ts": "packages/body/src/behavior.ts", "world.ts": "packages/world/src/world.ts", "shapes.ts": "packages/world/src/shapes.ts" })) {
+  const sources = [
+    "packages/body/src/motion.ts", "packages/body/src/behavior.ts",
+    "packages/world/src/world.ts", "packages/world/src/shapes.ts",
+  ];
+  for (const source of sources) {
     const code = execFileSync("git", ["show", `${ref}:${source}`], { encoding: "utf8" });
-    writeFileSync(join(temp, file), code.replaceAll('"@fly/world"', '"./world.ts"'));
+    // Older worlds predate the temperature model.
+    if (source.endsWith("/world.ts") && code.includes("./climate.ts")) sources.push("packages/world/src/climate.ts");
+    writeFileSync(join(temp, basename(source)), code.replaceAll('"@fly/world"', '"./world-index.ts"'));
   }
+  // The body takes the world's shapes as well as the world from @fly/world.
+  writeFileSync(join(temp, "world-index.ts"), 'export * from "./world.ts";\nexport * from "./shapes.ts";\n');
   const { FlyBody: BeforeBody } = await import(pathToFileURL(join(temp, "motion.ts")).href) as { FlyBody: typeof FlyBody };
   const { World: BeforeWorld } = await import(pathToFileURL(join(temp, "world.ts")).href) as { World: typeof World };
   const walking = { ...createIntent(), live: true, walking: true, speed: 10, yawRate: 0.7 };

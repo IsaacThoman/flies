@@ -59,7 +59,7 @@ const CLOCK_FACE = /* glsl */ `
     #if NUM_HEMI_LIGHTS > 0
     // The glass over it shows the lit room, brightest across its upper half: by day a sheen, after dark next to nothing.
     float sheen = 0.03 + 0.07 * smoothstep(-0.3, 0.7, q.y - q.x * 0.35) * (1.0 - smoothstep(0.55, 0.95, abs(q.y - 0.25 + q.x * 0.35)));
-    totalEmissiveRadiance += hemisphereLights[0].skyColor * sheen * (1.0 - rim);
+    totalEmissiveRadiance += hemisphereLights[0].skyColor * (sheen + 0.16 * diffuseColor.rgb) * (1.0 - rim);
     #endif
   }
 }`;
@@ -243,36 +243,58 @@ function roomAtlas() {
     const m = PICTURES.mask;
     g.fillStyle = "#b9d3ea";
     g.fillRect(r.x, r.y, r.w, r.h);
-    g.fillStyle = "#000000";
-    g.fillRect(m.x, m.y, m.w, m.h);
-    // The sky's mask: everywhere the scenery isn't.
+    // In the second picture, green admits sky, red lights a window
+    // at night, blue picks up the movement of the leaves.
     g.fillStyle = "#00ff00";
     g.fillRect(m.x, m.y, m.w, m.h);
     const both = (draw: (ox: number, oy: number, mask: boolean) => void) => {
       draw(r.x, r.y, false);
       draw(m.x, m.y, true);
     };
-    // The building: four storeys of pale stone and glass.
-    both((ox, oy, mask) => {
-      g.fillStyle = mask ? "#000000" : "#cdbfac";
-      g.fillRect(ox + 300, oy + 70, 560, 250);
-      g.fillStyle = mask ? "#000000" : "#a99a86";
-      g.fillRect(ox + 290, oy + 62, 580, 12);
-    });
-    for (let f = 0; f < 4; f++) {
-      for (let w = 0; w < 14; w++) {
-        const x = 314 + w * 39;
-        const y = 92 + f * 56;
-        g.fillStyle = rnd.next() < 0.5 ? "#4f6378" : "#5d7389";
-        g.fillRect(r.x + x, r.y + y, 28, 36);
-        g.fillStyle = "rgba(255,255,255,0.18)";
-        g.fillRect(r.x + x, r.y + y, 28, 9);
-        if (rnd.next() < 0.3) {
-          g.fillStyle = "#ff0000";
-          g.fillRect(m.x + x, m.y + y, 28, 36);
+    // Recessed bands of glass and pale lintels across the courtyard.
+    // The farther wings are cooler and softer in the morning haze.
+    const wing = (x: number, top: number, bays: number, floor: number, far: boolean) => {
+      const pitch = floor * 0.69;
+      const width = pitch * bays;
+      const left = r.x + x;
+      const wall = g.createLinearGradient(left, top, left + width, 310);
+      wall.addColorStop(0, far ? "#c0d4da" : "#e4dfcc");
+      wall.addColorStop(1, far ? "#9bb4bc" : "#b2b6ab");
+      g.fillStyle = wall;
+      g.fillRect(left, top, width, 316 - top);
+      g.fillStyle = "#000000";
+      g.fillRect(m.x + x, m.y + top, width, 316 - top);
+      g.fillStyle = far ? "#e4ece7" : "#f2ebda";
+      g.fillRect(left, top, width, 3);
+      for (let y = top + 9; y < 300; y += floor) {
+        const h = floor * 0.62;
+        const window = g.createLinearGradient(0, y, 0, y + h);
+        window.addColorStop(0, far ? "#829da7" : "#58707b");
+        window.addColorStop(0.26, far ? "#adcad7" : "#8ca8b8");
+        window.addColorStop(1, far ? "#92adb7" : "#647981");
+        g.fillStyle = window;
+        g.fillRect(left, y, width, h);
+        g.fillStyle = "rgba(61, 76, 83, 0.22)";
+        g.fillRect(left, y + h, width, 2);
+        for (let i = 0; i < bays; i++) {
+          const u = left + i * pitch;
+          g.fillStyle = i % 3 === 0 ? "#dfe2d8" : "#b8c8c8";
+          g.fillRect(u, y, i % 3 === 0 ? 3.5 : 1.25, h);
+          if (rnd.next() < 0.43) {
+            g.fillStyle = "rgba(242, 231, 210, 0.36)";
+            g.fillRect(u + 3, y, pitch - 3, h * rnd.range(0.25, 0.93));
+          }
+          if (rnd.next() < 0.26) {
+            g.fillStyle = "#ff0000";
+            g.fillRect(m.x + x + i * pitch + 3, m.y + y + 2, pitch - 4, h - 3);
+          }
         }
       }
-    }
+    };
+    wing(88, 177, 14, 25, true);
+    wing(470, 145, 16, 25, true);
+    wing(290, 207, 9, 33, false);
+    wing(642, 167, 13, 33, false);
     // The lawn and a path across it.
     both((ox, oy, mask) => {
       g.fillStyle = mask ? "#000000" : "#77a052";
@@ -287,26 +309,65 @@ function roomAtlas() {
         g.fill();
       }
     });
-    // Trees: round crowns of leaves in a few greens, lit from above, trunks below.
-    for (let t = 0; t < 16; t++) {
-      const x = rnd.range(-20, r.w + 20);
-      const base = rnd.range(296, 312);
-      const size = rnd.range(46, 92) * (x > 280 && x < 880 ? 0.85 : 1.15);
-      both((ox, oy, mask) => {
-        g.fillStyle = mask ? "#000000" : "#5a4632";
-        g.fillRect(ox + x - 4, oy + base - size * 0.9, 8, size * 0.9);
-      });
-      for (let k = 0; k < 14; k++) {
-        const cx = x + rnd.range(-0.6, 0.6) * size;
-        const cy = base - size * 1.05 + rnd.range(-0.55, 0.45) * size;
-        const cr = size * rnd.range(0.28, 0.48);
-        const lit = (base - size * 1.4 - cy) / size;
+    // Leave gaps in the near canopy for the paler, distant trees.
+    for (let row = 0; row < 2; row++) {
+      const count = row ? 10 : 16;
+      for (let t = 0; t < count; t++) {
+        const x = ((t + 0.5) / count) * r.w + rnd.range(-24, 24);
+        const base = row ? rnd.range(310, 340) : 306;
+        const size = row ? rnd.range(55, 102) : rnd.range(34, 52);
+        const y = base - size * 1.36;
         both((ox, oy, mask) => {
-          g.fillStyle = mask ? "#000000" : ["#3f6b34", "#4f7d3a", "#5f8f44", "#6d9c4c"][Math.max(0, Math.min(3, Math.floor(1.6 - lit * 2.2 + rnd.next())))];
+          const cx = ox + x, cy = oy + y;
+          g.strokeStyle = mask ? "#0000ff" : row ? "#4a5144" : "#839a87";
+          g.lineWidth = row ? 4 : 2;
           g.beginPath();
-          g.arc(ox + cx, oy + cy, cr, 0, Math.PI * 2);
+          g.moveTo(cx, oy + base);
+          g.lineTo(cx - 2, cy);
+          for (const side of [-1, 1]) {
+            g.moveTo(cx, cy + size * 0.74);
+            g.lineTo(cx + side * size * 0.4, cy);
+          }
+          g.stroke();
+          if (mask) g.fillStyle = "#0000ff";
+          else {
+            const foliage = g.createLinearGradient(cx, cy - size * 0.8, cx + size * 0.38, cy + size * 0.76);
+            foliage.addColorStop(0, row ? "#b5be78" : "#becea3");
+            foliage.addColorStop(0.53, row ? "#63815b" : "#90ab93");
+            foliage.addColorStop(1, row ? "#314f45" : "#608276");
+            g.fillStyle = foliage;
+          }
+          g.beginPath();
+          for (let j = 0; j < 54; j++) {
+            const a = Math.PI * 2 * j / 54;
+            const radius = size * (0.69 + 0.09 * Math.sin(a * 5 + t) + 0.045 * Math.cos(a * 11 + x));
+            const px = cx + Math.cos(a) * radius;
+            const py = cy + Math.sin(a) * radius * 0.94;
+            if (!j) g.moveTo(px, py);
+            else g.lineTo(px, py);
+          }
+          g.closePath();
           g.fill();
         });
+        // Broken sunlight across the upper leaves.
+        for (let i = 0; i < 16; i++) {
+          const a = rnd.range(-Math.PI, 0.35);
+          const d = size * rnd.range(0.35, 0.64);
+          const cx = x + Math.cos(a) * d, cy = y + Math.sin(a) * d;
+          const radius = size * rnd.range(0.11, 0.24);
+          both((ox, oy, mask) => {
+            if (mask) g.fillStyle = "#0000ff";
+            else {
+              const leaves = g.createLinearGradient(0, oy + cy - radius, 0, oy + cy + radius);
+              leaves.addColorStop(0, row ? "#9fac6e" : "#aec4a1");
+              leaves.addColorStop(1, row ? "#557657" : "#87a490");
+              g.fillStyle = leaves;
+            }
+            g.beginPath();
+            g.ellipse(ox + cx, oy + cy, radius, radius * 0.78, a, 0, Math.PI * 2);
+            g.fill();
+          });
+        }
       }
     }
     // A street lamp by the path, lit at night.
@@ -404,7 +465,7 @@ const OUTSIDE_FS = /* glsl */ `
 uniform sampler2D map;
 uniform vec3 high; uniform vec3 low; uniform vec3 sunDir; uniform vec3 sunColor;
 uniform float glow; uniform float stars; uniform float time;
-uniform float cover; uniform float mist; uniform float rain; uniform vec3 veil;
+uniform float cover; uniform float mist; uniform float rain; uniform float snow; uniform vec3 veil;
 uniform vec4 scenery; uniform vec4 mask; uniform vec4 band;
 varying vec3 vWorld;
 varying vec2 vUv;
@@ -432,17 +493,34 @@ void main() {
   // The scenery, where it is, tinted by the light of the day, with windows and a lamp lit at night.
   vec2 p = (vWorld.xy - band.xy) / band.zw;
   vec3 c = sky;
+  float openSky = 1.0;
   if (p.x > 0.0 && p.x < 1.0 && p.y < 1.0) {
-    vec2 q = vec2(p.x, max(p.y, 0.0));
-    vec3 there = texture2D(map, scenery.xy + q * scenery.zw).rgb;
-    vec3 m = texture2D(map, mask.xy + q * mask.zw).rgb;
-    vec3 tint = mix(vec3(0.06, 0.08, 0.15), mix(vec3(1.0), low * 1.15, 0.3), day);
-    vec3 lit = there * tint + vec3(1.0, 0.8, 0.5) * m.r * stars * 0.9;
+    // Keep the courtyard a little soft, sampling the scenery and
+    // its light mask at the same footprint within the atlas.
+    vec2 q = clamp(p, vec2(0.01, 0.025), vec2(0.99, 0.975));
+    vec3 there = texture2D(map, scenery.xy + q * scenery.zw, 1.75).rgb;
+    vec3 m = texture2D(map, mask.xy + q * mask.zw, 1.75).rgb;
+    openSky = m.g;
+    vec3 tint = mix(vec3(0.055, 0.09, 0.15), mix(vec3(1.0), low * 1.15, 0.3), day);
+    vec3 lit = there * tint + vec3(1.0, 0.68, 0.32) * m.r * stars * 0.37;
     // Haze toward the far things, more by day; under cloud the colours flatten and darken.
-    lit = mix(lit, low, 0.22 * day + 0.15 * cover);
+    // Foliage keeps a darker body than the pale masonry, with sky light on its upper lobes.
+    float leaf = m.b * (0.82 + 0.18 * noise(q * vec2(320.0, 160.0) + vec2(time * 0.035, 0.0)));
+    lit *= 1.0 - leaf * 0.12;
+    lit = mix(lit, low, day * (0.32 - leaf * 0.2) + 0.15 * cover);
     lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.55, 0.15))), cover * 0.35) * (1.0 - cover * 0.2);
     c = mix(lit, sky, m.g * step(0.0, p.y));
   } else if (p.y < 0.0) c = mix(vec3(0.3, 0.42, 0.22), vec3(0.04, 0.05, 0.08), stars) * mix(vec3(1.0), low, 0.3);
+  // A distant pair crosses the courtyard independently of the fly, their wingbeats only a few pixels wide.
+  vec2 birdPlane = d.xy / max(-d.z, 0.1);
+  for (int i = 0; i < 2; i++) {
+    float seed = float(i);
+    vec2 centre = vec2(mod(time * 0.009 + seed * 0.13 + 0.27, 0.9) - 0.45, 0.19 + seed * 0.018 + sin(time * 0.12 + seed) * 0.008);
+    vec2 b = birdPlane - centre;
+    float wing = abs(b.y - abs(b.x) * (0.25 + 0.3 * sin(time * 4.0 + seed * 2.0)));
+    float bird = (1.0 - smoothstep(0.0005, 0.0005 + length(fwidth(b)), wing)) * (1.0 - smoothstep(0.0025, 0.005, abs(b.x)));
+    c = mix(c, vec3(0.1, 0.14, 0.2), bird * openSky * day * (1.0 - cover * 0.65));
+  }
   // Mist: the building across the way a ghost, the trees grey shapes, the sky gone white; the lawn, nearest, keeps a little colour.
   c = mix(c, veil, mist * mix(0.8, 0.55, smoothstep(0.08, -0.02, h)));
   // Rain falling past the window: thin streaks, slanting a little, as many as it rains.
@@ -456,13 +534,29 @@ void main() {
     float streak = (1.0 - smoothstep(0.0, wide, abs(f.x - x))) * smoothstep(0.0, 0.06, f.y - y * 0.7) * (1.0 - smoothstep(0.1, 0.3, f.y - y * 0.7));
     c = mix(c, mix(veil, vec3(1.0), 0.4), streak * step(hash(cell), rain * 0.8) * 0.4);
   }
+  if (snow > 0.01) {
+    for (int layer=0;layer<3;layer++) {
+      float scale = 40.0 + float(layer)*27.0;
+      vec2 p = d.xy / max(-d.z,0.3) * scale + vec2(time*0.45,time*(1.0+float(layer)*0.6));
+      vec2 cell = floor(p);
+      vec2 seed = vec2(hash(cell+3.7),hash(cell+19.3));
+      vec2 q = fract(p) - mix(vec2(0.1),vec2(0.9),seed);
+      q.x += sin(time*0.8+seed.x*6.28)*0.08;
+      // Resolve a distant flake's energy, rather than expanding it into a grid of white dots.
+      float aa = max(fwidth(p.x),fwidth(p.y));
+      float radius = 0.03 + seed.y*0.06;
+      float flake = 1.0 - smoothstep(radius,radius+aa*0.65,length(q));
+      float energy = radius*radius/(radius*radius+aa*aa*0.3);
+      c = mix(c,vec3(0.8,0.87,0.95),flake*energy*step(hash(cell+7.1),snow*0.45)*0.85);
+    }
+  }
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
 
 export function buildRoom(light: Daylight): SceneBackdrop {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(light.haze.getHex(), 2600, 18_000);
+  scene.fog = new THREE.Fog(light.haze.getHex(), 800, 7200);
   scene.matrixWorldAutoUpdate = true;
   const rnd = random(88);
   const atlas = roomAtlas();
@@ -486,7 +580,23 @@ export function buildRoom(light: Daylight): SceneBackdrop {
       .replace("#include <opaque_fragment>", "outgoingLight *= mix(mix(0.08, 1.0, uDay), 1.0, vAlways);\n#include <opaque_fragment>");
   };
   glows.customProgramCacheKey = () => "lab-glows";
+  const frost = { value: 0 };
   const glassMaterial = new THREE.MeshBasicMaterial({ color: "#cfe0ee", transparent: true, opacity: 0.08, depthWrite: false });
+  glassMaterial.onBeforeCompile = shader => {
+    shader.uniforms.uFrost = frost;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPane;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPane=position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFrost; varying vec3 vPane;')
+      .replace('#include <opaque_fragment>', `float xPane = mod(vPane.x + 775.0, 1550.0) - 775.0;
+float xFrame = abs(abs(xPane) - ${WINDOWS.hw.toFixed(1)});
+float yFrame = min(abs(vPane.y - ${WINDOWS.y0.toFixed(1)}), abs(vPane.y - ${WINDOWS.y1.toFixed(1)}));
+float edge = 1.0 - smoothstep(0.0, 150.0, min(xFrame, yFrame));
+float crystal = pow(abs(sin(vPane.x*0.06+vPane.y*0.08)),10.0);
+float ice=uFrost*edge*(0.45+0.55*crystal);
+outgoingLight=mix(outgoingLight,vec3(0.7,0.82,0.95),ice);
+diffuseColor.a+=ice*0.85;
+#include <opaque_fragment>`);
+  };
 
   const solid: THREE.BufferGeometry[] = [];
   const pics: THREE.BufferGeometry[] = [];
@@ -499,8 +609,8 @@ export function buildRoom(light: Daylight): SceneBackdrop {
     lit.push(piece);
   };
 
-  const wall = "#d8d4ca";
-  const trim = "#8d9196";
+  const wall = "#d4d8d3";
+  const trim = "#a3afb1";
   // The floor, walls and ceiling, with a dark cove base along the walls.
   add(box(LEFT_X, RIGHT_X, FLOOR_Y - 20, FLOOR_Y, BACK_Z, FRONT_Z), (p) => new THREE.Color("#c9c4b8").lerp(new THREE.Color("#b5b0a5"), Math.abs(Math.sin(p.x * 0.0011 + p.z * 0.0007))));
   add(box(LEFT_X, RIGHT_X, CEILING_Y, CEILING_Y + 20, BACK_Z, FRONT_Z), "#ecebe6");
@@ -538,23 +648,21 @@ export function buildRoom(light: Daylight): SceneBackdrop {
     const z1 = BACK_Z + 760;
     add(box(-2550, 2350, FLOOR_Y, -30, z0, z1 - 20), "#c4c7ca");
     for (let x = -2500; x < 2300; x += 600) {
-      add(box(x + 8, x + 592, FLOOR_Y + 110, -60, z1 - 22, z1 - 10), "#7fa3a6");
-      add(box(x + 260, x + 340, -110, -95, z1 - 10, z1), trim);
+      add(box(x + 8, x + 592, FLOOR_Y + 110, -60, z1 - 22, z1 - 10), p => p.y < -500 ? "#728989" : "#91afab");
+      add(box(x + 232, x + 368, -119, -102, z1 - 10, z1), "#b9c2bc");
     }
     add(box(-2560, 2360, -30, 0, z0, z1), "#2b2d30");
-    // A covered microscope, a few bottles, trays of vials, a spider plant on the sill.
-    const cover = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(170, 380, 150).translate(-1500, 0, z0 + 400);
-    add(cover, "#dfe6ea");
-    for (let i = 0; i < 7; i++) {
-      const x = 380 + i * 95 + rnd.range(-15, 15);
-      const r = rnd.range(30, 48);
-      const h = rnd.range(150, 260);
-      add(new THREE.CylinderGeometry(r, r, h, 16).translate(x, h / 2, z0 + 260 + rnd.range(-60, 60)), ["#8a5a2a", "#e9e9e4", "#5d7f96", "#c9d9e0", "#3d6b4f"][i % 5]);
-      add(new THREE.CylinderGeometry(r * 0.45, r * 0.45, 30, 12).translate(x, h + 15, z0 + 260), ["#2f6fb5", "#d23a3a", "#2b2b2b"][i % 3]);
+    // Leave the counter clear below the clock. Keep the reserve stock
+    // by the shelves, the amber bottles by the sink.
+    for (const [x, h] of [[1110, 204], [1215, 172], [1310, 225]]) {
+      const z = z0 + rnd.range(295, 365);
+      const shoulder = [[46, 0], [46, h - 42], [44, h - 32], [20, h - 12], [20, h]].map(([r, y]) => new THREE.Vector2(r, y));
+      add(new THREE.LatheGeometry(shoulder, 12).translate(x, 0, z), "#8e6945");
+      add(new THREE.CylinderGeometry(24, 24, 24, 12).translate(x, h + 12, z), "#434f52");
+      add(new THREE.CylinderGeometry(46.5, 46.5, 64, 12, 1, true).translate(x, 82, z), "#e6e1cf");
     }
-    for (let i = 0; i < 3; i++) {
-      const x = -700 + i * 320;
-      add(box(x - 140, x + 140, 0, 90, z0 + 180, z0 + 520), "#c9b08a");
+    for (const x of [-2110, -1800]) {
+      add(box(x - 140, x + 140, 0, 90, z0 + 180, z0 + 520), "#9f947e");
       pics.push(pictured(facing(280, 90, x, 45, z0 + 521), PICTURES.trays));
     }
     add(new THREE.CylinderGeometry(70, 55, 120, 16).translate(1550, WINDOWS.y0 + 60, BACK_Z + 10), "#b8643a");
@@ -608,6 +716,9 @@ export function buildRoom(light: Daylight): SceneBackdrop {
       for (let s = 0; s < 5; s++) {
         const y = FLOOR_Y + 120 + s * 380;
         add(box(x0, x0 + 460, y - 15, y, z - 450, z + 450), "#aeb3b8");
+        // Leave the shelf beside the incubator free at bench height. A
+        // row of tiny vials here flickers right behind the fly's wings.
+        if (z === -600 && y < 0 && y + 200 > 0) continue;
         if (y + 200 < 1100) {
           add(box(x0 + 40, x0 + 420, y, y + 200, z - 420, z + 420), "#c4ab83");
           pics.push(pictured(facing(840, 200, x0 + 421, y + 100, z, Math.PI / 2), PICTURES.trays));
@@ -765,6 +876,7 @@ export function buildRoom(light: Daylight): SceneBackdrop {
     cover: { value: 0 },
     mist: { value: 0 },
     rain: { value: 0 },
+    snow: { value: 0 },
     veil: { value: new THREE.Color() },
     scenery: { value: uv(PICTURES.scenery) },
     mask: { value: uv(PICTURES.mask) },
@@ -791,7 +903,7 @@ export function buildRoom(light: Daylight): SceneBackdrop {
       day.value = 1 - night;
       hemi.color.copy(daylight.skyColor);
       hemi.groundColor.copy(daylight.groundColor);
-      hemi.intensity = daylight.hemiIntensity * 0.95;
+      hemi.intensity = daylight.hemiIntensity * 1.28;
       window.color.copy(daylight.sunColor);
       window.intensity = daylight.sunIntensity * 0.35 * (1 - night);
       window.position.copy(daylight.sunDirection);
@@ -806,6 +918,8 @@ export function buildRoom(light: Daylight): SceneBackdrop {
       outsideUniforms.cover.value = weather.cloud;
       outsideUniforms.mist.value = weather.mist;
       outsideUniforms.rain.value = weather.rain;
+      outsideUniforms.snow.value = weather.snow;
+      frost.value = weather.snowCover;
       outsideUniforms.veil.value.copy(daylight.cloud).lerp(daylight.haze, 0.5).lerp(WHITE, 0.3 * (1 - daylight.stars));
     },
   };

@@ -4,8 +4,7 @@
 // module's memory, or the TypeScript one; then answers each "tick" with
 // exactly one "state", or an "error".
 
-import { createBrain } from "@fly/brain";
-import type { BrainResponse } from "@fly/brain";
+import { createBrain, type BrainResponse } from "@fly/brain";
 import { WasmBrainModule } from "@fly/brain-native";
 import { createBrainHost } from "./host.ts";
 import { unpackConnectome } from "./wire.ts";

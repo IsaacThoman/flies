@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import type { Looming } from "@fly/body";
-import { DECOR, TABLE_RADIUS } from "@fly/world";
+import { DECOR, SOLIDS, TABLE_RADIUS } from "@fly/world";
 import type { Vec3, World } from "@fly/world";
 import { canvas2d, canvasTexture, freeze, paint } from "../../scene/build.ts";
 import { shaded } from "../../scene/shade.ts";
@@ -30,14 +30,8 @@ function hide(mesh: THREE.Object3D, looming: Looming) {
 
 /** One wing's span, mm: a small tortoiseshell's, twenty times the fly. */
 const WING = 24;
-/** Where a butterfly may settle a while: the tops of the fruit, the jam's cover, the lemonade's lid. */
-const PERCHES = [
-  { x: 176, z: -12 },
-  { x: 18, z: 52 },
-  { x: 104, z: -98 },
-  { x: -112, z: -64 },
-  { x: -128, z: 54 },
-];
+/** Dry perches, in a fixed order for a visit planned from a room's random stream. */
+const PERCHES = ["apple", "strawberry", "jam", "orange slice"].map(name => SOLIDS.find(s => s.name === name)!.footprint);
 /** It keeps this far from the fly, mm, and leaves a perch if the fly comes closer. */
 const BUTTERFLY_CLEAR = 60;
 
@@ -534,9 +528,9 @@ transformed.y += rise;`;
 export const LEAF_FRAGMENT = /* glsl */ `
 float midrib = 1.0 - smoothstep(0.0, 0.05 + fwidth(vLeaf.y) * 1.5, abs(vLeaf.y));
 float rib = vLeaf.x * 9.0 - abs(vLeaf.y) * 1.6;
-float lateral = 1.0 - smoothstep(0.0, 0.07 + fwidth(rib) * 1.5, abs(fract(rib) - 0.5) - 0.42);
+float lateral = (1.0 - smoothstep(0.0, 0.045 + fwidth(rib), abs(fract(rib) - 0.5))) * (1.0 - smoothstep(0.1, 0.6, fwidth(rib)));
 lateral *= smoothstep(0.06, 0.18, abs(vLeaf.y)) * (1.0 - smoothstep(0.8, 0.98, abs(vLeaf.y))) * smoothstep(0.04, 0.12, vLeaf.x);
-diffuseColor.rgb = mix(diffuseColor.rgb, uVein, max(midrib * 0.9, lateral * 0.45));`;
+diffuseColor.rgb = mix(diffuseColor.rgb, uVein, max(midrib * 0.74, lateral * 0.36));`;
 
 function leafMaterial(length: number, vein: string) {
   const uniforms = { uLift: { value: 0 }, uTime: { value: 0 }, uLength: { value: length }, uVein: { value: new THREE.Color(vein) } };
@@ -577,25 +571,33 @@ export class Leaves {
   #spin = 0;
   #yaw = 0;
   #side = 0;
-  #brushed = false;
+  /** The flies it has brushed on this fall (their positions), each only once. */
+  readonly #brushed: Readonly<Vec3>[] = [];
+  /** It came down this frame. */
+  #landed = false;
   #lift = 0;
   #looseLift = 0;
 
   constructor() {
     const { leaf } = DECOR;
-    this.#rest = leafMaterial(leaf.length, "#c6ef7a");
-    this.resting = new THREE.Mesh(leafGeometry(leaf.length, "#5fc236", "#7fd64a"), this.#rest.material);
+    this.#rest = leafMaterial(leaf.length, "#a8ae72");
+    this.resting = new THREE.Mesh(leafGeometry(leaf.length, "#586f40", "#84935b"), this.#rest.material);
     // Lying along its angle, the stem toward the table's middle.
     this.resting.position.set(leaf.x, 0.12, leaf.z);
     this.resting.rotation.y = leaf.angle + Math.PI / 2;
     freeze(this.resting);
-    this.#free = leafMaterial(38, "#f4ec9a");
-    this.loose = new THREE.Mesh(leafGeometry(38, "#a9cc3e", "#d9b23c"), this.#free.material);
+    this.#free = leafMaterial(38, "#d8bd73");
+    this.loose = new THREE.Mesh(leafGeometry(38, "#9c873d", "#bb793d"), this.#free.material);
     this.loose.rotation.order = "YXZ";
     this.loose.visible = false;
   }
 
   /** Whether one can come down now: none is lying loose on the table. */
+  /** Where the loose leaf is now: what brushes a fly is its nearest edge. */
+  get at(): Readonly<Vec3> {
+    return this.#p;
+  }
+
   get free() {
     return this.state === "off";
   }
@@ -624,7 +626,7 @@ export class Leaves {
       this.#yaw = this.random() * TAU;
       this.#spin = (this.random() - 0.5) * 1.5;
       this.#t = 0;
-      this.#brushed = false;
+      this.#brushed.length = 0;
       this.state = "falling";
       this.loose.visible = true;
       return true;
@@ -645,6 +647,25 @@ export class Leaves {
     return true;
   }
 
+  /**
+   * How hard the loose leaf brushes a fly at `fly` this frame (0 if not): as
+   * it comes down past it, or landing on it, when it slides off. Once a fall
+   * for each fly; after `step`, for every fly this device lives.
+   */
+  brush(fly: Readonly<Vec3>): number {
+    if (this.state !== "falling" && !this.#landed) return 0;
+    const p = this.#p;
+    const passing = this.state === "falling" && p.distanceTo(scratch.set(fly.x, fly.y + 0.8, fly.z)) < 8;
+    const under = this.#landed && flat(p, fly) < 10;
+    if (under && this.state === "lying") {
+      this.#v.set(p.x - fly.x, 0, p.z - fly.z).setLength(25);
+      this.state = "sliding";
+    }
+    if (!(passing || under) || this.#brushed.includes(fly)) return 0;
+    this.#brushed.push(fly);
+    return 0.4;
+  }
+
   /** Moves the leaves on; returns how hard a loose leaf brushed the fly this frame (0 if not). */
   step(dt: number, time: number, world: World, fly: Vec3, gust: Gust): number {
     // The table's leaf lifts in a gust, less with the fly on it.
@@ -653,6 +674,7 @@ export class Leaves {
     this.#rest.uniforms.uLift.value = this.#lift;
     this.#rest.uniforms.uTime.value = time;
     this.#free.uniforms.uTime.value = time;
+    this.#landed = false;
     if (this.state === "off") return 0;
     let touch = 0;
     const p = this.#p;
@@ -670,19 +692,11 @@ export class Leaves {
       roll = Math.cos(this.#t * 4.6) * 0.8 * settle;
       this.#yaw += this.#spin * dt * settle;
       this.#looseLift = 0.5 * settle;
-      if (!this.#brushed && p.distanceTo(scratch.set(fly.x, fly.y + 0.8, fly.z)) < 8) {
-        this.#brushed = true;
-        touch = 0.4;
-      }
       if (k >= 1) {
         this.state = "lying";
-        // Landing on the fly, it slides off it.
-        if (flat(p, fly) < 10) {
-          this.#v.set(p.x - fly.x, 0, p.z - fly.z).setLength(25);
-          this.state = "sliding";
-          if (!this.#brushed) touch = 0.4;
-        }
+        this.#landed = true;
       }
+      touch = this.brush(fly);
     } else if (this.state === "lying") {
       this.#looseLift += (gust.strength - this.#looseLift) * Math.min(1, dt * 3);
       // A strong gust takes it on, if it isn't under the fly.

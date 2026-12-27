@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { loadConnectome } from "./format.ts";
-import { decode, READOUTS, SENSES } from "./io.ts";
+import { decode, READOUTS, SENSES, wire } from "./io.ts";
 import { DEFAULT_CONNECTOME_PATH, readConnectomeFile } from "./node.ts";
 import { REGIONS, REGION_RATE_NAMES, regionIdOf, regionOf } from "./regions.ts";
 import type { Annotations } from "./regions.ts";
@@ -123,7 +123,7 @@ test("the brain reports every region after the readouts; an empty one stays at 0
   for (const r of brain.regions) sizes[r]++;
   let rates: Record<string, number> = {};
   for (let k = 0; k < 60; k++) rates = brain.tick(16, { ...RESTING_SENSES, sweet: 1, touch: 1 }).stats.rates;
-  assert.deepEqual(Object.keys(rates).slice(READOUTS.length), REGION_RATE_NAMES);
+  assert.deepEqual(Object.keys(rates).slice(READOUTS.length, READOUTS.length + REGIONS.length), REGION_RATE_NAMES);
   REGIONS.forEach((region, r) => {
     if (sizes[r] === 0) assert.equal(rates[REGION_RATE_NAMES[r]], 0, region.id);
   });
@@ -163,10 +163,13 @@ test("on the real connectome the senses' and the commands' neurons are where the
   within(sense("bumpLeft"), "johnston-left");
   within(sense("bumpRight"), "johnston-right");
   within(sense("wind"), "johnston-left", "johnston-right");
-  within(sense("touch head"), "head-bristles");
-  within(sense("touch body"), "bristles");
+  // Touch's regions: the head's bristles; the body's are the cord's bristles, the notum's, the legs' and the abdomen's.
+  const touch = (name: string) => wire(c).senses.find((g) => g.spec.name === name)!.neurons;
+  within(touch("touch head"), "head-bristles");
+  within(touch("touch body"), "bristles", "thorax-sensory", "leg-sensory", "abdomen-sensory");
   within(sense("sweet"), "mouthparts");
   within(sense("grounded"), "proprioceptors");
+  within(sense("wingbeat"), "proprioceptors");
   for (const side of ["left", "right"]) within(c.find({ type: ["L1", "L2", "L3"], side }), `lamina-${side}`);
   for (const name of ["DNg100", "DNa02 left", "DNa02 right", "MDN", "DNp01", "DNg12"]) within(read(name), "descending-left", "descending-right");
   within(read("flight"), "flight-motor");
@@ -195,7 +198,8 @@ function rested() {
 test("on the real connectome the rates respond where they should, and rest leaves the giant fibre's neighbours quiet", { skip }, () => {
   const rest = measure(rested(), 2000, () => RESTING_SENSES);
   for (const side of ["left", "right"]) assert.ok(rest(`descending-${side}`) < 1.5, `descending ${side} at rest ${rest(`descending-${side}`)}`);
-  assert.equal(rest("mouthparts"), 0);
+  // The labellum's 89 sugar, bitter and water neurons at their resting 1 Hz (io.ts, RESTING), among the mouthparts' 374, and nothing more.
+  assert.ok(rest("mouthparts") > 0.15 && rest("mouthparts") < 0.35, `mouthparts at rest ${rest("mouthparts")}`);
   assert.ok(rest("visual-projection-left") > 0.5, "the visual background");
 
   // The game's fallback looming pulse, straight into the left eye's looming detectors.

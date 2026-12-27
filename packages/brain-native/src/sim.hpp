@@ -3,10 +3,12 @@
 // anything. sim.ts's opening comment is the specification; in short, each
 // neuron has a membrane potential v, a synaptic drive g and an adaptation a,
 // all in mV above rest, and step s does, in order:
-//   1. deliver the spikes fired at step s - delay, in ascending neuron order;
+//   1. deliver the spikes fired at step s - delay, in ascending neuron order,
+//      then the withdrawals drawn then, each its synapses' opposite;
 //   2. update every active neuron: decay g and a; if refractory, count down
 //      and hold v at 0, otherwise integrate v and fire at threshold;
-//   3. fire the neurons the Poisson inputs pick, unless refractory.
+//   3. fire the neurons the Poisson inputs pick, unless refractory, and note
+//      the withdrawals the withdrawing inputs pick.
 //
 // The results are sim.ts's to the bit: state is held in single precision and
 // computed in double, operation for operation as there. How the active set is
@@ -129,6 +131,8 @@ class Simulation {
   Simulation(std::vector<uint32_t> ptr, std::vector<Edge> edges, const SimulationOptions& options);
 
   uint32_t neurons() const { return neurons_; }
+  /** Step, ms. */
+  double dt() const { return dt_; }
   uint64_t steps() const { return steps_; }
   uint64_t spikes() const { return spikes_; }
   /** Spike deliveries to individual targets (muted neurons' spikes excluded). */
@@ -158,19 +162,59 @@ class Simulation {
    * of its own (set_rates; all 0 to begin with); returns its index. The
    * neurons keep the order given, which is the order of the rates, and must
    * be distinct. It draws from its own stream, like a group input.
+   *
+   * With withdraw, a picked neuron doesn't fire: its release falls below its
+   * resting level for a moment, which its targets feel, after the synaptic
+   * delay, as the opposite of one of its spikes (sim.ts's addRatedInput).
    */
-  uint32_t add_rated_input(const std::string& name, std::span<const uint32_t> neurons);
+  uint32_t add_rated_input(const std::string& name, std::span<const uint32_t> neurons, bool withdraw = false);
   /** Changes each neuron's rate, Hz, of a rated input from the next step on, in the order its neurons were given. */
   void set_rates(uint32_t input, std::span<const double> rates_hz);
 
   /**
-   * Adds a group of neurons whose outgoing weights set_output_gain scales, all
-   * together (sim.ts's addOutputGain): how strongly each spike of theirs
+   * Adds a group of neurons whose outgoing weights set_output_gains scales, each
+   * by its own factor (sim.ts's addOutputGain): how strongly each spike of theirs
    * reaches its targets, not whether they fire. Starts at 1; returns its index.
    */
   uint32_t add_output_gain(const std::string& name, std::span<const uint32_t> neurons);
-  /** Scales a group's outgoing weights by factor (above 0) times their weights at 1, from the next spike delivered on. */
+  /** Scales each member's outgoing weights by its factor (above 0) times their weights at 1, from the next spike delivered on. */
+  void set_output_gains(uint32_t group, std::span<const double> factors);
+  /** Scales every member's outgoing weights by the same factor (sim.ts's setOutputGain). */
   void set_output_gain(uint32_t group, double factor);
+  const std::vector<uint32_t>& output_gain_members(uint32_t group) const { return output_gains_.at(group).members; }
+  uint32_t add_excitability(const std::string& name, std::span<const uint32_t> neurons);
+  void set_excitability(uint32_t group, std::span<const double> mv);
+  const std::vector<uint32_t>& excitability_members(uint32_t group) const { return excitability_.at(group).members; }
+  void set_tally(std::span<const uint32_t> neurons);
+  void drain_tally(std::vector<uint32_t>& into);
+  void set_weights(std::span<const float> weights);
+  void reset();
+
+  /**
+   * Makes these edges' weights settable one by one (ascending), each as a factor on its
+   * weight now, all at 1 to begin with (sim.ts's setPlasticEdges): a synapse
+   * that learns. An edge can't also be in an output gain, and silent_ stays
+   * as it was, so the active set doesn't depend on the factors.
+   */
+  void set_plastic_edges(std::span<const uint32_t> edges);
+  /** Sets plastic edge k's weight to its weight at 1 times factor (0 or more), from the next spike delivered on. */
+  void set_plastic_factor(uint32_t k, double factor);
+  /** Edge e's weight now, mV. */
+  float weight_of(uint32_t e) const { return edges_.at(e).weight; }
+
+  /**
+   * Logs every spike of these neurons with the step it was fired in, in the
+   * order fired (by step, then ascending neuron), until cleared (sim.ts's
+   * setSpikeLog). Costs one look-up a spike while set.
+   */
+  void set_spike_log(std::span<const uint32_t> neurons);
+  /** The spikes logged since the last clear_spike_log: their neurons and the steps they fired in, in the order fired. */
+  const std::vector<uint32_t>& logged_neurons() const { return log_neurons_; }
+  const std::vector<uint64_t>& logged_steps() const { return log_steps_; }
+  void clear_spike_log() {
+    log_neurons_.clear();
+    log_steps_.clear();
+  }
 
   /** Adds a group of neurons whose spikes drain_readouts counts; returns its index. */
   uint32_t add_readout(const std::string& name, std::span<const uint32_t> neurons);
@@ -214,13 +258,17 @@ class Simulation {
     std::string name;
     double rate;
     bool on;
+    bool withdraw;
     std::variant<PoissonInput, RatedPoissonInput> source;
+    std::vector<double> rates = {};
   };
 
   template <bool kCleanup>
   uint32_t sweep(uint32_t* out);
   uint32_t sweep_biased(uint32_t* out, uint32_t fired);
   void join(uint32_t i);
+  void rebuild_biased();
+  void scale_outputs(size_t group, size_t member);
   void merge_tail(uint32_t* out, uint32_t sorted, uint32_t fired);
   std::vector<uint32_t> members(std::span<const uint32_t> neurons, const std::string& what) const;
   void check_name(const std::string& name) const;
@@ -261,19 +309,35 @@ class Simulation {
   std::vector<std::vector<uint32_t>> ring_;
   std::vector<uint32_t> ring_length_;
   int64_t last_slot_ = -1;
+  // Withdrawals by the step they were drawn in, modulo the delay, ascending:
+  // delivered as their synapses' opposite. They are not spikes.
+  std::vector<std::vector<uint32_t>> withdrawn_;
 
   std::vector<Input> inputs_;
   std::vector<uint32_t> scratch_;
 
-  // Groups whose outgoing weights are scaled together: each group's edges,
-  // those edges' weights at factor 1, and the factor now.
+  // Per-member output gains keep unscaled weights so changes never compound.
   struct OutputGain {
     std::string name;
-    std::vector<uint32_t> edges;
+    std::vector<uint32_t> members, starts, edges;
     std::vector<float> base;
-    double factor = 1;
+    std::vector<double> factors;
   };
   std::vector<OutputGain> output_gains_;
+  struct Excitability { std::string name; std::vector<uint32_t> members; };
+  std::vector<Excitability> excitability_;
+  std::vector<uint8_t> pinned_;
+  std::vector<int32_t> tally_index_;
+  std::vector<uint32_t> tally_;
+
+  // Edges whose weights are set one by one: each edge and its weight at factor 1.
+  std::vector<uint32_t> plastic_edges_;
+  std::vector<float> plastic_base_;
+
+  // Neurons whose spikes are logged (empty for none), and the log since it was last cleared.
+  std::vector<uint8_t> logged_;
+  std::vector<uint32_t> log_neurons_;
+  std::vector<uint64_t> log_steps_;
 
   std::vector<std::string> readout_names_;
   std::vector<std::vector<uint32_t>> readout_members_;

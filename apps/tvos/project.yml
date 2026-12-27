@@ -14,6 +14,8 @@ include:
     enable: ${TVOS_WEATHERKIT_ENTITLED}
   - path: local-rooms.yml
     enable: ${TVOS_LOCAL_ROOMS}
+  - path: icloud.yml
+    enable: ${TVOS_ICLOUD}
 options:
   deploymentTarget:
     tvOS: "26.0"
@@ -68,7 +70,7 @@ targets:
       CLANG_ENABLE_OBJC_ARC: YES
       CLANG_CXX_LANGUAGE_STANDARD: c++20
       HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../../packages/brain-native/include"]
-      GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "GLES_SILENCE_DEPRECATION=1"]
+      GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "GLES_SILENCE_DEPRECATION=1", "FLIES_ICLOUD=${TVOS_ICLOUD_ENABLED}"]
       # tvOS 26 is the last on the first Apple TV 4K: newer APIs need an @available check.
       OTHER_CFLAGS: ["$(inherited)", "-Werror=unguarded-availability-new"]
       GCC_OPTIMIZATION_LEVEL: s

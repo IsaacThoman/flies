@@ -1,14 +1,14 @@
 // Everything written on paper at the bench: the open notebook's two pages,
-// the vials' labels and the strips of tape. Handwriting is squiggles, not
+// the vials' labels and the calibration strip. Handwriting is squiggles, not
 // words. Each kind of ink is drawn soft into a channel of its own (red for
 // pen, green for red pen, blue for marker), and the paper's shader cuts it
 // at half: so the strokes keep sharp, smooth edges however close the camera
 // comes, as a font drawn from a distance field does.
 
 import * as THREE from "three";
-import { NOTEBOOK } from "@fly/world";
+import { LAB_DECOR, NOTEBOOK } from "@fly/world";
 import { canvas2d, canvasTexture, random } from "../../scene/build.ts";
-import { NOISE, WINDOW_LIGHT } from "./materials.ts";
+import { HIGHLIGHTS, NOISE, WINDOW_LIGHT } from "./materials.ts";
 import type { Sunbeam } from "./materials.ts";
 
 const W = 2048;
@@ -20,17 +20,17 @@ export const PAGES = { width: NOTEBOOK.hx * 2, height: NOTEBOOK.hz * 2, px: 0, p
 const PW = NOTEBOOK.hx;
 const MM = PAGES.ph / PAGES.height;
 
-/** Where each label and each strip of tape is on the atlas (px). */
+/** Where each label and the calibration strip is on the atlas (px). */
 const LABEL = { x: 1520, y: 0, w: 256, h: 164, columns: 2, rows: 5 };
 const LABELS = LABEL.columns * LABEL.rows;
-const TAPE = { x: 1520, y: 840, w: 528, h: 90, gap: 2 };
+const SCALE = { x: 1450, y: 850, w: 588, h: 118 };
 
 /** A rectangle of the atlas as uv: left, bottom, right, top. */
 export type Region = { u0: number; v0: number; u1: number; v1: number };
 const region = (x: number, y: number, w: number, h: number): Region => ({ u0: x / W, v0: 1 - (y + h) / H, u1: (x + w) / W, v1: 1 - y / H });
 export const pagesRegion = region(PAGES.px, PAGES.py, PAGES.pw, PAGES.ph);
 export const labelRegion = (i: number) => region(LABEL.x + (i % LABEL.columns) * LABEL.w, LABEL.y + Math.floor(i / LABEL.columns) * LABEL.h, LABEL.w, LABEL.h);
-export const tapeRegion = (i: number) => region(TAPE.x, TAPE.y + i * (TAPE.h + TAPE.gap), TAPE.w, TAPE.h);
+export const scaleRegion = region(SCALE.x, SCALE.y, SCALE.w, SCALE.h);
 
 type Ink = "pen" | "red" | "marker";
 const CHANNEL: Record<Ink, string> = { pen: "255, 0, 0", red: "0, 255, 0", marker: "0, 0, 255" };
@@ -228,12 +228,17 @@ function notebook(g: CanvasRenderingContext2D) {
 
 /** The timer's display: four seven-segment digits at nought and a colon. */
 function display(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  // Keep the bezel on the same face as the digits. Two nearly flush
+  // surfaces would compete for depth in the view of the whole bench.
+  g.strokeStyle = "#0000df";
+  g.lineWidth = 9;
+  g.strokeRect(x + 5, y + 5, w - 10, h - 10);
   const dw = w * 0.17;
   const dh = h * 0.56;
   const top = y + h * 0.22;
   const width = h * 0.07;
   for (let i = 0; i < 4; i++) {
-    const left = x + w * 0.1 + i * dw * 1.22 + (i > 1 ? w * 0.06 : 0);
+    const left = x + w * 0.07 + i * dw * 1.14 + (i > 1 ? w * 0.055 : 0);
     const segments: [number, number, number, number][] = [
       [0, 0, 1, 0], [1, 0, 1, 0.5], [1, 0.5, 1, 1], [0, 1, 1, 1], [0, 0.5, 0, 1], [0, 0, 0, 0.5],
     ];
@@ -270,14 +275,28 @@ function labels(g: CanvasRenderingContext2D) {
   }
 }
 
-/** Strips of labelling tape on the bench, written on in marker. */
-function tape(g: CanvasRenderingContext2D) {
-  const rnd = random(9);
-  for (let i = 0; i < 2; i++) {
-    const y = TAPE.y + i * (TAPE.h + TAPE.gap);
-    let x = TAPE.x + 24;
-    while (x < TAPE.x + TAPE.w - 90) x = scrawl(g, rnd, "marker", x, y + TAPE.h * 0.68, rnd.range(60, 140), TAPE.h * 0.3, 5) + 18;
+/** A ten-millimetre rule with half divisions. Draw it in the plane's
+ * physical units so the ink and the fly have exactly the same scale. */
+function calibration(g: CanvasRenderingContext2D) {
+  const { width, height } = LAB_DECOR.scale;
+  g.save();
+  g.translate(SCALE.x, SCALE.y);
+  const px = SCALE.w / width;
+  const py = SCALE.h / height;
+  g.fillStyle = "#0000ff";
+  g.fillRect(0.75 * px, 0.32 * py, 10.1 * px, 0.055 * py);
+  g.font = `500 ${Math.round(0.75 * py)}px monospace`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  for (let i = 0; i <= 20; i++) {
+    const x = 0.8 + i / 2;
+    const major = i % 10 === 0;
+    const w = major ? 0.1 : i % 2 === 0 ? 0.072 : 0.045;
+    g.fillRect((x - w / 2) * px, 0.32 * py, w * px, py * (major ? 1.14 : i % 2 === 0 ? 0.82 : 0.46));
+    if (major) g.fillText(String(i / 2), x * px, 2.03 * py);
   }
+  g.fillText("mm", 12.65 * px, 2.03 * py);
+  g.restore();
 }
 
 export function paperTexture() {
@@ -286,8 +305,12 @@ export function paperTexture() {
   g.fillRect(0, 0, W, H);
   notebook(g);
   labels(g);
-  tape(g);
-  return canvasTexture(canvas, { srgb: false });
+  calibration(g);
+  const atlas = canvasTexture(canvas, { srgb: false });
+  // A fly looks across the ruler almost edge-on. Let the long dimension
+  // of a pixel filter along each tick without blurring adjacent ticks.
+  atlas.anisotropy = 4;
+  return atlas;
 }
 
 /**
@@ -316,7 +339,10 @@ export function paperMaterial(map: THREE.Texture, beam: Sunbeam): THREE.MeshStan
   if (uv.x < ${p.u1.toFixed(5)} && uv.y > ${p.v0.toFixed(5)}) {
     vec2 mm = vec2((uv.x - ${p.u0.toFixed(5)}) / ${(p.u1 - p.u0).toFixed(5)} * ${PAGES.width.toFixed(1)}, (${p.v1.toFixed(5)} - uv.y) / ${(p.v1 - p.v0).toFixed(5)} * ${PAGES.height.toFixed(1)});
     float px = max(fwidth(mm.y), 1e-4);
-    float rule = mm.y > 20.0 && mm.y < ${(PAGES.height - 4).toFixed(1)} ? 1.0 - smoothstep(0.08, 0.08 + px, abs(fract((mm.y - 22.0) / 8.0 + 0.5) - 0.5) * 8.0) : 0.0;
+    // Integrating the hairline over the pixel keeps distant ruling pale instead of widening it into blue stripes.
+    vec2 edges = (vec2(mm.y - 22.0 - px * 0.5, mm.y - 22.0 + px * 0.5) + 0.08) / 8.0;
+    vec2 integral = floor(edges) * 0.16 + min(fract(edges) * 8.0, vec2(0.16));
+    float rule = mm.y > 20.0 && mm.y < ${(PAGES.height - 4).toFixed(1)} ? clamp((integral.y - integral.x) / px, 0.0, 1.0) : 0.0;
     float pageX = mm.x < ${PW.toFixed(1)} ? mm.x : mm.x - ${PW.toFixed(1)};
     float margin = 1.0 - smoothstep(0.09, 0.09 + max(fwidth(mm.x), 1e-4), abs(pageX - 16.0));
     ink = mix(ink, vec3(0.62, 0.76, 0.93), rule * 0.85);
@@ -325,23 +351,27 @@ export function paperMaterial(map: THREE.Texture, beam: Sunbeam): THREE.MeshStan
     ink *= 1.0 - 0.22 * exp(-fold * 0.45) - 0.06 * exp(-fold * 0.08);
   }
   vec3 t = texture2D(map, uv).rgb;
-  ink = labInk(ink, t);
+  ink = labInk(ink, t, uv);
   // Fibres: faint streaks and flecks in the paper.
   float fibre = labNoise(vec3(vWorld.x * 3.0, vWorld.y, vWorld.z * 0.9) * 2.0);
   ink *= 0.975 + fibre * 0.03;
   diffuseColor.rgb *= ink;
 }`,
-      );
+      )
+      .replace("#include <opaque_fragment>", HIGHLIGHTS);
   };
   material.customProgramCacheKey = () => "lab-paper";
   return material;
 }
 
-/** Cuts each ink channel at half, as sharp as one pixel, and lays the inks over the paper. Shared with the drop that magnifies the page. */
+/** Resolve individual strokes up close. From far away the mipmap gives
+ * the area covered in ink, so thin lines don't wink in and out. */
 export const INK = /* glsl */ `
-vec3 labInk(vec3 paper, vec3 t) {
+vec3 labInk(vec3 paper, vec3 t, vec2 uv) {
   vec3 w = max(fwidth(t) * 0.8, vec3(0.03));
   vec3 cut = smoothstep(vec3(0.5) - w, vec3(0.5) + w, t);
+  vec2 texels = fwidth(uv) * vec2(${W.toFixed(1)}, ${H.toFixed(1)});
+  cut = mix(cut, t, smoothstep(1.0, 3.0, max(texels.x, texels.y)));
   vec3 c = mix(paper, vec3(0.07, 0.11, 0.3), cut.r * 0.94);
   c = mix(c, vec3(0.75, 0.12, 0.12), cut.g * 0.9);
   c = mix(c, vec3(0.07, 0.07, 0.09), cut.b * 0.95);

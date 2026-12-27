@@ -1,5 +1,5 @@
 // What the native host (src/Host.mm) puts on globalThis.__native before the runtime runs.
-import type { NativeBrainBridge, NativeKeyboardBridge, NativeSocketBridge } from '@fly/contracts';
+import type { NativeBrainBridge, NativeKeyboardBridge, NativeSocketBridge, NativeVoiceOverBridge } from '@fly/contracts';
 
 /** Sync queries: they run after every command sent so far (see Native.query). */
 export const Q = {
@@ -45,11 +45,15 @@ export interface Native {
   storageGet(key: string): string | null;
   storageSet(key: string, value: string | null): void;
   storageKeys(): string;
+  save?(json: string, done: (reply: string) => void): void;
+  saveNow?(): number;
   randomBytes(out: ArrayBufferView): void;
   /** The game is (or isn't) at its root: Back then leaves the app. */
   setAtRoot(atRoot: boolean): void;
   /** Tells the host the game is showing its first screen (the splash then fades out). */
   ready(): void;
+  /** How hot the device is (ProcessInfo.thermalState): 0 nominal, 1 fair, 2 serious, 3 critical. */
+  thermalState(): number;
   /** Scripted remote input, through the same native code as the remote's own:
    *  ('press', key, holdMs), ('swipe', key) or ('touch', x, y, touching). */
   input(kind: 'press', key: string, holdMs: number): void;
@@ -63,6 +67,7 @@ export interface Native {
   readonly socket: NativeSocketBridge;
   /** tvOS's keyboard, over the game (src/KeyboardBridge.mm). */
   readonly keyboard: NativeKeyboardBridge;
+  readonly voiceOver: NativeVoiceOverBridge;
 }
 
 export const native = (globalThis as unknown as { __native: Native }).__native;

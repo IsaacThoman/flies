@@ -14,10 +14,13 @@
 // count × gain[pre] × postScale[post].
 //
 // Step s (counting from 0) does, in order:
-//   1. deliver the spikes fired at step s - delay, in ascending neuron order;
+//   1. deliver the spikes fired at step s - delay, in ascending neuron order,
+//      then the withdrawals drawn then, each its synapses' opposite;
 //   2. update every active neuron: decay g and a; if refractory, count down
 //      and hold v at 0, otherwise integrate v and fire at threshold;
-//   3. fire the neurons the Poisson inputs pick, unless refractory.
+//   3. fire the neurons the Poisson inputs pick, unless refractory, and note
+//      the withdrawals the withdrawing inputs pick (the neuron itself is left
+//      as it is).
 // Delivering in a fixed order keeps g's float sums, and so the whole run,
 // independent of where neurons happen to sit in the active set.
 //
@@ -149,11 +152,16 @@ export class Simulation {
   #ring: Uint32Array[];
   #ringLength: Uint32Array;
   #lastSlot = -1;
+  // Withdrawals by the step they were drawn in, modulo the delay: neurons
+  // whose release fell below its resting level, delivered as their synapses'
+  // opposite (see addRatedInput's `withdraw`). They are not spikes.
+  #withdrawn: Uint32Array[];
+  #withdrawnLength: Uint32Array;
 
   // Inputs in the order they were added, which seeds each one's stream. A
   // group input has one rate for all its neurons; a rated input (rates set)
   // has one per neuron, in the order given.
-  #inputs: { name: string; neurons: Uint32Array; rate: number; rates: Float64Array | null; on: boolean; source: PoissonInput | RatedPoissonInput }[] = [];
+  #inputs: { name: string; neurons: Uint32Array; rate: number; rates: Float64Array | null; on: boolean; withdraw: boolean; source: PoissonInput | RatedPoissonInput }[] = [];
   #inputIndex = new Map<string, number>();
   #scratch: Uint32Array;
   #bins = new Uint32Array((1 << SORT_BITS) + 1);
@@ -165,14 +173,38 @@ export class Simulation {
   #watched: Uint8Array;
   #watchPtr = new Uint32Array(0);
   #watchIds = new Uint32Array(0);
+  #watchStale = false;
 
   // Which part of a partition each neuron is in, and each part's spikes since the last drain.
   #partOf: Uint8Array | null = null;
   #partCounts = new Uint32Array(0);
 
-  // Groups whose outgoing weights are scaled by a factor (setOutputGain): each
-  // group's edges, those edges' weights at factor 1, and the factor now.
-  #outputGains: { name: string; edges: Uint32Array; base: Float32Array; factor: number }[] = [];
+  // Groups whose neurons' outgoing weights are scaled, each neuron by a factor
+  // of its own (setOutputGains): the members, where each member's edges start
+  // in `edges` (CSR), those edges' weights at factor 1, and the factors now.
+  #outputGains: { name: string; members: Uint32Array; starts: Uint32Array; edges: Uint32Array; base: Float32Array; factors: Float64Array }[] = [];
+
+  // Groups whose neurons' excitability is set from outside (setExcitability):
+  // a bias, as setBias's, kept for each member. Members are stepped with the
+  // biased neurons, whatever their bias, so a change never moves them between lists.
+  #excitability: { name: string; members: Uint32Array }[] = [];
+  #pinned: Uint8Array;
+
+  // Neurons whose spikes are counted one by one (setTally): each one's place in the count, or -1.
+  #tallyIndex: Int32Array | null = null;
+  #tally = new Uint32Array(0);
+
+  // Edges whose weights are set one by one (setPlasticFactor): each edge, its
+  // weight at factor 1, and its factor now.
+  #plasticEdges = new Uint32Array(0);
+  #plasticBase = new Float32Array(0);
+  #plasticFactor = new Float64Array(0);
+
+  // Neurons whose spikes are logged with the step they fired in (setSpikeLog), and the log since the last drain.
+  #logged: Uint8Array | null = null;
+  #logNeurons = new Uint32Array(0);
+  #logSteps = new Float64Array(0);
+  #logLength = 0;
 
   #recording: Uint32Array | null = null;
   #carryMs = 0;
@@ -220,8 +252,11 @@ export class Simulation {
     this.#active = new Uint32Array(n);
     this.#scratch = new Uint32Array(n);
     this.#watched = new Uint8Array(n);
+    this.#pinned = new Uint8Array(n);
     this.#ring = Array.from({ length: this.delaySteps }, () => new Uint32Array(Math.min(n, 256)));
     this.#ringLength = new Uint32Array(this.delaySteps);
+    this.#withdrawn = Array.from({ length: this.delaySteps }, () => new Uint32Array(Math.min(n, 256)));
+    this.#withdrawnLength = new Uint32Array(this.delaySteps);
     let bits = 1;
     while (2 ** bits < n) bits++;
     this.#sortPasses = Math.ceil(bits / SORT_BITS);
@@ -267,72 +302,244 @@ export class Simulation {
     const post = this.#post;
     const count = this.#count;
     const weight = this.#weight;
+    // A muted neuron's every weight is its gain's zero, sign and all, when no count is negative or not a number.
+    const unsigned = count instanceof Uint16Array;
     for (let i = 0; i < n; i++) {
       const gi = gain[i];
+      const start = ptr[i];
+      const end = ptr[i + 1];
+      if (gi === 0 && unsigned) {
+        weight.fill(gi, start, end);
+        this.#silent[i] = 1;
+        continue;
+      }
       let silent = 1;
-      for (let e = ptr[i], end = ptr[i + 1]; e < end; e++) {
-        weight[e] = postScale ? count[e] * gi * postScale[post[e]] : count[e] * gi;
-        if (weight[e] !== 0) silent = 0;
+      if (postScale) {
+        for (let e = start; e < end; e++) {
+          weight[e] = count[e] * gi * postScale[post[e]];
+          if (weight[e] !== 0) silent = 0;
+        }
+      } else {
+        for (let e = start; e < end; e++) {
+          weight[e] = count[e] * gi;
+          if (weight[e] !== 0) silent = 0;
+        }
       }
       this.#silent[i] = silent;
     }
     for (const group of this.#outputGains) {
       for (let k = 0; k < group.edges.length; k++) group.base[k] = weight[group.edges[k]];
-      this.#scaleOutputs(group);
+      for (let m = 0; m < group.members.length; m++) this.#scaleOutputs(group, m);
+    }
+    for (let k = 0; k < this.#plasticEdges.length; k++) {
+      this.#plasticBase[k] = weight[this.#plasticEdges[k]];
+      weight[this.#plasticEdges[k]] = this.#plasticBase[k] * this.#plasticFactor[k];
     }
   }
 
   /**
-   * Adds a named group of neurons whose outgoing weights setOutputGain
-   * scales, all together: how strongly each spike of theirs reaches its
-   * targets (their transmitter release), not whether they fire. At factor 1,
-   * where it starts, every weight is what it was.
+   * Makes these edges' weights settable one by one (ascending), each as a factor on its
+   * weight now (setPlasticFactor), all at 1 to begin with. Edges, not
+   * neurons: a synapse that learns. An edge can't also be in an output gain,
+   * and a neuron stays as it was for #silent (its spikes still go out at a
+   * factor of 0, adding nothing), so the active set doesn't depend on the factors.
+   */
+  setPlasticEdges(edges: ArrayLike<number>) {
+    // An edge is in an output gain when the neuron it leaves is. Ascending, the edges are checked against
+    // those neurons, and for being listed twice, without a set of them all: building the brain must stay quick.
+    const inGain = new Set<number>();
+    for (const group of this.#outputGains) for (const i of group.members) inGain.add(i);
+    for (let k = 0, pre = 0; k < edges.length; k++) {
+      const e = edges[k];
+      if (!Number.isInteger(e) || e < 0 || e >= this.connections) throw new Error(`No edge ${e}`);
+      if (k > 0 && e <= edges[k - 1]) throw new Error("Plastic edges are listed once each, ascending");
+      while (this.#ptr[pre + 1] <= e) pre++;
+      if (inGain.has(pre)) throw new Error(`Edge ${e} is in an output gain`);
+    }
+    const list = Uint32Array.from(edges);
+    for (let k = 0; k < this.#plasticEdges.length; k++) this.#weight[this.#plasticEdges[k]] = this.#plasticBase[k];
+    this.#plasticEdges = list;
+    this.#plasticBase = Float32Array.from(list, (e) => this.#weight[e]);
+    this.#plasticFactor = new Float64Array(list.length).fill(1);
+  }
+
+  /** Sets plastic edge k's weight to its weight at 1 times `factor` (0 or more), from the next spike delivered on. */
+  setPlasticFactor(k: number, factor: number) {
+    if (!(factor >= 0 && Number.isFinite(factor))) throw new Error("A plastic factor must be a number of 0 or more");
+    this.#plasticFactor[k] = factor;
+    this.#weight[this.#plasticEdges[k]] = this.#plasticBase[k] * factor;
+  }
+
+  /** Edge e's weight now, mV. */
+  weightOf(e: number) {
+    return this.#weight[e];
+  }
+
+  /**
+   * Logs every spike of these neurons with the step it was fired in, in the
+   * order fired (by step, then ascending neuron), until drainSpikeLog. Costs
+   * one look-up a spike while set; null stops it.
+   */
+  setSpikeLog(neurons: ArrayLike<number> | null) {
+    this.#logLength = 0;
+    if (neurons === null) {
+      this.#logged = null;
+      return;
+    }
+    const logged = new Uint8Array(this.neurons);
+    for (const i of this.#members(neurons, "spike log")) logged[i] = 1;
+    this.#logged = logged;
+    if (this.#logNeurons.length === 0) {
+      this.#logNeurons = new Uint32Array(256);
+      this.#logSteps = new Float64Array(256);
+    }
+  }
+
+  /** The spikes logged since the last drain: their neurons and steps, `count` of each (views, good until the next step); then empties the log. */
+  drainSpikeLog(): { count: number; neurons: Uint32Array; steps: Float64Array } {
+    const count = this.#logLength;
+    this.#logLength = 0;
+    return { count, neurons: this.#logNeurons, steps: this.#logSteps };
+  }
+
+  /**
+   * Adds a named group of neurons whose outgoing weights setOutputGains
+   * scales, each neuron's by its own factor: how strongly each spike of theirs
+   * reaches its targets (their transmitter release), not whether they fire.
+   * At factor 1, where each starts, every weight is what it was.
    */
   addOutputGain(name: string, neurons: ArrayLike<number>) {
     if (this.#outputGains.some((g) => g.name === name)) throw new Error(`There is already an output gain called "${name}"`);
     const members = this.#members(neurons, `output gain "${name}"`);
+    const starts = new Uint32Array(members.length + 1);
     const edges: number[] = [];
-    for (const i of members) for (let e = this.#ptr[i]; e < this.#ptr[i + 1]; e++) edges.push(e);
+    members.forEach((i, m) => {
+      for (let e = this.#ptr[i]; e < this.#ptr[i + 1]; e++) edges.push(e);
+      starts[m + 1] = edges.length;
+    });
     const list = Uint32Array.from(edges);
-    this.#outputGains.push({ name, edges: list, base: Float32Array.from(list, (e) => this.#weight[e]), factor: 1 });
+    const plastic = new Set(this.#plasticEdges);
+    for (const e of list) if (plastic.has(e)) throw new Error(`output gain "${name}": edge ${e} is plastic`);
+    this.#outputGains.push({ name, members, starts, edges: list, base: Float32Array.from(list, (e) => this.#weight[e]), factors: new Float64Array(members.length).fill(1) });
   }
 
-  /** Scales a group's outgoing weights by `factor` (above 0) times their weights at 1, from the next spike delivered on. */
+  /**
+   * Scales each member's outgoing weights by its factor (above 0) times their
+   * weights at 1, from the next spike delivered on. The factors are in the
+   * order of `outputGainMembers`; a member whose factor is unchanged costs nothing.
+   */
+  setOutputGains(name: string, factors: ArrayLike<number>) {
+    const group = this.#outputGain(name);
+    if (factors.length !== group.members.length) throw new Error(`"${name}" has ${group.members.length} neurons, not ${factors.length}`);
+    // Above 0, so a neuron that delivers its spikes keeps delivering them (see #silent).
+    for (let m = 0; m < factors.length; m++) if (!(factors[m] > 0 && Number.isFinite(factors[m]))) throw new Error("An output gain must be a positive number");
+    for (let m = 0; m < factors.length; m++) {
+      if (factors[m] === group.factors[m]) continue;
+      group.factors[m] = factors[m];
+      this.#scaleOutputs(group, m);
+    }
+  }
+
+  /** Scales every member's outgoing weights by the same factor (above 0), as setOutputGains does each one's. */
   setOutputGain(name: string, factor: number) {
+    const group = this.#outputGain(name);
+    if (!(factor > 0 && Number.isFinite(factor))) throw new Error("An output gain must be a positive number");
+    for (let m = 0; m < group.members.length; m++) {
+      if (factor === group.factors[m]) continue;
+      group.factors[m] = factor;
+      this.#scaleOutputs(group, m);
+    }
+  }
+
+  /** The neurons of an output gain group, ascending: the order of setOutputGains' factors. */
+  outputGainMembers(name: string): Uint32Array {
+    return this.#outputGain(name).members;
+  }
+
+  #outputGain(name: string) {
     const group = this.#outputGains.find((g) => g.name === name);
     if (!group) throw new Error(`No output gain called "${name}"`);
-    // Above 0, so a group that delivers its spikes keeps delivering them (see #silent).
-    if (!(factor > 0 && Number.isFinite(factor))) throw new Error("An output gain must be a positive number");
-    if (factor === group.factor) return;
-    group.factor = factor;
-    this.#scaleOutputs(group);
+    return group;
   }
 
-  #scaleOutputs(group: { edges: Uint32Array; base: Float32Array; factor: number }) {
+  #scaleOutputs(group: { starts: Uint32Array; edges: Uint32Array; base: Float32Array; factors: Float64Array }, m: number) {
     const weight = this.#weight;
-    for (let k = 0; k < group.edges.length; k++) weight[group.edges[k]] = group.base[k] * group.factor;
+    const factor = group.factors[m];
+    for (let k = group.starts[m]; k < group.starts[m + 1]; k++) weight[group.edges[k]] = group.base[k] * factor;
+  }
+
+  /**
+   * Adds a named group of neurons whose excitability setExcitability sets: a
+   * steady drive, mV, as setBias's, one for each. Its members are stepped
+   * every step from now on, at 0 as at any other bias, and never leave the
+   * active set.
+   */
+  addExcitability(name: string, neurons: ArrayLike<number>) {
+    if (this.#excitability.some((g) => g.name === name)) throw new Error(`There is already an excitability group called "${name}"`);
+    const members = this.#members(neurons, `excitability "${name}"`);
+    for (const i of members) if (this.#pinned[i]) throw new Error(`Neuron ${i} is already in an excitability group`);
+    this.#excitability.push({ name, members });
+    for (const i of members) this.#pinned[i] = 1;
+    this.#rebuildBiased();
+  }
+
+  /** Sets each member's drive, mV, in the order of `excitabilityMembers`, from the next step on. */
+  setExcitability(name: string, mV: ArrayLike<number>) {
+    const group = this.#excitability.find((g) => g.name === name);
+    if (!group) throw new Error(`No excitability group called "${name}"`);
+    if (mV.length !== group.members.length) throw new Error(`"${name}" has ${group.members.length} neurons, not ${mV.length}`);
+    for (let m = 0; m < mV.length; m++) if (!Number.isFinite(mV[m])) throw new Error("Excitability must be a finite number of mV");
+    for (let m = 0; m < mV.length; m++) this.#bias[group.members[m]] = mV[m];
+  }
+
+  /** The neurons of an excitability group, ascending: the order of setExcitability's values. */
+  excitabilityMembers(name: string): Uint32Array {
+    const group = this.#excitability.find((g) => g.name === name);
+    if (!group) throw new Error(`No excitability group called "${name}"`);
+    return group.members;
+  }
+
+  /** Counts the spikes of each of these neurons apart, from now on, replacing any earlier tally; drainTally reads them. */
+  setTally(neurons: ArrayLike<number>) {
+    const members = this.#members(neurons, "tally");
+    const index = new Int32Array(this.neurons).fill(-1);
+    members.forEach((i, k) => {
+      index[i] = k;
+    });
+    this.#tallyIndex = index;
+    this.#tally = new Uint32Array(members.length);
+  }
+
+  /** Each tallied neuron's spikes since the last drain, ascending by neuron, into `into`; then zeroes them. */
+  drainTally(into: Uint32Array) {
+    into.set(this.#tally);
+    this.#tally.fill(0);
   }
 
   /**
    * Sets a steady drive, mV, added to each neuron's g when integrating v (so v
    * settles at g + bias). Neurons with a bias never leave the active set, so
-   * each costs an update every step. Pass null to clear it.
+   * each costs an update every step. Pass null to clear it. This sets every
+   * neuron's, excitability groups' members' included.
    */
   setBias(bias: Float32Array | null) {
     if (bias && bias.length !== this.neurons) throw new Error(`bias has ${bias.length} entries, expected ${this.neurons}`);
+    for (let i = 0; i < this.neurons; i++) this.#bias[i] = bias ? bias[i] : 0;
+    this.#rebuildBiased();
+  }
+
+  // The biased list is every neuron with a bias and every excitability group's member.
+  #rebuildBiased() {
     // Neurons that had a bias rejoin the active list, which cuts them once at rest.
     for (const i of this.#biased) this.#active[this.#activeCount++] = i;
     const biased: number[] = [];
-    for (let i = 0; i < this.neurons; i++) {
-      this.#bias[i] = bias ? bias[i] : 0;
-      if (this.#bias[i] !== 0) biased.push(i);
-    }
+    for (let i = 0; i < this.neurons; i++) if (this.#bias[i] !== 0 || this.#pinned[i] !== 0) biased.push(i);
     this.#biased = Uint32Array.from(biased);
     if (biased.length > 0) {
       let kept = 0;
       for (let k = 0; k < this.#activeCount; k++) {
         const i = this.#active[k];
-        if (this.#bias[i] === 0) this.#active[kept++] = i;
+        if (this.#bias[i] === 0 && this.#pinned[i] === 0) this.#active[kept++] = i;
       }
       this.#activeCount = kept;
     }
@@ -352,7 +559,7 @@ export class Simulation {
     const members = this.#members(neurons, `input "${name}"`);
     const source = new PoissonInput(members, inputSeed(this.seed, this.#inputs.length));
     this.#inputIndex.set(name, this.#inputs.length);
-    this.#inputs.push({ name, neurons: members, rate: 0, rates: null, on: false, source });
+    this.#inputs.push({ name, neurons: members, rate: 0, rates: null, on: false, withdraw: false, source });
     this.setRate(name, rateHz);
   }
 
@@ -374,8 +581,15 @@ export class Simulation {
    * draws from its own stream, like a group input, and costs per spike plus
    * a little per neuron when its fastest neuron is much faster than the rest
    * (see RatedPoissonInput).
+   *
+   * With `withdraw`, a picked neuron doesn't fire: its release falls below
+   * its resting level for a moment, which its targets feel, after the
+   * synaptic delay, as the opposite of what one of its spikes would do. That
+   * is how a graded neuron that releases tonically signals hyperpolarisation
+   * (the eyes use it for L1 under brightening). The neuron's own state is
+   * untouched and nothing counts it as a spike.
    */
-  addRatedInput(name: string, neurons: ArrayLike<number>) {
+  addRatedInput(name: string, neurons: ArrayLike<number>, options: { withdraw?: boolean } = {}) {
     if (this.#inputIndex.has(name)) throw new Error(`There is already an input called "${name}"`);
     const members = Uint32Array.from(neurons);
     for (let k = 0; k < neurons.length; k++) {
@@ -385,7 +599,7 @@ export class Simulation {
     if (new Set(members).size !== members.length) throw new Error(`input "${name}": a neuron is listed twice`);
     const source = new RatedPoissonInput(members, inputSeed(this.seed, this.#inputs.length));
     this.#inputIndex.set(name, this.#inputs.length);
-    this.#inputs.push({ name, neurons: members, rate: 0, rates: new Float64Array(members.length), on: false, source });
+    this.#inputs.push({ name, neurons: members, rate: 0, rates: new Float64Array(members.length), on: false, withdraw: options.withdraw ?? false, source });
   }
 
   /** Changes each neuron's rate, Hz, of a rated input from the next step on, in the order its neurons were given. */
@@ -419,7 +633,12 @@ export class Simulation {
     const counts = new Uint32Array(this.#readoutNames.length);
     counts.set(this.#readoutCounts);
     this.#readoutCounts = counts;
-    // Neuron -> readouts, as CSR.
+    this.#watchStale = true;
+  }
+
+  // Neuron -> readouts, as CSR: made when spikes are next counted, not once per readout added.
+  #indexReadouts() {
+    this.#watchStale = false;
     const n = this.neurons;
     const ptr = new Uint32Array(n + 1);
     for (const members of this.#readoutMembers) for (const i of members) ptr[i + 1]++;
@@ -515,6 +734,7 @@ export class Simulation {
     this.#activeCount = 0;
     this.#sorted = 0;
     this.#ringLength.fill(0);
+    this.#withdrawnLength.fill(0);
     this.#lastSlot = -1;
     this.#carryMs = 0;
     this.stats.steps = 0;
@@ -522,7 +742,9 @@ export class Simulation {
     this.stats.events = 0;
     this.#readoutCounts.fill(0);
     this.#partCounts.fill(0);
+    this.#tally.fill(0);
     this.#recording?.fill(0);
+    this.#logLength = 0;
     this.#inputs.forEach((input, k) => {
       if (input.rates) {
         const source = new RatedPoissonInput(input.neurons, inputSeed(this.seed, k));
@@ -563,6 +785,33 @@ export class Simulation {
         for (let e = start; e < end; e++) {
           const j = post[e] | 0;
           state[(j << SHIFT) + G] += weight[e];
+          if (inSet[j] === 0) {
+            inSet[j] = 1;
+            active[count++] = j;
+          }
+        }
+      }
+      this.stats.events += events;
+    }
+    // The withdrawals from then, as the spikes' loop with the sign reversed
+    // (kept apart so the spikes' loop, the hottest in the engine, stays as it is).
+    const withdrawn = this.#withdrawn[slot];
+    const withdrawnLength = this.#withdrawnLength[slot];
+    if (withdrawnLength > 0) {
+      const ptr = this.#ptr;
+      const post = this.#post;
+      const weight = this.#weight;
+      const silent = this.#silent;
+      let events = 0;
+      for (let k = 0; k < withdrawnLength; k++) {
+        const pre = withdrawn[k];
+        if (silent[pre] !== 0) continue;
+        const start = ptr[pre];
+        const end = ptr[pre + 1];
+        events += end - start;
+        for (let e = start; e < end; e++) {
+          const j = post[e] | 0;
+          state[(j << SHIFT) + G] -= weight[e];
           if (inSet[j] === 0) {
             inSet[j] = 1;
             active[count++] = j;
@@ -613,16 +862,23 @@ export class Simulation {
       fired = sweepBiased(biased, state, this.#bias, out, fired, this.#leak, this.#decay, this.threshold, this.refractorySteps, this.#keepDrive, this.#adaptDecay, this.#adaptStep);
     }
 
-    // 3. Poisson inputs.
+    // 3. Poisson inputs; withdrawals go to their own slot, in ascending order.
     const inputs = this.#inputs;
     const picked = this.#scratch;
     const refractorySteps = this.refractorySteps;
     const resetDrive = this.resetDrive;
     const adaptStep = this.#adaptStep;
+    let withdrawing = 0;
     for (let q = 0; q < inputs.length; q++) {
       const input = inputs[q];
       if (!input.on) continue;
       const m = input.source.sample(picked);
+      if (input.withdraw) {
+        let into = this.#withdrawn[slot];
+        if (into.length < withdrawing + m) into = this.#growWithdrawn(slot, withdrawing + m);
+        for (let k = 0; k < m; k++) into[withdrawing++] = picked[k];
+        continue;
+      }
       if (out.length < fired + m) out = this.#grow(slot, fired + m);
       for (let k = 0; k < m; k++) {
         const i = picked[k];
@@ -640,6 +896,8 @@ export class Simulation {
       }
     }
     this.#activeCount = count;
+    if (withdrawing > 1) this.#sort(this.#withdrawn[slot], withdrawing);
+    this.#withdrawnLength[slot] = withdrawing;
 
     if (fired > 1) this.#sort(out, fired);
     this.#ringLength[slot] = fired;
@@ -649,7 +907,19 @@ export class Simulation {
     this.stats.spikes += fired;
     const recording = this.#recording;
     if (recording !== null) for (let k = 0; k < fired; k++) recording[out[k]]++;
+    const logged = this.#logged;
+    if (logged !== null) {
+      const step = this.stats.steps - 1;
+      for (let k = 0; k < fired; k++) {
+        const i = out[k];
+        if (logged[i] === 0) continue;
+        if (this.#logLength === this.#logNeurons.length) this.#growLog();
+        this.#logNeurons[this.#logLength] = i;
+        this.#logSteps[this.#logLength++] = step;
+      }
+    }
     if (this.#readoutNames.length > 0) {
+      if (this.#watchStale) this.#indexReadouts();
       const watched = this.#watched;
       const watchPtr = this.#watchPtr;
       const watchIds = this.#watchIds;
@@ -665,6 +935,32 @@ export class Simulation {
       const counts = this.#partCounts;
       for (let k = 0; k < fired; k++) counts[partOf[out[k]]]++;
     }
+    const tallyIndex = this.#tallyIndex;
+    if (tallyIndex !== null) {
+      const tally = this.#tally;
+      for (let k = 0; k < fired; k++) {
+        const t = tallyIndex[out[k]];
+        if (t >= 0) tally[t]++;
+      }
+    }
+  }
+
+  #growLog() {
+    const neurons = new Uint32Array(this.#logNeurons.length * 2);
+    const steps = new Float64Array(this.#logSteps.length * 2);
+    neurons.set(this.#logNeurons);
+    steps.set(this.#logSteps);
+    this.#logNeurons = neurons;
+    this.#logSteps = steps;
+  }
+
+  // Makes room for `needed` withdrawals in a slot, keeping what is there.
+  #growWithdrawn(slot: number, needed: number) {
+    const old = this.#withdrawn[slot];
+    const bigger = new Uint32Array(Math.min(this.neurons, Math.max(needed, old.length * 2)));
+    bigger.set(old);
+    this.#withdrawn[slot] = bigger;
+    return bigger;
   }
 
   // Makes room for `needed` spikes in a slot, keeping what is there.
@@ -681,6 +977,14 @@ export class Simulation {
   }
 
   #members(neurons: ArrayLike<number>, what: string) {
+    // The usual case, indices already whole and unsigned, without a set and a comparator.
+    if (neurons instanceof Uint32Array) {
+      const sorted = neurons.slice().sort();
+      let unique = 0;
+      for (let k = 0; k < sorted.length; k++) if (k === 0 || sorted[k] !== sorted[k - 1]) sorted[unique++] = sorted[k];
+      if (unique > 0 && sorted[unique - 1] >= this.neurons) throw new Error(`${what}: no neuron ${sorted.find((i) => i >= this.neurons)}`);
+      return sorted.slice(0, unique);
+    }
     const unique = [...new Set(Array.from(neurons))].sort((a, b) => a - b);
     for (const i of unique) if (!Number.isInteger(i) || i < 0 || i >= this.neurons) throw new Error(`${what}: no neuron ${i}`);
     return Uint32Array.from(unique);

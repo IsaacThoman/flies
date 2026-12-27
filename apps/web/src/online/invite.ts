@@ -1,11 +1,10 @@
 // Invitations to a table: a link with the table's code (?table=), which is
-// all the permission there is, but for a locked room's password; this
-// device's own key, kept on it; where the room server is; handing the link
-// on (the system's share sheet where there is one, else the clipboard); and
-// a name for a new room. The apps (the Apple TV's, and the iPhone and
-// iPad's, whose page is fly://app/) aren't at a site: their room server and
-// the links they hand on are the site's, which opens the app where it is
-// installed (docs/online.md).
+// all the permission there is, but for a locked room's password. Also where
+// the room server is, how to share a link (the system's share sheet where
+// there is one, else the clipboard) and a name for a new room.
+// The Apple TV, iPhone and iPad apps don't run on the site. They use its
+// room server and share its links, which open the app where it is installed
+// (docs/online.md).
 
 import { ROOMS_PATH, isTableCode, tableCode } from "@fly/net";
 import type { TableStart } from "@fly/net";
@@ -27,13 +26,6 @@ const random = (bytes: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(bytes)
 
 /** A new table's code, made here so that its link can be shared at once, before the room has heard of it. */
 export const newTableCode = () => tableCode(random);
-
-/** A key for this device: 128 random bits. */
-export function newDeviceKey(): string {
-  let key = "";
-  for (const b of random(new Uint8Array(16))) key += b.toString(16).padStart(2, "0");
-  return key;
-}
 
 /** The table a page's address invites it to, if any. */
 export function invitedTo(href: string): string | null {
@@ -112,4 +104,9 @@ const THINGS = ["Crumbs", "Sugar", "Picnic", "Window", "Honey", "Berries", "Teac
 /** A name for a new room, ready to keep or change: two words, so that rooms in the list are told apart without anyone typing. */
 export function suggestName(pick: (n: number) => number = (n) => Math.floor(Math.random() * n)): string {
   return `${KINDS[pick(KINDS.length)]} ${THINGS[pick(THINGS.length)]}`;
+}
+
+/** Bundled apps need an app update; only a browser can fetch a newer game by reloading. */
+export function tryProtocolReload(app: boolean, reload: () => boolean): boolean {
+  return !app && reload();
 }

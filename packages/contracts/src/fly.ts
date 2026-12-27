@@ -10,9 +10,11 @@ export type FlyPose = {
   turn: number;
   /** Off the ground: legs tucked, wings beating. */
   airborne: boolean;
+  /** 0 to 1: extend the legs during approach; animation only, omitted means 0. */
+  landing?: number;
   /** 0 to 1: how hard the wings beat. On the ground, anything above 0 opens and buzzes them. */
   wings: number;
-  /** 0 to 1: grooming, rubbing its head and antennae with its front legs. */
+  /** 0 to 1: grooming: front legs clean the head, hind legs the abdomen and wings. */
   groom: number;
   /** 0 to 1: feeding, with the proboscis extended to what is under its head. */
   feed: number;
@@ -28,9 +30,11 @@ export type FlyPose = {
   sing: number;
   /** 0 to 1: how full its crop is, 0 empty to 1 a full meal; the abdomen swells with it. Left out, 0. */
   fullness?: number;
+  /** 0 to 1: asleep, still and settled lower on its legs, with no glances or fidgets. Left out, awake. */
+  sleep?: number;
 };
 
-export const RESTING_POSE: FlyPose = { speed: 0, turn: 0, airborne: false, wings: 0, groom: 0, feed: 0, crouch: 0, pitch: 0, roll: 0, sing: 0, fullness: 0 };
+export const RESTING_POSE: FlyPose = { speed: 0, turn: 0, airborne: false, wings: 0, groom: 0, feed: 0, crouch: 0, pitch: 0, roll: 0, sing: 0, fullness: 0, sleep: 0 };
 
 /** Points on the fly the game needs: for food, cameras, effects and the eyes' view. */
 export type FlyAnchor = "mouth" | "head" | "leftEye" | "rightEye" | "back";
@@ -40,8 +44,8 @@ export type FlyAnchor = "mouth" | "head" | "leftEye" | "rightEye" | "back";
  * each part glows and how far the body has turned to glass to show it.
  */
 export interface FlyNerves {
-  /** Its parts, in the order of `glow`: sensory neurons, central ones, or motor and neurosecretory ones. */
-  readonly parts: readonly { readonly id: string; readonly role: "sensory" | "central" | "motor" }[];
+  /** Its parts, in the order of `glow`, with dopamine somata distinguished from other central neurons. */
+  readonly parts: readonly { readonly id: string; readonly role: "sensory" | "central" | "motor" | "dopamine" }[];
   /** How brightly each part glows, 0 to 1, a float a part (padded past the last). The game fills it in place. */
   readonly glow: Float32Array;
   /** 0, the ordinary fly, to 1: its cuticle a glassy shell with the nervous system glowing inside (the X-ray). */

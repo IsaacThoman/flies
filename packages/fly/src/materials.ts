@@ -107,6 +107,25 @@ const SKY_REFLECTION = /* glsl */ `
 #endif
 `;
 
+// The game's soft environment fills in the underside almost as much as the
+// top. Concentrate some of that fill overhead, away from the direct light.
+// Both the glint and the grazing sheen use the existing sky sample, so they
+// follow the room into night without another lookup or a separate sheen BRDF.
+const CUTICLE = /* glsl */ `
+#ifdef USE_ENVMAP
+  vec3 flyTop = viewMatrix[1].xyz;
+  #if NUM_DIR_LIGHTS > 0
+    flyTop = normalize(2.65 * flyTop - directionalLights[0].direction);
+  #endif
+  float flyBounce = dot(reflect(-geometryViewDir, geometryNormal), flyTop);
+  float flyGlint = pow4(saturate(9.0 * flyBounce - 8.0)) * (1.0 - 0.8 * material.roughness);
+  float flySheen = flyFinish.z * pow2(1.0 - dotNVms);
+  radiance += flySkin * (iblIrradiance * (8.0 * flyGlint + 0.5 * flySheen) - 0.32 * radiance);
+  float flyFill = smoothstep(-0.55, 1.0, dot(geometryNormal, flyTop));
+  iblIrradiance *= 1.0 + flySkin * (1.7 * flyFill - 0.75);
+#endif
+`;
+
 // Fine hairs (microchaetae) on the thorax: a jittered lattice of short dark
 // hairs lying back along the body, fading out like the facets do.
 const HAIRS = /* glsl */ `
@@ -155,8 +174,9 @@ if (vFlyMat.w > 0.5 && vFlyMat.w < 1.5) {
   vec3 B = q1perp * st0.y + q0perp * st1.y;
   float det = max(dot(T, T), dot(B, B));
   float tScale = det == 0.0 ? 0.0 : inversesqrt(det);
-  normal = normalize(normal + (T * cell.x + B * cell.y) * tScale * 0.7 * detail);
-  diffuseColor.rgb *= mix(1.0, 0.8 + 0.2 * (1.0 - smoothstep(0.75, 1.0, edge)), detail);
+  // Shallow domes keep the catchlight together across adjacent facets.
+  normal = normalize(normal + (T * cell.x + B * cell.y) * tScale * (0.7 - 0.18 * flySkin) * detail);
+  diffuseColor.rgb *= 1.0 - (0.2 + 0.23 * flySkin) * smoothstep(0.75, 1.0, edge) * detail;
   float facing = dot(nonPerturbedNormal, normalize(vViewPosition));
   diffuseColor.rgb *= 1.0 - 0.55 * smoothstep(0.93, 0.995, facing);
 }
@@ -169,24 +189,28 @@ function bodyVertex(shader: THREE.WebGLProgramParametersWithUniforms, withNormal
   if (withNormal) shader.vertexShader = shader.vertexShader.replace("#include <beginnormal_vertex>", BODY_BEGIN_NORMAL);
 }
 
-// The X-ray: the cuticle fades to a smoky glass shell, faint and dark across
-// its face and stronger at its edge as glass is, so the fly keeps its outline
-// and colours while what is inside shows through, a little darker than the
-// world behind it so that it stands out in daylight. Its reflections stay at full strength
-// (added to the blend, as the wings do), so it still reads as a hard, glossy
-// surface. The eyes stay a little more tinted than the rest. At uXray 0 it is
-// the opaque body exactly.
+// Keep the abdomen's bands in the glass, but leave the eyes clear enough
+// to see through both the eye and the head capsule. The smooth shell normal
+// sets the path through the glass so the facets only perturb reflections.
 const GLASS = /* glsl */ `
 {
-  float flyEdge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-  float flyClear = (vFlyMat.w > 0.5 && vFlyMat.w < 1.5 ? 0.18 : 0.16) + 0.55 * flyEdge * flyEdge * flyEdge;
-  float flyA0 = mix(1.0, flyClear, uXray);
+  float flyEdge = 1.0 - abs(dot(nonPerturbedNormal, geometryViewDir));
+  float flyRim = smoothstep(0.35, 0.96, flyEdge);
+  float flyBand = 1.0 - smoothstep(0.03, 0.30, vColor.r);
+  bool flyEye = vFlyMat.w > 0.5 && vFlyMat.w < 1.5;
+  float flyDensity = 0.23 + 0.38 * flyBand + 0.22 * step(1.5, vFlyMat.w);
+  float flyShell = mix(flyDensity, 0.97, flyRim) * (flyEye ? 0.45 : 1.0);
+
+  // A cool grazing reflection keeps the contour readable even at night.
   vec3 flyShine = max(outgoingLight - totalDiffuse, vec3(0.0));
-  float flyA1 = min(1.0, flyA0 + dot(flyShine, vec3(0.2126, 0.7152, 0.0722)) * uXray);
-  // Smoky across its face, so what is inside sits a little darker than the world behind.
-  vec3 flyGlass = totalDiffuse * mix(0.35, 1.0, flyEdge);
-  outgoingLight = mix(outgoingLight, (flyGlass * flyA0 + flyShine) / max(flyA1, 1e-4), uXray);
-  diffuseColor.a = flyA1;
+  vec3 flyGlass = totalDiffuse * (flyEye ? 0.38 : 0.08) + flyShine;
+  float flySkyFace = smoothstep(-0.4, 0.95, dot(nonPerturbedNormal, vec3(-0.42, 0.86, 0.29)));
+  flyGlass += vec3(0.018, 0.05, 0.086) * (0.25 + flySkyFace);
+  flyGlass += vec3(0.4, 0.53, 0.65) * (0.27 + 0.73 * flySkyFace) * flyRim * flyRim * flyRim;
+
+  // Interpolate the light the cuticle contributes, then let three blend it.
+  diffuseColor.a = mix(1.0, flyShell, uXray);
+  outgoingLight = mix(outgoingLight, flyGlass * flyShell, uXray) / diffuseColor.a;
 }
 `;
 
@@ -197,27 +221,26 @@ const GLASS = /* glsl */ `
 export function createBodyMaterial(uniforms: FlyUniforms, glass = false): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     vertexColors: true, roughness: 0.5, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.22,
-    sheen: 1, sheenRoughness: 0.55, sheenColor: 0xffffff, ior: 1.5, transparent: glass,
+    ior: 1.5, transparent: glass,
   });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uJoints: uniforms.uJoints, uPixels: uniforms.uPixels, uSky: uniforms.uSky, uXray: uniforms.uXray, uMark: uniforms.uMark, uDim: uniforms.uDim });
     bodyVertex(shader, true);
     if (glass) shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `${GLASS}\n#include <opaque_fragment>`);
+    const finish = glass ? "mix(vFlyMat.xyz, vec3(0.18, 0.83, 0.0), uXray)" : "vFlyMat.xyz";
+    const skin = glass ? "1.0 - uXray" : "1.0";
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec4 vFlyMat;\nvarying vec2 vFlyEye;\nuniform float uXray;\nuniform vec4 uMark;\nuniform float uDim;\n${SKY}`)
-      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vFlyMat.x;")
+      .replace("#include <roughnessmap_fragment>", `float flySkin = ${skin};\nvec3 flyFinish = ${finish};\nfloat roughnessFactor = flyFinish.x;`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${EYE}\n${HAIRS}\n${MARK}`)
       .replace(
         "#include <lights_physical_fragment>",
         `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
-  material.clearcoat = vFlyMat.y;
-#endif
-#ifdef USE_SHEEN
-  material.sheenColor = mix(vec3(1.0), diffuseColor.rgb, 0.5) * vFlyMat.z * 0.45;
+  material.clearcoat = flyFinish.y;
 #endif`,
       )
-      .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>\n${SKY_REFLECTION}`);
+      .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>\n${SKY_REFLECTION}\n${CUTICLE}`);
   };
   material.customProgramCacheKey = () => (glass ? "fly-body-glass" : "fly-body");
   return material;
@@ -263,14 +286,14 @@ function wingShaders(shader: THREE.WebGLProgramParametersWithUniforms, uniforms:
 }
 
 /**
- * The wings: clear membrane with a thin-film shimmer. Reflections are added
- * to the blend rather than scaled by the membrane's low opacity, as glass
- * reflects whatever it lets through.
+ * Looking along a wing puts more membrane in the light path. Keep that
+ * extra density within each wing copy's share of the stroke, and let only
+ * the clear part catch the thin-film reflection so the veins stay visible.
  */
 export function createWingMaterial(uniforms: FlyUniforms, map: THREE.Texture): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     map, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-    roughness: 0.28, metalness: 0, ior: 1.45, iridescence: 1, iridescenceIOR: 1.33, iridescenceThicknessRange: [200, 380],
+    color: 0x869da9, roughness: 0.34, metalness: 0, ior: 1.45, iridescence: 1, iridescenceIOR: 1.33, iridescenceThicknessRange: [200, 380],
   });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uSky: uniforms.uSky });
@@ -281,8 +304,8 @@ export function createWingMaterial(uniforms: FlyUniforms, map: THREE.Texture): T
       .replace(
         "#include <opaque_fragment>",
         `{
-  float flyA0 = diffuseColor.a;
-  vec3 flyShine = totalSpecular * vFlyAlpha;
+  float flyA0 = mix(diffuseColor.a, vFlyAlpha, 0.18 * pow2(1.0 - dotNVms));
+  vec3 flyShine = totalSpecular * vFlyAlpha * (1.0 - flyA0) * 0.8;
   float flyA1 = min(1.0, flyA0 + dot(flyShine, vec3(0.2126, 0.7152, 0.0722)));
   outgoingLight = (totalDiffuse * flyA0 + flyShine) / max(flyA1, 1e-4);
   diffuseColor.a = flyA1;

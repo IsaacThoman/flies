@@ -4,12 +4,13 @@
 // the README explains each.
 
 import type { Connectome, NeuronQuery } from "./format.ts";
+import { ORN_TABLE } from "./orn-table.ts";
 
 export type TransmitterFix = {
   /** What the fix is and why. */
   reason: string;
-  /** Which neurons it applies to (judged on the predicted transmitter, before any fix). */
-  applies(connectome: Connectome, i: number): boolean;
+  /** Which neurons it applies to (`nt` is the predicted transmitter, before any fix). */
+  select: NeuronQuery;
   /** The transmitter they get instead. */
   nt: string;
 };
@@ -23,6 +24,8 @@ export type CompletenessFix = {
   reason: string;
   /** The group, both sides; each side is its neurons with that soma (or root) side. */
   select: NeuronQuery;
+  /** Each type the selection picks is a group of its own (found together: one pass over the connectome for all of them). */
+  eachType?: boolean;
 };
 
 export type OperatingPoint = {
@@ -70,35 +73,61 @@ export type OperatingPoint = {
   };
 };
 
-const superClass = (c: Connectome, i: number) => c.columns.superClass.value(i);
-const side = (c: Connectome, i: number) => c.columns.side.value(i);
-const type = (c: Connectome, i: number) => c.columns.type.value(i);
-const predicted = (c: Connectome, i: number) => c.columns.nt.value(i);
+const MONOAMINES: readonly string[] = ["DA", "SER", "OCT"];
+
+/**
+ * Cell types known to be octopaminergic by name: every OA- type, and the
+ * descending OA-VL1 and OA-VL2 (DNd02, DNd03) and OA-VPM1 (DNg34), and the
+ * OA-VUMd neurons (DNge138, DNge149, DNge150, DNge152, DNg66), which FlyEM
+ * names as descending neurons and cross-references to Busch et al. (2009)
+ * and Babski et al. (2024).
+ */
+export const OCTOPAMINERGIC = /^(OA-.+|DNd02|DNd03|DNg34|DNge138|DNge149|DNge150|DNge152|DNg66)$/;
+/** The dopaminergic tangential neurons of the dorsal fan-shaped body (Hulse et al. 2021, SS56699), which promote waking. */
+export const DFB_DOPAMINERGIC: readonly string[] = ["FB5H", "FB6H", "FB7B"];
 
 /** Transmitter corrections backed by known biology. */
 export const TRANSMITTER_FIXES: readonly TransmitterFix[] = [
   {
     reason:
       "Kenyon cells are cholinergic (Barnstedt et al. 2016). This dataset predicts them as dopaminergic, and dopamine is muted here, which would cut the mushroom body's output.",
-    applies: (c, i) => /^KC/.test(type(c, i)),
+    select: { type: /^KC/ },
     nt: "ACH",
   },
   {
     reason: "Photoreceptors are histaminergic; the prediction is blank for most of them.",
-    applies: (c, i) => superClass(c, i) === "ol_sensory" && predicted(c, i) === "",
+    select: { superClass: "ol_sensory", nt: "" },
     nt: "HIST",
   },
   {
     reason:
       "Mechanosensory, gustatory, olfactory and other primary sensory neurons outside the eye are cholinergic; the prediction is blank for about 2,100 of them, most head bristle neurons among them.",
-    applies: (c, i) => /sensory/.test(superClass(c, i)) && superClass(c, i) !== "ol_sensory" && predicted(c, i) === "",
+    select: { superClass: (s) => /sensory/.test(s) && s !== "ol_sensory", nt: "" },
+    nt: "ACH",
+  },
+  {
+    reason:
+      "The head's mechanosensory neurons, its bristles' (BM) and Johnston's organ's (JO), are cholinergic like the rest of their types: the dataset's own type-level transmitter for them is acetylcholine. Eleven are predicted a monoamine one by one, at low confidence (51-73%, against a median of 95% for the bristles predicted cholinergic), and so were muted: seven bristle neurons, five of them on the right, which were the right side's whole route from the head's bristles to grooming, and four of the right antenna's zone E.",
+    select: { superClass: "cb_sensory", type: /^(BM|JO-)/, nt: MONOAMINES },
     nt: "ACH",
   },
   {
     reason:
       "Antennal lobe local neurons are overwhelmingly GABAergic (Chou et al. 2010). The prediction makes 75 lateral LNs (lLN1, lLN2T, lLN2X and others) cholinergic; wired densely to each other, they then lock the antennal lobe into saturated firing after any olfactory input. The least certain fix.",
-    applies: (c, i) => /^lLN/.test(type(c, i)) && predicted(c, i) === "ACH",
+    select: { type: /^lLN/, nt: "ACH" },
     nt: "GABA",
+  },
+  {
+    reason:
+      "The octopaminergic neurons named for it (Busch et al. 2009's clusters, as FlyEM names them, OA-VL1 and OA-VL2 among them as DNd02 and DNd03) are octopaminergic; the prediction makes some glutamatergic, serotonergic or blank.",
+    select: { type: OCTOPAMINERGIC },
+    nt: "OCT",
+  },
+  {
+    reason:
+      "The wake-promoting PPL1 neurons of the dorsal fan-shaped body (Liu et al. 2012; Ueno et al. 2012), FB5H, FB6H and FB7B in the hemibrain's types (Hulse et al. 2021), are dopaminergic; the prediction is blank.",
+    select: { type: DFB_DOPAMINERGIC },
+    nt: "DA",
   },
 ];
 
@@ -124,7 +153,30 @@ const jo = (zone: string): CompletenessFix => ({
   select: { superClass: "cb_sensory", type: new RegExp(`^JO-${zone}`) },
 });
 
-export const COMPLETENESS_FIXES: readonly CompletenessFix[] = [jo("C"), jo("E"), jo("F")];
+// The olfactory receptor neurons, glomerulus by glomerulus. A fly's two
+// antennae carry the same neurons, which each glomerulus receives from both
+// sides (Stocker 1994; Couto et al. 2005), but here the left antenna's nerve
+// was traced less completely: in 49 of 53 glomeruli its neurons have fewer
+// output synapses, a median 1.5 times fewer, each neuron fewer too, while
+// both sides' reach the same partner types, ipsilateral and contralateral
+// apart, in the same proportions (cosine similarity 0.95 or more in 42
+// glomeruli). Left as they are, where the two sides' partners are less alike
+// than the least alike Johnston's organ zone corrected above (C, 0.75): DA3
+// (0.72), VA1v (0.62) and VM6l (0.69, whose left neurons are fragments of 20
+// synapses each). scripts/olfaction.ts prints the comparison.
+export const ORN_UNCORRECTED: readonly string[] = ["DA3", "VA1v", "VM6l"];
+const ORN_CORRECTED = new Set(ORN_TABLE.map((row) => `ORN_${row[0]}`).filter((t) => !ORN_UNCORRECTED.includes(t.slice(4))));
+
+export const COMPLETENESS_FIXES: readonly CompletenessFix[] = [
+  jo("C"),
+  jo("E"),
+  jo("F"),
+  {
+    reason: "Olfactory receptor neurons, glomerulus by glomerulus: the same partners on both sides, but the left antenna's nerve traced less completely",
+    select: { superClass: "cb_sensory", class: "olfactory", type: (t: string) => ORN_CORRECTED.has(t) },
+    eachType: true,
+  },
+];
 
 export const OPERATING_POINT: OperatingPoint = {
   // Shiu et al. 2024's w_syn, for both signs.
@@ -177,29 +229,37 @@ export const COLUMNAR_MIN_CELLS = 100;
  * same reason the columnar classes' rarer types, such as Mi18 (36 a side).
  */
 export function columnar(connectome: Connectome): Uint8Array {
-  const counts = new Map<string, number>();
-  const candidates = connectome.filter((i) => superClass(connectome, i) === "ol_intrinsic" && COLUMNAR_CLASSES.test(type(connectome, i)));
-  for (const i of candidates) {
-    const key = `${type(connectome, i)} ${side(connectome, i)}`;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
+  const candidates = connectome.find({ superClass: "ol_intrinsic", type: COLUMNAR_CLASSES });
+  // Counted by type and side, each by the first code with its name, so a table that repeats a name counts it as one.
+  const { type, side } = connectome.columns;
+  const named = (table: readonly string[]) => {
+    const first = new Map<string, number>();
+    return Uint32Array.from(table, (name, k) => first.get(name) ?? (first.set(name, k), k));
+  };
+  const types = named(type.table);
+  const sides = named(side.table);
+  const key = (i: number) => types[type.codes[i]] * side.table.length + sides[side.codes[i]];
+  const counts = new Uint32Array(type.table.length * side.table.length);
+  for (const i of candidates) counts[key(i)]++;
   const out = new Uint8Array(connectome.neurons);
-  for (const i of candidates) if (counts.get(`${type(connectome, i)} ${side(connectome, i)}`)! >= COLUMNAR_MIN_CELLS) out[i] = 1;
+  for (const i of candidates) if (counts[key(i)] >= COLUMNAR_MIN_CELLS) out[i] = 1;
   return out;
 }
 
 /** Each neuron's transmitter after the fixes, and how many neurons each fix changed. */
 export function transmitters(connectome: Connectome, fixes: readonly TransmitterFix[]): { nt: string[]; changed: number[] } {
-  const out = Array.from({ length: connectome.neurons }, (_, i) => predicted(connectome, i));
-  const changed = fixes.map(() => 0);
-  for (let i = 0; i < connectome.neurons; i++) {
-    fixes.forEach((fix, k) => {
-      if (out[i] !== fix.nt && fix.applies(connectome, i)) {
-        out[i] = fix.nt;
-        changed[k]++;
-      }
-    });
-  }
+  const { codes, table } = connectome.columns.nt;
+  const out = Array.from(codes, (code) => table[code]);
+  // Each neuron meets the fixes in order, whichever way round the loops go.
+  const changed = fixes.map((fix) => {
+    let count = 0;
+    for (const i of connectome.find(fix.select)) {
+      if (out[i] === fix.nt) continue;
+      out[i] = fix.nt;
+      count++;
+    }
+    return count;
+  });
   return { nt: out, changed };
 }
 
@@ -243,19 +303,35 @@ export function saturatedCounts(count: Uint16Array, saturation: number): Uint16A
  */
 export function completenessFactors(connectome: Connectome, fixes: readonly CompletenessFix[]): Map<number, number> {
   const out = new Map<number, number>();
+  const synapses = (neurons: ArrayLike<number>) => {
+    let total = 0;
+    for (let k = 0; k < neurons.length; k++) for (let e = connectome.ptr[neurons[k]]; e < connectome.ptr[neurons[k] + 1]; e++) total += connectome.count[e];
+    return total;
+  };
+  const correct = (left: ArrayLike<number>, right: ArrayLike<number>) => {
+    const l = synapses(left);
+    const r = synapses(right);
+    if (l === 0 || r === 0 || l === r) return;
+    const [weaker, factor] = l < r ? [left, r / l] : [right, l / r];
+    for (let k = 0; k < weaker.length; k++) out.set(weaker[k], factor);
+  };
   for (const fix of fixes) {
     const left = connectome.find({ ...fix.select, side: "left" });
     const right = connectome.find({ ...fix.select, side: "right" });
-    const synapses = (neurons: Uint32Array) => {
-      let total = 0;
-      for (const i of neurons) for (let e = connectome.ptr[i]; e < connectome.ptr[i + 1]; e++) total += connectome.count[e];
-      return total;
-    };
-    const l = synapses(left);
-    const r = synapses(right);
-    if (l === 0 || r === 0 || l === r) continue;
-    const [weaker, factor] = l < r ? [left, r / l] : [right, l / r];
-    for (const i of weaker) out.set(i, factor);
+    if (!fix.eachType) {
+      correct(left, right);
+      continue;
+    }
+    // Types in the order they first appear among the left's neurons, then the right's.
+    const byType = new Map<string, { left: number[]; right: number[] }>();
+    for (const [side, neurons] of [["left", left], ["right", right]] as const) {
+      for (const i of neurons) {
+        const type = connectome.columns.type.value(i);
+        if (!byType.has(type)) byType.set(type, { left: [], right: [] });
+        byType.get(type)![side].push(i);
+      }
+    }
+    for (const { left: l, right: r } of byType.values()) correct(l, r);
   }
   return out;
 }
@@ -273,7 +349,8 @@ export type Weights = {
 /** The Simulation's wiring and gains at this operating point. */
 export function buildWeights(connectome: Connectome, point: OperatingPoint = OPERATING_POINT): Weights {
   const { nt, changed } = transmitters(connectome, point.fixes);
-  const gain = Float32Array.from(nt, (each) => transmitterGain(point, each));
+  const gain = new Float32Array(nt.length);
+  for (let i = 0; i < nt.length; i++) gain[i] = transmitterGain(point, nt[i]);
   if (point.graded !== 1) {
     const graded = columnar(connectome);
     for (let i = 0; i < connectome.neurons; i++) if (graded[i]) gain[i] *= point.graded;

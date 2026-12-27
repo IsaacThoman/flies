@@ -1,5 +1,4 @@
-// Glass and water: the window's panes, the bottle, the drops on the sill and
-// on the glass.
+// The panes, condensation on the glass and drops on the sill.
 
 import * as THREE from "three";
 import { LAMP } from "./light.ts";
@@ -26,6 +25,7 @@ export function windowGlass() {
     uLampColor: { value: new THREE.Color("#ffd29a") },
     uRain: { value: 0 },
     uWet: { value: 0 },
+    uFrost: { value: 0 },
     uTime: { value: 0 },
     /** The light outside, as a drop shows it (a drop is a lens: the sky in it is at its foot). */
     uOutside: { value: new THREE.Color() },
@@ -52,6 +52,7 @@ uniform vec3 uRoom;
 uniform vec3 uLampColor;
 uniform float uRain;
 uniform float uWet;
+uniform float uFrost;
 uniform float uTime;
 uniform vec3 uOutside;
 uniform vec3 uGlint;
@@ -116,7 +117,7 @@ void main() {
   float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
   vec3 r = reflect(v, vec3(0.0, 0.0, 1.0));
   // The room behind the camera: the far wall and the floor darker, and at night the lamp's bright spot.
-  vec3 room = uRoom * (0.55 + 0.45 * smoothstep(-0.5, 0.3, r.y));
+  vec3 room = mix(uRoom, vec3(0.085, 0.11, 0.2), 0.95 * uNight) * (0.55 + 0.45 * smoothstep(-0.5, 0.3, r.y));
   vec3 toLamp = normalize(vec3(${f(LAMP.x)}, ${f(LAMP.y)}, ${f(LAMP.z)}) - vWorld);
   float lampDot = max(dot(r, toLamp), 0.0);
   room += uLampColor * (pow(lampDot, 2000.0) * 8.0 + pow(lampDot, 60.0) * 0.5) * uNight;
@@ -133,8 +134,8 @@ void main() {
   float run = smoothstep(0.8, 0.84, vnoise(vec2(vWorld.x * 0.22, 3.0))) * (1.0 - smoothstep(edge - 90.0, edge, vWorld.y + 50.0 * vnoise(vec2(vWorld.x * 0.22, 7.0))));
   mist *= 1.0 - run * 0.9;
   // Misted glass is lit by the day behind it, or at night by the kitchen in front.
-  vec3 fog = mix(uRoom * 0.55, vec3(0.9, 0.93, 0.95), day);
-  float mirror = fresnel * (0.3 + 0.7 * uNight) + uNight * 0.16;
+  vec3 fog = mix(vec3(0.17, 0.23, 0.34), vec3(0.9, 0.93, 0.95), day);
+  float mirror = fresnel * (0.3 + 0.7 * uNight) + uNight * 0.105;
   float a = clamp(mirror + haze * 0.05 + mist * 0.55 + dot(glow, vec3(0.3)) * 0.4, 0.0, 0.92);
   vec3 c = room * mirror + glow + vec3(0.9, 0.93, 0.95) * haze * 0.05 + fog * mist * 0.55;
   // Rain outside the glass, the room's reflection over it as over the pane.
@@ -143,6 +144,13 @@ void main() {
     c = c * (1.0 - wet.a) + (wet.rgb + room * mirror) * wet.a;
     a = a + wet.a * (1.0 - a);
   }
+  float xFrame = abs(mod(vWorld.x + 80.0, 160.0) - 80.0);
+  float yFrame = min(abs(vWorld.y - 34.0), min(abs(vWorld.y - 300.0), abs(vWorld.y - 560.0)));
+  float rim = max(1.0 - smoothstep(0.0, 24.0, xFrame), 1.0 - smoothstep(0.0, 42.0, yFrame));
+  float fern = pow(abs(sin(vWorld.x * 0.16 + vWorld.y * 0.1)), 12.0);
+  float frost = uFrost * rim * (0.35 + 0.65 * fern) * (0.55 + 0.45 * vnoise(vWorld.xy * 0.12));
+  c = c * (1.0 - frost) + mix(uOutside, vec3(0.85, 0.92, 1.0), 0.6) * frost;
+  a += frost * (1.0 - a);
   gl_FragColor = vec4(c / max(a, 1e-3), a);
 }`,
   });

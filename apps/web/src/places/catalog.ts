@@ -6,11 +6,12 @@
 // together; this list stays free of three.js so logic can use it.
 
 export const PLACES = [
-  { id: "picnic", name: "Picnic table", to: "the picnic table", surface: "table", colour: "#e5484d" },
+  { id: "picnic", name: "Garden table", to: "the garden table", surface: "table", colour: "#e5484d" },
   { id: "windowsill", name: "Windowsill", to: "the windowsill", surface: "sill", colour: "#6cc4f2" },
   { id: "lab", name: "Lab bench", to: "the lab bench", surface: "bench", colour: "#3dbfa8" },
-  { id: "bar", name: "Bar", to: "the bar", surface: "bar", colour: "#e0a23a" },
-  { id: "restaurant", name: "Restaurant", to: "the restaurant", surface: "room", colour: "#8c2f55" },
+  { id: "greenhouse", name: "Greenhouse", to: "the greenhouse", surface: "bench", colour: "#83a66a" },
+  { id: "restaurant", name: "Café table", to: "the café table", surface: "table", colour: "#8c2f55" },
+  { id: "kitchen", name: "Kitchen counter", to: "the kitchen counter", surface: "counter", colour: "#d5a146" },
 ] as const;
 
 export type PlaceId = (typeof PLACES)[number]["id"];

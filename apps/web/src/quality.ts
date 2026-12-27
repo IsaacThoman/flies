@@ -1,8 +1,8 @@
 // How much picture this device can afford, in a browser. The game watches how
 // long its frames take and how fast the brain runs against real time, and
-// when either falls behind it draws less: first the eyes' finer detail, then
-// half the frames, then bigger pixels, then the eyes refreshing half as often,
-// then bigger pixels still. Never more than the player chose in Settings.
+// when either falls behind it draws less. The world sheds its extra pixels
+// first, along with multisampling and the eyes' finer detail. By 30 fps it
+// has the old pixel budget, with cheaper pictures still for slower devices.
 // When things have been easy for a while it tries one step back up, and if
 // that goes badly it steps down again and waits longer before the next try.
 //
@@ -14,6 +14,10 @@
 // picture smoother; one that runs slower than real time is left so, and
 // the stats' real-time figure says by how much.
 //
+// A host can hold the picture at one level instead (globalThis.__quality,
+// set before the game boots): the end-to-end tests do, so that what they
+// check doesn't hang on how fast the machine running them draws.
+//
 // Allocates nothing per frame.
 
 import type { PixelSize } from "./display.ts";
@@ -24,19 +28,25 @@ export type Level = {
   fps: 60 | 30;
   /** The biggest pixels may get no finer than this. */
   pixels: PixelSize;
+  /** Fraction of the full frame along each axis, independent of the UI. */
+  scale: number;
+  /** Whether to multisample the Classic world. */
+  antialias: boolean;
   /** The eyes no finer than this. */
   eyes: "low" | "high";
   /** How often the eyes refresh, as a share of their detail's rate. */
   eyesRate: 1 | 0.5;
 };
 
+// Keep the saved levels and their eye and frame-rate caps. The frame has
+// twice the old area, so a scale of 1/√2 restores the old world resolution.
 export const LEVELS: readonly Level[] = [
-  { fps: 60, pixels: "classic", eyes: "high", eyesRate: 1 },
-  { fps: 60, pixels: "classic", eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "classic", eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "chunky", eyes: "low", eyesRate: 1 },
-  { fps: 30, pixels: "chunky", eyes: "low", eyesRate: 0.5 },
-  { fps: 30, pixels: "chunkier", eyes: "low", eyesRate: 0.5 },
+  { fps: 60, pixels: "classic", scale: 1, antialias: true, eyes: "high", eyesRate: 1 },
+  { fps: 60, pixels: "classic", scale: Math.sqrt(3 / 4), antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "classic", scale: Math.SQRT1_2, antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "chunky", scale: 0.5, antialias: false, eyes: "low", eyesRate: 1 },
+  { fps: 30, pixels: "chunky", scale: Math.SQRT1_2 / 2, antialias: false, eyes: "low", eyesRate: 0.5 },
+  { fps: 30, pixels: "chunkier", scale: Math.SQRT1_2 / 3, antialias: false, eyes: "low", eyesRate: 0.5 },
 ];
 
 /** Seconds a judgement is made over. */
@@ -70,6 +80,8 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 
 export class Quality {
   level = 0;
+  /** The level it is held at whatever the frames take, or null to follow the device. */
+  readonly pinned: number | null;
   /** Bumped whenever the level changes, for the game to apply it. */
   changes = 0;
   /** The last window's measures, for the stats corner and scripts. */
@@ -93,8 +105,13 @@ export class Quality {
   /** Just stepped up: windows left in which a bad one means the step was too far. */
   #trial = 0;
 
-  constructor(store: Storage | null = null) {
+  constructor(store: Storage | null = null, pinned: number | null = null) {
     this.#store = store;
+    this.pinned = pinned !== null && Number.isInteger(pinned) && pinned >= 0 && pinned < LEVELS.length ? pinned : null;
+    if (this.pinned !== null) {
+      this.level = this.pinned;
+      return;
+    }
     const saved = Number(this.#read());
     // One step better than last time: it may have been a bad moment.
     if (Number.isInteger(saved) && saved > 0 && saved < LEVELS.length) this.level = saved - 1;
@@ -127,7 +144,7 @@ export class Quality {
 
   /** The player changed a setting the levels touch: theirs is taken at its word until the device shows otherwise. */
   reset() {
-    this.#set(0);
+    this.#set(this.pinned ?? 0);
     this.#patience = PATIENCE;
     this.#brainBound = false;
     this.#brainFrom = -1;
@@ -146,6 +163,7 @@ export class Quality {
     this.brainSpeed = brainKnown ? this.#brainSum / this.#brainSamples : -1;
     const brainBehind = brainKnown && this.brainSpeed < BRAIN_BEHIND;
     this.#restartWindow();
+    if (this.pinned !== null) return;
 
     // Stepping down for the brain: done once it keeps up, and that level is kept. If even the
     // cheapest picture doesn't get it there, the picture goes back to where it was: a brain on a
@@ -204,6 +222,8 @@ export class Quality {
   }
 
   #save() {
+    // A held level says nothing about this device: what it settled at before stays for next time.
+    if (this.pinned !== null) return;
     try {
       this.#store?.setItem(KEY, String(this.level));
     } catch {
@@ -225,5 +245,170 @@ export class Quality {
     this.#frameTime = 0;
     this.#brainSum = 0;
     this.#brainSamples = 0;
+  }
+}
+
+// A device that says how hot it is (the Apple TV) is held to what it can
+// sustain rather than to the most it can draw: a TV that runs a heavy place
+// flat out at 60 frames a second heats up until its system slows it far below
+// what a steady lower rate would have been. As it warms, the frame rate comes
+// down first, to 40 and then 30, and then the pixels coarsen; each step is
+// taken only while it stays warm. It steps back up only after it has been
+// cool for a long while, one step at a time, and if that step warms it again
+// it comes straight back down and waits twice as long before the next try.
+//
+// How warm a place makes the device differs by place: where each was last
+// held, and how long it waits there, is kept, and a place starts from there.
+// Not every device says "fair" before "serious" (the Apple TV goes straight
+// from nominal to serious), so a place that has made it hot once starts where
+// it stayed cool. Only the frame rate and the pixels change: the brain's time,
+// its senses and the eyes are the same at any level.
+//
+// Allocates nothing per frame.
+
+/** What a warming device is held to: frames a second at most, and the pixels no finer than. */
+export type Warm = { fps: 60 | 40 | 30; pixels: PixelSize };
+
+export const WARM_LEVELS: readonly Warm[] = [
+  { fps: 60, pixels: "classic" },
+  { fps: 40, pixels: "classic" },
+  { fps: 30, pixels: "classic" },
+  { fps: 30, pixels: "chunky" },
+  { fps: 30, pixels: "chunkier" },
+];
+
+/** How often the device is asked how hot it is, s. */
+export const THERMAL_EVERY = 1;
+/** By thermal state (nominal, fair, serious, critical): how long it must have been warm before the first step down, and how long between steps while it stays so, s. */
+export const STEP_AFTER: readonly number[] = [Infinity, 15, 0, 0];
+export const STEP_EVERY: readonly number[] = [Infinity, 60, 45, 15];
+/** Cool this long before a step back up, at first, s; doubled each time the place warms the device (once however many steps that takes), up to MAX_COOL. */
+export const COOL = 10 * 60;
+export const MAX_COOL = 2 * 60 * 60;
+/** After a step up, warming within this long means it went too far, s. */
+export const TRIAL = 10 * 60;
+const WARMTH_KEY = "flies.warmth";
+
+type Kept = { level: number; cool: number };
+
+export class Warmth {
+  level = 0;
+  /** Bumped whenever the level changes, for the game to apply it. */
+  changes = 0;
+  /** The device's thermal state as last read: 0 nominal, 1 fair, 2 serious, 3 critical. */
+  state = 0;
+  /** The place it is holding to, as `enter` was last told. */
+  place = "";
+  #read: () => number;
+  #store: Storage | null;
+  #kept: Record<string, Kept>;
+  #cool = COOL;
+  #sinceRead = 0;
+  #warmFor = 0;
+  #coolFor = 0;
+  #sinceStep = Infinity;
+  /** This spell of warmth has stepped down already (and lengthened the wait). */
+  #stepped = false;
+  /** Seconds left in which warming means the last step up was too far; 0 when none is being tried. */
+  #trial = 0;
+
+  /** `read` says how hot the device is (THERMAL in @fly/contracts). */
+  constructor(read: () => number, store: Storage | null = null) {
+    this.#read = read;
+    this.#store = store;
+    this.#kept = this.#load();
+  }
+
+  get current(): Warm {
+    return WARM_LEVELS[this.level];
+  }
+
+  /** The device is now drawing this place: it starts where the place was last held. */
+  enter(place: string) {
+    this.place = place;
+    const kept = this.#kept[place];
+    this.#cool = kept?.cool ?? COOL;
+    this.#coolFor = 0;
+    this.#trial = 0;
+    this.#set(kept?.level ?? 0);
+  }
+
+  /** Time passing, s: asks the device how hot it is every THERMAL_EVERY and steps when it should. */
+  update(dt: number) {
+    this.#sinceRead += dt;
+    if (this.#sinceRead < THERMAL_EVERY) return;
+    const s = this.#sinceRead;
+    this.#sinceRead = 0;
+    const state = Math.max(0, Math.min(3, Math.round(this.#read()) || 0));
+    this.state = state;
+    this.#sinceStep += s;
+    if (state > 0) {
+      this.#coolFor = 0;
+      this.#warmFor += s;
+      if (this.#trial > 0) {
+        // The step up was too far: back at once.
+        this.#trial = 0;
+        this.#down();
+      } else if (this.#warmFor >= STEP_AFTER[state] && this.#sinceStep >= STEP_EVERY[state]) {
+        this.#down();
+      }
+      return;
+    }
+    this.#warmFor = 0;
+    this.#stepped = false;
+    this.#coolFor += s;
+    if (this.#trial > 0) {
+      this.#trial -= s;
+      // Cool all through its trial: this level holds here.
+      if (this.#trial <= 0) {
+        this.#trial = 0;
+        this.#keep();
+      }
+      return;
+    }
+    if (this.level > 0 && this.#coolFor >= this.#cool) {
+      this.#coolFor = 0;
+      this.#trial = TRIAL;
+      this.#set(this.level - 1);
+    }
+  }
+
+  #down() {
+    this.#sinceStep = 0;
+    // However far down it already is, the place has warmed the device: wait longer before trying higher.
+    if (!this.#stepped) this.#cool = Math.min(MAX_COOL, this.#cool * 2);
+    this.#stepped = true;
+    this.#set(this.level + 1);
+    this.#keep();
+  }
+
+  #set(level: number) {
+    const next = Math.max(0, Math.min(WARM_LEVELS.length - 1, level));
+    if (next === this.level) return;
+    this.level = next;
+    this.changes++;
+  }
+
+  #keep() {
+    if (!this.place) return;
+    this.#kept[this.place] = { level: this.level, cool: this.#cool };
+    try {
+      this.#store?.setItem(WARMTH_KEY, JSON.stringify(this.#kept));
+    } catch {
+      // Not kept: each place starts at the top next time.
+    }
+  }
+
+  #load(): Record<string, Kept> {
+    try {
+      const kept = JSON.parse(this.#store?.getItem(WARMTH_KEY) ?? "{}") as Record<string, Kept>;
+      const sane: Record<string, Kept> = {};
+      for (const [place, k] of Object.entries(kept ?? {})) {
+        if (Number.isInteger(k?.level) && k.level >= 0 && k.level < WARM_LEVELS.length && k.cool >= COOL && k.cool <= MAX_COOL) sane[place] = { level: k.level, cool: k.cool };
+      }
+      return sane;
+    } catch {
+      return {};
+    }
   }
 }

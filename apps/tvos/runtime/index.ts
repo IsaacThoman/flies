@@ -2,8 +2,9 @@
 // canvas and the Web APIs the game uses on globalThis, and gives the host its entry points
 // (globalThis.__host). The host evaluates this before the app's own script. docs/apple-tv.md
 // lists what is here and what isn't.
-import { AT_ROOT_PROPERTY, REMOTE_TOUCH_EVENT } from '@fly/contracts';
-import type { RemoteTouch } from '@fly/contracts';
+import { AT_ROOT_PROPERTY, REMOTE_TOUCH_EVENT, UI_COMPOSITE_PROPERTY, UI_PREFERENCES_EVENT, UI_PREFERENCES_PROPERTY } from '@fly/contracts';
+import type { PlatformUiPreferences, VoiceOverAction } from '@fly/contracts';
+import type { RemoteTouch, UiComposite } from '@fly/contracts';
 import { native } from './native.ts';
 import { OP } from './ops.ts';
 import * as gl from './webgl.ts';
@@ -14,12 +15,25 @@ import { installHooks } from './report.ts';
 
 const N = native;
 const g = globalThis as unknown as Record<string, unknown>;
-type Config = { url?: string; [k: string]: unknown };
+type Config = { url?: string; uiPreferences?: PlatformUiPreferences; [k: string]: unknown };
 const config = JSON.parse(N.config || '{}') as Config;
 if (config.url) web.setPageUrl(config.url);
+g[UI_PREFERENCES_PROPERTY] = config.uiPreferences;
 
 const define = (name: string, value: unknown) => { if (!(name in g) || g[name] === undefined) g[name] = value; };
 const replace = (name: string, value: unknown) => { g[name] = value; };
+
+if (config.overlayResolution !== 'legacy') {
+  const width = 1280, height = 720;
+  replace(UI_COMPOSITE_PROPERTY, {
+    width, height,
+    enable: () => {
+      gl.setOverlaySize(width, height);
+      dom.screenCanvas.current?._gl?._resize(true);
+    },
+    begin: gl.beginOverlay,
+  } satisfies UiComposite);
+}
 
 // window
 replace('window', globalThis);
@@ -119,6 +133,9 @@ replace('reportError', web.reportError);
 replace('fetch', web.fetchShim);
 replace('localStorage', new web.StorageShim());
 replace('sessionStorage', new web.MemoryStorageShim());
+const save = N.save;
+if (save) replace('__fliesSave', (json: string) => new Promise<string>((resolve) => save(json, resolve)));
+if (N.saveNow) replace('__fliesSaveNow', N.saveNow);
 replace('crypto', web.cryptoShim);
 define('structuredClone', web.structuredCloneShim);
 define('atob', web.atobShim);
@@ -203,6 +220,19 @@ const host = {
     dom.documentShim.visibilityState = hidden ? 'hidden' : 'visible';
     dom.documentShim.dispatchEvent(new dom.EventShim('visibilitychange'));
   },
+  uiPreferences(reduceMotion: boolean, textScale: number) {
+    g[UI_PREFERENCES_PROPERTY] = { reduceMotion, textScale } satisfies PlatformUiPreferences;
+    dom.windowTarget.dispatchEvent(new dom.EventShim(UI_PREFERENCES_EVENT));
+  },
+  voiceOver(session: number) {
+    // The game may still be waiting for fonts or its save when VoiceOver starts.
+    N.voiceOver.session = session;
+    N.voiceOver.onSession?.(session);
+  },
+  voiceOverCommand(surface: number, id: string, action: VoiceOverAction) {
+    N.voiceOver.onCommand?.(surface, id, action);
+  },
+  saveChanged() { dom.windowTarget.dispatchEvent(new dom.EventShim('flies-save-changed')); },
   error: web.reportError,
   frames: () => frameCount,
   commands: gl.commands,

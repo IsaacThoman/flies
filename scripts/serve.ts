@@ -20,12 +20,15 @@ export const TYPES: Readonly<Record<string, string>> = {
   ".json": "application/json",
   ".webmanifest": "application/manifest+json",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
   ".svg": "image/svg+xml",
   ".wasm": "application/wasm",
+  ".woff2": "font/woff2",
 };
 
 /** A built file's type: by its extension, and the site's association with the app, which has none, as JSON (Apple's devices ask for that). */
-export const contentType = (file: string) => TYPES[path.extname(file)] ?? (file === SITE_ASSOCIATION ? "application/json" : "application/octet-stream");
+export const contentType = (file: string) => TYPES[path.extname(file)] ?? (file === SITE_ASSOCIATION ? "application/json" : file === "THIRD_PARTY_NOTICES" ? "text/plain; charset=utf-8" : "application/octet-stream");
 
 /** Files named for their contents (assets/, brain/) can be kept for a year; the page, its manifest and the service worker must be asked for again each time. */
 export const cacheControl = (file: string) => (/^(assets|brain)\//.test(file) ? "public, max-age=31536000, immutable" : "no-cache");
@@ -39,12 +42,23 @@ export type SiteOptions = {
   port?: number;
   /** For trying a broken download: drop the connection after this many bytes of the response for `file`. */
   cut?: (file: string, hit: Hit) => number | null;
+  /** Completed response bodies, including service-worker requests, for transfer measurements. */
+  transferred?: (file: string, bytes: number) => void;
 };
 
-export async function serveSite({ dir, base = "/", port = 0, cut }: SiteOptions) {
+export async function serveSite({ dir, base = "/", port = 0, cut, transferred }: SiteOptions) {
+  dir = path.resolve(dir);
   const requests: Hit[] = [];
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+    let url: URL;
+    let suffix: string;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+      suffix = decodeURIComponent(url.pathname.slice(base.length));
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     const request: Hit = { path: url.pathname, range: req.headers.range ?? null };
     requests.push(request);
     if (url.pathname === base.slice(0, -1)) {
@@ -55,11 +69,17 @@ export async function serveSite({ dir, base = "/", port = 0, cut }: SiteOptions)
       res.writeHead(404).end();
       return;
     }
-    let file = decodeURIComponent(url.pathname.slice(base.length)) || "index.html";
+    let file = suffix || "index.html";
     if (file.endsWith("/")) file += "index.html";
-    const full = path.join(dir, file);
-    if (!full.startsWith(path.resolve(dir)) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+    if (file === "privacy" || file === "support") file += "/index.html";
+    const full = path.resolve(dir, file);
+    const relative = path.relative(dir, full);
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
       res.writeHead(404).end();
+      return;
+    }
+    if (suffix === "support") {
+      res.writeHead(308, { Location: `${base}support/${url.search}`, "Cache-Control": cacheControl(file) }).end();
       return;
     }
     const size = fs.statSync(full).size;
@@ -72,7 +92,7 @@ export async function serveSite({ dir, base = "/", port = 0, cut }: SiteOptions)
     let end = size - 1;
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
     if (range && (range[1] || range[2])) {
-      start = range[1] ? Number(range[1]) : size - Number(range[2]);
+      start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
       end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
       if (start > end || start >= size) {
         res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
@@ -81,13 +101,16 @@ export async function serveSite({ dir, base = "/", port = 0, cut }: SiteOptions)
       headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
     }
     headers["Content-Length"] = String(end - start + 1);
-    res.writeHead(range ? 206 : 200, headers);
-    if (req.method === "HEAD") {
+    res.writeHead(range && (range[1] || range[2]) ? 206 : 200, headers);
+    if (req.method === "HEAD" || size === 0) {
       res.end();
       return;
     }
+    res.on("finish", () => transferred?.(file, end - start + 1));
     const stop = cut?.(file, request);
     const stream = fs.createReadStream(full, { start, end: stop != null ? Math.min(end, start + stop - 1) : end });
+    stream.on("error", () => res.destroy());
+    res.on("close", () => stream.destroy());
     stream.pipe(res, { end: stop == null });
     if (stop != null) stream.on("end", () => res.destroy());
   });

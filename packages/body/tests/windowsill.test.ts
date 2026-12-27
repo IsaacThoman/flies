@@ -1,41 +1,44 @@
-// Walking on the windowsill: up onto the banana from its tip, and over the
-// fruit bowl's rim into it.
+// Walking from the sill to the last bits of breakfast and the water in the saucer.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FRUIT_BOWL, World, WINDOWSILL, bananaAt } from "@fly/world";
+import { PEACH_PLATE, Pantry, SUCCULENT_POT, WINDOWSILL, World } from "@fly/world";
 import { FlyBody, createIntent } from "../src/index.ts";
 import type { Forces } from "../src/index.ts";
 
 const DT = 1 / 60;
-const still: Forces = { air: { x: 0, y: 0, z: 0 }, threat: null, meal: null };
+const still: Forces = { air: { x: 0, y: 0, z: 0 }, meal: null };
 
-test("walking, it climbs onto the banana's back from its tip", () => {
-  const a = bananaAt(0, { x: 0, z: 0 });
-  const b = bananaAt(0.08, { x: 0, z: 0 });
-  const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-  const body = new FlyBody(new World(WINDOWSILL), { x: a.x - Math.sin(yaw) * 8, z: a.z - Math.cos(yaw) * 8, yaw });
+test("walking, it can get over the porcelain rim and down into the well", () => {
+  const { x, z, r, rim, well } = PEACH_PLATE;
+  const body = new FlyBody(new World(WINDOWSILL), { x, z: z + r + 3, yaw: Math.PI });
   let peak = 0;
-  for (let t = 0; t < 5; t += DT) {
+  for (let t = 0; t < 4; t += DT) {
     body.step({ ...createIntent(), live: true, walking: true, speed: 6 }, still, DT);
     peak = Math.max(peak, body.position.y);
     assert.notEqual(body.mode, "airborne", "never falls");
   }
-  assert.ok(peak > 8, `reached ${peak.toFixed(1)} mm`);
+  assert.ok(Math.abs(peak - rim) < 0.1, "over the rim");
+  assert.equal(body.position.y, well);
 });
 
-test("walking, it climbs the fruit bowl's side, over its rim and down inside", () => {
-  const body = new FlyBody(new World(WINDOWSILL), { x: FRUIT_BOWL.x + FRUIT_BOWL.r + 4, z: FRUIT_BOWL.z + 10, yaw: -Math.PI / 2 });
+test("walking, it can cross the saucer to the water underneath the leaves", () => {
+  const { x, saucer } = SUCCULENT_POT;
+  const world = new World(WINDOWSILL);
+  const pantry = new Pantry(world, WINDOWSILL.patches);
+  const water = pantry.foods.find((p) => p.name === "water")!;
+  const body = new FlyBody(world, { x: x + saucer + 3, y: 0, z: water.z, yaw: -Math.PI / 2 });
   let peak = 0;
-  for (let t = 0; t < 8; t += DT) {
+  for (let t = 0; t < 4.5; t += DT) {
     body.step({ ...createIntent(), live: true, walking: true, speed: 6 }, still, DT);
     peak = Math.max(peak, body.position.y);
     assert.notEqual(body.mode, "airborne", "never falls");
+    if (Math.abs(body.position.x - water.x) < 0.1) break;
   }
-  assert.ok(peak > 25, "over the rim");
-  assert.ok(body.position.y < 10, `inside, at ${body.position.y.toFixed(1)} mm`);
+  assert.ok(peak > 6.8, "over the lip");
+  assert.equal(body.position.y, SUCCULENT_POT.well);
+  assert.equal(pantry.touching(body.position.x, body.position.y, body.position.z, 0.3), water);
 });
-
 
 test("a fly at the highest allowed excursion cannot cross the window", () => {
   const world = new World(WINDOWSILL);

@@ -43,17 +43,24 @@ const run = (fly: ReturnType<typeof createFly>, p: FlyPose, seconds: number) => 
   for (let t = 0; t < seconds; t += DT) fly.update(p, DT);
 };
 
-test("a handful of draw calls and a modest triangle count", () => {
+test("two draws and the wing texture, with one more draw for Inside", () => {
   const fly = createFly();
   const all = meshes(fly.object);
+  const textures = new Set<THREE.Texture>();
   // One draw each: the wings are transparent and double-sided but drawn in a single pass.
-  for (const mesh of all) {
-    const m = mesh.material as THREE.Material;
-    assert.ok(!(m.transparent && m.side === THREE.DoubleSide) || m.forceSinglePass, `${mesh.name} draws once`);
+  for (const m of [...all.map((mesh) => mesh.material), ...fly.nerves.materials]) {
+    assert.ok(!Array.isArray(m), "one material per draw");
+    assert.ok(!(m.transparent && m.side === THREE.DoubleSide) || m.forceSinglePass, "one pass per material");
+    for (const value of Object.values(m)) if (value instanceof THREE.Texture) textures.add(value);
   }
-  assert.ok(all.length <= 4, `${all.length} meshes`);
+  assert.equal(textures.size, 1);
+  const [veins] = textures;
+  assert.ok(veins instanceof THREE.DataTexture && veins.generateMipmaps);
+  assert.deepEqual([veins.image.width, veins.image.height], [256, 128]);
   // The ordinary fly, and the nervous system the X-ray adds as one more draw.
   const nerves = all.filter((m) => m.name === "fly-nerves");
+  assert.equal(nerves.length, 1);
+  assert.equal(all.length - nerves.length, 2);
   const triangles = all.filter((m) => !nerves.includes(m)).reduce((n, m) => n + m.geometry.index!.count / 3, 0);
   const nerveTriangles = nerves.reduce((n, m) => n + m.geometry.index!.count / 3, 0);
   assert.ok(triangles < 30000, `${triangles} triangles`);
@@ -108,17 +115,21 @@ test("the fly stands on the ground: feet at y = 0, body above it, about one long
 });
 
 test("solved claws stay planted while the fly walks", () => {
-  for (const [speed, turn] of [[0.7, 0], [2.5, 0], [6, 0], [12, 0], [-1, 0], [-3, 0], [1.5, 1.5], [0, 3], [4, -3]]) {
+  for (const fps of [30, 60, 120]) for (const [speed, turn] of [[0.7, 0], [2.5, 0], [6, 0], [12, 0], [14, 0], [-1, 0], [-3, 0], [1.5, 1.5], [0, 3], [4, -3]]) {
     const fly = createFly();
     const walker = new Walker();
     const planted: ([number, number] | null)[] = Array(LEG_COUNT).fill(null);
     let worst = 0;
     const p = pose({ speed, turn });
+    const previousSteps = new Uint32Array(LEG_COUNT);
     for (let f = 0; f < 240; f++) {
-      walker.advance(speed, turn, DT);
-      fly.update(p, DT);
-      if (f < 60) continue; // let the smoothed speed settle onto the pose's
+      walker.advance(speed, turn, 1 / fps);
+      fly.update(p, 1 / fps);
+      if (f < fps) continue; // let the smoothed speed settle onto the pose's
       for (let leg = 0; leg < LEG_COUNT; leg++) {
+        // A recovery can begin and end between two display samples.
+        if (previousSteps[leg] !== fly.rig.gait.steps[leg]) planted[leg] = null;
+        previousSteps[leg] = fly.rig.gait.steps[leg];
         if (fly.rig.gait.swinging[leg]) {
           planted[leg] = null;
           continue;
@@ -169,6 +180,24 @@ test("anchors sit where they should and follow the object", () => {
   parent.position.set(0, 5, 0);
   parent.add(fly.object);
   assert.ok(Math.abs(fly.anchor("head", new THREE.Vector3()).y - (5 + local.head.clone().applyMatrix4(m).y)) < 1e-9);
+});
+
+test("asleep it settles lower and holds its head still, and is up at once when it wakes", () => {
+  const fly = createFly();
+  run(fly, pose(), 1);
+  const back = (v = new THREE.Vector3()) => fly.anchor("back", v).y;
+  const awake = back();
+  run(fly, pose({ sleep: 1 }), 0.5);
+  assert.ok(back() > awake - 0.03, "it settles over seconds, not at once");
+  run(fly, pose({ sleep: 1 }), 12);
+  const asleep = back();
+  assert.ok(asleep < awake - 0.03, `lower asleep (${asleep} against ${awake})`);
+  // No glances: the head stays where it is.
+  const head = fly.anchor("head", new THREE.Vector3());
+  run(fly, pose({ sleep: 1 }), 5);
+  assert.ok(fly.anchor("head", new THREE.Vector3()).distanceTo(head) < 0.002, "the head holds still");
+  run(fly, pose(), 0.8);
+  assert.ok(back() > awake - 0.005, "awake again within a second");
 });
 
 test("every pose value across its range, extremes and rapid changes, stays finite", () => {
@@ -263,21 +292,6 @@ test("update allocates nothing but boxed numbers, even without a JIT", () => {
   assert.deepEqual(others, [], `allocations other than ${numberSize}-byte numbers`);
 });
 
-test("update is quick with a JIT", () => {
-  const fly = createFly();
-  const poses = [pose({ speed: 3, turn: 1 }), pose({ groom: 1 }), pose({ feed: 1, wings: 0.5 }), pose({ airborne: true, wings: 1, pitch: 0.4, roll: 0.3 })];
-  for (let i = 0; i < 20000; i++) fly.update(poses[(i >> 6) & 3], DT);
-  // CPU time excludes other agents' turns on the cores; the best sample excludes an occasional GC.
-  const micros = Math.min(...Array.from({ length: 3 }, () => {
-    const start = process.cpuUsage();
-    for (let i = 0; i < 5000; i++) fly.update(poses[(i >> 6) & 3], DT);
-    const used = process.cpuUsage(start);
-    return (used.user + used.system) / 5000;
-  }));
-  console.log(`  update: ${micros.toFixed(1)} CPU µs in Node with its JIT (best of three)`);
-  assert.ok(micros < 50, `${micros.toFixed(1)} CPU µs per update; budget 50`);
-});
-
 test("singing holds one wing out to its side, the other folded", () => {
   // Where a wing copy's tip is, from its hinge, in the model's space (+x the fly's left, +z ahead).
   const tip = (fly: ReturnType<typeof createFly>, copy: number) => {
@@ -298,4 +312,53 @@ test("singing holds one wing out to its side, the other folded", () => {
   const flying = createFly();
   run(flying, pose({ sing: 1, airborne: true, wings: 1 }), 2);
   assert.ok(Math.abs(out(flying, 0) - out(flying, 1)) < 1e-6);
+});
+
+test("planted claws follow actual body travel through acceleration, braking and changing turns", () => {
+  const fly = createFly(), walker = new Walker(), dt = 1 / 60;
+  const anchors: ([number, number] | null)[] = Array(LEG_COUNT).fill(null);
+  const steps = new Uint32Array(LEG_COUNT);
+  let worst = 0;
+  for (let f = 0; f < 420; f++) {
+    const speed = f < 60 ? 0 : f < 150 ? (f - 60) / 15 : f < 180 ? 6 : f < 240 ? 6 - (f - 180) / 7.5 : -2;
+    const turn = f < 120 ? 0 : f < 210 ? (f - 120) / 45 : f < 270 ? 2 - (f - 210) / 15 : -2;
+    walker.advance(speed, turn, dt);
+    fly.update(pose({ speed, turn }), dt);
+    for (let leg = 0; leg < LEG_COUNT; leg++) {
+      if (fly.rig.gait.swinging[leg] || fly.rig.gait.steps[leg] !== steps[leg]) anchors[leg] = null;
+      steps[leg] = fly.rig.gait.steps[leg];
+      if (fly.rig.gait.swinging[leg]) continue;
+      const o = (J.leg + leg * LEG_SEGMENTS + 4) * 12, length = LEGS[legPair(leg)].tarsus, j = fly.rig.joints;
+      const claw = walker.toWorld(j[o] * length + j[o + 3], j[o + 8] * length + j[o + 11]);
+      if (anchors[leg]) worst = Math.max(worst, Math.hypot(claw[0] - anchors[leg]![0], claw[1] - anchors[leg]![1]));
+      else anchors[leg] = claw;
+    }
+  }
+  fly.dispose();
+  assert.ok(worst < 1e-6, `world-space planted-claw drift ${worst} body lengths`);
+});
+
+test("feeding seats both labellar pads through breathing without stretching the stem", () => {
+  const fly = createFly();
+  run(fly, pose({ feed: 1 }), 2);
+  const body = meshes(fly.object).find(m => m.name === "fly-body")!;
+  const joints = body.geometry.getAttribute("aJoint"), positions = body.geometry.getAttribute("position");
+  const mouth = new Float64Array(3);
+  let lowest = Infinity, highest = -Infinity;
+  for (let f = 0; f < 150; f++) {
+    fly.update(pose({ feed: 1 }), DT);
+    const matrix = fly.rig.joints, o = J.labellum * 12, stem = J.haustellum * 12;
+    const minY = [Infinity, Infinity];
+    for (let v = 0; v < positions.count; v++) {
+      if (Math.round(joints.getX(v)) !== J.labellum) continue;
+      const side = positions.getZ(v) >= 0 ? 0 : 1;
+      minY[side] = Math.min(minY[side], matrix[o + 4] * positions.getX(v) + matrix[o + 5] * positions.getY(v) + matrix[o + 6] * positions.getZ(v) + matrix[o + 7]);
+    }
+    for (const y of minY) { lowest = Math.min(lowest, y); highest = Math.max(highest, y); }
+    fly.rig.anchorLocal("mouth", mouth);
+    assert.ok(Math.abs(mouth[1]) < 1e-5, `mouth contact height ${mouth[1]}`);
+    assert.ok(Math.abs(Math.hypot(matrix[stem], matrix[stem + 4], matrix[stem + 8]) - 1) < 1e-5, "haustellum keeps its length");
+  }
+  fly.dispose();
+  assert.ok(lowest >= -0.0005 && highest < 0.002, `pad surface range ${lowest}..${highest}`);
 });

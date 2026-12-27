@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FOODS, MAX_DROPPED, PATCHES, PATCH_RECOVERY, Pantry, SOLIDS, TABLE_RADIUS, World, createPicnic, createSurface, isDropped } from "../src/index.ts";
-import type { RayHit } from "../src/index.ts";
+import { AMBIENT_TEMPERATURE, FOODS, MAX_DROPPED, NO_ODOR, PATCHES, PATCH_RECOVERY, Pantry, SOLIDS, TASTES, TABLE_RADIUS, World, createPicnic, createSurface, isDropped, otherTastes } from "../src/index.ts";
+import type { RayHit, Solid } from "../src/index.ts";
 
 /** A bare round table this wide, with nothing on it. */
 const openTable = (r: number) => new World({ floor: { kind: "circle", r }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 320 });
@@ -110,6 +110,22 @@ test("eating takes food down, dropped food is gone when eaten, patches come back
   assert.equal(water.sweet, 0);
 });
 
+test("dropped coffee is an espresso and bitter sugar a lump soaked in one, and a room rebuilds both by kind", () => {
+  const pantry = new Pantry(openTable(300));
+  const coffee = pantry.drop("coffee", 0, 0);
+  assert.deepEqual([coffee.sweet, coffee.water, coffee.bitter], [TASTES.espresso.sweet, TASTES.espresso.water, TASTES.espresso.bitter]);
+  assert.equal(coffee.bitter, 1);
+  const laced = pantry.drop("laced", 50, 0);
+  assert.deepEqual([laced.sweet, laced.water, laced.bitter], [TASTES.sugaredEspresso.sweet, TASTES.sugaredEspresso.water, TASTES.sugaredEspresso.bitter]);
+  // As sweet as sugar; the sugar dissolved in its coffee thins the caffeine.
+  assert.equal(laced.sweet, FOODS.sugar.sweet);
+  assert.ok(laced.bitter > 0 && laced.bitter < coffee.bitter);
+  assert.equal(pantry.touching(50, 0, 0, 0.3), laced);
+  // The wire carries sweetness alone: the rest comes from the kind.
+  assert.deepEqual(otherTastes([], laced.id, "laced", laced.name), { water: laced.water, bitter: laced.bitter, odor: laced.odor });
+  assert.deepEqual(otherTastes([], coffee.id, "coffee", coffee.name), { water: coffee.water, bitter: 1, odor: NO_ODOR });
+});
+
 test("at most a few dropped foods at once: the oldest makes way", () => {
   const pantry = new Pantry(openTable(300));
   const first = pantry.drop("berry", 0, 0);
@@ -147,7 +163,7 @@ test("something the place puts out to be found is tasted where it lies, eaten up
   assert.ok(pantry.foods.includes(juice), "dropping more food doesn't push it out");
   assert.equal(pantry.foods.filter(isDropped).length, MAX_DROPPED);
   let eaten = 0;
-  while (pantry.foods.includes(juice) && eaten < 100) eaten += pantry.eat(juice, 1, 1);
+  for (let attempts = 0; attempts < 10 && pantry.foods.includes(juice); attempts++) eaten += pantry.eat(juice, 1, 1);
   assert.ok(!pantry.foods.includes(juice) && Math.abs(eaten - 1) < 1e-9, "eaten up, and gone");
 });
 
@@ -240,4 +256,131 @@ test("a bounded ray stops at its segment end, for both the floor and a solid", (
   assert.equal(w.raycast({ x: -10, y: 20, z: 0 }, { x: 1, y: 0, z: 0 }, hit(), 10)?.t, 9.5);
   assert.equal(w.raycast({ x: -10, y: 20, z: 0 }, { x: 0, y: -1, z: 0 }, hit(), 19), null);
   assert.equal(w.raycast({ x: -10, y: 20, z: 0 }, { x: 0, y: -1, z: 0 }, hit(), 20)?.t, 20);
+});
+
+test("taste follows a food's circular reach and its remaining sweetness", () => {
+  const pantry = new Pantry(openTable(300));
+  const honey = pantry.drop("honey", 0, 0);
+  const berry = pantry.drop("berry", 0, 0);
+  assert.equal(pantry.touching(1.5, 0, 0, 0), honey, "inside the radius, outside its square root");
+  assert.equal(pantry.touching(1.5, 0, 1.5, 0), null, "outside the circle even though each axis is within reach");
+  pantry.eat(honey, 1, 2.5);
+  assert.equal(pantry.touching(0, 0, 0, 0), berry, "a nearly eaten sweeter food loses to a whole berry");
+});
+
+test("eating clamps appetite and elapsed time, never creates food or eats more than remains", () => {
+  const pantry = new Pantry(openTable(300));
+  const food = pantry.drop("honey", 0, 0);
+  assert.equal(pantry.eat(food, -1, 1), 0);
+  assert.equal(pantry.eat(food, 1, -1), 0);
+  assert.equal(food.amount, 1);
+  const reference = pantry.drop("honey", 10, 0);
+  assert.equal(pantry.eat(food, 10, 1), pantry.eat(reference, 1, 1));
+  const remaining = food.amount;
+  assert.equal(pantry.eat(food, 1, 100), remaining);
+  assert.equal(food.amount, 0);
+  assert.equal(pantry.touching(0, 0, 0, 0), null);
+});
+
+test("removing a food that is already gone leaves the others on the table", () => {
+  const pantry = new Pantry(openTable(300));
+  const gone = pantry.drop("sugar", 0, 0);
+  const kept = pantry.drop("water", 10, 0);
+  pantry.remove(gone);
+  pantry.remove(gone);
+  assert.deepEqual(pantry.foods, [kept]);
+});
+
+test("an exhausted patch recovers gradually, half full halfway through its recovery time", () => {
+  const pantry = new Pantry(openTable(300), [{ name: "honey", x: 0, z: 0, r: 5, sweet: 1 }]);
+  const patch = pantry.foods[0];
+  pantry.eat(patch, 1, 100);
+  assert.equal(patch.amount, 0);
+  pantry.update(45);
+  assert.equal(patch.amount, 0.5);
+  pantry.update(45);
+  assert.equal(patch.amount, 1);
+});
+
+test("a level ray meets a dome or a dish where it first stands as high as the ray, as a fine walk along it finds", () => {
+  const solids: Solid[] = [
+    { name: "dome", footprint: { kind: "circle", x: 0, z: 0, r: 10 }, top: { kind: "dome", base: 2, height: 6, power: 0.6 } },
+    { name: "egg", footprint: { kind: "ellipse", x: 30, z: 0, rx: 8, rz: 5, angle: 0.4 }, top: { kind: "dome", base: 0, height: 5, power: 1 } },
+    { name: "cushion", footprint: { kind: "box", x: -30, z: 0, hx: 6, hz: 9, angle: 0.3 }, top: { kind: "dome", base: 1, height: 3, power: 1.15 } },
+    { name: "dish", footprint: { kind: "circle", x: 0, z: 30, r: 12 }, top: { kind: "dish", well: 3, rim: 6, inner: 0.6, lip: 0.85 } },
+    { name: "plate", footprint: { kind: "circle", x: 0, z: -30, r: 12 }, top: { kind: "dish", well: 9, rim: 10, inner: 0.7, lip: 0.9 }, bottom: 8 },
+  ];
+  const place = new World({ floor: { kind: "rect", hx: 60, hz: 60 }, solids, patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 100 });
+  let seed = 9;
+  const random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  let met = 0;
+  for (const s of solids) {
+    for (let i = 0; i < 400; i++) {
+      const f = s.footprint;
+      const angle = random() * 2 * Math.PI;
+      const o = { x: f.x + Math.cos(angle) * 16 * random(), y: (s.bottom ?? 0) + 0.01 + random() * 10, z: f.z + Math.sin(angle) * 16 * random() };
+      if (place.solidAt(o.x, o.y, o.z) >= 0) continue;
+      const turn = random() * 2 * Math.PI;
+      const d = { x: Math.cos(turn), y: 0, z: Math.sin(turn) };
+      const ray = place.raycast(o, d, hit(), 30);
+      // The first point along it, in steps of a thousandth of a millimetre, that is inside something.
+      let first = Infinity;
+      for (let t = 0; t <= 30; t += 0.001) if (place.solidAt(o.x + d.x * t, o.y, o.z + d.z * t) >= 0) { first = t; break; }
+      if (first === Infinity) {
+        assert.ok(!ray || ray.t > 29.99, `${s.name}: met nothing a walk finds`);
+        continue;
+      }
+      met++;
+      // Through its side, a hair over its base, it is met at the side (the side's height is taken just inside it).
+      assert.ok(ray && ray.t < first + 0.002, `${s.name}: met at ${ray?.t}, after a walk finds it at ${first}`);
+      if (ray.normal.y !== 0) assert.ok(Math.abs(ray.t - first) < 0.002, `${s.name}: met at ${ray.t}, a walk finds ${first}`);
+    }
+  }
+  assert.ok(met > 300);
+});
+
+test("a short ray among what was gathered round a point meets what a ray through the whole world meets", () => {
+  const place = createPicnic();
+  let seed = 4;
+  const random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
+  let near = 0;
+  for (const s of SOLIDS) {
+    const f = s.footprint as { x: number; z: number };
+    for (let i = 0; i < 40; i++) {
+      const o = { x: f.x + (random() * 2 - 1) * 40, y: random() * 30, z: f.z + (random() * 2 - 1) * 40 };
+      if (place.gather(o.x, o.z, 2, o.y, o.y + 1) === 0) {
+        assert.equal(place.solidAt(o.x, o.y, o.z), -1);
+        continue;
+      }
+      near++;
+      for (let k = 0; k < 8; k++) {
+        const d = { x: Math.cos(k), y: 0, z: Math.sin(k) };
+        const a = place.raycastNear(o, d, hit(), 2, 1);
+        const b = place.raycast(o, d, hit(), 2, 1);
+        assert.equal(a?.solid ?? null, b && b.solid >= 0 ? b.solid : null);
+        if (a && b) assert.equal(a.t, b.t);
+      }
+    }
+  }
+  assert.ok(near > 50);
+});
+
+test("the air is the place's ambient temperature, 25 °C where it names none, warmer or cooler near its spots, and its own again when loaded", () => {
+  const plain = openTable(50);
+  assert.equal(AMBIENT_TEMPERATURE, 25);
+  assert.equal(plain.temperature.at(10, 1, -20), 25);
+  const spot = { x: 10, y: 0, z: 0, radius: 4, delta: 6 };
+  const place = { floor: { kind: "circle" as const, r: 50 }, solids: [], patches: [], start: { x: 0, z: 0, yaw: 0 }, ceiling: 320, climate: { ambient: 22, spots: [spot] } };
+  const warm = new World(place);
+  assert.equal(warm.temperature.at(10, 0, 0), 28);
+  assert.ok(Math.abs(warm.temperature.at(10 + 1.1774 * 4, 0, 0) - 25) < 0.01, "half as much warmer at 1.18 radii");
+  assert.ok(warm.temperature.at(40, 0, 0) - 22 < 1e-6);
+  // Something warm put down while the place is loaded, then the place loaded again.
+  warm.temperature.spots.push({ x: -10, y: 0, z: 0, radius: 2, delta: -9 });
+  assert.equal(warm.temperature.at(-10, 0, 0), 22 - 9 + 6 * Math.exp(-400 / 32));
+  warm.load(place);
+  assert.equal(warm.temperature.spots.length, 1);
+  assert.equal(place.climate.spots.length, 1, "the place's own spots aren't changed");
+  warm.load(plain.place);
+  assert.equal(warm.temperature.at(10, 0, 0), 25);
 });

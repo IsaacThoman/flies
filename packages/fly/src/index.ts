@@ -15,11 +15,14 @@ import type { FlyUniforms } from "./materials.ts";
 import { buildNerves, restFrames } from "./nerves/build.ts";
 import { createNervesMaterial } from "./nerves/materials.ts";
 import { GLOW_SLOTS, NERVE_PARTS } from "./nerves/parts.ts";
+import { jointBoxes, photoPose } from "./photo-pose.ts";
 import { FlyRig } from "./rig.ts";
 import { buildWingGeometry, buildWingTexture } from "./wing.ts";
 
 export type { FlyRig } from "./rig.ts";
 export { NERVE_PARTS, LEG_NAMES, SIDES } from "./nerves/parts.ts";
+export { SOMA_GROUPS } from "./nerves/somata.ts";
+export { somaPlaces } from "./nerves/build.ts";
 export type { NervePart, NerveRole, NerveKind, NerveSide } from "./nerves/parts.ts";
 export { createNervesPanelMaterial, ROLE_COLORS } from "./nerves/materials.ts";
 export type { NervesPanelUniforms } from "./nerves/materials.ts";
@@ -39,6 +42,8 @@ export type FlyNervesModel = FlyNerves & {
 /** A FlyModel with its rig exposed, for the viewer and the tests. */
 export type FlyModelWithRig = FlyModel & {
   readonly rig: FlyRig;
+  /** Posed envelope and sight lines, sampled only at the shutter. */
+  photoPose(): ReturnType<typeof photoPose>;
   readonly nerves: FlyNervesModel;
   /** Paints a dab of colour on its thorax, as researchers mark flies to tell them apart (at a table with others); null for none. */
   mark(colour: THREE.ColorRepresentation | null): void;
@@ -52,6 +57,9 @@ export type FlyModelWithRig = FlyModel & {
  * pointer, which are drawn over everything.
  */
 const XRAY_ORDER = 3;
+
+let bodyBoxes: ReturnType<typeof jointBoxes> | undefined;
+let wingBoxes: ReturnType<typeof jointBoxes> | undefined;
 
 export function createFly(): FlyModelWithRig {
   const rig = new FlyRig();
@@ -153,6 +161,9 @@ export function createFly(): FlyModelWithRig {
     },
     dim(k: number) {
       uniforms.uDim.value = k;
+    },
+    photoPose() {
+      return photoPose(object, rig, bodyBoxes ??= jointBoxes(bodyGeometry), wingBoxes ??= jointBoxes(wingGeometry));
     },
     anchor(name: FlyAnchor, out: THREE.Vector3) {
       rig.anchorLocal(name, point);

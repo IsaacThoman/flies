@@ -1,14 +1,17 @@
 name: CI
 
+# Not on pull requests: a full run takes a quarter of an hour, too long to hold every pull request
+# for, so breakage shows on dev instead. A branch about to merge can be run by hand
+# (gh workflow run CI --ref <branch>), on the hosted runners rather than a busy machine.
 on:
-  pull_request:
   push:
     branches: [dev, main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  # A newer push to main waits for the release in progress instead of cancelling it.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A push waits for the run in progress, so busy branches still finish runs and show breakage.
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -40,6 +43,10 @@ jobs:
     # rounds some of them differently in the last bit, and those tests fail there.
     runs-on: macos-latest
     steps:
+      # The runner boots minutes before the job, and Spotlight indexes the checkout and node_modules
+      # on one or two of its three cores into the speed budgets, which turn measurements taken beside
+      # other processes away (scripts/cpuBudget.ts).
+      - run: sudo mdutil -a -i off
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -49,13 +56,33 @@ jobs:
       - uses: ./.github/actions/brain
       - run: npm test
 
-  e2e:
-    # The game in headless Chromium with the real brain, then the built site (npm run e2e). It
-    # reports without blocking: with no GPU, the game's adaptive quality draws in bigger pixels
-    # here, and the fly is then too few of them for the X-ray step's view inside it
-    # (apps/web/src/nerves/xray.ts). Run it locally before merging.
-    runs-on: ubuntu-latest
-    continue-on-error: true
+  e2e-matrix:
+    # The separate web soak checks render-resource growth with hardware acceleration
+    # (docs/web-soak.md). The atlas soak below runs headless with the other suites.
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.suites.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - id: suites
+        run: echo "matrix=$(node scripts/e2e.ts --matrix)" >> "$GITHUB_OUTPUT"
+
+  e2e-suite:
+    # Headless Chromium runs the real brain, including on the built site. Jobs run side by side.
+    # SwiftShader can draw only a few frames a second, so the suites observe game time and frames.
+    # Fixtures use holdSteady to pin drawing quality for eye and X-ray checks, keep the screensaver
+    # away, and set the game clock to morning so the real hour cannot put the fly to sleep.
+    name: e2e (${{ matrix.name }})
+    needs: e2e-matrix
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.e2e-matrix.outputs.matrix) }}
+    # Pinned: ubuntu-latest became 26.04, where the pinned Playwright has no Chromium build.
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -65,7 +92,12 @@ jobs:
       - run: npm ci
       - uses: ./.github/actions/brain
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      - run: |
+          read -ra suites <<< "$SUITES"
+          npm run e2e -- "${suites[@]}"
+        env:
+          SUITES: ${{ matrix.suites }}
+          FLIES_ATLAS_PROFILE: ${{ matrix.atlasProfile }}
 
   release:
     # A push to main with something new since the last v* tag (release.config.mjs) tags it and

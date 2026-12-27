@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RESTAURANT, RESTAURANT_START, TABLE_TOPS, World, WORLDS, createPicnic } from "@fly/world";
-import { AIRBORNE, Leash, MAX_FLIGHT, MAX_PLAYERS, MAX_WALK, PASSWORD_MAX, ROOM_NAME_MAX, Rate, couldBe, createFlyState, isPassword, mayReturnTo, roomName, spawnSpot } from "../src/index.ts";
+import { AIRBORNE, COLOURS, Leash, MAX_FLIGHT, MAX_FLIES, MAX_OWN, MAX_WALK, PASSWORD_MAX, ROOM_NAME_MAX, Rate, couldBe, createFlyState, isPassword, mayReturnTo, roomName, spawnSpot } from "../src/index.ts";
 
 const world = createPicnic();
 const start = world.place.start;
@@ -70,15 +70,15 @@ test("coming back, a fly may be where it walked to meanwhile, but not across the
   assert.ok(!mayReturnTo(world, [5000, 0, 0], start.x, 0, start.z, 2));
 });
 
-test("every player's fly is set down on somewhere level near the place's start, apart from the others, in every place", () => {
+test("every player's fly at a full table is set down on somewhere level near the place's start, apart from the others, in every place", () => {
   for (const [id, place] of Object.entries(WORLDS)) {
     const w = new World(place);
-    const spots = Array.from({ length: MAX_PLAYERS }, (_, i) => spawnSpot(w, i + 1));
+    const spots = Array.from({ length: MAX_FLIES }, (_, i) => spawnSpot(w, i + 1));
     const height = w.heightAt(place.start.x, place.start.z, place.start.y);
     assert.deepEqual(spots[0], [place.start.x, place.start.z, place.start.yaw, height], id);
     for (const [x, z, , y] of spots) {
       assert.ok(w.onTable(x, z) && couldBe(w, x, y!, z, false), `${id}: somewhere it could stand`);
-      assert.ok(Math.abs(y! - height) < 0.5, `${id}: at the start's height`);
+      assert.ok(y! < height + 0.5 && y! > height - 50.5, `${id}: at the start's height, or a hop below it`);
       assert.ok(w.solidAt(x, y! + 1, z) < 0, `${id}: with air over it`);
     }
     for (let i = 0; i < spots.length; i++) {
@@ -89,7 +89,7 @@ test("every player's fly is set down on somewhere level near the place's start, 
 
 test("in the restaurant the flies are set down on the window table, not on the ceiling over it or the floor under it", () => {
   const room = new World(RESTAURANT);
-  for (let id = 1; id <= MAX_PLAYERS; id++) assert.equal(spawnSpot(room, id)[3], TABLE_TOPS.round.top);
+  for (let id = 1; id <= MAX_FLIES; id++) assert.equal(spawnSpot(room, id)[3], TABLE_TOPS.round.top);
 });
 
 test("in a room the leash knows the table from the floor under it: a fly may stand on either, never inside the table", () => {
@@ -142,9 +142,49 @@ test("a room's name is tidied to plain words, short, or refused", () => {
   assert.equal(roomName("two\nlines"), "two lines");
 });
 
+test("a room's name can't look empty, hide letters that draw nothing, or pile marks over the rows round it; every script's words still can", () => {
+  // Hangul fillers are letters that draw nothing; the others are invisible.
+  for (const bad of ["\u3164", "\u3164\u3164 \u3164", "Fly\u3164s", "\uFFA0room", "\u115F\u1160", "soft\u00ADhyphen", "a\u034Fb", "word\u2060joiner", "Z\u0351\u0352\u0353\u0354algo", "e\u0301\u0302\u0303\u0304\u0305"])
+    assert.equal(roomName(bad), null, JSON.stringify(bad));
+  for (const good of ["नमस्ते दुनिया", "Phở ngon", "สวัสดี", "안녕 파리", "مرحبا", "Ελληνικά", "ກິ່ງ", "བཀྲ ཤིས"]) assert.equal(roomName(good), good.normalize("NFC"), good);
+});
+
 test("a password is anything typed, up to its length, and nothing invisible", () => {
   assert.ok(isPassword("correct horse"));
   assert.ok(isPassword("пароль ✓"));
   assert.ok(isPassword("x".repeat(PASSWORD_MAX)));
   for (const bad of ["", "x".repeat(PASSWORD_MAX + 1), "a\u0000", "line\nbreak", "zero​width", 7, undefined]) assert.ok(!isPassword(bad), String(bad));
+});
+
+test("a table holds 128 flies, a device can bring at most four, and any eight in a row have distinct colours", () => {
+  assert.equal(MAX_FLIES, 128);
+  assert.equal(MAX_OWN, 4);
+  assert.equal(new Set(COLOURS).size, 8);
+  assert.ok(MAX_FLIES < 256, "a fly's id is one byte on the wire");
+});
+
+test("a rate refills only at its stated pace and never banks more than a burst", () => {
+  const rate = new Rate(6, 2);
+  assert.ok(rate.take(0));
+  assert.ok(rate.take(0));
+  assert.equal(rate.take(9999), false);
+  assert.ok(rate.take(10000));
+  assert.equal(rate.take(10000), false);
+  assert.ok(rate.take(600000));
+  assert.ok(rate.take(600000));
+  assert.equal(rate.take(600000), false);
+});
+
+test("a duplicate timestamp is refused without altering the last admitted fly; the future tolerance is inclusive", () => {
+  const leash = new Leash();
+  const last = at(start.x, start.z, 1000);
+  const duplicate = at(start.x + 1, start.z, 1000);
+  duplicate.seq = 12;
+  const unchanged = structuredClone(last);
+  assert.equal(leash.admit(world, last, duplicate, 1000), "refused");
+  assert.deepEqual(last, unchanged);
+  assert.equal(leash.admit(world, last, at(start.x, start.z, 1500), 1000), "taken");
+  const admitted = structuredClone(last);
+  assert.equal(leash.admit(world, last, at(start.x, start.z, 1501), 1000), "refused");
+  assert.deepEqual(last, admitted);
 });

@@ -88,8 +88,8 @@ export const REGIONS: readonly Region[] = [
       description: "The medulla's own cells (Mi, Dm, Pm, Cm, the accessory medulla's aMe, l-LNv, MeVPMe) and the columnar cells whose dendrites are there and whose axons end in the lobula or lobula plate: Tm, TmY, T2, T3 and MeLo.",
       place: (side) => `${side} optic lobe, the medulla: the largest neuropil, inside the lamina across the first optic chiasm`,
     },
-    { neurons: 28185, fullHz: 15 },
-    { neurons: 28284, fullHz: 15 },
+    { neurons: 28185, fullHz: 16 },
+    { neurons: 28284, fullHz: 16 },
   ),
   ...pair(
     "lobula",
@@ -98,8 +98,8 @@ export const REGIONS: readonly Region[] = [
       description: "The lobula's intrinsic (Li) and tangential (LT) cells and the LC14 cells joining the two lobulas.",
       place: (side) => `${side} optic lobe, the lobula: the inner neuropil in front of the lobula plate, across the second optic chiasm from the medulla`,
     },
-    { neurons: 827, fullHz: 16 },
-    { neurons: 842, fullHz: 16 },
+    { neurons: 827, fullHz: 22 },
+    { neurons: 842, fullHz: 22 },
   ),
   ...pair(
     "lobula-plate",
@@ -108,8 +108,8 @@ export const REGIONS: readonly Region[] = [
       description: "The direction-selective T4 and T5 cells, whose axons make its four layers (T4's dendrites are in the medulla, T5's in the lobula), its intrinsic LPi cells, the Tlp cells and H1.",
       place: (side) => `${side} optic lobe, the lobula plate: a flat neuropil behind the lobula, at the back of the optic lobe`,
     },
-    { neurons: 7365, fullHz: 5 },
-    { neurons: 7361, fullHz: 5 },
+    { neurons: 7365, fullHz: 6.2 },
+    { neurons: 7361, fullHz: 6.2 },
   ),
   ...pair(
     "optic-other",
@@ -118,8 +118,8 @@ export const REGIONS: readonly Region[] = [
       description: "Optic lobe cells that span several of its neuropils with no single home (the Y cells, LOLP1, CT1, Am1 and others), whose type is unclear across neuropils, or untyped.",
       place: (side) => `${side} optic lobe, across its neuropils`,
     },
-    { neurons: 758, fullHz: 5 },
-    { neurons: 758, fullHz: 5 },
+    { neurons: 758, fullHz: 5.2 },
+    { neurons: 758, fullHz: 5.2 },
   ),
   ...pair(
     "visual-projection",
@@ -138,13 +138,13 @@ export const REGIONS: readonly Region[] = [
       description: "Visual centrifugal neurons: from the central brain out into the optic lobe.",
       place: (side) => `from the ${side} side of the central brain out through the optic stalk into the ${side} optic lobe`,
     },
-    { neurons: 283, fullHz: 12 },
-    { neurons: 280, fullHz: 12 },
+    { neurons: 283, fullHz: 13 },
+    { neurons: 280, fullHz: 13 },
   ),
   {
     id: "antenna-smell",
     name: "Smell, humidity and temperature",
-    description: "Olfactory, hygrosensory and thermosensory receptor neurons of the antennae and maxillary palps. The model has no sense of smell, so they are not driven.",
+    description: "Olfactory, hygrosensory and thermosensory receptor neurons of the antennae and maxillary palps. The olfactory neurons answer the odorants food gives off as they were recorded answering them; the aristae's 14 heating and cooling cells answer the temperature at each antenna; nothing drives the humidity cells.",
     place: "the antennae's third segments (with the sacculus and arista) and the maxillary palps, both sides; their axons go to the antennal lobes",
     side: "both",
     neurons: 2730,
@@ -167,16 +167,16 @@ export const REGIONS: readonly Region[] = [
     place: "the bristles all over the head capsule, both sides; their axons go to the bottom of the brain (the subesophageal zone)",
     side: "both",
     neurons: 932,
-    fullHz: 48,
+    fullHz: 49,
   },
   {
     id: "mouthparts",
     name: "Taste and touch of the mouthparts",
-    description: "Taste neurons of the labellum's bristles and taste pegs and of the pharynx, and the mouthparts' touch neurons (TPMN, aPhM). `sweet` drives nine of the taste types.",
+    description: "Taste neurons of the labellum's bristles and taste pegs and of the pharynx, and the mouthparts' touch neurons (TPMN, aPhM). `sweet`, `bitter` and `water` drive the types matched to those tastes' receptors.",
     place: "the proboscis on the underside of the head, on the midline: the labellum at its tip and the pharynx inside; their axons go to the subesophageal zone",
     side: "midline",
     neurons: 374,
-    fullHz: 22,
+    fullHz: 29,
   },
   {
     id: "head-sensory-other",
@@ -243,8 +243,8 @@ export const REGIONS: readonly Region[] = [
       description: "Neurons whose type is named for the ventrolateral neuropils (AVLP, PVLP, PLP, WED, AOTU), where most visual projection neurons end.",
       place: (side) => `the ${side} brain hemisphere's outer side next to the optic lobe, from front to back`,
     },
-    { neurons: 2336, fullHz: 8.6 },
-    { neurons: 2345, fullHz: 8.6 },
+    { neurons: 2336, fullHz: 9.7 },
+    { neurons: 2345, fullHz: 9.7 },
   ),
   ...pair(
     "inferior-ventromedial",
@@ -253,8 +253,8 @@ export const REGIONS: readonly Region[] = [
       description: "Neurons whose type is named for the inferior neuropils (CL, IB, ATL, CRE, aIPg), the ventromedial ones (VES, posterior slope PS, IPS, SPS) or the lateral accessory lobe and bulb (LAL, TuBu): much of the premotor brain the descending neurons start from.",
       place: (side) => `the ${side} half of the brain's middle depth, around the oesophagus: below the superior protocerebrum, beside the central complex, and down the back to the posterior slope`,
     },
-    { neurons: 1919, fullHz: 5 },
-    { neurons: 1933, fullHz: 5 },
+    { neurons: 1919, fullHz: 5.4 },
+    { neurons: 1933, fullHz: 5.4 },
   ),
   ...pair(
     "subesophageal",
@@ -263,8 +263,8 @@ export const REGIONS: readonly Region[] = [
       description: "Neurons whose type is named for the gnathal ganglion (GNG) or the neuropils around it (antennal mechanosensory and motor centre AMMC, saddle SAD, flange FLA, prow PRW), and the subesophageal projection neurons: taste, the mouthparts and the antennae's touch.",
       place: (side) => `the bottom of the brain on the ${side}, below the oesophagus, down to where the neck connective leaves`,
     },
-    { neurons: 1193, fullHz: 21 },
-    { neurons: 1207, fullHz: 21 },
+    { neurons: 1193, fullHz: 23 },
+    { neurons: 1207, fullHz: 23 },
   ),
   {
     id: "central-brain-other",
@@ -282,7 +282,7 @@ export const REGIONS: readonly Region[] = [
     place: "the subesophageal zone at the bottom of the brain, both sides; axons out through the head's nerves, most to the proboscis",
     side: "both",
     neurons: 107,
-    fullHz: 28,
+    fullHz: 27,
   },
   {
     id: "brain-endocrine",
@@ -300,8 +300,8 @@ export const REGIONS: readonly Region[] = [
       description: "Descending neurons, the brain's commands to the body (all the command readouts but the flight and proboscis motor neurons are among them), and the few sensory neurons whose axons descend with them.",
       place: (side) => `the neck connective's ${side} half: from cell bodies in the ${side} side of the brain down through the neck into the ventral nerve cord`,
     },
-    { neurons: 662, fullHz: 19 },
-    { neurons: 654, fullHz: 19 },
+    { neurons: 662, fullHz: 20 },
+    { neurons: 654, fullHz: 20 },
   ),
   ...pair(
     "ascending",
@@ -310,8 +310,8 @@ export const REGIONS: readonly Region[] = [
       description: "Ascending neurons: from the ventral nerve cord up to the brain, telling it what the body is doing.",
       place: (side) => `the neck connective's ${side} half: from cell bodies in the ${side} side of the ventral nerve cord up through the neck into the brain`,
     },
-    { neurons: 930, fullHz: 8.8 },
-    { neurons: 907, fullHz: 8.8 },
+    { neurons: 930, fullHz: 21 },
+    { neurons: 907, fullHz: 21 },
   ),
   ...pair(
     "front-leg-motor",
@@ -330,8 +330,8 @@ export const REGIONS: readonly Region[] = [
       description: "Motor neurons of the middle leg. Their output is muted in the model (no predicted transmitter).",
       place: (side) => `the ventral nerve cord's mesothoracic neuromere (the middle), ${side} leg neuropil; axons out through the ${side} mesothoracic leg nerve`,
     },
-    { neurons: 58, fullHz: 9.7 },
-    { neurons: 58, fullHz: 9.7 },
+    { neurons: 58, fullHz: 13 },
+    { neurons: 58, fullHz: 13 },
   ),
   ...pair(
     "hind-leg-motor",
@@ -340,8 +340,8 @@ export const REGIONS: readonly Region[] = [
       description: "Motor neurons of the hind leg. Their output is muted in the model (no predicted transmitter).",
       place: (side) => `the ventral nerve cord's metathoracic neuromere (the back of the thorax), ${side} leg neuropil; axons out through the ${side} metathoracic leg nerve`,
     },
-    { neurons: 66, fullHz: 8.8 },
-    { neurons: 64, fullHz: 8.8 },
+    { neurons: 66, fullHz: 13 },
+    { neurons: 64, fullHz: 13 },
   ),
   {
     id: "flight-motor",
@@ -350,7 +350,7 @@ export const REGIONS: readonly Region[] = [
     place: "the dorsal part of the ventral nerve cord (the tectulum) over the mesothoracic and metathoracic neuromeres, both sides; axons out the dorsal nerves to the wing and haltere muscles",
     side: "both",
     neurons: 89,
-    fullHz: 69,
+    fullHz: 87,
   },
   {
     id: "neck-motor",
@@ -359,7 +359,7 @@ export const REGIONS: readonly Region[] = [
     place: "the front of the ventral nerve cord, the prothoracic neuromere's dorsal part, both sides; axons out to the neck muscles",
     side: "both",
     neurons: 24,
-    fullHz: 22,
+    fullHz: 30,
   },
   {
     id: "abdomen-motor",
@@ -368,7 +368,7 @@ export const REGIONS: readonly Region[] = [
     place: "the abdominal ganglion at the back end of the ventral nerve cord, both sides; axons out the abdominal nerves",
     side: "both",
     neurons: 214,
-    fullHz: 32,
+    fullHz: 45,
   },
   {
     id: "leg-sensory",
@@ -377,7 +377,7 @@ export const REGIONS: readonly Region[] = [
     place: "the six legs, most in the feet; axons to the leg neuropils of the ventral nerve cord",
     side: "both",
     neurons: 1640,
-    fullHz: 5,
+    fullHz: 8.8,
   },
   {
     id: "thorax-sensory",
@@ -386,7 +386,7 @@ export const REGIONS: readonly Region[] = [
     place: "the wings, the halteres and the back of the thorax (notum), both sides; axons to the ventral nerve cord's dorsal neuropils",
     side: "both",
     neurons: 868,
-    fullHz: 5,
+    fullHz: 13,
   },
   {
     id: "abdomen-sensory",
@@ -395,25 +395,25 @@ export const REGIONS: readonly Region[] = [
     place: "the abdomen; axons to the abdominal ganglion at the back of the ventral nerve cord",
     side: "both",
     neurons: 1143,
-    fullHz: 5,
+    fullHz: 45,
   },
   {
     id: "proprioceptors",
     name: "Proprioceptors",
-    description: "Body proprioceptors recorded by organ but not by place: campaniform sensilla (strain sensors; the model's `grounded` drives them as the legs' load sensors), chordotonal organs and hair plates.",
-    place: "mostly in the legs (chordotonal organs in the femur, campaniform sensilla and hair plates at the joints), some at the bases of the wings and halteres; the exact places aren't recorded",
+    description: "Body proprioceptors recorded by organ but not by place: campaniform sensilla (strain sensors; the model's `grounded` drives the legs' as load sensors, `wingbeat` the wings' and halteres' with each stroke), chordotonal organs and hair plates (the legs' femoral chordotonal claw and club neurons and hair plates fire as the legs step).",
+    place: "the chordotonal organs (in the femur) and hair plates in the legs; the campaniform sensilla, by their nerves, mostly at the bases of the wings and halteres, a few at the legs' joints; the exact places aren't recorded",
     side: "both",
     neurons: 964,
-    fullHz: 35,
+    fullHz: 54,
   },
   {
     id: "bristles",
     name: "Body bristles",
-    description: "Touch and taste bristles of the thorax, abdomen and legs, recorded by organ but not by place. `touch` drives the touch bristles.",
+    description: "Touch and taste bristles of the thorax, abdomen and legs, recorded by organ but not by place. Touch drives the touch bristles, each part's where it lands (their types tell the parts apart).",
     place: "the bristles over the thorax, abdomen and legs; the exact places aren't recorded",
     side: "both",
     neurons: 2276,
-    fullHz: 9.8,
+    fullHz: 45,
   },
   ...pair(
     "cord-interneurons",
@@ -422,8 +422,8 @@ export const REGIONS: readonly Region[] = [
       description: "The ventral nerve cord's own interneurons. The annotations don't say which neuromere each is in.",
       place: (side) => `the ventral nerve cord's ${side} half, all along it, from the prothoracic neuromere at the front to the abdominal ganglion at the back`,
     },
-    { neurons: 6474, fullHz: 5.5 },
-    { neurons: 6448, fullHz: 5.5 },
+    { neurons: 6474, fullHz: 13 },
+    { neurons: 6448, fullHz: 13 },
   ),
   {
     id: "cord-midline",
@@ -432,7 +432,7 @@ export const REGIONS: readonly Region[] = [
     place: "the ventral nerve cord, along its midline",
     side: "midline",
     neurons: 277,
-    fullHz: 35,
+    fullHz: 71,
   },
   {
     id: "cord-efferent",
@@ -441,7 +441,7 @@ export const REGIONS: readonly Region[] = [
     place: "the ventral nerve cord, mostly along its midline; axons out to muscles and organs",
     side: "both",
     neurons: 128,
-    fullHz: 9.8,
+    fullHz: 17,
   },
   {
     id: "unplaced",
@@ -450,7 +450,7 @@ export const REGIONS: readonly Region[] = [
     place: "anywhere; not placed",
     side: "both",
     neurons: 75,
-    fullHz: 7.8,
+    fullHz: 15,
   },
 ];
 
@@ -584,9 +584,28 @@ export function regionIdOf(n: Annotations): string {
 export function regionOf(connectome: Connectome): Uint8Array {
   const { superClass, class: klass, subClass, type, side } = connectome.columns;
   const out = new Uint8Array(connectome.neurons);
-  for (let i = 0; i < connectome.neurons; i++) {
-    const id = regionIdOf({ superClass: superClass.value(i), class: klass.value(i), subClass: subClass.value(i), type: type.value(i), side: side.value(i) });
-    out[i] = INDEX.get(id)!;
+  // A region follows from the annotations alone, and few neurons' differ:
+  // 24,000 sets among 167,000 neurons, about two to a type. So each type keeps
+  // a list of the sets of its neurons' other annotations, with their regions.
+  const n = connectome.neurons;
+  const first = new Int32Array(type.table.length).fill(-1);
+  const others = new Int32Array(n);
+  const regions = new Uint8Array(n);
+  const next = new Int32Array(n);
+  let sets = 0;
+  for (let i = 0; i < n; i++) {
+    const t = type.codes[i];
+    const rest = ((superClass.codes[i] * klass.table.length + klass.codes[i]) * subClass.table.length + subClass.codes[i]) * side.table.length + side.codes[i];
+    let k = first[t];
+    while (k >= 0 && others[k] !== rest) k = next[k];
+    if (k < 0) {
+      k = sets++;
+      others[k] = rest;
+      regions[k] = INDEX.get(regionIdOf({ superClass: superClass.value(i), class: klass.value(i), subClass: subClass.value(i), type: type.value(i), side: side.value(i) }))!;
+      next[k] = first[t];
+      first[t] = k;
+    }
+    out[i] = regions[k];
   }
   return out;
 }

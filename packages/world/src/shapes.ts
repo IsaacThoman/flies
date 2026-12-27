@@ -37,11 +37,17 @@ export type Top =
    * for a dish without one). Each slope is
    * a smoothstep, so the rim's crest and both feet are level.
    */
-  | { kind: "dish"; well: number; rim: number; inner: number; lip: number };
+  | { kind: "dish"; well: number; rim: number; inner: number; lip: number }
+  /**
+   * A box's top sloping straight up along its length (its own x axis), from
+   * `low` at one end to `high` at the other, and level across it: a ramp.
+   * Only on a box.
+   */
+  | { kind: "ramp"; low: number; high: number };
 
 /** The highest point of a top. */
 export function topPeak(top: Top): number {
-  return top.kind === "flat" ? top.y : top.kind === "dish" ? top.rim : top.base + top.height;
+  return top.kind === "flat" ? top.y : top.kind === "dish" ? top.rim : top.kind === "ramp" ? Math.max(top.low, top.high) : top.base + top.height;
 }
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -138,11 +144,44 @@ function vaultS2(f: Footprint, x: number, z: number): number {
   return Math.min(1, f.hx <= f.hz ? (u / f.hx) ** 2 : (v / f.hz) ** 2);
 }
 
+/** How far along a ramp a point is, 0 at its low end to 1 at its high end. */
+function rampAlong(f: Footprint, x: number, z: number): number {
+  if (f.kind !== "box") throw new Error("A ramp's top needs a box");
+  const { u } = local(f, x, z, scratch);
+  return Math.min(1, Math.max(0, (u / f.hx + 1) / 2));
+}
+
+/**
+ * How far out from its middle (as a share of its footprint's size) a dome
+ * stands at least `y` high: 1 at or below its base, 0 at or above its peak.
+ */
+export function domeScale(top: { base: number; height: number; power: number }, y: number): number {
+  if (y <= top.base) return 1;
+  if (y >= top.base + top.height) return 0;
+  return Math.sqrt(1 - Math.pow((y - top.base) / top.height, 1 / top.power));
+}
+
+/** Where the smoothstep reaches `k` (0 to 1). */
+const unsmooth = (k: number) => 0.5 - Math.sin(Math.asin(1 - 2 * Math.min(1, Math.max(0, k))) / 3);
+
+/**
+ * Where a dish stands at least `y` high, as shares of its footprint's size
+ * from its middle: a ring from `out[0]` (0 where its well does too) to
+ * `out[1]`. False where it is nowhere that high.
+ */
+export function dishScales(top: Extract<Top, { kind: "dish" }>, foot: number, y: number, out: [number, number]): boolean {
+  if (y > top.rim) return false;
+  out[0] = y <= top.well ? 0 : top.inner + (top.lip - top.inner) * unsmooth((y - top.well) / (top.rim - top.well));
+  out[1] = y <= foot ? 1 : top.lip + (1 - top.lip) * unsmooth((top.rim - y) / (top.rim - foot));
+  return true;
+}
+
 /** The top's height at a point inside the footprint. */
 export function topHeight(solid: Solid, x: number, z: number): number {
   const { top } = solid;
   if (top.kind === "flat") return top.y;
   if (top.kind === "vault") return top.base + top.height * Math.pow(1 - vaultS2(solid.footprint, x, z), top.power);
+  if (top.kind === "ramp") return top.low + (top.high - top.low) * rampAlong(solid.footprint, x, z);
   const s2 = Math.min(1, footprintS2(solid.footprint, x, z));
   if (top.kind === "dish") return dishProfile(top, solidBottom(solid), Math.sqrt(s2), scratchProfile).y;
   return top.base + top.height * Math.pow(1 - s2, top.power);
@@ -155,25 +194,21 @@ export function topHeight(solid: Solid, x: number, z: number): number {
  */
 export function topNormal(solid: Solid, x: number, z: number, out: Vec3): Vec3 {
   const { top, footprint: f } = solid;
-  if (top.kind === "vault" && f.kind === "box") {
-    const s2 = Math.min(0.999999, vaultS2(f, x, z));
-    const k = -top.height * top.power * Math.pow(1 - s2, top.power - 1);
-    const { u, v } = local(f, x, z, scratch);
-    const across = f.hx <= f.hz;
-    const back = world(f, across ? (k * 2 * u) / (f.hx * f.hx) : 0, across ? 0 : (k * 2 * v) / (f.hz * f.hz), scratchXZ);
+  if (top.kind === "ramp" && f.kind === "box") {
+    const back = world(f, (top.high - top.low) / (2 * f.hx), 0, scratchXZ);
     const length = Math.hypot(back.x, 1, back.z);
     out.x = -back.x / length;
     out.y = 1 / length;
     out.z = -back.z / length;
     return out;
   }
-  if (top.kind === "flat" || top.kind === "vault" || f.kind === "box") {
+  if (top.kind === "flat" || top.kind === "ramp" || (top.kind === "vault" && f.kind !== "box")) {
     out.x = 0;
     out.y = 1;
     out.z = 0;
     return out;
   }
-  const s2 = Math.min(0.999999, footprintS2(f, x, z));
+  const s2 = Math.min(0.999999, top.kind === "vault" ? vaultS2(f, x, z) : footprintS2(f, x, z));
   // dy/d(s²)
   let k: number;
   if (top.kind === "dish") {
@@ -185,6 +220,13 @@ export function topNormal(solid: Solid, x: number, z: number, out: Vec3): Vec3 {
   if (f.kind === "circle") {
     gx = (k * 2 * (x - f.x)) / (f.r * f.r);
     gz = (k * 2 * (z - f.z)) / (f.r * f.r);
+  } else if (f.kind === "box") {
+    // A vault only curves across its width. Other profiles use whichever side is closer in footprint units.
+    const { u, v } = local(f, x, z, scratch);
+    const across = top.kind === "vault" ? f.hx <= f.hz : Math.abs(u) / f.hx > Math.abs(v) / f.hz;
+    const back = world(f, across ? (k * 2 * u) / (f.hx * f.hx) : 0, across ? 0 : (k * 2 * v) / (f.hz * f.hz), scratchXZ);
+    gx = back.x;
+    gz = back.z;
   } else {
     const { u, v } = local(f, x, z, scratch);
     const gu = (k * 2 * u) / (f.rx * f.rx);
@@ -237,18 +279,20 @@ export function sideNormal(f: Footprint, x: number, z: number, out: Vec3): Vec3 
 /**
  * Where a ray enters and leaves the footprint's infinite vertical prism, as
  * distances along it: [t0, t1], or null when it misses. Only x and z of the
- * ray matter.
+ * ray matter. With `scale`, the footprint's, shrunk about its centre to that
+ * share of its size: where a dome stands at least a height (`domeScale`).
  */
-export function prismSpan(f: Footprint, ox: number, oz: number, dx: number, dz: number, out: [number, number] = [0, 0]): [number, number] | null {
+export function prismSpan(f: Footprint, ox: number, oz: number, dx: number, dz: number, out: [number, number] = [0, 0], scale = 1): [number, number] | null {
   let u0: number;
   let v0: number;
   let du: number;
   let dv: number;
   if (f.kind === "circle") {
-    u0 = (ox - f.x) / f.r;
-    v0 = (oz - f.z) / f.r;
-    du = dx / f.r;
-    dv = dz / f.r;
+    const r = f.r * scale;
+    u0 = (ox - f.x) / r;
+    v0 = (oz - f.z) / r;
+    du = dx / r;
+    dv = dz / r;
   } else {
     const o = local(f, ox, oz, scratch);
     u0 = o.u;
@@ -257,8 +301,8 @@ export function prismSpan(f: Footprint, ox: number, oz: number, dx: number, dz: 
     const s = f.angle === 0 ? 0 : Math.sin(f.angle);
     du = dx * c - dz * s;
     dv = dx * s + dz * c;
-    const ru = f.kind === "ellipse" ? f.rx : f.hx;
-    const rv = f.kind === "ellipse" ? f.rz : f.hz;
+    const ru = (f.kind === "ellipse" ? f.rx : f.hx) * scale;
+    const rv = (f.kind === "ellipse" ? f.rz : f.hz) * scale;
     u0 /= ru;
     v0 /= rv;
     du /= ru;

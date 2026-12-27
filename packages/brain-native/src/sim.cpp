@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <stdexcept>
+#include <unordered_set>
 
 #include "fdlibm.hpp"
 
@@ -106,12 +107,15 @@ Simulation::Simulation(std::vector<uint32_t> ptr, std::vector<Edge> edges, const
     }
   }
   state_.assign(neurons_, Neuron{0, 0, 0, 0});
+  bias_.assign(neurons_, 0);
+  pinned_.assign(neurons_, 0);
   const size_t words = (static_cast<size_t>(neurons_) + 63) / 64;
   in_set_.assign(words, 0);
   listed_.assign(words, 0);
   // A neuron fires at most once a step, so a slot never holds more than every neuron.
   ring_.assign(delay_steps_, std::vector<uint32_t>(neurons_));
   ring_length_.assign(delay_steps_, 0);
+  withdrawn_.assign(delay_steps_, {});
   scratch_.resize(neurons_);
   watch_ptr_.assign(static_cast<size_t>(neurons_) + 1, 0);
 }
@@ -130,19 +134,20 @@ void Simulation::set_bias(std::span<const float> bias) {
   if (!bias.empty() && bias.size() != neurons_) {
     throw std::invalid_argument("bias has " + std::to_string(bias.size()) + " entries, expected " + std::to_string(neurons_));
   }
+  if (bias.empty()) std::fill(bias_.begin(), bias_.end(), 0);
+  else bias_.assign(bias.begin(), bias.end());
+  rebuild_biased();
+}
+
+void Simulation::rebuild_biased() {
   // Neurons that had a bias rejoin the main sweep, which cuts them once at rest.
   for (uint32_t i : biased_) {
     listed_[i >> 6] |= uint64_t{1} << (i & 63);
     listed_count_++;
   }
   biased_.clear();
-  if (bias.empty()) {
-    bias_.clear();
-    return;
-  }
-  bias_.assign(bias.begin(), bias.end());
   for (uint32_t i = 0; i < neurons_; i++) {
-    if (bias_[i] != 0) biased_.push_back(i);
+    if (bias_[i] != 0 || pinned_[i] != 0) biased_.push_back(i);
   }
   for (uint32_t i : biased_) {
     const uint64_t bit = uint64_t{1} << (i & 63);
@@ -173,7 +178,7 @@ void Simulation::check_name(const std::string& name) const {
 uint32_t Simulation::add_input(const std::string& name, std::span<const uint32_t> neurons, double rate_hz) {
   check_name(name);
   const auto index = static_cast<uint32_t>(inputs_.size());
-  inputs_.push_back(Input{name, 0, false, PoissonInput(members(neurons, "input \"" + name + "\""), js::input_seed(seed_, index))});
+  inputs_.push_back(Input{name, 0, false, false, PoissonInput(members(neurons, "input \"" + name + "\""), js::input_seed(seed_, index))});
   set_rate(index, rate_hz);
   return index;
 }
@@ -193,27 +198,155 @@ uint32_t Simulation::add_output_gain(const std::string& name, std::span<const ui
   for (const OutputGain& group : output_gains_) {
     if (group.name == name) throw std::invalid_argument("There is already an output gain called \"" + name + "\"");
   }
-  OutputGain group{name, {}, {}, 1};
-  for (uint32_t i : members(neurons, "output gain \"" + name + "\"")) {
+  OutputGain group;
+  group.name = name;
+  group.members = members(neurons, "output gain \"" + name + "\"");
+  group.starts.push_back(0);
+  const std::unordered_set<uint32_t> plastic(plastic_edges_.begin(), plastic_edges_.end());
+  for (uint32_t i : group.members) {
     for (uint32_t e = ptr_[i]; e < ptr_[i + 1]; e++) {
+      if (plastic.count(e) != 0) throw std::invalid_argument("output gain \"" + name + "\": edge " + std::to_string(e) + " is plastic");
       group.edges.push_back(e);
       group.base.push_back(edges_[e].weight);
     }
+    group.starts.push_back(static_cast<uint32_t>(group.edges.size()));
   }
+  group.factors.assign(group.members.size(), 1);
   output_gains_.push_back(std::move(group));
   return static_cast<uint32_t>(output_gains_.size() - 1);
 }
 
-void Simulation::set_output_gain(uint32_t index, double factor) {
-  OutputGain& group = output_gains_.at(index);
-  // Above 0, so a group that delivers its spikes keeps delivering them (see silent_).
-  if (!(factor > 0 && std::isfinite(factor))) throw std::invalid_argument("An output gain must be a positive number");
-  if (factor == group.factor) return;
-  group.factor = factor;
-  for (size_t k = 0; k < group.edges.size(); k++) edges_[group.edges[k]].weight = static_cast<float>(static_cast<double>(group.base[k]) * factor);
+void Simulation::scale_outputs(size_t index, size_t m) {
+  const OutputGain& group = output_gains_[index];
+  for (size_t k = group.starts[m]; k < group.starts[m + 1]; k++)
+    edges_[group.edges[k]].weight = static_cast<float>(static_cast<double>(group.base[k]) * group.factors[m]);
 }
 
-uint32_t Simulation::add_rated_input(const std::string& name, std::span<const uint32_t> neurons) {
+void Simulation::set_output_gains(uint32_t index, std::span<const double> factors) {
+  OutputGain& group = output_gains_.at(index);
+  if (factors.size() != group.members.size()) throw std::invalid_argument("\"" + group.name + "\" has " + std::to_string(group.members.size()) + " neurons, not " + std::to_string(factors.size()));
+  for (double factor : factors) if (!(factor > 0 && std::isfinite(factor))) throw std::invalid_argument("An output gain must be a positive number");
+  for (size_t m = 0; m < factors.size(); m++) {
+    if (factors[m] == group.factors[m]) continue;
+    group.factors[m] = factors[m];
+    scale_outputs(index, m);
+  }
+}
+
+void Simulation::set_output_gain(uint32_t index, double factor) {
+  OutputGain& group = output_gains_.at(index);
+  if (!(factor > 0 && std::isfinite(factor))) throw std::invalid_argument("An output gain must be a positive number");
+  for (size_t m = 0; m < group.members.size(); m++) {
+    if (factor == group.factors[m]) continue;
+    group.factors[m] = factor;
+    scale_outputs(index, m);
+  }
+}
+
+void Simulation::set_weights(std::span<const float> weights) {
+  if (weights.size() != edges_.size()) throw std::invalid_argument("weights must cover every edge");
+  std::fill(silent_.begin(), silent_.end(), 1);
+  for (uint32_t i = 0; i < neurons_; i++) for (uint32_t e = ptr_[i]; e < ptr_[i + 1]; e++) {
+    edges_[e].weight = weights[e];
+    if (weights[e] != 0) silent_[i] = 0;
+  }
+  for (size_t g = 0; g < output_gains_.size(); g++) {
+    auto& group = output_gains_[g];
+    for (size_t k = 0; k < group.edges.size(); k++) group.base[k] = edges_[group.edges[k]].weight;
+    for (size_t m = 0; m < group.members.size(); m++) scale_outputs(g, m);
+  }
+}
+
+uint32_t Simulation::add_excitability(const std::string& name, std::span<const uint32_t> neurons) {
+  for (const auto& group : excitability_) if (group.name == name) throw std::invalid_argument("There is already an excitability group called \"" + name + "\"");
+  auto list = members(neurons, "excitability \"" + name + "\"");
+  for (uint32_t i : list) if (pinned_[i]) throw std::invalid_argument("Neuron " + std::to_string(i) + " is already in an excitability group");
+  excitability_.push_back({name, list});
+  for (uint32_t i : list) pinned_[i] = 1;
+  rebuild_biased();
+  return static_cast<uint32_t>(excitability_.size() - 1);
+}
+
+void Simulation::set_excitability(uint32_t index, std::span<const double> mv) {
+  const auto& group = excitability_.at(index);
+  if (mv.size() != group.members.size()) throw std::invalid_argument("\"" + group.name + "\" has " + std::to_string(group.members.size()) + " neurons, not " + std::to_string(mv.size()));
+  for (double x : mv) if (!std::isfinite(x)) throw std::invalid_argument("Excitability must be a finite number of mV");
+  for (size_t m = 0; m < mv.size(); m++) bias_[group.members[m]] = static_cast<float>(mv[m]);
+}
+
+void Simulation::reset() {
+  std::fill(state_.begin(), state_.end(), Neuron{0, 0, 0, 0});
+  std::fill(in_set_.begin(), in_set_.end(), 0);
+  std::fill(listed_.begin(), listed_.end(), 0);
+  listed_count_ = 0;
+  biased_.clear();
+  rebuild_biased();
+  std::fill(ring_length_.begin(), ring_length_.end(), 0);
+  for (auto& slot : withdrawn_) slot.clear();
+  last_slot_ = -1;
+  carry_ms_ = 0;
+  steps_ = spikes_ = events_ = 0;
+  std::fill(readout_counts_.begin(), readout_counts_.end(), 0);
+  std::fill(part_counts_.begin(), part_counts_.end(), 0);
+  std::fill(tally_.begin(), tally_.end(), 0);
+  for (uint32_t k = 0; k < inputs_.size(); k++) {
+    auto& input = inputs_[k];
+    const auto neurons = std::visit([](const auto& source) { return source.neurons(); }, input.source);
+    if (std::holds_alternative<RatedPoissonInput>(input.source)) {
+      RatedPoissonInput source(neurons, js::input_seed(seed_, k));
+      const std::vector<double> zero(neurons.size(), 0);
+      source.set_probabilities(input.rates.empty() ? zero : input.rates, dt_ / 1000);
+      input.source = std::move(source);
+    } else {
+      PoissonInput source(neurons, js::input_seed(seed_, k));
+      source.set_probability((input.rate * dt_) / 1000);
+      input.source = std::move(source);
+    }
+  }
+}
+
+void Simulation::set_tally(std::span<const uint32_t> neurons) {
+  const auto list = members(neurons, "tally");
+  tally_index_.assign(neurons_, -1);
+  tally_.assign(list.size(), 0);
+  for (size_t k = 0; k < list.size(); k++) tally_index_[list[k]] = static_cast<int32_t>(k);
+}
+
+void Simulation::drain_tally(std::vector<uint32_t>& into) {
+  into = tally_;
+  std::fill(tally_.begin(), tally_.end(), 0);
+}
+
+void Simulation::set_plastic_edges(std::span<const uint32_t> edges) {
+  // sim.ts says why the edges are checked against the gains' neurons, ascending.
+  std::unordered_set<uint32_t> in_gain;
+  for (const OutputGain& group : output_gains_) in_gain.insert(group.members.begin(), group.members.end());
+  uint32_t pre = 0;
+  for (size_t k = 0; k < edges.size(); k++) {
+    const uint32_t e = edges[k];
+    if (e >= edges_.size()) throw std::invalid_argument("No edge " + std::to_string(e));
+    if (k > 0 && e <= edges[k - 1]) throw std::invalid_argument("Plastic edges are listed once each, ascending");
+    while (ptr_[pre + 1] <= e) pre++;
+    if (in_gain.count(pre) != 0) throw std::invalid_argument("Edge " + std::to_string(e) + " is in an output gain");
+  }
+  for (size_t k = 0; k < plastic_edges_.size(); k++) edges_[plastic_edges_[k]].weight = plastic_base_[k];
+  plastic_edges_.assign(edges.begin(), edges.end());
+  plastic_base_.clear();
+  for (uint32_t e : plastic_edges_) plastic_base_.push_back(edges_[e].weight);
+}
+
+void Simulation::set_plastic_factor(uint32_t k, double factor) {
+  if (!(factor >= 0 && std::isfinite(factor))) throw std::invalid_argument("A plastic factor must be a number of 0 or more");
+  edges_[plastic_edges_.at(k)].weight = static_cast<float>(static_cast<double>(plastic_base_[k]) * factor);
+}
+
+void Simulation::set_spike_log(std::span<const uint32_t> neurons) {
+  clear_spike_log();
+  logged_.assign(neurons_, 0);
+  for (uint32_t i : members(neurons, "spike log")) logged_[i] = 1;
+}
+
+uint32_t Simulation::add_rated_input(const std::string& name, std::span<const uint32_t> neurons, bool withdraw) {
   check_name(name);
   for (uint32_t i : neurons) {
     if (i >= neurons_) throw std::invalid_argument("input \"" + name + "\": no neuron " + std::to_string(i));
@@ -223,7 +356,7 @@ uint32_t Simulation::add_rated_input(const std::string& name, std::span<const ui
   if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) throw std::invalid_argument("input \"" + name + "\": a neuron is listed twice");
   const auto index = static_cast<uint32_t>(inputs_.size());
   inputs_.push_back(
-      Input{name, 0, false, RatedPoissonInput(std::vector<uint32_t>(neurons.begin(), neurons.end()), js::input_seed(seed_, index))});
+      Input{name, 0, false, withdraw, RatedPoissonInput(std::vector<uint32_t>(neurons.begin(), neurons.end()), js::input_seed(seed_, index))});
   return index;
 }
 
@@ -242,6 +375,7 @@ void Simulation::set_rates(uint32_t index, std::span<const double> rates_hz) {
   }
   input.on = on;
   source->set_probabilities(rates_hz, dt_ / 1000);
+  input.rates.assign(rates_hz.begin(), rates_hz.end());
 }
 
 uint32_t Simulation::add_readout(const std::string& name, std::span<const uint32_t> neurons) {
@@ -460,6 +594,28 @@ void Simulation::step() {
     }
     events_ += events;
   }
+  // Then the withdrawals from then: the same with the sign reversed (sim.ts
+  // subtracts in double and stores a float, which is the float difference).
+  std::vector<uint32_t>& withdrawn = withdrawn_[slot];
+  if (!withdrawn.empty()) {
+    const uint32_t* const ptr = ptr_.data();
+    const Edge* const edges = edges_.data();
+    const uint8_t* const silent = silent_.data();
+    uint64_t events = 0;
+    for (const uint32_t pre : withdrawn) {
+      if (silent[pre] != 0) continue;
+      const uint32_t start = ptr[pre];
+      const uint32_t end = ptr[pre + 1];
+      events += end - start;
+      for (uint32_t e = start; e < end; e++) {
+        const uint32_t j = edges[e].post;
+        state[j].g -= edges[e].weight;
+        join(j);
+      }
+    }
+    events_ += events;
+    withdrawn.clear();
+  }
 
   // 2. Update the active neurons. This step's spikes overwrite the slot just delivered.
   const bool cleanup = steps_ % cleanup_interval_ == cleanup_interval_ - 1;
@@ -467,11 +623,15 @@ void Simulation::step() {
   const uint32_t sorted = fired;
   if (!biased_.empty()) fired = sweep_biased(out, fired);
 
-  // 3. Poisson inputs.
+  // 3. Poisson inputs; withdrawals go to their own slot, ascending.
   uint32_t* const picked = scratch_.data();
   for (Input& input : inputs_) {
     if (!input.on) continue;
     const uint32_t m = std::visit([picked](auto& source) { return source.sample(picked); }, input.source);
+    if (input.withdraw) {
+      withdrawn.insert(withdrawn.end(), picked, picked + m);
+      continue;
+    }
     for (uint32_t k = 0; k < m; k++) {
       const uint32_t i = picked[k];
       Neuron& s = state[i];
@@ -485,6 +645,7 @@ void Simulation::step() {
     }
   }
 
+  std::sort(withdrawn.begin(), withdrawn.end());
   if (fired > sorted) merge_tail(out, sorted, fired);
   ring_length_[slot] = fired;
   last_slot_ = slot;
@@ -501,6 +662,18 @@ void Simulation::step() {
     const uint8_t* const part_of = part_of_.data();
     uint32_t* const counts = part_counts_.data();
     for (uint32_t k = 0; k < fired; k++) counts[part_of[out[k]]]++;
+  }
+  if (!tally_index_.empty()) for (uint32_t k = 0; k < fired; k++) {
+    const int32_t t = tally_index_[out[k]];
+    if (t >= 0) tally_[t]++;
+  }
+  if (!logged_.empty()) {
+    const uint8_t* const logged = logged_.data();
+    for (uint32_t k = 0; k < fired; k++) {
+      if (logged[out[k]] == 0) continue;
+      log_neurons_.push_back(out[k]);
+      log_steps_.push_back(steps_ - 1);
+    }
   }
 }
 

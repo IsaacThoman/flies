@@ -17,8 +17,12 @@
 #include "connectome.hpp"
 #include "eyes.hpp"
 #include "io.hpp"
+#include "modulation.hpp"
+#include "learning.hpp"
+#include "olfaction.hpp"
 #include "sim.hpp"
 #include "state.hpp"
+#include "thermo.hpp"
 #include "vision.hpp"
 
 namespace fly {
@@ -82,17 +86,46 @@ class Brain {
 
   const Simulation& sim() const { return sim_; }
   const InternalState& state() const { return state_; }
+  /** What that antenna's thermoreceptors have adapted to, °C; NaN while it feels no temperature. */
+  double adapted(io::Side side) const { return thermoreceptors_.adapted(side); }
+  const Modulation& modulation() const { return modulation_; }
+  /** What the mushroom body has learned (runtime.ts's learning); empty when the connectome has no Kenyon cell. */
+  const std::optional<learning::MushroomBody>& learning() const { return learning_; }
+  /** runtime.ts's memory and remember: what the mushroom body has learned, as bytes; remember throws std::invalid_argument, changing nothing, for bytes it can't take. */
+  std::vector<uint8_t> memory() const;
+  void remember(std::span<const uint8_t> memory);
 
  private:
+  void add_display_readout(const std::string& name, std::span<const uint32_t> neurons, double tau);
+  void modulate();
   uint32_t neurons_;
   uint32_t connections_;
   io::Wiring wiring_;
   Simulation sim_;
   InternalState state_;
+  Modulation modulation_;
+  std::vector<olfaction::Group> smell_;
+  std::vector<uint32_t> smell_inputs_;
   std::vector<uint32_t> sense_inputs_;
+  // For each group of touch regions (by its place in wiring_.senses): each neuron's rate, and each region's last set.
+  struct Regional {
+    size_t group;
+    std::vector<double> rates;
+    std::vector<double> felt;
+  };
+  std::vector<Regional> regional_;
+  void touch(Regional& regional, const io::Senses& senses);
   std::vector<uint32_t> background_inputs_;
-  // The sweet neurons' output gain, which hunger sets (io::sweet_output_gain).
-  uint32_t sweet_gain_ = 0;
+  // The water neurons' output gain, which thirst sets (io::water_output_gain).
+  uint32_t water_gain_ = 0;
+  std::vector<std::pair<uint32_t, uint32_t>> release_;
+  uint32_t modulated_ = 0;
+  std::vector<uint32_t> state_inputs_;
+  // Each antenna's heating and cooling cells, in wiring_.thermo's order, and what they have adapted to.
+  std::vector<uint32_t> thermo_inputs_;
+  thermo::Thermoreceptors thermoreceptors_;
+  std::vector<uint32_t> reinforcement_inputs_;
+  std::optional<learning::MushroomBody> learning_;
   std::vector<double> rates_;
   std::vector<std::string> rate_names_;
   std::vector<uint32_t> counts_;
@@ -100,11 +133,22 @@ class Brain {
   // Indexed by io::Side, as are their rated inputs.
   std::vector<vision::Retina> retinas_;
   std::array<uint32_t, 2> eye_inputs_{};
+  std::array<uint32_t, 2> withdrawn_inputs_{};
+  /** The eyes' gain last set (io::kSleepEyes), and each eye's rates and L1's withdrawals scaled by it. */
+  double eye_gain_ = 1;
+  std::array<std::vector<double>, 2> gained_;
+  std::array<std::vector<double>, 2> gained_withdrawals_;
   // The regions, which follow the readouts in rates(): each one's size and its spikes in a chunk.
   std::vector<double> region_sizes_;
   std::vector<uint32_t> region_counts_;
-  // The vision.<stage> readouts, which follow the regions in rates(): each one's size.
-  std::vector<double> vision_sizes_;
+  // Vision and teaching follow the regions in rates(), and the commands in the simulation's counts.
+  struct DisplayReadout {
+    size_t rate;
+    uint32_t count;
+    double size;
+    double tau;
+  };
+  std::vector<DisplayReadout> display_readouts_;
 };
 
 }  // namespace fly
