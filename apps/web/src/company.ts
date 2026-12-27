@@ -57,7 +57,8 @@ export function companyFly(life: Life, slot: number): Companion {
 }
 
 export function poseCompanyFly({ life, pose }: Companion) {
-  poseOf(life.body, life.intent, life.eating, life.hunger.fullness, life.songSide, life.activity === "sleeping", pose);
+  poseOf(life.body, life.intent, life.eating, life.hunger.fullness, life.songSide, life.activity === "sleeping",
+    pose, life.sensed, life.stimuli.air);
 }
 
 /** A companion whose brain has failed gets a new one after each of these waits, seconds; once they are spent, it is taken off. */

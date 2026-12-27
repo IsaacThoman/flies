@@ -6,9 +6,10 @@
 import * as THREE from "three";
 import { createFly } from "@fly/fly";
 import type { FlyModelWithRig } from "@fly/fly";
+import type { BrainSenses } from "@fly/brain";
 import type { FlyPose } from "@fly/contracts";
 import { RESTING_POSE } from "@fly/contracts";
-import { FLY_LENGTH } from "@fly/body";
+import { FLY_LENGTH, WIND_FULL_SPEED } from "@fly/body";
 import type { FlyBody, Intent } from "@fly/body";
 import { createSurface } from "@fly/world";
 import type { Vec3, World } from "@fly/world";
@@ -60,8 +61,9 @@ export class FlyView {
   }
 
   /** Places and poses the model for this frame; `songSide` is the wing it sings with (1 its left, -1 its right), `asleep` by the body's reckoning (five minutes still: rhythm.ts). */
-  update(body: FlyBody, intent: Intent, eating: boolean, fullness: number, dt: number, songSide: 1 | -1 = 1, asleep = false) {
-    poseOf(body, intent, eating, fullness, songSide, asleep, this.pose);
+  update(body: FlyBody, intent: Intent, eating: boolean, fullness: number, dt: number, songSide: 1 | -1 = 1, asleep = false,
+    sensed?: BrainSenses, air?: Vec3) {
+    poseOf(body, intent, eating, fullness, songSide, asleep, this.pose, sensed, air);
     this.model.update(this.pose, dt);
     this.place(body.position, body.yaw, body.up);
   }
@@ -85,7 +87,8 @@ export class FlyView {
 }
 
 /** How a fly is posed from what its body and its brain are doing (`songSide`: the wing it sings with, 1 its left, -1 its right; `asleep` by the body's reckoning), into `pose`. */
-export function poseOf(body: FlyBody, intent: Intent, eating: boolean, fullness: number, songSide: 1 | -1, asleep: boolean, pose: FlyPose): FlyPose {
+export function poseOf(body: FlyBody, intent: Intent, eating: boolean, fullness: number, songSide: 1 | -1, asleep: boolean,
+  pose: FlyPose, sensed?: BrainSenses, air?: Vec3): FlyPose {
   const airborne = body.mode === "airborne";
   pose.speed = body.groundSpeed / FLY_LENGTH;
   pose.turn = body.turnRate;
@@ -101,11 +104,40 @@ export function poseOf(body: FlyBody, intent: Intent, eating: boolean, fullness:
   // visual landing command. This animation proxy adds no surface sensing.
   // van Breugel & Dickinson 2012 doi:10.1242/jeb.066498: legs extend in approach.
   pose.landing = airborne ? landingExtension(Math.max(0, body.position.y - body.surface.y), v.y) : 0;
-  const horizontal = Math.hypot(v.x, v.z);
+  const horizontal = airborne ? Math.hypot(v.x, v.z) : 0;
+  pose.flightSpeed = horizontal;
   pose.pitch = airborne ? Math.max(-0.6, Math.min(0.8, Math.atan2(v.y, Math.max(60, horizontal)) * 0.6)) : 0;
   pose.roll = airborne ? Math.max(-0.6, Math.min(0.6, -body.turnRate * 0.12)) : 0;
   pose.fullness = fullness;
+
+  // The brain gets only wind strength. The antennae need the direction
+  // the air is moving, including the puff and the place's own gusts.
+  const standing = body.mode === "standing";
+  if (standing && air && (air.x !== v.x || air.z !== v.z)) {
+    const x = (air.x - v.x) / WIND_FULL_SPEED, z = (air.z - v.z) / WIND_FULL_SPEED;
+    const s = Math.sin(body.yaw), c = Math.cos(body.yaw);
+    pose.windAhead = Math.max(-1, Math.min(1, x * s + z * c));
+    pose.windLeft = Math.max(-1, Math.min(1, x * c - z * s));
+  } else pose.windAhead = pose.windLeft = 0;
+
+  if (standing && sensed) {
+    const left = Math.max(sensed.touchEyeLeft ?? 0, sensed.touchFrontLeft ?? 0);
+    const right = Math.max(sensed.touchEyeRight ?? 0, sensed.touchFrontRight ?? 0);
+    pose.touchHeadYaw = left - right;
+    pose.touchHeadPitch = Math.max(left, right);
+    pose.touchRear = sensed.touchAbdomen ?? 0;
+    pose.touchBack = Math.max(sensed.touchNotum ?? 0, 0.65 * (sensed.touchWings ?? 0), 0.4 * pose.touchRear);
+  } else pose.touchHeadYaw = pose.touchHeadPitch = pose.touchBack = pose.touchRear = 0;
+  pose.bitter = sensed?.bitter ?? 0;
+  pose.odorLeft = strongest(sensed?.odor?.left);
+  pose.odorRight = strongest(sensed?.odor?.right);
   return pose;
+}
+
+function strongest(odor?: ArrayLike<number>): number {
+  let peak = 0;
+  if (odor) for (let i = 0; i < odor.length; i++) if (odor[i] > peak) peak = odor[i];
+  return Math.min(1, peak);
 }
 
 /** The soft shadow under a fly, as a material: one for every fly's shadow. */

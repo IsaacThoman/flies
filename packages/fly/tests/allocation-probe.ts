@@ -9,7 +9,9 @@ import type { FlyPose } from "@fly/contracts";
 import { createFly } from "../src/index.ts";
 
 const poses: FlyPose[] = [
-  { speed: 3, turn: 1 }, { groom: 1 }, { feed: 1, wings: 0.5 }, { airborne: true, wings: 1, pitch: 0.4, roll: 0.3 }, { crouch: 1, speed: -1 }, { sleep: 1 }, {},
+  { speed: 3, turn: 1 }, { groom: 1 }, { feed: 1, wings: 0.5 }, { bitter: 1 },
+  { airborne: true, wings: 1, pitch: 0.4, roll: 0.3, flightSpeed: 300 }, { crouch: 1, speed: -1 },
+  { sleep: 1 }, {}, { windLeft: -1, windAhead: 0.5, touchHeadPitch: 0.5, touchHeadYaw: -1, touchBack: 1, touchRear: 1, odorLeft: 1 },
 ].map((p) => ({ ...RESTING_POSE, ...p }));
 const fly = createFly();
 // The X-ray on, off and on again on the way: turning it changes the body's material, which mustn't allocate either.
@@ -59,7 +61,11 @@ for (const { size } of numbers) counts.set(size, (counts.get(size) ?? 0) + 1);
 const numberSize = [...counts].sort((a, b) => b[1] - a[1])[0][0];
 
 const sizes: Record<string, string[]> = {};
-for (const { size, where } of await sample(() => run(600), true)) {
+for (const { size, where } of await sample(() => {
+  run(600);
+  // Include enough uninterrupted rest for a scissor even at its longest interval.
+  for (let i = 0; i < 240; i++) fly.update(RESTING_POSE, 1 / 15);
+}, true)) {
   const seen = (sizes[size] ??= []);
   if (!seen.includes(where)) seen.push(where);
 }

@@ -12,6 +12,8 @@ export type FlyPose = {
   airborne: boolean;
   /** 0 to 1: extend the legs during approach; animation only, omitted means 0. */
   landing?: number;
+  /** Horizontal flight speed in mm/s, for how the legs take the weight on touchdown. */
+  flightSpeed?: number;
   /** 0 to 1: how hard the wings beat. On the ground, anything above 0 opens and buzzes them. */
   wings: number;
   /** 0 to 1: grooming: front legs clean the head, hind legs the abdomen and wings. */
@@ -32,6 +34,19 @@ export type FlyPose = {
   fullness?: number;
   /** 0 to 1: asleep, still and settled lower on its legs, with no glances or fidgets. Left out, awake. */
   sleep?: number;
+  /** Air blowing toward +z (ahead) and +x (left) relative to the standing fly, ±1 at 1,000 mm/s. */
+  windAhead?: number;
+  windLeft?: number;
+  /** Head pressure, −1 to 1. Positive yields right (a push on the left eye) and down. */
+  touchHeadYaw?: number;
+  touchHeadPitch?: number;
+  /** Dorsal pressure and its abdominal component, 0 to 1. */
+  touchBack?: number;
+  touchRear?: number;
+  /** Bitter taste and the strongest odorant at each antenna, 0 to 1. Omitted cues are neutral. */
+  bitter?: number;
+  odorLeft?: number;
+  odorRight?: number;
 };
 
 export const RESTING_POSE: FlyPose = { speed: 0, turn: 0, airborne: false, wings: 0, groom: 0, feed: 0, crouch: 0, pitch: 0, roll: 0, sing: 0, fullness: 0, sleep: 0 };

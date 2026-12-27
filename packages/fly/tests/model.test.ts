@@ -87,6 +87,9 @@ test("the posed fly stays inside the bounds three culls it by", () => {
   const poses: FlyPose[] = [
     pose(), pose({ speed: 8 }), pose({ groom: 1 }), pose({ feed: 1, fullness: 1 }), pose({ crouch: 1 }), pose({ wings: 1 }),
     pose({ airborne: true, wings: 1, pitch: 1.5, roll: 1.5 }), pose({ airborne: true, wings: 1, pitch: -1.5, roll: -1.5 }),
+    pose({ airborne: true, wings: 1, flightSpeed: 300 }), pose(), pose({ feed: 1 }), pose({ bitter: 1 }),
+    pose({ windLeft: 1, windAhead: -1, touchBack: 1, touchRear: 1, touchHeadYaw: -1, touchHeadPitch: 1, odorRight: 1 }),
+    pose({ sleep: 1 }), pose(),
   ];
   for (const p of poses) {
     for (let k = 0; k < 20; k++) {
@@ -97,6 +100,39 @@ test("the posed fly stays inside the bounds three culls it by", () => {
       }
     }
   }
+  fly.dispose();
+});
+
+test("the resting wings scissor briefly within the culling sphere without beating", () => {
+  const fly = createFly(), rest = pose(), sphere = meshes(fly.object)[0].geometry.boundingSphere!;
+  const start = fly.rig.wings[0];
+  let previous = 0, duration = 0, peak = 0, count = 0;
+  for (let frame = 1; frame <= 29 * 120; frame++) {
+    fly.update(rest, 1 / 120);
+    const wings = fly.rig.wings;
+    const angle = Math.asin(wings[0]) - Math.asin(start);
+    if (angle > 0.001) {
+      if (!duration) {
+        const interval = (frame - previous) / 120;
+        assert.ok(interval >= 6 && interval < 14.2, `interval ${interval}`);
+        previous = frame;
+      }
+      duration++;
+      peak = Math.max(peak, angle);
+      assert.equal(fly.rig.wingHaze, 0);
+      assert.equal(wings[0], -wings[WING_COPIES * 12]);
+      for (const [x, y, z] of posedVertices(fly)) {
+        assert.ok(Math.hypot(x - sphere.center.x, y - sphere.center.y, z - sphere.center.z) <= sphere.radius);
+      }
+    } else if (duration) {
+      assert.ok(duration / 120 >= 0.08 && duration / 120 <= 0.12);
+      assert.ok(peak > 0.26 && peak < 0.39);
+      duration = peak = 0;
+      count++;
+    }
+  }
+  assert.ok(count >= 2);
+  fly.dispose();
 });
 
 test("the fly stands on the ground: feet at y = 0, body above it, about one long", () => {
@@ -220,6 +256,9 @@ test("every pose value across its range, extremes and rapid changes, stays finit
     const p: FlyPose = {
       speed: pick(-5, 15), turn: pick(-10, 10), airborne: rand() < 0.3, wings: pick(0, 1), groom: pick(0, 1),
       feed: pick(0, 1), crouch: pick(0, 1), pitch: pick(-2, 2), roll: pick(-2, 2), sing: pick(-1, 1), fullness: pick(0, 1),
+      flightSpeed: pick(0, 500), bitter: pick(0, 1), odorLeft: pick(0, 1), odorRight: pick(0, 1),
+      windLeft: pick(-1, 1), windAhead: pick(-1, 1), touchHeadYaw: pick(-1, 1), touchHeadPitch: pick(-1, 1),
+      touchBack: pick(0, 1), touchRear: pick(0, 1),
     };
     const hold = rand() < 0.5 ? 1 : 1 + Math.floor(rand() * 40);
     const dt = rand() < 0.05 ? wild[Math.floor(rand() * wild.length)] : rand() * 0.05;
@@ -227,7 +266,8 @@ test("every pose value across its range, extremes and rapid changes, stays finit
     check();
   }
   // Each value alone at its extremes, flipping every frame.
-  for (const key of ["speed", "turn", "wings", "groom", "feed", "crouch", "pitch", "roll", "fullness"] as const) {
+  for (const key of ["speed", "turn", "wings", "groom", "feed", "crouch", "pitch", "roll", "fullness",
+    "windAhead", "windLeft", "touchHeadYaw", "touchHeadPitch", "touchBack", "touchRear", "odorLeft", "odorRight", "bitter", "flightSpeed"] as const) {
     for (let f = 0; f < 120; f++) fly.update(pose({ [key]: f % 2 ? 1e6 : -1e6, airborne: f % 3 === 0 }), DT);
     check();
   }
@@ -338,15 +378,17 @@ test("planted claws follow actual body travel through acceleration, braking and 
   assert.ok(worst < 1e-6, `world-space planted-claw drift ${worst} body lengths`);
 });
 
-test("feeding seats both labellar pads through breathing without stretching the stem", () => {
+test("feeding seats both labellar pads through breathing, gusts and pressure without stretching the stem", () => {
   const fly = createFly();
   run(fly, pose({ feed: 1 }), 2);
   const body = meshes(fly.object).find(m => m.name === "fly-body")!;
   const joints = body.geometry.getAttribute("aJoint"), positions = body.geometry.getAttribute("position");
   const mouth = new Float64Array(3);
   let lowest = Infinity, highest = -Infinity;
-  for (let f = 0; f < 150; f++) {
-    fly.update(pose({ feed: 1 }), DT);
+  const meal = pose({ feed: 1 });
+  const gust = pose({ feed: 1, windLeft: 1, windAhead: -1, touchHeadYaw: -1, touchHeadPitch: 1, touchBack: 1 });
+  for (let f = 0; f < 240; f++) {
+    fly.update(f < 150 ? meal : gust, DT);
     const matrix = fly.rig.joints, o = J.labellum * 12, stem = J.haustellum * 12;
     const minY = [Infinity, Infinity];
     for (let v = 0; v < positions.count; v++) {
