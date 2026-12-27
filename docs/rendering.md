@@ -18,7 +18,7 @@ The living fly and its diagram share the same nerve geometry and activity.
   outside a triangle, a vertex within seven design units can still give a
   name and mean firing rate (`apps/web/src/nerves/region-at.ts`).
 - **Brain.** Past Inside the camera stays at its 5 mm orbit. The lens
-  magnifies up to 4×, centring the posed head. Pinch or wheel can pick a
+  magnifies up to 4×, centring the posed head. Pinch or Ctrl-scroll can pick a
   vertex of the nerve under the pointer instead. The lens eases the pose
   in body coordinates so it follows a moving fly without amplifying every
   twitch. The ruler uses the current depth of the chosen tissue. A direct

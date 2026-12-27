@@ -77,6 +77,62 @@ test("paired moves deliver one focal point per frame, even when one finger moves
   assert.ok(Math.abs(across.scale - 1) < 1e-9, "crossing the other finger's old position is still an orbit");
 });
 
+test("two fingers can drift apart as they scroll, then pinch slowly without lifting", () => {
+  const { pointers, raw } = rig();
+  pointers.down(raw(1, "touch", 300, 250));
+  pointers.down(raw(2, "touch", 400, 250));
+  pointers.endFrame();
+  const move = (x: number, y: number, width: number) => {
+    pointers.move(raw(1, "touch", x - width / 2, y));
+    pointers.move(raw(2, "touch", x + width / 2, y));
+    const g = pointers.gestures[0];
+    assert.ok(g.type === "pinch");
+    pointers.endFrame();
+    return g;
+  };
+  let x = 350, y = 250;
+  for (const span of [102, 100, 104, 107, 108, 103, 99, 98, 100]) {
+    const g = move(x += 8, y -= 10, span);
+    assert.equal(g.scale, 1);
+    assert.ok(Math.abs(g.dx - 0.008) < 1e-9 && Math.abs(g.dy + 0.02) < 1e-9);
+  }
+  let zoom = 1;
+  for (let span = 101; span <= 125; span++) zoom *= move(x, y, span).scale;
+  assert.ok(Math.abs(zoom - 1.25) < 1e-9, "a slow pinch includes its first few pixels");
+  assert.equal(move(x + 18, y + 4, 122).scale, 1, "moving together can resume mid-gesture");
+});
+
+test("a pan split across frames never zooms on the leading finger", () => {
+  const { pointers, raw } = rig();
+  pointers.down(raw(1, "touch", 100, 150));
+  pointers.down(raw(2, "touch", 200, 150));
+  pointers.endFrame();
+  for (const dx of [1, 2, 17, 42, 72, 100, 120, 130, 135, 111, 83, 68, 46, 26, 14, 0]) {
+    for (const id of [1, 2]) {
+      pointers.move(raw(id, "touch", 100 * id + dx, 150 + dx / 3));
+      const g = pointers.gestures[0];
+      assert.ok(g.type === "pinch" && g.scale === 1, `finger ${id} at ${dx}`);
+      pointers.endFrame();
+    }
+  }
+});
+
+test("a pinch with one finger planted keeps every step once it starts", () => {
+  const { pointers, raw } = rig();
+  pointers.down(raw(1, "touch", 100, 150));
+  pointers.down(raw(2, "touch", 200, 150));
+  pointers.endFrame();
+  let zoom = 1;
+  for (const dx of [4, 10, 15, 17, 20, 21, 23]) {
+    pointers.move(raw(2, "touch", 200 + dx, 150));
+    const g = pointers.gestures[0];
+    assert.ok(g.type === "pinch");
+    zoom *= g.scale;
+    if (dx >= 10) assert.ok(Math.abs(zoom - (100 + dx) / 100) < 1e-9);
+    pointers.endFrame();
+  }
+});
+
 test("a mouse hovering moves the hand but only wakes things when moved as if meant, not nudged", () => {
   const { pointers, raw, tick, devices } = rig();
   devices.current = "keys";
@@ -106,14 +162,27 @@ test("a mouse hovering moves the hand but only wakes things when moved as if mea
   assert.equal(pointers.gestures.filter((g) => g.type === "hover").length, 1, "hovers in a frame come to the latest");
 });
 
-test("the wheel: a mouse's click is a notch; a trackpad's scroll is small steps; with Ctrl it is a pinch", () => {
+test("a fast two-finger scroll never becomes a wheel click, even with vertical momentum", () => {
   const { pointers } = rig();
-  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false });
+  const deltas = [[0, -4], [0, -49], [0, -50], [0, -84], [0, -100], [0, -120], [0, -240],
+    [30, 72], [3, 68], [0, 52], [0, 10.5], [0, 2]];
+  for (const [deltaX, deltaY] of deltas) {
+    pointers.wheel({ clientX: 10, clientY: 10, deltaX, deltaY, deltaMode: 0, ctrlKey: false });
+    const g = pointers.gestures[0];
+    assert.ok(g.type === "wheel" && !g.notch && !g.zoom, `scroll ${deltaX}, ${deltaY}`);
+    assert.deepEqual([g.dx, g.dy], [deltaX, deltaY]);
+    pointers.endFrame();
+  }
+});
+
+test("line wheel clicks stay discrete and trackpad pinches zoom at the pointer", () => {
+  const { pointers } = rig();
+  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false, metaKey: true });
   pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: 3, deltaMode: 1, ctrlKey: false });
-  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 2, deltaY: 4.5, deltaMode: 0, ctrlKey: false });
+  pointers.wheel({ clientX: 10, clientY: 10, deltaX: 2, deltaY: 0, deltaMode: 1, ctrlKey: false });
   pointers.wheel({ clientX: 10, clientY: 10, deltaX: 0, deltaY: -6, deltaMode: 0, ctrlKey: true });
   const wheels = pointers.gestures as Extract<Gesture, { type: "wheel" }>[];
-  assert.deepEqual(wheels.map((w) => [w.notch, w.zoom]), [[true, false], [true, false], [false, false], [false, true]]);
+  assert.deepEqual(wheels.map((w) => [w.notch, w.zoom]), [[false, true], [true, false], [false, false], [false, true]]);
   assert.ok(wheels.every((w) => w.x === 0.01 && w.y === 0.02));
   assert.equal(wheels[1].dy, 48, "lines, as pixels");
   assert.equal(pointers.deliberate, true);

@@ -140,8 +140,9 @@ connections. They don't change what this model does.”
 - **On iPad**, portrait uses the phone layout. In landscape give the fly
   about 60% of the width and the nervous system or eyes the rest. Keep
   the Tray and Trace together. A Pencil works as a precise finger.
-- **On the web**, aim with the mouse, use the wheel to zoom and right-drag to
-  turn. Keys 1–5 choose tools, Space rewinds and Escape goes back. During
+- **On the web**, aim with the mouse. Two-finger scrolling and right-dragging
+  turn the camera. Pinch or Ctrl-scroll to zoom. Keys 1–5 choose tools,
+  Space rewinds and Escape goes back. During
   download use actual progress for the Trace's centre line.
 
 ## Look

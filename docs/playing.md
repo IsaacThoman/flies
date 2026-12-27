@@ -51,9 +51,9 @@ Apple TV and returns to play in a browser or on iPhone and iPad. On the
 Shelf, Play/Pause returns to the fly.
 
 - **Mouse and trackpad.** Move to aim, click to use, or hold and drag
-  Feather or Air. Right-drag or middle-drag in the world to orbit. A
-  trackpad scroll turns the camera. Use the wheel or pinch to zoom.
-  Scrolling over the keys changes tools.
+  Feather or Air. Right-drag, middle-drag or scroll with two fingers to
+  orbit. Pinch to zoom. With a mouse, hold Ctrl or ⌘ while scrolling to
+  zoom. Wheels that report discrete lines also zoom without a modifier.
 - **Touch.** Tap a key, then tap the world to drop or throw. You can also
   drag to aim and lift to release. Hold and move to stroke or blow. The
   tool sits above your finger during a drag. A loupe helps aim Feather.
@@ -67,7 +67,7 @@ Shelf, Play/Pause returns to the fly.
 
 Tap or drag the slider on the right, or use Up and Down. The stops run
 from the bottom to the top. Dragging can leave the view between stops.
-Pinch, wheel, zoom keys and triggers take you from Place to Brain.
+Pinch, Ctrl-scroll, zoom keys and triggers take you from Place to Brain.
 To open Eyes, tap the eye, release the slider there or press Up once
 more from Brain. Holding Up stops at Brain. Open the Shelf with the
 bottom stop or one more Down press from Place.
@@ -81,7 +81,7 @@ bottom stop or one more Down press from Place.
 | Brain | A 4× close-up of the living nervous system |
 | Eyes | Left and right maps of the light sampled by the eye facets |
 
-At Inside, pinch over the nerve cord or point at it and roll the wheel
+At Inside, pinch over the nerve cord or point at it and Ctrl-scroll
 to follow it as the fly moves. Tap the Brain tick just below the eye to
 centre the head again. You can still orbit the fly.
 
