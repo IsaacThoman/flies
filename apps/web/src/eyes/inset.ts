@@ -180,7 +180,7 @@ export class EyesView {
   }
 
   /** After the world pass, before Eyes.render. Only the screen's visibility affects alpha, never the idle Tray. */
-  update(e: number, fallback: boolean, camera: THREE.Camera, alpha = 1) {
+  update(e: number, fallback: boolean, camera: THREE.Camera, alpha = 1, part = -1) {
     const bench = benchMode(this.#frame);
     const fade = fallback || bench;
     this.watching = alpha > 0 && e > 0;
@@ -188,7 +188,7 @@ export class EyesView {
     const show = light !== null && (fade || e > 0.35);
     const anatomy = bench && alpha > 0 && (!show || e < BENCH_COVERED);
     // The opaque bench remains behind the crossfade so no world leaks through it.
-    this.#bench?.show(anatomy ? alpha : 0);
+    this.#bench?.show(anatomy ? alpha : 0, part);
     this.#maps.visible = show;
     this.mesh.visible = anatomy || show;
     if (!show || !light) {

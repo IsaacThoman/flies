@@ -1,6 +1,5 @@
-// A single finger always carries the tool, even over empty sky. A second
-// finger gives the gesture to the camera, cancelling the pending drop.
-// A mouse can also orbit with the right button or drag an empty spot.
+// Drag to orbit. Tap to use a tool in place or rest a finger first to
+// carry it. A second finger always takes the camera.
 
 import { sameTarget } from "@fly/ui";
 import type { Hit } from "@fly/ui";
@@ -25,8 +24,8 @@ export interface PlayTarget {
   hudDrag?(x: number, y: number): void;
   /** Turns the camera round the fly (radians round, and up). */
   turn(yaw: number, pitch: number): void;
-  /** Brings the camera in (under 1) or takes it out, by a factor. */
-  zoom(factor: number): void;
+  /** Zooms in (under 1) or out around a point, 0 to 1 across and down the canvas. */
+  zoom(factor: number, x: number, y: number): void;
   /** The hand is on the camera, or has let go of it. */
   holdCamera(held: boolean): void;
   /** Back to Follow's distance and height, on the same side of the fly. */
@@ -40,22 +39,30 @@ export const DRAG_UP = 1.6;
 export const NOTCH_ZOOM = 1.2;
 /** A trackpad's pinch: how much nearer or farther per CSS pixel it reports (as a power of e). */
 const PINCH_ZOOM = 0.01;
+// Browsers round the two contacts separately. A parallel drag can otherwise
+// move the zoom target, and a symmetric spread can nudge the orbit.
+const PINCH_EPSILON = 1e-6;
 /** A trackpad's scroll: radians round, and up, per CSS pixel, in the same proportion as a drag's. */
 const SCROLL_ROUND = 0.006;
 const SCROLL_UP = (SCROLL_ROUND * DRAG_UP) / DRAG_ROUND;
 type Grip =
   | { kind: "hud"; hit: Hit; valid: boolean }
-  | { kind: "press"; x: number; y: number; touch: boolean; dragged: boolean }
-  | { kind: "tool"; touch: boolean }
+  | { kind: "press"; x: number; y: number; touch: boolean }
+  | { kind: "tool"; touch: boolean; use: ToolUse }
   | { kind: "turn"; x: number; y: number }
   | { kind: "spent" };
 
 export class PlayControls {
   #grip: Grip | null = null;
 
-  /** A held tool is being held on the table. */
+  /** Feather or Air is pressed. The game checks whether the tip is on the world. */
   get holding() {
-    return this.#grip?.kind === "tool";
+    return this.#grip?.kind === "tool" && this.#grip.use === "hold";
+  }
+
+  /** A finger has picked up the tool for precise aiming. */
+  get touchAiming() {
+    return this.#grip?.kind === "tool" && this.#grip.touch;
   }
 
   /** The camera is being turned by a drag. */
@@ -107,21 +114,23 @@ export class PlayControls {
           this.#turn(g.x, g.y, target);
           return;
         }
-        const onWorld = target.aim(g.x, g.y, true);
-        if (!onWorld && !g.touch) this.#turn(g.x, g.y, target);
-        else if (target.tool() === "hold") this.#grip = { kind: "tool", touch: g.touch };
-        else this.#grip = { kind: "press", x: g.x, y: g.y, touch: g.touch, dragged: false };
+        // A finger may be about to turn the camera. Keep the hand still
+        // until the finger lifts or commits to aiming.
+        if (!g.touch && !target.aim(g.x, g.y, true)) this.#turn(g.x, g.y, target);
+        else if (!g.touch && target.tool() === "hold") this.#grip = { kind: "tool", touch: false, use: "hold" };
+        else this.#grip = { kind: "press", x: g.x, y: g.y, touch: g.touch };
         return;
       }
+      case "hold":
+        if (grip?.kind === "press" && grip.touch) {
+          this.#grip = { kind: "tool", touch: true, use: target.tool() };
+          target.aim(g.x, g.y, true);
+        }
+        return;
       case "drag":
         if (!grip) return;
         if (grip.kind === "tool") target.aim(g.x, g.y, true);
         else if (grip.kind === "press") {
-          if (grip.touch) {
-            grip.dragged ||= g.far;
-            target.aim(g.x, g.y, true);
-            return;
-          }
           if (!g.far) return;
           // Moved past a tap: it is turning the camera, from where it went down.
           this.#turn(grip.x, grip.y, target);
@@ -141,14 +150,11 @@ export class PlayControls {
         if (grip.kind === "hud") {
           const hit = target.hudAt(g.x, g.y);
           target.hud("up", g.x, g.y, hit, g.tap && grip.valid && sameTarget(grip.hit, hit));
-        } else if (grip.kind === "press") {
+        } else if (grip.kind === "press" || grip.kind === "tool") {
           // A missed final move must not turn a stray release into a drop.
+          const drop = grip.kind === "tool" ? grip.use === "once" : g.tap && target.tool() === "once";
           if (!grip.touch && g.double) target.home();
-          else if ((g.tap || grip.dragged) && target.tool() === "once" &&
-            !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
-          if (grip.touch) target.unaim();
-        } else if (grip.kind === "tool") {
-          if (!grip.touch && g.double) target.home();
+          else if (drop && !target.hudAt(g.x, g.y) && target.aim(g.x, g.y, true)) target.use();
           if (grip.touch) target.unaim();
         } else if (grip.kind === "turn") {
           target.holdCamera(false);
@@ -169,8 +175,8 @@ export class PlayControls {
         if (grip?.kind === "hud") target.hud("cancel", 0, 0, null, false);
         this.#grip = null;
         target.unaim();
-        target.zoom(1 / Math.max(0.2, g.scale));
-        target.turn(-g.dx * DRAG_ROUND, g.dy * DRAG_UP);
+        if (Math.abs(g.scale - 1) > PINCH_EPSILON) target.zoom(1 / Math.max(0.2, g.scale), g.x, g.y);
+        if (Math.abs(g.dx) > PINCH_EPSILON || Math.abs(g.dy) > PINCH_EPSILON) target.turn(-g.dx * DRAG_ROUND, g.dy * DRAG_UP);
         return;
       case "pinchEnd":
         return;
@@ -188,8 +194,8 @@ export class PlayControls {
 
   #wheel(g: Extract<Gesture, { type: "wheel" }>, target: PlayTarget) {
     if (target.hudAt(g.x, g.y)) return;
-    if (g.zoom) target.zoom(Math.exp(g.dy * PINCH_ZOOM));
-    else if (g.notch) target.zoom(Math.pow(NOTCH_ZOOM, Math.sign(g.dy)));
+    if (g.zoom) target.zoom(Math.exp(g.dy * PINCH_ZOOM), g.x, g.y);
+    else if (g.notch) target.zoom(Math.pow(NOTCH_ZOOM, Math.sign(g.dy)), g.x, g.y);
     // The page's content follows the fingers, so the camera turns as a drag the same way would.
     else target.turn(g.dx * SCROLL_ROUND, -g.dy * SCROLL_UP);
   }

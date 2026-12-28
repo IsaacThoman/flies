@@ -5,9 +5,10 @@ import { Group, Scrim, instrumentFont, instrumentTheme, uiPreferences } from "@f
 import type { AtlasImage, Card, SemanticCommand, Sprite, UiLayer, WidgetSemantics } from "@fly/ui";
 import { TV_FRAME, pixelsPerUnit } from "../display.ts";
 import type { Frame } from "../display.ts";
+import type { StructureBounds } from "../nerves/bounds.ts";
 import { NERVES_VIEW } from "../nerves/panel.ts";
 import type { Rect } from "../ui/layout.ts";
-import { TraceGroup } from "../ui/trace.ts";
+import { playbackIcon, TraceGroup } from "../ui/trace.ts";
 import { chartBox, drawChart, fromOnset } from "./chart.ts";
 import { rgb, tint } from "./ink.ts";
 import { cardLayout, contains, replaySeek, sampleX } from "./layout.ts";
@@ -26,25 +27,8 @@ const FADE_IN = 0.18;
 const DIGITS = 4;
 const DIGIT_SIZE = 22;
 
-function playbackIcon(ui: UiLayer, pause: boolean) {
-  return ui.icon(pause ? "rewind:pause" : "rewind:play", 18, 18, (g) => {
-    g.fillStyle = "#fff";
-    g.beginPath();
-    if (pause) {
-      g.roundRect(3, 2, 4, 14, 1);
-      g.roundRect(11, 2, 4, 14, 1);
-    } else {
-      g.moveTo(4, 1);
-      g.lineTo(16, 9);
-      g.lineTo(4, 17);
-      g.closePath();
-    }
-    g.fill();
-  });
-}
-
 function digit(ui: UiLayer, i: number) {
-  const symbol = i === 10 ? "–" : String(i);
+  const symbol = i === 10 ? "–" : i === 11 ? "." : String(i);
   return ui.icon("rewind:digit:" + symbol, 16, 30, (g, w, h) => {
     // Type scaling is applied when placing the sprites.
     g.font = instrumentFont(DIGIT_SIZE / uiPreferences.textScale, 500, true);
@@ -93,6 +77,8 @@ export class ReplayView {
   readonly #button: Sprite;
   readonly #digits: AtlasImage[];
   readonly #figures: Sprite[];
+  #frame = TV_FRAME;
+  #structure: StructureBounds | null = null;
   #layout = cardLayout(TV_FRAME);
   #events: Moment[] = [];
   #index = -1;
@@ -110,7 +96,7 @@ export class ReplayView {
     this.#ui = ui;
     this.#play = playbackIcon(ui, false);
     this.#pause = playbackIcon(ui, true);
-    this.#digits = Array.from({ length: 11 }, (_, i) => digit(ui, i));
+    this.#digits = Array.from({ length: 12 }, (_, i) => digit(ui, i));
     this.card = ui.add(new TraceGroup(ui));
     this.card.masks.push(this.#play, this.#pause, ...this.#digits);
     this.card.visible = false;
@@ -123,7 +109,7 @@ export class ReplayView {
     this.#uniforms = {
       uFrame: { value: new THREE.Vector2() }, uPanel: { value: new THREE.Vector4() },
       uView: { value: new THREE.Vector4() }, uPicture: { value: new THREE.Vector4() },
-      uBackdrop: { value: matte }, uAlpha: { value: 0 },
+      uBackdrop: { value: matte }, uPart: { value: -1 }, uAlpha: { value: 0 },
     };
     this.mesh = new THREE.Mesh(nerves.geometry, createNervesPanelMaterial(this.#glow, nerves.rest, this.#uniforms));
     this.mesh.frustumCulled = this.mesh.visible = false;
@@ -164,6 +150,7 @@ export class ReplayView {
   get at() { return (this.#at - this.#offset) / SAMPLE_HZ; }
 
   layout(frame: Frame) {
+    this.#frame = frame;
     const layout = this.#layout = cardLayout(frame);
     const { bounds: b, picture: p, scale, play } = layout, { width, height } = frame.design;
     this.card.place(b.x, b.y, b.w, b.h);
@@ -175,7 +162,13 @@ export class ReplayView {
     const u = this.#uniforms;
     u.uFrame.value.set(pixels.width, pixels.height);
     u.uPanel.value.set((b.x + p.x - bleed) * sx, (b.y + p.y - bleed) * sy, (p.w + 2 * bleed) * sx, (p.h + 2 * bleed) * sy);
-    u.uView.value.set((p.w / 2 + bleed) * sx, (NERVES_VIEW.top * scale + bleed) * sy, scale * sx, scale * sy);
+    u.uPart!.value = this.#structure?.part ?? -1;
+    if (this.#structure) {
+      const { min, max } = this.#structure.rest;
+      const zoom = 0.72 * Math.min(p.w / Math.max(0.006, max.x - min.x), p.h / Math.max(0.006, max.z - min.z));
+      u.uView.value.set((bleed + (p.w + (min.x + max.x) * zoom) / 2) * sx,
+        (bleed + (p.h + (min.z + max.z) * zoom) / 2) * sy, zoom * sx, zoom * sy);
+    } else u.uView.value.set((p.w / 2 + bleed) * sx, (NERVES_VIEW.top * scale + bleed) * sy, scale * sx, scale * sy);
     u.uPicture.value.set(bleed * sx, bleed * sy, (p.w + bleed) * sx, (p.h + bleed) * sy);
     // UiLayer snaps both axes to atlas pixels, including the parent card.
     // Share the same two edges so its rounding never opens a one-pixel gap.
@@ -189,7 +182,11 @@ export class ReplayView {
     if (this.#opened) this.#place();
   }
 
-  open(recorder: Recorder, night = false) {
+  open(recorder: Recorder, night = false, structure: StructureBounds | null = null) {
+    if (this.#structure !== structure) {
+      this.#structure = structure;
+      this.layout(this.#frame);
+    }
     this.#night = night;
     this.#opened = true;
     recorder.copyTo(this.#clip);
@@ -203,7 +200,7 @@ export class ReplayView {
   #select(index: number) {
     this.#index = index;
     this.#why = explain(this.#clip, this.#events[index]);
-    this.#readings = readings(this.#clip, this.#why);
+    this.#readings = readings(this.#clip, this.#why, this.#structure?.part);
     // Only the first pass starts near the stimulus. Scrubbing, restarting
     // and looping still reach the entire recorded lead-in.
     this.#at = Math.max(this.#why.from, this.#readings.cue - PRE_ROLL);
@@ -336,8 +333,9 @@ export class ReplayView {
       const row = rows[j];
       if (row.kind !== "rate") continue;
       const value = this.#clip.at(sample, row.field);
-      let n = value < 0 ? -1 : Math.round(value);
-      const places = n > 999 ? 4 : n > 99 ? 3 : n > 9 ? 2 : 1;
+      const decimal = this.#structure && value >= 0 && Math.round(value * 10) < 1000;
+      let n = value < 0 ? -1 : Math.round(value * (decimal ? 10 : 1));
+      const places = decimal ? (n >= 100 ? 4 : 3) : n > 999 ? 4 : n > 99 ? 3 : n > 9 ? 2 : 1;
       const px = Math.min(rateSize * uiPreferences.textScale, (right - rateLeft - 4) / (0.6 * places));
       const advance = 0.6 * px, scale = px / DIGIT_SIZE;
       const y = lines[j].rateY;
@@ -345,9 +343,9 @@ export class ReplayView {
         const slot = this.#figures[at++];
         slot.visible = k < places;
         if (!slot.visible) continue;
-        slot.image = this.#digits[n < 0 ? 10 : n % 10];
+        slot.image = this.#digits[decimal && k === 1 ? 11 : n < 0 ? 10 : n % 10];
         slot.place(right - (k + 0.5) * advance - 8 * scale, y - 15 * scale, 16 * scale, 30 * scale);
-        n = Math.floor(n / 10);
+        if (!decimal || k !== 1) n = Math.floor(n / 10);
       }
     }
   }
@@ -361,7 +359,7 @@ export class ReplayView {
     if (!this.#playing) for (const row of this.#readings.rows) {
       if (row.kind !== "rate") continue;
       const value = this.#clip.at(sample, row.field);
-      description += " " + row.name + (value >= 0 ? ", " + Math.round(value) + " hertz." : ", rate unavailable.");
+      description += " " + row.name + (value >= 0 ? ", " + (this.#structure ? value.toFixed(1) : Math.round(value)) + " hertz." : ", rate unavailable.");
     }
     return description;
   }

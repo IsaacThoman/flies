@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { HitMap, Sprite, uiPreferences } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import type { Frame } from "../src/display.ts";
+import { EYES, STOPS } from "../src/instrument.ts";
 import { benchLayout } from "../src/nerves/panel.ts";
 import { loadingLayout, safeRect } from "../src/ui/layout.ts";
 import { LOADING_HITS, drawBrainFailure } from "../src/ui/loading.ts";
@@ -54,7 +55,7 @@ test("the TV’s Tray sits on the lower title-safe line with the Fader centred o
   near(tray.traceRect, { x: 271, y: bottom - 93, w: 312, h: 34 });
   assert.equal(trace.root.y, tray.traceRect.y);
   const { x, y, w, h } = fader.root;
-  near({ x, y, w, h }, { x: 854 * (1 - 80 / 1920) - 36, y: 140, w: 36, h: 200 });
+  near({ x, y, w, h }, { x: 854 * (1 - 80 / 1920) - 36, y: 118, w: 36, h: 244 });
 });
 
 test("the Tray, Fader, ruler and tablet field share the safe area without covering one another", () => {
@@ -74,6 +75,32 @@ test("the Tray, Fader, ruler and tablet field share the safe area without coveri
       for (const y of [tray.bounds.y, tray.bounds.y + tray.bounds.h]) assert.ok(!fader.hit(x, y), name);
     }
     assert.equal(layer.atlas.stats.failed, 0, name);
+  }
+});
+
+test("the end targets and large stop names leave the ruler and Trace clear, even when the ruler moves above the rail", (t) => {
+  const original = uiPreferences.textScale;
+  t.after(() => { uiPreferences.textScale = original; });
+  uiPreferences.textScale = 1.2;
+  for (const [name, frame] of [...sizes,
+    ["a narrow phone", frameFor(280, 600, undefined, true)] as const,
+    ["a narrow phone on its side", frameFor(600, 280, undefined, true)] as const,
+    ["a short notched phone", frameFor(758, 320, { left: 47, right: 47, top: 0, bottom: 17 }, true)] as const,
+    ["a small tablet", frameFor(546, 510, { left: 0, right: 0, top: 24, bottom: 20 }, true)] as const,
+  ]) {
+    const { fader, tray, panel, layer, draw } = playRig(frame);
+    const ruler = panel.widgets.get("scale")!.drawnBounds({ x: 0, y: 0, w: 0, h: 0 });
+    const interval = (fader.stopY(0) - fader.stopY(EYES)) / EYES;
+    const targets = { x: fader.leftEdge - 4, y: fader.stopY(EYES) - interval / 2, w: 44, h: STOPS.length * interval };
+    assert.ok(!overlaps(targets, tray.bounds) && !overlaps(targets, ruler), name);
+    if (frame.coarse) assert.ok(inside(targets, safeRect(frame)) && interval * frame.unit >= 44, name);
+    for (const depth of [1, 2, 3, 4]) {
+      draw({ depth, selected: 2 });
+      const label = layer.quads.find(q => q instanceof Sprite && !q.culled && q.image.name.endsWith(STOPS[depth]));
+      assert.ok(label instanceof Sprite, name);
+      const box = { x: label.wx, y: label.wy, w: label.w, h: label.h };
+      assert.ok(inside(box, safeRect(frame)) && !overlaps(box, tray.bounds) && !overlaps(box, ruler), name + " " + STOPS[depth]);
+    }
   }
 });
 

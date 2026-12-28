@@ -199,9 +199,15 @@ also keeps up to six landed drops, replacing the oldest when a seventh
 lands. Drops and Garden finds disappear when eaten. Changing places
 resets the pantry (`packages/world/src/pantry.ts`).
 
-The Tray offers **Sugar** and **Bitter**, both loose crystals the fly can
-reach from the ground. Each patch keeps a taste radius of 0.9 mm as the
-crystals dwindle. The fly sees the shrinking pile. The tightening shadow,
+The Tray offers **Sugar** and **Bitter**. Each drop starts with 20 crystals
+spread over a radius of 0.9 mm. The fly tastes the surviving grains where
+they lie. A puff, a gust, the feather or a walking fly can slide them a
+short way on the same surface. Once the brain commands feeding, the body
+shuffles to bring the mouth to the nearest grain. That grain wets and
+shrinks as the fly eats. Each grain holds one twentieth of the drop.
+The motion and dissolving are approximations (`packages/world/src/grains.ts`).
+In a shared room the amount left is shared and each device tracks the
+individual grains locally. The fly sees the grains. The tightening shadow,
 brief hop and landing ring are for the player (`apps/web/src/tools/contact.ts`).
 
 While the fly stands, the body samples taste underfoot and at the
@@ -476,7 +482,10 @@ Each foot can pick up colour where the gait plants it
 (`apps/web/src/scene/prints.ts`). A foot in food leaves no print there.
 On leaving, it can mark the surface with its two pads. The first steps
 print clearly, then more faintly and less often. After about a dozen
-steps the foot is clean. Dry sugar and crumbs neither load nor clean it.
+steps the foot is clean. Grooming also rubs the colour off the front feet
+as they clean the head and the hind feet as they clean the abdomen and
+wings. The middle feet lose their stain more slowly through the bout.
+Dry sugar and crumbs leave no stain.
 
 Water from the succulent's saucer, the Café glass, dew or a water drop
 leaves dark prints that dry in 35 seconds. Test drops of Coffee dry as
@@ -485,10 +494,27 @@ prints that fade over 100 seconds. The Tray's Bitter, the Café's plain
 espresso and the private Restaurant's sugared dregs all leave sticky
 brown prints.
 
-The renderer skips prints on some uneven surfaces, including the wipe
-and brush tip, and keeps up to 128 prints in one draw. Changing places
-clears the prints and cleans the feet. Only the player sees them. They
-have no taste, smell or effect on the fly.
+Some raindrops landing on the bare Garden table leave a damp spot that
+shrinks and fades over 16 seconds. Finishing a dropped liquid leaves a
+thin ring tinted like the drop. These marks share a draw with footprints,
+up to 192 marks in all. The renderer skips uneven surfaces such as the
+wipe and brush tip. Changing places clears the marks and cleans the feet.
+
+A few white or amber specks can cling to the feet and mouthparts after
+contact with Sugar or Bitter. A nearby drop can dust the head, back and
+wings. Grooming flicks them off in turn. A takeoff or a strong puff can
+shake them all loose. With Reduce Motion they disappear in place.
+
+As a dropped sugar or Bitter crystal dissolves, a damp spot under it
+dries over eight seconds. On juicy food, small rings spread from the
+mouth. At rest with a crop at least 45% full, the fly can briefly hold
+a drop at its mouth and draw it back in. These animations leave the
+fly's senses, appetite and rate of eating unchanged.
+
+In close-up, dust drifts with puffs and gusts. A takeoff briefly stirs
+the dust around the fly. Reduce Motion leaves only a slow drift. Only
+the player sees the dust, specks and marks. They have no effect on the
+fly or the amount of food.
 
 ## Private room fixtures
 

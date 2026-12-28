@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { build } from "vite";
 import type { Browser, Page } from "playwright";
-import { availablePlaces } from "../apps/web/src/instrument.ts";
+import { BRAIN, EYES, availablePlaces } from "../apps/web/src/instrument.ts";
 import { placeInfo } from "../apps/web/src/places/catalog.ts";
 import type { StoreApi, StoreShot } from "../apps/web/src/store-art.ts";
 import { chromiumPath, gpuFlags } from "./play.ts";
@@ -25,11 +25,12 @@ type Device = typeof devices[number];
 const stories: readonly Omit<StoreShot, "edition">[] = [
   { story: "01-fly", place: "lab", depth: 2, hours: 12, tool: "sugar", orbit: { yaw: -0.73 } },
   { story: "02-inside", place: "picnic", depth: 3, hours: 20, tool: "air" },
-  { story: "03-eyes", place: "windowsill", depth: 4, hours: 8, tool: "bitter" },
+  { story: "03-eyes", place: "windowsill", depth: EYES, hours: 8, tool: "bitter" },
   { story: "04-rewind", place: "lab", depth: 2, hours: 12, tool: "ball" },
   { story: "05-feather", place: "picnic", depth: 2.25, hours: 18, tool: "feather" },
-  { story: "06-shelf", place: "picnic", depth: 0, hours: 11, tool: null },
-  { story: "07-dusk", place: "restaurant", depth: 1, hours: 19, tool: null },
+  { story: "06-focus", place: "lab", depth: BRAIN, hours: 12, tool: "sugar", orbit: { yaw: -0.73 } },
+  { story: "07-shelf", place: "picnic", depth: 0, hours: 11, tool: null },
+  { story: "08-dusk", place: "restaurant", depth: 1, hours: 19, tool: null },
 ];
 
 // Keep the wind in view alongside the iPad anatomy panel, and frame each
@@ -48,7 +49,7 @@ function compose(device: Device, story: typeof stories[number]): StoreShot {
     const orbit = edition === "tv" ? { yaw: 2.06, pitch: 0.24 } : { yaw: pad ? 2.22 : 2.04, pitch: 0.08 };
     return { ...shot, hours: 21, orbit };
   }
-  if (story.story === "07-dusk") {
+  if (story.story === "08-dusk") {
     if (edition === "tv") return { ...shot, orbit: { yaw: 4.7, pitch: -0.15 } };
     if (edition === "web") return { ...shot, depth: 1.93, orbit: { yaw: 1.8, pitch: -0.14 } };
     if (pad) return { ...shot, depth: 1.94, hours: 20, orbit: { yaw: 4.61, pitch: -0.06 } };

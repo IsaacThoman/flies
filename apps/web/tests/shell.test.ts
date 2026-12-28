@@ -14,12 +14,16 @@ test("quick depth changes count from the intended stop and reverse from the curr
   const leaving = depth.value;
   assert.ok(leaving > 2 && leaving < 2.5);
   move(1);
+  assert.equal(STOPS[depth.target], "Focus");
+  move(1);
   assert.equal(STOPS[depth.target], "Eyes");
   assert.equal(depth.value, leaving);
-  assert.equal(depth.step(1), 5, "the host can bump the end stop");
+  assert.equal(depth.step(1), 6, "the host can bump the end stop");
   depth.update(0.06);
   const turning = depth.value;
   assert.ok(turning > leaving && turning < 3);
+  move(-1);
+  assert.equal(STOPS[depth.target], "Focus");
   move(-1);
   move(-1);
   assert.equal(STOPS[depth.target], "Fly");
@@ -69,21 +73,24 @@ test("malformed depth requests cannot interrupt an active move or leave the lens
   assert.equal(depth.value, 3);
   depth.set(-1, true, false, false);
   assert.equal(depth.value, 1);
-  depth.set(5, true, false, false);
-  assert.equal(depth.value, 4);
+  depth.set(6, true, false, false);
+  assert.equal(depth.value, 5);
 });
 
 test("Reduce Motion changes the view at the dark midpoint and an interrupted fade never leaves it dim", () => {
   const depth = new Depth();
-  depth.set(3, false, true, false);
-  depth.update(0.05);
-  assert.equal(depth.value, 2);
-  assert.equal(depth.opacity, 0.5);
-  depth.update(0.05);
-  assert.equal(depth.value, 3);
-  assert.equal(depth.opacity, 0);
-  depth.update(0.1);
-  assert.equal(depth.opacity, 1);
+  for (const target of [3, 4, 5, 4, 3]) {
+    const from = depth.value;
+    depth.set(target, false, true, false);
+    depth.update(0.05);
+    assert.equal(depth.value, from);
+    assert.equal(depth.opacity, 0.5);
+    depth.update(0.05);
+    assert.equal(depth.value, target);
+    assert.equal(depth.opacity, 0);
+    depth.update(0.1);
+    assert.equal(depth.opacity, 1);
+  }
   depth.set(1, false, true, false);
   depth.update(0.05);
   depth.set(2.5, true, true, false);
@@ -92,20 +99,73 @@ test("Reduce Motion changes the view at the dark midpoint and an interrupted fad
   assert.equal(depth.value, 2.5);
 });
 
-test("Eyes takes a short clear transition on the bench, in flight or with Reduce Motion", () => {
-  for (const [reduce, fallback] of [[false, false], [false, true], [true, false]]) {
+test("Eyes takes a short clear transition on the bench or in flight", () => {
+  for (const fallback of [false, true]) {
     const depth = new Depth();
-    depth.set(3, true, reduce, fallback);
-    depth.set(4, false, reduce, fallback);
+    depth.set(4, true, false, fallback);
+    depth.set(5, false, false, fallback);
     depth.update(0.1);
-    assert.ok(depth.value > 3 && depth.value < 4);
+    assert.ok(depth.value > 4 && depth.value < 5);
     assert.equal(depth.opacity, 1);
     depth.update(0.1);
-    if (reduce || fallback) assert.equal(depth.value, 4);
-    else assert.ok(depth.value < 4);
+    if (fallback) assert.equal(depth.value, 5);
+    else assert.ok(depth.value < 5);
     depth.update(0.7);
-    assert.equal(depth.value, 4);
+    assert.equal(depth.value, 5);
   }
+});
+
+test("going straight to Eyes and back never adds a detour to full magnification", () => {
+  for (const start of [1, 2, 3, 3.5, 4]) {
+    const depth = new Depth();
+    depth.set(start, true, false, false);
+    const lens = Math.max(0, start - 3);
+    depth.set(5, false, false, false);
+    depth.update(0.8);
+    assert.ok(depth.value > 4 && depth.value < 5);
+    assert.equal(depth.lens, lens);
+    depth.update(0.1);
+    depth.set(start, false, false, false);
+    depth.update(0.1);
+    assert.ok(depth.value > 4 && depth.value < 5);
+    assert.equal(depth.lens, lens);
+    depth.update(0.8);
+    assert.equal(depth.value, start);
+    assert.equal(depth.lens, lens);
+  }
+});
+
+test("reversing a direct move to Eyes as the thumb passes Focus cannot introduce a zoom", () => {
+  for (const [start, elapsed] of [[2, 0.45], [3, 0.4]]) {
+    const depth = new Depth();
+    depth.set(start, true, false, false);
+    depth.set(5, false, false, false);
+    depth.update(elapsed);
+    assert.ok(depth.value > 3 && depth.value < 4);
+    assert.equal(depth.lens, 0);
+    depth.set(start, false, false, false);
+    assert.equal(depth.lens, 0);
+    for (let i = 0; i < 60; i++) {
+      depth.update(1 / 60);
+      assert.equal(depth.lens, 0);
+    }
+    assert.equal(depth.value, start);
+  }
+});
+
+test("Back during the turn to Eyes eases out of the close-up already on screen", () => {
+  const depth = new Depth();
+  depth.set(4, true, false, false);
+  depth.set(5, false, false, false);
+  depth.update(0.14);
+  assert.ok(depth.value > 4 && depth.value < 4.35);
+  depth.set(2, false, false, false);
+  assert.equal(depth.lens, 1);
+  depth.update(0.01);
+  assert.ok(depth.lens > 0.99 && depth.lens < 1);
+  depth.update(0.9);
+  assert.equal(depth.value, 2);
+  assert.equal(depth.lens, 0);
 });
 
 test("a tool can leave a trace as depth and daylight change without moving focus or repainting the instrument", () => {
@@ -118,7 +178,7 @@ test("a tool can leave a trace as depth and daylight change without moving focus
     const selected = Math.floor(i / 24);
     const held = i % 24 < 12;
     recorder.record(DT, body, held ? tools[selected] : 0);
-    draw({ selected, pressed: held ? selected : -1, depth: 1 + i / 40, night: i >= 60 });
+    draw({ selected, pressed: held ? selected : -1, depth: 1 + i / 30, night: i >= 60 });
     const { x, y, w, h } = tray.keyRect(selected);
     assert.equal(tray.hit(x + w / 2, y + h / 2), selected);
     assert.ok(!fader.hit(x + w / 2, y + h / 2));

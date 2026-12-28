@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Sprite } from "@fly/ui";
+import { Glass, Sprite, uiPreferences } from "@fly/ui";
 import { TV_FRAME, frameFor } from "../src/display.ts";
 import { playRig } from "./shell-rig.ts";
 
@@ -33,6 +33,51 @@ test("moving the lens dismisses the invitation early, including after a return t
   assert.ok(!fader.hit(x, y));
   draw({ depth: 2, count: 90 });
   assert.ok(!fader.hit(x, y));
+});
+
+test("the name follows the thumb through Focus and the Eyes preview, then the eye moves to the cap", (t) => {
+  const previous = uiPreferences.reduceMotion;
+  t.after(() => { uiPreferences.reduceMotion = previous; });
+  for (const reduce of [false, true]) {
+    uiPreferences.reduceMotion = reduce;
+    const { fader, layer, draw } = playRig(frameFor(320, 568, undefined, true));
+    const visible = (name: string) => layer.quads.some(q => q instanceof Sprite && !q.culled && q.image.name.endsWith(name));
+    draw({ depth: 4 });
+    assert.ok(visible("Focus") && !visible("Eyes"));
+    assert.ok(fader.press(fader.leftEdge + 18, fader.stopY(4)));
+    fader.drag(fader.stopY(5));
+    draw({ depth: 4, night: true });
+    assert.ok(!visible("Focus") && visible("Eyes") && visible("fader:eye"));
+    assert.ok(fader.scaleBarLabel);
+    fader.release(fader.stopY(5));
+    draw({ depth: 5, night: true });
+    assert.ok(!visible("Eyes") && visible("fader:eye"));
+    assert.equal(fader.scaleBarLabel, "");
+  }
+});
+
+test("a release parks the thumb on Eyes until the camera catches up or reverses, while a tap still moves it", () => {
+  const { fader, layer, draw } = playRig();
+  const cap = layer.quads.find(q => q instanceof Glass && q.parent === fader.root && !q.solid)!;
+  const at = (depth: number) => Math.abs(fader.topEdge + cap.y + cap.h / 2 - fader.stopY(depth)) < 2;
+  const x = fader.leftEdge + 18;
+  draw({ depth: 4 });
+  assert.ok(fader.press(x, fader.stopY(4)));
+  fader.drag(fader.stopY(5));
+  draw({ depth: 4 });
+  assert.ok(at(5));
+  fader.release(fader.stopY(5));
+  for (const depth of [4, 4.1, 4.3]) {
+    draw({ depth, target: 5 });
+    assert.ok(at(5));
+  }
+  draw({ depth: 4.2, target: 4 });
+  assert.ok(at(4.2));
+  draw({ depth: 4 });
+  assert.ok(fader.press(x, fader.stopY(5)));
+  fader.release(fader.stopY(5));
+  draw({ depth: 4.1, target: 5 });
+  assert.ok(at(4.1));
 });
 
 test("hiding Play removes its invitation, tool name, Trace and targets together on the next frame", () => {

@@ -48,7 +48,7 @@ The free build includes only the Lab bench picture.
 
 ## Store captures
 
-`npm run store:shots -- --out /tmp/flies-release --verify` builds one snapshot of the app and captures seven in-game screenshots
+`npm run store:shots -- --out /tmp/flies-release --verify` builds one snapshot of the app and captures eight in-game screenshots
 per device. The iPhone set is portrait (1320×2868). The three landscape sets are iPad
 (2752×2064) and Apple TV (1920×1080 and 3840×2160). Add `--only web` for the separate
 Lab bench web set. See [capture instructions](../docs/release-art/captures.md).

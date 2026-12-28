@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { Script } from "node:vm";
 import { PerspectiveCamera, Scene } from "three";
 import { Pantry, World } from "@fly/world";
-import { Hands, selectTrayTool } from "../../web/src/tools/hands.ts";
+import { STOPS } from "../../web/src/instrument.ts";
+import { Hands, TRAY_TOOLS, selectTrayTool } from "../../web/src/tools/hands.ts";
 import { HandsView } from "../../web/src/tools/view.ts";
 import { cardLayout, contains } from "../../web/src/why/layout.ts";
 import { TOOL } from "../../web/src/why/signals.ts";
@@ -367,11 +368,15 @@ test("the bundled report targets the drawn Tray, Fader, Rewind and Shelf on phon
     assert.deepEqual(live.page.targets.fly, [0.5, 0.5]);
     assert.ok(Math.abs(live.point("hold")[1] - live.point("fly")[1] - 28) < 1e-6);
     assert.ok(contains(rig.tray.traceRect, ...live.point("trace")));
-    for (let i = 0; i < 5; i++) {
-      assert.equal(rig.tray.hit(...live.point("tray:" + i)), i, label);
+    for (const i of TRAY_TOOLS.keys()) assert.equal(rig.tray.hit(...live.point("tray:" + i)), i, label);
+    for (const i of STOPS.keys()) {
       const [x, y] = live.point("depth:" + i);
-      assert.ok(rig.fader.hit(x, y), label);
       assert.ok(Math.abs(y - rig.fader.stopY(i)) < 1e-6, label);
+      let chosen = -1;
+      rig.fader.onDepth = depth => { chosen = depth; };
+      assert.ok(rig.fader.press(x, y), label);
+      rig.fader.release(y);
+      assert.equal(chosen, i, label);
     }
     const faded = sample({ controlsVisible: false });
     assert.deepEqual(Object.keys(faded.page.targets), ["cancel"]);

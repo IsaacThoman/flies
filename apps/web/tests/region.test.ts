@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { REGIONS } from "@fly/brain";
+import { STRUCTURES } from "../src/nerves/structures.ts";
 import { Kit, Scrim, Sprite, Surface, UiLayer, uiPreferences } from "@fly/ui";
 import { depthLayout } from "../src/depth.ts";
 import { TV_FRAME, frameFor } from "../src/display.ts";
@@ -95,19 +95,19 @@ test("every name wraps within the safe area on the world side of the fader, incl
       uiPreferences.textScale = scale;
       for (const [, frame] of [...frames(), ["tiny", frameFor(280, 600, undefined, true)] as const]) {
         const fader = layout(frame);
-        for (let i = 0; i < REGIONS.length; i++) {
+        for (let i = 0; i < STRUCTURES.length; i++) {
           update(i, 13.8);
           const text = words();
           assert.ok(!back.culled && back.x >= frame.safe.left && back.y >= frame.safe.top);
           assert.ok(back.x + back.w * back.scale <= fader.x - 7.99);
           assert.ok(back.y + back.h * back.scale <= frame.design.height - frame.safe.bottom - 112);
-          assert.ok(text.slice(0, -2).map((w) => w.text).join(" ").startsWith(REGIONS[i].name));
+          assert.equal(text.slice(0, -2).map((w) => w.text).join(" "), STRUCTURES[i].label);
           for (const word of text) {
             assert.ok(word.width <= label.w && word.size >= 14, word.text);
             assert.ok(word.y + word.size / 2 + label.y <= back.h);
           }
           const average = text.at(-2)!, unit = text.at(-1)!;
-          assert.ok(label.x + average.width < digits[0].x, REGIONS[i].id);
+          assert.ok(label.x + average.width < digits[0].x, STRUCTURES[i].id);
           assert.ok(digits[3].x + digits[3].w < label.x + unit.x - unit.width);
         }
       }

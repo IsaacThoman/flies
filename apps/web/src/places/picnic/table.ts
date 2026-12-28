@@ -711,6 +711,10 @@ export function buildTable(): SceneSet {
       lemonade.update(time);
     },
     ripple: lemonade.ripple,
+    patchLift(food) {
+      if (food.name === "honey" || food.name === "jam") return 0.32;
+      return food.pool && food.y < LIP.y ? 0.05 : 0;
+    },
     happen(kind, random) {
       if ((HAPPENINGS as readonly string[]).includes(kind)) goings.happen(kind as Happening, random);
     },

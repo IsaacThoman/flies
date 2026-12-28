@@ -118,7 +118,7 @@ export function connectTvOSAccessibility(game: Game,
         result = event.id;
         // Don't replay history on enable, or queue stale results behind a newer one.
         const now = performance.now();
-        if (!replaced && event.text && now - lastSpoken >= 3000) {
+        if (!replaced && event.text && (event.selection || now - lastSpoken >= 3000)) {
           lastSpoken = now;
           announce = event.text;
         }

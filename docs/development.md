@@ -67,7 +67,8 @@ node scripts/play.ts --edition full wait:screen=play,brain=running key:Escape wa
 
 Use `--device "iPhone 15"` for touch. `tapon:tray:0` through
 `tapon:tray:4` choose Sugar through Ball, `tapon:depth:0` through
-`tapon:depth:4` go from Shelf to Eyes, and `tapon:trace` opens Rewind.
+`tapon:depth:5` go from Shelf to Eyes. Use `tapon:depth:4` for Brain and
+`tapon:trace` for Rewind.
 The default browser edition has Lab bench only. Vite development and
 `npm run build -- --mode instrument-test` also accept `--edition full`
 or [`--edition rooms`](online.md#running-it-locally) through the driver.

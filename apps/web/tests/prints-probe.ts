@@ -1,12 +1,14 @@
 // Run by prints.test.ts in a child process with V8's compilers turned off:
 // times the footprints' per-frame work in the interpreter, with a fly walking
 // round and round through a drip of honey so that its feet load and print,
-// and samples what that work allocates. Prints JSON as nerves-probe.ts does.
+// and samples allocations while also catching and shedding sugar specks.
 
 import { Session } from "node:inspector/promises";
 import * as THREE from "three";
 import { PICNIC, Pantry, World } from "@fly/world";
 import { Footprints } from "../src/scene/prints.ts";
+import { ClingingSpecks } from "../src/scene/specks.ts";
+import { Hands } from "../src/tools/hands.ts";
 import { walker } from "./walker.ts";
 
 const world = new World(PICNIC);
@@ -15,14 +17,21 @@ const pantry = new Pantry(world, [{ name: "honey", x: 4, z: 0, r: 1.5, sweet: 1 
 const fly = walker(world, 0, -4, Math.PI / 2);
 fly.pose.speed = 2;
 fly.pose.turn = -1.25;
-const footprints = new Footprints(new THREE.Group());
+const scene = new THREE.Group();
+const hands = new Hands(world);
+const specks = new ClingingSpecks(scene);
+const footprints = new Footprints(scene, specks);
 const geometry = footprints.prints.mesh.geometry as THREE.InstancedBufferGeometry;
 let time = 0;
 const frames = (n: number) => {
   for (let i = 0; i < n; i++) {
     time += 1 / 60;
     fly.step(1 / 60);
-    footprints.update(fly.model, true, false, world, pantry, time);
+    footprints.update(fly.model, true, 1 / 60, world, pantry, time);
+    hands.events.landed = i % 60 === 0 ? "sugar" : null;
+    hands.landedAt.x = fly.at.x;
+    hands.landedAt.z = fly.at.z;
+    specks.update(1 / 60, fly.model, world, hands, null, i % 60 === 45);
   }
 };
 
@@ -33,7 +42,7 @@ for (let i = 0; i < 1500; i++) {
   time += 1 / 60;
   fly.step(1 / 60);
   const start = performance.now();
-  footprints.update(fly.model, true, false, world, pantry, time);
+  footprints.update(fly.model, true, 1 / 60, world, pantry, time);
   micros += performance.now() - start;
 }
 micros = (micros / 1500) * 1000;

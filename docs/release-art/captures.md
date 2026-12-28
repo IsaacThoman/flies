@@ -9,8 +9,8 @@ npm run store:shots -- --out /tmp/flies-release --verify
 npm run store:shots -- --only web --out /tmp/flies-web --verify
 ```
 
-Each device gets seven scenes in order. The first introduces the fly. Inside,
-Eyes, Rewind and Feather show what the instrument can do. Shelf shows the
+Each device gets eight scenes in order. The first introduces the fly. Inside,
+Eyes, Rewind, Feather and Brain show what the instrument can do. Shelf shows the
 places available on that device. Dusk closes with the interface at rest.
 Use `--only tv-1080/04` to repeat just the TV Rewind frame.
 

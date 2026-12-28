@@ -14,6 +14,8 @@ import type { PlaceId } from "./catalog.ts";
 /** The near pass: the table top and everything on it, in millimetres, with the table's top at y = 0. */
 export type SceneSet = {
   group: THREE.Group;
+  /** A local light that can catch dust even after the sun sets. */
+  lamp?: THREE.SpotLight;
   /** Materials whose reflections follow the time of day (their envMapIntensity is scaled by the light's `env`). */
   materials: THREE.MeshStandardMaterial[];
   /** What the fly's eyes see of it: the big shapes, without the small details. */
@@ -30,6 +32,8 @@ export type SceneSet = {
   more?(): boolean;
   /** Sets a ring spreading on a pool (a FoodPatch with `pool`), from a point on it, 0 to 1 strong. */
   ripple(x: number, z: number, strength: number): void;
+  /** Height of a thin patch drawn above its walkable surface, in mm. */
+  patchLift?(food: Food): number;
   /**
    * The place's own goings-on, each frame the fly lives (not while paused):
    * wind, rain, visitors, things to find. Whatever reaches the fly does so
@@ -65,6 +69,8 @@ export type Around = {
     add(name: string, x: number, z: number, r: number, sweet: number, y?: number, lasts?: number): Food;
   };
   readonly weather: Weather;
+  /** A splash on bare table can leave a visible mark without wetting the fly's feet. */
+  dampen?(x: number, y: number, z: number, radius: number): void;
   /**
    * Nobody has touched the remote for a while (the wallpaper, or a minute of
    * play without a press): comings and goings start only then, so that what

@@ -38,10 +38,11 @@ they are uncomfortable.
 ## After the uncoached run
 
 Record the answers above before offering a separate Eyes check. If they
-want to continue, let them move from Inside to Eyes with their usual motion
-settings. Ask “Which of these shows what the fly's left eye sees?” and
-“How did that movement feel?” Accept a spoken answer or a gesture. Give
-no directional hints. Stop at any sign of discomfort.
+want to continue, let them explore past Inside with their usual motion
+settings. Record whether they find Focus and how they open Eyes.
+Ask “Which of these shows what the fly's left eye sees?” and “How did
+that movement feel?” Accept a spoken answer or a gesture. Give no
+directional hints. Stop at any sign of discomfort.
 
 Record correct, incorrect and uncertain answers separately from skipped
 checks. Note whether the maps unfolded or faded in. Aim for five out of

@@ -10,6 +10,7 @@ export * from "./lab.ts";
 export * from "./restaurant.ts";
 export * from "./cafe.ts";
 export * from "./pantry.ts";
+export * from "./grains.ts";
 export * from "./forecast.ts";
 export * from "./pace.ts";
 export * from "./ventilation.ts";

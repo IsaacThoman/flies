@@ -7,7 +7,7 @@
 // The remote reaches the game as DOM events (packages/contracts/src/remote.ts),
 // and the keyboard sends the same keys. A pointer is not a stand-in for the
 // remote's touch surface: it points at the screen itself, and Pointers turns
-// what it does into a few gestures (a press, a drag, a tap, a pinch, the
+// what it does into a few gestures (a press, a hold, a drag, a tap, a pinch, the
 // wheel). A pad's buttons arrive as the remote's buttons.
 
 import { REMOTE_KEYS, REMOTE_SWIPE_CODE, REMOTE_TOUCH_EVENT } from "@fly/contracts";
@@ -204,6 +204,8 @@ export class Remote {
 export type Gesture =
   /** The first finger, or a mouse button, went down. */
   | { type: "down"; x: number; y: number; touch: boolean; button: number }
+  /** One pointer rested in place long enough to aim a tool or inspect anatomy. */
+  | { type: "hold"; x: number; y: number }
   /** It moved while down; `far` once it has gone further than a tap may wander. */
   | { type: "drag"; x: number; y: number; far: boolean }
   /** It lifted; `tap` if it barely moved, `double` if that tap was the second of two in quick succession in one place. */
@@ -214,14 +216,17 @@ export type Gesture =
   | { type: "hover"; x: number; y: number }
   /** The mouse left the screen. */
   | { type: "leave" }
-  /** Two fingers: how much further apart since the last (over 1 is spreading), and how far their middle moved. */
-  | { type: "pinch"; scale: number; dx: number; dy: number }
+  /** Two fingers: their midpoint, how much further apart (over 1 is spreading), and how far the midpoint moved. */
+  | { type: "pinch"; x: number; y: number; scale: number; dx: number; dy: number }
   | { type: "pinchEnd" }
   /** The wheel or a trackpad's scroll, CSS pixels; `zoom` is a trackpad's pinch (or the wheel with Ctrl), `notch` a mouse wheel's click. */
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; zoom: boolean; notch: boolean };
 
 /** Fingers wander: one that moves less than this (CSS pixels) from where it went down is tapping. A mouse, less. */
 export const TAP_SLOP = { touch: 12, mouse: 5 } as const;
+export const TOUCH_HOLD_MS = 300;
+// Two fingers rarely keep exactly the same spacing as they slide.
+const PINCH_SLOP = 6; // CSS pixels
 /** A mouse moving this far (a share of the screen's diagonal) within MOVE_WINDOW ms means it, rather than a nudge of the desk. */
 export const DELIBERATE_MOVE = 0.04;
 const MOVE_WINDOW = 400;
@@ -260,20 +265,26 @@ export class Pointers {
   readonly #devices: Devices | null;
   #primary = -1;
   #touch = false;
+  #holdAt = Infinity;
   #button = 0;
   #start = { x: 0, y: 0 };
+  #latest = this.#start;
   #moved = 0;
   readonly #fingers = new Map<number, { x: number; y: number }>();
-  #pinch: { a: number; b: number; distance: number; x: number; y: number } | null = null;
+  #pinch: {
+    a: number; b: number; x: number; y: number; distance: number;
+    from: { x: number; y: number; distance: number };
+    zooming: boolean; motion: "zoom" | "turn" | "pending" | null;
+  } | null = null;
   /** A pinch ended, or the system cancelled: ignore what is left until every finger is up. */
   #spent = false;
   #travel = 0;
   #travelAt = 0;
-  #hover = { x: 0, y: 0, known: false };
+  #hover = { x: 0.5, y: 0.5, known: false };
   /** The last tap's lift, for telling a double one. */
   #lastTap = { x: 0, y: 0, at: -Infinity };
-  /** Safari's trackpad pinch, as far as it has spread so far (1 when none is under way). */
-  #trackpadPinch = 1;
+  /** Safari may supply the point only when a trackpad pinch begins. */
+  #trackpadPinch: { x: number; y: number; scale: number } | null = null;
 
   constructor(box: () => Box, now: () => number = () => performance.now(), devices: Devices | null = null) {
     this.#box = box;
@@ -319,7 +330,8 @@ export class Pointers {
     for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
       document.addEventListener(type, (e) => {
         e.preventDefault();
-        this.trackpadPinch(type, (e as Event & { scale?: number }).scale ?? 1);
+        const gesture = e as Event & { scale?: number; clientX?: number; clientY?: number };
+        this.trackpadPinch(type, gesture.scale ?? 1, gesture.clientX, gesture.clientY);
       }, opts);
     }
     document.addEventListener("touchmove", (e) => e.preventDefault(), opts);
@@ -361,7 +373,8 @@ export class Pointers {
         const a = this.#fingers.get(aId)!;
         const b = this.#fingers.get(bId)!;
         this.#lastTap.at = -Infinity;
-        this.#pinch = { a: aId, b: bId, distance: this.#distance(a, b), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const from = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: this.#distance(a, b) };
+        this.#pinch = { a: aId, b: bId, ...from, from, zooming: false, motion: null };
         return;
       }
       if (this.#fingers.size > 1 || this.#spent) return;
@@ -372,11 +385,22 @@ export class Pointers {
     }
     this.#primary = e.pointerId;
     this.#touch = touch;
+    // Measure the hold on the frame clock. Some WebKit events have a
+    // timeStamp from a different origin than performance.now().
+    this.#holdAt = touch || e.button === 0 ? this.lastAt + TOUCH_HOLD_MS : Infinity;
     this.#button = e.button;
-    this.#start = p;
+    this.#start = this.#latest = p;
     this.#moved = 0;
     this.gestures.push({ type: "down", x: p.x, y: p.y, touch, button: e.button });
     this.onDown?.(p.x, p.y);
+  }
+
+  /** Resolve a hold once, after taking in every movement and cancellation this frame. */
+  pollHold(now: number, inspect = false) {
+    if (this.#primary < 0 || now < this.#holdAt || (!this.#touch && !inspect)) return;
+    if (this.#moved >= (this.#touch ? TAP_SLOP.touch : TAP_SLOP.mouse)) return;
+    this.#holdAt = Infinity;
+    this.gestures.push({ type: "hold", x: this.#latest.x, y: this.#latest.y });
   }
 
   move(e: RawPointer) {
@@ -389,18 +413,38 @@ export class Pointers {
         if (e.pointerId !== pinch.a && e.pointerId !== pinch.b) return;
         const a = this.#fingers.get(pinch.a)!;
         const b = this.#fingers.get(pinch.b)!;
-        const distance = this.#distance(a, b);
         const x = (a.x + b.x) / 2;
         const y = (a.y + b.y) / 2;
-        this.gestures.push({ type: "pinch", scale: distance / Math.max(1e-6, pinch.distance), dx: x - pinch.x, dy: y - pinch.y });
-        this.#meant(true);
-        pinch.distance = distance;
+        const dx = x - pinch.x, dy = y - pinch.y;
         pinch.x = x;
         pinch.y = y;
+        pinch.distance = this.#distance(a, b);
+        // Compare translation and spread in the same units. Accumulate a
+        // slow pinch until it's deliberate, then preserve its full ratio.
+        const travel = this.#distance(pinch, pinch.from);
+        const spread = Math.abs(pinch.distance - pinch.from.distance);
+        // A frame boundary can split the two contacts. Wait for a second
+        // report unless already pinching or the gap changed by half at once.
+        if (!pinch.zooming && !pinch.motion && spread < pinch.from.distance / 2) pinch.motion = "pending";
+        else if (spread > travel && (pinch.zooming || spread >= PINCH_SLOP)) pinch.motion = "zoom";
+        else pinch.motion = travel >= PINCH_SLOP ? "turn" : null;
+        const scale = pinch.motion === "zoom" ? pinch.distance / pinch.from.distance : 1;
+        // Both contacts report separately. Only the final pair in the
+        // frame can decide whether the fingers moved apart or together.
+        const last = this.gestures.at(-1);
+        if (last?.type === "pinch") {
+          last.x = x;
+          last.y = y;
+          last.scale = scale;
+          last.dx += dx;
+          last.dy += dy;
+        } else this.gestures.push({ type: "pinch", x, y, scale, dx, dy });
+        this.#meant(true);
         return;
       }
     }
     if (e.pointerId === this.#primary) {
+      this.#latest = p;
       const box = this.#box();
       this.#moved = Math.max(this.#moved, Math.hypot((p.x - this.#start.x) * box.width, (p.y - this.#start.y) * box.height));
       this.gestures.push({ type: "drag", x: p.x, y: p.y, far: this.#moved >= (this.#touch ? TAP_SLOP.touch : TAP_SLOP.mouse) });
@@ -476,19 +520,26 @@ export class Pointers {
     this.gestures.push({ type: "cancel" });
     this.#primary = -1;
     this.#pinch = null;
+    this.#trackpadPinch = null;
     this.#spent = this.#fingers.size > 0;
     this.#lastTap.at = -Infinity;
   }
 
   /** Safari's gesture events: a trackpad's pinch, `scale` its spread since it began. A touch screen's fingers are pinches of their own. */
-  trackpadPinch(type: string, scale: number) {
-    if (this.#fingers.size > 0 || !(scale > 0)) return;
-    if (type === "gesturestart") this.#trackpadPinch = 1;
-    else if (type === "gesturechange") {
+  trackpadPinch(type: string, scale: number, clientX = NaN, clientY = NaN) {
+    if (type !== "gesturechange") this.#trackpadPinch = null;
+    if (type === "gestureend" || this.#fingers.size > 0 || !(scale > 0) || !Number.isFinite(scale)) return;
+    const pinch = this.#trackpadPinch ??= { x: this.#hover.x, y: this.#hover.y, scale: 1 };
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      const point = this.#at({ clientX, clientY });
+      pinch.x = point.x;
+      pinch.y = point.y;
+    }
+    if (type === "gesturechange") {
       this.#meant(false);
-      this.gestures.push({ type: "pinch", scale: scale / this.#trackpadPinch, dx: 0, dy: 0 });
-      this.#trackpadPinch = scale;
-    } else this.#trackpadPinch = 1;
+      this.gestures.push({ type: "pinch", x: pinch.x, y: pinch.y, scale: scale / pinch.scale, dx: 0, dy: 0 });
+      pinch.scale = scale;
+    }
   }
 
   wheel(e: { clientX: number; clientY: number; deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean; metaKey?: boolean }) {
@@ -498,19 +549,29 @@ export class Pointers {
     const p = this.#at(e);
     const dx = e.deltaX * k;
     const dy = e.deltaY * k;
-    // A mouse wheel's click comes in lines, or in steps of a hundred or so pixels; a trackpad's scroll in small ones.
-    const notch = e.deltaMode === 1 || (Math.abs(dy) >= 50 && Number.isInteger(e.deltaY) && e.deltaX === 0);
+    // A vertical trackpad flick can send whole hundreds of pixels, even
+    // during momentum. Only count a discrete step when reported in lines.
+    const notch = e.deltaMode === 1 && dx === 0 && dy !== 0;
     this.#meant(false);
     this.gestures.push({ type: "wheel", x: p.x, y: p.y, dx, dy, zoom: e.ctrlKey || !!e.metaKey, notch });
   }
 
   #distance(a: { x: number; y: number }, b: { x: number; y: number }) {
     const box = this.#box();
-    return Math.hypot((a.x - b.x) * box.width, (a.y - b.y) * box.height);
+    // The first contact can briefly land on the other's previous position.
+    return Math.max(1e-6, Math.hypot((a.x - b.x) * box.width, (a.y - b.y) * box.height));
   }
 
   /** Called once a frame, after the frame has read the gestures. */
   endFrame() {
+    const pinch = this.#pinch;
+    if (pinch?.motion === "zoom" || pinch?.motion === "turn") {
+      pinch.from.x = pinch.x;
+      pinch.from.y = pinch.y;
+      pinch.from.distance = pinch.distance;
+      pinch.zooming = pinch.motion === "zoom";
+      pinch.motion = null;
+    }
     this.gestures.length = 0;
     this.deliberate = false;
   }
@@ -522,12 +583,14 @@ export class Pointers {
  * held, Q and E turn the camera round the fly, W and S up and down, and + and
  * − bring it in and take it out.
  */
-export type KeyAction = { kind: "slot"; index: number } | { kind: "home" };
+export type KeyAction = { kind: "slot"; index: number } | { kind: "home" | "playback" | "speed" };
 
 export function keyAction(code: string, key: string): KeyAction | null {
   const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
   if (digit) return { kind: "slot", index: Number(digit[1]) - 1 };
   if (code === "KeyR" || key === "Home") return { kind: "home" };
+  if (code === "KeyP") return { kind: "playback" };
+  if (code === "KeyT") return { kind: "speed" };
   return null;
 }
 

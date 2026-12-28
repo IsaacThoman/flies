@@ -101,11 +101,24 @@ the supplied speed and turn directly; wing blur also jitters each update.
   last bend so it swings round rather than flipping when its pole passes
   through the line of the leg. Out-of-reach targets are approached, never
   stretched to; each leg also has a reach the gait keeps its feet within.
-- **Standing**: the abdomen breathes, the head glances about, the antennae
-  twitch, and now and then a foot shifts. This is animation, not behaviour:
-  it never moves the fly through the world. Activity suppresses head glances
-  and foot shifts; antenna twitches continue while awake, and abdominal
-  breathing continues during activity.
+  Optional `footHeight` offsets let each planted claw settle on a curve,
+  rim or sugar crystal. The view samples the terrain at footfall and
+  rechecks nearby crystals as they move or dissolve. A leg at full
+  reach can only follow a shallow drop.
+- **Standing.** The head glances and holds. An occasional foot shifts or
+  the folded wings flick apart. The abdomen pumps in short bouts, faster
+  after flight or feeding and more shallowly in sleep. Waking briefly
+  lifts the thorax, wings and antennae if the fly stays still.
+  During the body's pause at a wall or edge, `probing` sweeps the
+  antennae and the forelegs reach ahead in turn. These taps and the
+  individual claw heights are visual stand-ins. They leave body motion,
+  sensory inputs and brain commands unchanged.
+- **Air, pressure and smell.** The antennae bend downwind while the thorax
+  leans into a gust. Pressure turns the head away or depresses the back.
+  The legs absorb these shifts above the gait's existing foot targets.
+  Smell quickens antenna twitches and biases them toward the stronger side.
+  These movements are animation stand-ins. The body still samples the world
+  at its own points and takes its commands from the brain.
 - **Grooming**: a sustained command starts with foreleg rubbing, then eye
   and antennal sweeps. The hind legs subsequently sweep the abdomen, folded
   wings, and rub together. Away from the handoffs, the opposite pair
@@ -129,7 +142,10 @@ the supplied speed and turn directly; wing blur also jitters each update.
   that order (Schwarz et al. 2017), reversing on withdrawal. It unfolds to
   the surface using a fixed-length two-link reach. Flat labellar pads remain
   seated as the head breathes; internal intake pumping does not stretch the
-  stem. The mouth anchor sits on the pads' ventral surface.
+  stem. The mouth anchor sits on the pads' ventral surface. Bitter taste
+  speeds withdrawal once the feeding command ends. With the front legs
+  free, the animation then wipes the folded pads twice. A taste underfoot
+  can also trigger the wipe without a meal.
 - **Wings**: opening sweeps them out from the folded position; beating
   spreads eight copies of each wing across the stroke (cosine-spaced, so
   denser at the stroke reversals where a real wing lingers) with a
@@ -141,13 +157,16 @@ the supplied speed and turn directly; wing blur also jitters each update.
   during take-off preparation. When `airborne` turns on the legs stay
   extended for a moment as if pushing off, then fold (front legs under the
   head, the others trailing). In the air the body takes `pitch` and `roll`
-  and the stroke plane tilts. `landing` extends them during approach while the wings keep beating. The
+  and the stroke plane tilts. The head counters part of the pitch and roll.
+  `landing` extends the legs during approach while the wings keep beating. The
   game's pose maps descending trajectory and height over the body's last
   support plane to this amount;
   it is a time-to-contact animation proxy, not optic-flow sensing or a command
   to the physics (van Breugel & Dickinson 2012). Approaches to a different
   height can therefore extend late; the pose adds no world sensing. Without an approach value,
-  `airborne` turning off extends them; the body dips as they take its weight.
+  `airborne` turning off extends them. On touchdown the body dips, pitching
+  forward according to the last horizontal flight speed. The right wing
+  folds a little later than the left.
 
 ## Why it is animated this way
 

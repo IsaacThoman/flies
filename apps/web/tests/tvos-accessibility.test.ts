@@ -154,6 +154,9 @@ test("Play exposes the Tray, Trace and intended Depth, and losing Stop releases 
   assert.equal(item("trace")?.value, trace.summary);
   r.send("fader", "increment");
   r.send("fader", "increment");
+  await Promise.resolve();
+  assert.equal(item("fader")?.value, "Focus");
+  r.send("fader", "increment");
   r.send("tool:feather", "focus");
   r.send("tool:feather", "activate");
   await Promise.resolve();
@@ -227,7 +230,7 @@ test("tvOS mirrors the kit's order, focus, labels, state and transformed design 
   r.surface.content.place(12, 17, 400, 300);
   const button = new Button(r.surface, "choose", { label: "Feather" }).place(32, 44, 56, 44);
   button.semantic = { kind: "action", selected: true, position: 3, size: 5 };
-  const slider = new Slider(r.surface, "depth", { label: "Depth", min: 0, max: 4, step: 1, value: 3 });
+  const slider = new Slider(r.surface, "depth", { label: "Depth", min: 0, max: 5, step: 1, value: 3 });
   slider.semantic = { valueText: "Inside" };
   new Stepper(r.surface, "pace", { label: "Pace", choices: ["Lively", "Natural"], index: 1 });
   const toggle = new Toggle(r.surface, "weather", { label: "Real weather", value: false });
@@ -456,20 +459,22 @@ test("Visit focus leaves the keyboard down, activation opens it once, and only t
   assert.equal(joined.length, 1);
 });
 
-test("tvOS only announces fresh user results, dropping repeats and results inside three seconds", async (t) => {
+test("tvOS throttles automatic results but announces every new structure selection", async (t) => {
   const r = rig();
   let now = 10;
   t.mock.method(performance, "now", () => now);
-  const state = { key: "play", name: "Play", status: "", focus: "", items: [], announcement: { id: 1, text: "Old event" } };
+  const state: ReturnType<MenuAccess["read"]> = {
+    key: "play", name: "Play", status: "", focus: "", items: [], announcement: { id: 1, text: "Old event" },
+  };
   t.mock.method(MenuAccess.prototype, "read", () => state);
   r.connect();
   state.status = "Watch";
   r.game.menuChanged();
   await Promise.resolve();
   assert.deepEqual(r.announcements, []);
-  const result = async (id: number, text: string, at: number) => {
+  const result = async (id: number, text: string, at: number, selection = false) => {
     now = at;
-    state.announcement = { id, text };
+    state.announcement = { id, text, selection };
     r.game.menuChanged();
     await Promise.resolve();
   };
@@ -478,7 +483,9 @@ test("tvOS only announces fresh user results, dropping repeats and results insid
   await result(3, "Backing", 3100);
   await result(4, "Grooming", 3100);
   await result(4, "Grooming", 9200);
+  await result(5, "Medulla, left", 9250, true);
+  await result(6, "Lobula, left", 9350, true);
   state.key = "watch";
-  await result(5, "Past event", 9300);
-  assert.deepEqual(r.announcements, ["Grooming", "Grooming"]);
+  await result(7, "Past event", 9400);
+  assert.deepEqual(r.announcements, ["Grooming", "Grooming", "Medulla, left", "Lobula, left"]);
 });

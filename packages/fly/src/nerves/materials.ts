@@ -157,6 +157,7 @@ export type NervesPanelUniforms = {
   /** The panel's glass and its label. */
   uBackdrop: { value: THREE.Texture | null };
   uAlpha: { value: number };
+  uPart?: { value: number };
 };
 
 /**
@@ -167,7 +168,7 @@ export type NervesPanelUniforms = {
  */
 export function createNervesPanelMaterial(glow: { value: Float32Array }, rest: Float32Array, uniforms: NervesPanelUniforms): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uGlow: glow, uJoints: { value: rest } },
+    uniforms: { uPart: { value: -1 }, ...uniforms, uGlow: glow, uJoints: { value: rest } },
     vertexShader: /* glsl */ `
 ${VERTEX_PARS}
 uniform vec2 uFrame;
@@ -176,8 +177,11 @@ uniform vec4 uView;
 varying vec2 vUv;
 varying vec2 vAt;
 varying float vFacing;
+varying float vSelected;
+uniform float uPart;
 void main() {
   ${PASS_NERVE}
+  vSelected = abs(aInfo.x - uPart) < 0.5 ? 1.0 : 0.0;
   vec2 px;
   if (aInfo.x < -0.5) {
     px = position.xy * uPanel.zw;
@@ -206,6 +210,8 @@ varying vec4 vNerve;
 varying vec2 vUv;
 varying vec2 vAt;
 varying float vFacing;
+varying float vSelected;
+uniform float uPart;
 ${NERVE_DRAW}
 void main() {
   // The backdrop's triangles carry no tissue.
@@ -215,9 +221,10 @@ void main() {
     return;
   }
   if (vAt.x < uPicture.x || vAt.y < uPicture.y || vAt.x > uPicture.z || vAt.y > uPicture.w) discard;
-  vec4 c = nerveCover(${vec3(STAIN)}, vNerve, vFacing);
+  vec4 c = nerveCover(mix(${vec3(STAIN)}, vec3(0.45, 0.65, 0.74), vSelected), vNerve, vFacing);
+  c.a = mix(c.a, 0.95, vSelected);
   vec3 s = nerveShine(vNerve, vFacing);
-  gl_FragColor = vec4(linearToOutputTexel(vec4(c.rgb, 1.0)).rgb * c.a + s, c.a) * uAlpha;
+  gl_FragColor = vec4(linearToOutputTexel(vec4(c.rgb, 1.0)).rgb * c.a + s, c.a) * uAlpha * (uPart < -0.5 ? 1.0 : mix(0.26, 1.0, vSelected));
 }`,
     transparent: true,
     depthTest: false,
@@ -225,5 +232,79 @@ void main() {
     blending: THREE.CustomBlending,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+}
+
+/** An unobstructed view through the same lens. The panel's two backing
+ * triangles become a dark field, then the live rig draws at display
+ * resolution. Selection changes the neutral stain, never the firing rate. */
+export function createNervesFocusMaterial(glow: { value: Float32Array }, joints: Float32Array) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uGlow: glow, uJoints: { value: joints },
+      uEye: { value: new THREE.Matrix4() }, uClip: { value: new THREE.Matrix4() },
+      uPixels: { value: 1 }, uAlpha: { value: 0 }, uPart: { value: -1 }, uPinned: { value: -1 },
+    },
+    vertexShader: /* glsl */ `
+${VERTEX_PARS}
+uniform mat4 uEye;
+uniform mat4 uClip;
+uniform float uPixels;
+uniform float uPart;
+uniform float uPinned;
+varying vec3 vNormal;
+varying float vPicked;
+void main() {
+  ${PASS_NERVE}
+  vPicked = abs(aInfo.x - uPart) < 0.5 ? 1.0 : 0.0;
+  if (aInfo.x < -0.5) {
+    vNormal = vec3(position.xy, 0.0);
+    gl_Position = vec4(2.0 * position.x - 1.0, 1.0 - 2.0 * position.y, 0.0, 1.0);
+  } else {
+    int flyJ = int(aJoint + 0.5) * 3;
+    vec3 transformed = position;
+    float flyZ = -(uEye * vec4(flyApply(flyJ, aTube.xyz), 1.0)).z;
+    float flyPx = aTube.w * length(uEye[0].xyz) * uClip[1][1] * uPixels / max(1e-6, flyZ);
+    ${grow(0.65)}
+    gl_Position = uClip * uEye * vec4(flyApply(flyJ, transformed), 1.0);
+    vNormal = mat3(uEye) * flyRotate(flyJ, normal);
+    #ifndef FOCUS_DETAIL
+      // Its higher-resolution surface draws last, with its own depth.
+      if (abs(aInfo.x - uPinned) < 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+    #endif
+  }
+}`,
+    fragmentShader: /* glsl */ `
+uniform float uPart;
+uniform float uPinned;
+uniform float uAlpha;
+varying vec3 vNormal;
+varying float vPicked;
+varying vec4 vNerve;
+${NERVE_DRAW}
+void main() {
+  if (vNerve.z <= 0.0) {
+    vec2 d = vNormal.xy - vec2(0.5, 0.41);
+    float l = max(0.0, 1.0 - 2.0 * dot(d, d));
+    gl_FragColor = vec4(vec3(0.066, 0.082, 0.094) + l * l * vec3(0.02, 0.024, 0.031), 1.0) * uAlpha;
+    return;
+  }
+  vec3 n = normalize(vNormal);
+  float face = abs(n.z);
+  float rim = (1.0 - face) * (1.0 - face);
+  float key = max(0.0, dot(n, vec3(-0.42, 0.69, 0.57)));
+  float light = 0.67 * key + 0.26 * pow(key, 6.0) + 0.09 * abs(n.y);
+  vec3 tissue = mix(vec3(0.14, 0.24, 0.31) + light * vec3(0.31, 0.39, 0.45) + rim * 0.44,
+                    vec3(0.30, 0.405, 0.46) + light * vec3(0.56, 0.50, 0.48) + rim * 0.34, vPicked);
+  float lit = min(1.0, vNerve.x * vNerve.x / 0.1225);
+  vec3 hue = linearToOutputTexel(vec4(nerveHue(vNerve.y), 1.0)).rgb;
+  vec3 colour = mix(tissue, hue * (0.8 + 0.27 * light) + rim * 0.16, lit);
+  float cover = mix(0.65 + 0.35 * rim, 0.14 + 0.8 * rim, clamp(vNerve.w, 0.0, 1.0));
+  float context = uPart < -0.5 ? 0.87 : (uPinned < -0.5 ? 0.55 : 0.11);
+  float alpha = mix(context * cover, 0.94 + 0.06 * rim, vPicked);
+  gl_FragColor = vec4((colour + nerveShine(vNerve, face)) * alpha, alpha) * uAlpha;
+}`,
+    transparent: true, depthTest: false, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });
 }

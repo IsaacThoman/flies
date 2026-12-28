@@ -11,12 +11,65 @@ import { picnic } from "../src/places/picnic/index.ts";
 import type { SceneCamera } from "../src/places/types.ts";
 import { CameraDirector, WALLPAPER } from "../src/camera.ts";
 import { TV_FRAME, fieldOfView, frameFor } from "../src/display.ts";
-import { Depth } from "../src/instrument.ts";
+import { BRAIN, Depth, EYES } from "../src/instrument.ts";
 import { ReplayView, cardLayout } from "../src/why/replay.ts";
 import { fakeBody, lengthOnScreen, middleOf, project, settle } from "./camera-probe.ts";
 import { playRig } from "./shell-rig.ts";
 
 const world = createPicnic();
+
+test("Focus magnifies the head in place across orbits, pitches, layouts and a moving pose", (t) => {
+  const fly = createFly();
+  t.after(() => fly.dispose());
+  fly.object.scale.setScalar(FLY_LENGTH);
+  fly.nerves.xray = 1;
+  const body = fakeBody(world, -8, -8, 0);
+  for (const frame of [
+    TV_FRAME, frameFor(1920, 1080), frameFor(1024, 768, undefined, true),
+    frameFor(393, 852, { top: 59, bottom: 34, left: 0, right: 0 }, true),
+    frameFor(568, 320, undefined, true),
+  ]) {
+    const { tray, fader, bench } = playRig(frame);
+    const director = new CameraDirector(world, frame.aspect, picnic.camera, fly);
+    director.layoutDepth(frame, tray.bounds.y, bench);
+    const { camera } = director;
+    const { width, height } = frame.design;
+    const head = new THREE.Vector3(), right = new THREE.Vector3();
+    const draw = (depth: number) => {
+      director.setDepth(depth);
+      director.update(body, 1 / 60);
+    };
+    fly.object.position.copy(body.position);
+    fly.update(RESTING_POSE, 1);
+    draw(3);
+    const position = camera.position.clone(), angle = camera.quaternion.clone();
+    const zoom = camera.zoom;
+    for (const level of [3.25, 3.5, 3.75, BRAIN]) {
+      draw(level);
+      assert.ok(position.distanceTo(camera.position) < 1e-8);
+      assert.ok(angle.angleTo(camera.quaternion) < 1e-7);
+      assert.equal(director.reach, 5);
+      assert.ok(Math.abs(camera.zoom / zoom - 4 ** (level - 3)) < 1e-8);
+    }
+    for (let i = 0; i < 120; i++) {
+      body.yaw += 0.1;
+      body.position.x += 0.02;
+      fly.object.position.copy(body.position);
+      fly.object.rotation.y = body.yaw;
+      fly.update({ ...RESTING_POSE, groom: Math.sin(i / 32) ** 2 }, 1 / 60);
+      director.turnBy(0.05, i < 60 ? 0.03 : -0.03);
+      draw(BRAIN);
+      fly.anchor("head", head);
+      const screen = project(camera, head);
+      const x = (1 + screen.x) * width / 2, y = (1 - screen.y) * height / 2;
+      assert.ok(x > frame.safe.left && x < fader.leftEdge && y > frame.safe.top && y < tray.bounds.y);
+      assert.ok(Math.abs(x - (bench ? width * 0.3 : width / 2)) < 40, "head stays near centre");
+      const across = project(camera, head.add(right.setFromMatrixColumn(camera.matrixWorld, 0)));
+      const measured = (across.x - screen.x) * width / 2;
+      assert.ok(Math.abs(director.duPerMm / measured - 1) < 1e-6, "the ruler follows the actual head");
+    }
+  }
+});
 
 test("Rewind fits the whole live fly before the card is opaque, straight from the player's framing", (t) => {
   const original = uiPreferences.reduceMotion;
@@ -49,7 +102,7 @@ test("Rewind fits the whole live fly before the card is opaque, straight from th
       director.update(body, 1 / 60);
       replay.update(1 / 60, shown);
     };
-    for (const reduce of [false, true]) for (const depth of [1, 2, 3, 4]) {
+    for (const reduce of [false, true]) for (const depth of [1, 2, 3, BRAIN, EYES]) {
       uiPreferences.reduceMotion = reduce;
       director.setDepth(depth);
       draw(false);
@@ -124,7 +177,7 @@ test("Rewind follows a take-off and returns to the focus Eyes held for the maps"
   const body = fakeBody(world, -8, -8, Math.PI);
   const director = new CameraDirector(world, TV_FRAME.aspect, picnic.camera);
   director.layoutDepth(TV_FRAME, 353, false);
-  director.setDepth(4);
+  director.setDepth(EYES);
   director.update(body, 1 / 60);
   const { framing, camera } = director;
   const eyes = camera.matrixWorld.clone();

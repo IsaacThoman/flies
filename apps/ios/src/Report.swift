@@ -295,8 +295,8 @@ final class Report {
         targets.play = point(x + w / 2, y + h - 28);
       } else if (fly.screen === "play" && fly.controlsVisible && fly.panel.root.visible) {
         const { fader, tray } = fly;
-        for (let i = 0; i < 5; i++) {
-          targets["tray:" + i] = centre(tray.keyRect(i));
+        for (let i = 0; i < 5; i++) targets["tray:" + i] = centre(tray.keyRect(i));
+        for (let i = 0; i < 6; i++) {
           targets["depth:" + i] = point(fader.root.x + fader.root.w / 2, fader.stopY(i));
         }
         targets.trace = centre(tray.traceRect);

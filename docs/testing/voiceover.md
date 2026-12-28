@@ -20,8 +20,10 @@ the spoken selection, the focus outline and the action on screen.
    action is still running. Turn VoiceOver off during a hold, then on
    again. Confirm the hand released and there is only one set of tools.
 3. **Change depth.** Adjust **Depth** one step at a time from Fly
-   to Inside and Eyes. Listen to the nervous system and eye readings
-   at the respective stops. Reverse direction during a transition.
+   to Inside, Focus and Eyes. Listen to the nervous system and eye readings
+   at the respective stops. In Focus, activate **Pause fly** and check
+   that focus stays on **Resume fly**. Toggle **Quarter speed**, step
+   through the structures and resume. Reverse direction during a depth transition.
    The announced stop should match the destination. At Fly, rest on
    **Scale** for ten seconds. Check that focus stays there as the controls
    fade. On touch screens, explore along the drawn keys and Depth slider.
@@ -40,7 +42,9 @@ the spoken selection, the focus outline and the action on screen.
    the app and coming back.
 6. **Check the remote separately.** With VoiceOver on, navigating
    between controls should neither aim the hand nor trigger a tool.
-   Check Play/Pause in both directions. Back from Inside should return
+   Check Play/Pause in both directions. In Focus, step through several
+   structures. Check that each name is spoken and that Overview returns
+   to the wider view. Back from Inside or Focus should return
    to Fly, then open the Shelf on the next press. Back there should
    return control to tvOS. With VoiceOver off, run the
    [swipe and click check](../apple-tv.md#physical-device-soak).

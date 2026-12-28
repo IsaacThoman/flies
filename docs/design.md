@@ -60,24 +60,35 @@ reasons to try the same tool again.
 | Place | The whole table, framed for that place |
 | Fly | Follow the fly at 11.1 mm, the starting view |
 | Inside | See the live nervous system through the body at 5 mm |
+| Focus | Choose a structure in the 4× overview and follow it in motion |
 | Eyes | Two maps of the facets, with the fly still visible below |
 
 The first view briefly points to Inside. The label is itself a target.
-Zoom continuously between Place and Inside. Use camera distance to fade
-the cuticle to glass from 8.5 to 5.5 mm. Glass means you can see inside
-the fly. The controls stay opaque.
+Zoom continuously between Place and Focus. Use camera distance to fade
+the cuticle to glass from 8.5 to 5.5 mm. Beyond Inside, stay at 5 mm and
+magnify the part under the pinch or pointer. The Focus tick centres the
+head. A short tap follows one structure. A long press previews its
+reading until the finger lifts. In Focus, replace the tool row with the
+structure's name, reading and a pair of arrows to reach hidden layers.
+Keep the Trace in place. On touch and desktop, put pause and speed at
+its ends. A hold in Focus steadies the fly and shows a magnifier clear of
+the finger. Slide to aim and lift to follow the part shown. Back restores
+the framing from before the tap.
 
-The scale bar measures distance in the plane of the fly. Choose a legible
-step among 10, 5 or 1 mm and 500 or 100 µm. Update its length with the
-camera and change the label only at a step. Hide it on Shelf and Eyes.
+The scale bar measures distance in the plane of the part in focus. Choose
+a legible step from 10 mm down to 2 µm. Update its length
+with the camera and change the label only at a step. Hide it on Shelf and
+Eyes.
 
+Reserve Eyes for a tap or release on the eye, or a fresh Up press at Focus.
 On the way to Eyes, line the camera up behind the head and stop it before
 the facets spread into maps. Each point carries the real facet brightness.
 Keep left and right stable even as the fly turns. Hold the view through
 a take-off and cut to a distant landing as the feet touch down. Reverse
 the unfold on exit.
-Use a stationary 0.2 second fade for Reduce Motion, in flight or when the
-device can't sustain the move. Mark a view the brain isn't using as
+With Reduce Motion, change views at the midpoint of a 0.2 second fade.
+On the split bench or entering in flight, keep the angle fixed and fade
+in the maps as the lens pulls back. Mark a view the brain isn't using as
 *Picture only*.
 
 ## The Trace
@@ -122,21 +133,25 @@ connections. They don't change what this model does.”
 ## Controls by platform
 
 - **On Apple TV**, slide a thumb to aim and press the centre to use the tool.
-  A swipe moves the hand. Physical left and right presses change tools.
+  A swipe moves the hand. Physical left and right presses change tools,
+  or step through structures in Focus.
   Up goes deeper and down comes back out. In rewind, slide to scrub, step
   between events with left and right, and press to pause or play. Back or
-  Play/Pause returns to now. Back from Inside or Eyes returns to Fly, and
+  Play/Pause returns to now. Back leaves the selected structure first.
+  Back from Inside, Focus or Eyes returns to Fly, and
   Back from Fly or Place opens the Shelf. Only Back on the Shelf leaves
   the app.
-- **On iPhone**, one finger is the hand. Two fingers move the camera. Keep the
-  tool 28 du above the finger and offer the loupe for precise strokes. Drag
+- **On iPhone**, drag with one or two fingers to orbit. A tap acts at the
+  point touched. A finger resting for 300 ms picks up the tool for aiming.
+  Keep the tip 28 du above the finger and offer the loupe for precise strokes. Drag
   the Fader with a thumb or pinch to zoom. Any haptic reading of a region
   represents its average firing rate.
 - **On iPad**, portrait uses the phone layout. In landscape give the fly
   about 60% of the width and the nervous system or eyes the rest. Keep
   the Tray and Trace together. A Pencil works as a precise finger.
-- **On the web**, aim with the mouse, use the wheel to zoom and right-drag to
-  turn. Keys 1–5 choose tools, Space rewinds and Escape goes back. During
+- **On the web**, aim with the mouse. Two-finger scrolling and right-dragging
+  turn the camera. Pinch or Ctrl-scroll to zoom. Keys 1–5 choose tools,
+  Space rewinds and Escape goes back. During
   download use actual progress for the Trace's centre line.
 
 ## Look
@@ -203,7 +218,7 @@ radius on them.
 | Tray | 328 × 100 | 296 × 104 |
 | Key | 56 × 44, gap 8 | 51 × 48, gap 6 |
 | Trace | 312 × 34 | 280 × 34 |
-| Fader | 36 × 200 | 36 × 168 |
+| Fader | 36 × 244 | 36 × 204 |
 | Smallest target | 44 | 36 (45 pt) |
 
 Give each Trace lane 14 du, with a 2 du gap on each side of a 2 du centre

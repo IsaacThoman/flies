@@ -119,8 +119,7 @@ test("the X-ray turns the body to glass and back, and draws the nervous system o
   fly.update(pose(), DT);
   assert.equal(nerves.visible, false);
   fly.nerves.xray = 0.3;
-  fly.update(pose(), DT);
-  assert.equal(nerves.visible, true);
+  assert.equal(nerves.visible, true, "the camera can expose the nerves after the pose");
   assert.notEqual(body.material, opaque);
   assert.ok((body.material as import("three").Material).transparent);
   const glass = body.material;

@@ -52,6 +52,9 @@ export class OtherHand {
     this.#nothing = new Pantry(world);
     const falling = this.#falling;
     this.#landing = new (class extends Pantry {
+      // Their puffs and feather reach the same settled grains as ours.
+      override readonly foods = table.foods;
+
       drop(kind: FoodKind, x: number, z: number, y?: number) {
         const i = falling.findIndex(({ falling: f }) => f.kind === kind && f.x === x && f.z === z && f.floor === y);
         if (i >= 0) table.landed(falling.splice(i, 1)[0].id, kind, x, z, y);

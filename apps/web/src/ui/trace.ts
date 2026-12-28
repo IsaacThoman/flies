@@ -53,6 +53,23 @@ type Slot = { bar: Scrim; clip: Group; mask: Scrim; stamp: Sprite };
 type Word = { text: string; image: AtlasImage };
 type Download = { fraction: number | null; seconds: number };
 
+export function playbackIcon(ui: UiLayer, pause: boolean) {
+  return ui.icon(pause ? "rewind:pause" : "rewind:play", 18, 18, (g) => {
+    g.fillStyle = "#fff";
+    g.beginPath();
+    if (pause) {
+      g.roundRect(3, 2, 4, 14, 1);
+      g.roundRect(11, 2, 4, 14, 1);
+    } else {
+      g.moveTo(4, 1);
+      g.lineTo(16, 9);
+      g.lineTo(4, 17);
+      g.closePath();
+    }
+    g.fill();
+  });
+}
+
 function hollow(g: CanvasRenderingContext2D, w: number, h: number) {
   g.beginPath();
   g.arc(w / 2, h / 2, w / 2 - 1, 0, Math.PI * 2);
@@ -358,7 +375,10 @@ export class Trace {
   accessItems(source?: Recorder, download: Download | null = null): WidgetSemantics[] {
     if (source) this.#read(source, download);
     const items: WidgetSemantics[] = [{ id: "trace", kind: "text", name: "Trace", description: this.summary }];
-    if (this.#canRewind) items.push({ id: "open-rewind", kind: "action", name: "Rewind" });
+    if (this.#canRewind) {
+      const { x, y, w, h } = this.root;
+      items.push({ id: "open-rewind", kind: "action", name: "Rewind", bounds: { x, y, w, h } });
+    }
     return items;
   }
 }

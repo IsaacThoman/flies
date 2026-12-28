@@ -36,7 +36,7 @@
 //   (FEED_ALIGN): stopping is the brain's doing, the last shuffle isn't.
 
 import type { Food, RayHit, Surface, Vec3, World } from "@fly/world";
-import { TOUCH, createSurface, inside, sideNormal, solidBottom, topHeight } from "@fly/world";
+import { TOUCH, createGrainPoint, createSurface, inside, nearestGrain, sideNormal, solidBottom, topHeight } from "@fly/world";
 import type { Intent } from "./behavior.ts";
 import { ease } from "./behavior.ts";
 
@@ -105,6 +105,8 @@ export const WALL_AWAY = 2.2;
 /** Shuffling to bring its mouth to food it is eating, mm/s, and how close (mm) is close enough. */
 export const FEED_ALIGN_SPEED = 4;
 export const FEED_ALIGN_SLOP = 0.25;
+/** A shrinking speck needs finer aim than a pool, down to the width of the mouth tip. */
+export const GRAIN_SLOP = 0.035;
 
 export type BodyMode = "standing" | "walking" | "airborne";
 
@@ -160,6 +162,8 @@ export class FlyBody {
   readonly up = v3(0, 1, 0);
   /** The surface it stands on. */
   readonly surface: Surface = createSurface();
+  /** A new stance invalidates the view's foot contacts, even between two grounded frames. */
+  placement = 0;
   /** Pressed against something it is facing (its head is at a wall). */
   blocked = false;
   readonly events: BodyEvents = { tookOff: false, jumped: false, landed: false, hit: 0, hitFrom: { x: 0, y: 1, z: 0 } };
@@ -214,6 +218,11 @@ export class FlyBody {
     return this.mode !== "airborne";
   }
 
+  /** Animation only. The pause belongs to the existing turn-away reflex. */
+  get probing() {
+    return this.onFeet && this.blocked && this.#pressed > 0 && this.#awayLeft <= 0 ? ease(6, this.#pressed) : 0;
+  }
+
   forward(out: Vec3): Vec3 {
     out.x = Math.sin(this.yaw);
     out.y = 0;
@@ -244,6 +253,7 @@ export class FlyBody {
 
   /** Puts the fly somewhere, standing on the surface there at or below `y` (the highest, if left out). */
   place(x: number, z: number, yaw: number, y?: number) {
+    this.placement++;
     this.#world.surface(x, z, this.surface, y);
     this.position.x = x;
     this.position.z = z;
@@ -632,17 +642,20 @@ export class FlyBody {
     // Lining up with food it has decided to eat: the body's, see the top of the file.
     if (forces.meal && intent.feeding) {
       const mouth = this.point(MOUTH_AHEAD, 0, 0, scratchA);
-      const dx = forces.meal.x - mouth.x;
-      const dz = forces.meal.z - mouth.z;
-      const gap = Math.hypot(dx, dz) - forces.meal.r * 0.5;
-      if (gap > FEED_ALIGN_SLOP) {
+      const grain = forces.meal.pile && nearestGrain(forces.meal, mouth.x, mouth.z, speck);
+      const target = grain ? speck : forces.meal;
+      const dx = target.x - mouth.x;
+      const dz = target.z - mouth.z;
+      const close = grain ? GRAIN_SLOP : forces.meal.r * 0.5 + FEED_ALIGN_SLOP;
+      if (Math.hypot(dx, dz) > close) {
         const fx = Math.sin(this.yaw);
         const fz = Math.cos(this.yaw);
         const along = dx * fx + dz * fz;
         speed = Math.max(-FEED_ALIGN_SPEED, Math.min(FEED_ALIGN_SPEED, along / dt));
-        // Turn toward it only if it's beside or behind the mouth.
-        const leftOf = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw);
-        yawRate = Math.max(-2, Math.min(2, Math.atan2(leftOf, Math.max(0.1, along)) * 4));
+        // A fine correction mustn't carry the mouth past a crystal in one step.
+        const leftOf = dx * fz - dz * fx;
+        const turn = grain ? Math.atan2(leftOf, MOUTH_AHEAD * FLY_LENGTH) / dt : Math.atan2(leftOf, Math.max(0.1, along)) * 4;
+        yawRate = Math.max(-2, Math.min(2, turn));
       } else {
         speed = 0;
         yawRate = 0;
@@ -952,6 +965,7 @@ export class FlyBody {
   }
 
   #land(under: Surface) {
+    this.placement++;
     const v = this.velocity;
     this.hitAgainst(-v.y, under.normal.x, under.normal.y, under.normal.z);
     this.position.y = under.y;
@@ -1014,6 +1028,7 @@ function rounded(world: World, i: number, standing: number) {
 }
 
 const levelUp: Vec3 = { x: 0, y: 1, z: 0 };
+const speck = createGrainPoint();
 const scratchA: Vec3 = { x: 0, y: 0, z: 0 };
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

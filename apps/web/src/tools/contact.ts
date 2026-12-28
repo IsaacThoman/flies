@@ -1,11 +1,10 @@
-// Ground marks and small deformations for the player's camera. None of these
-// meshes is registered with Eyes, even where they share a texture or geometry
-// with an object the fly sees.
+// Ground marks and small deformations for the player's camera. The eyes
+// share the actual crystal positions, but never the landing hop or marks.
 
 import * as THREE from "three";
 import { Spring, uiPreferences } from "@fly/ui";
-import { BALL_RADIUS, FOODS, MAX_DROPPED, SWOOP_DIVE, SWOOP_SECONDS, swoopAt } from "@fly/world";
-import type { Food, Pantry } from "@fly/world";
+import { BALL_RADIUS, FOODS, GRAIN_COUNT, MAX_DROPPED, SWOOP_DIVE, SWOOP_SECONDS, createGrains, swoopAt } from "@fly/world";
+import type { Food, GrainPile, Pantry } from "@fly/world";
 import { canvas2d, canvasTexture } from "../scene/build.ts";
 import { DROP_HEIGHT } from "./hands.ts";
 import type { Ball, Falling, Hands } from "./hands.ts";
@@ -161,7 +160,7 @@ export class ContactMarks {
 }
 
 /** Each grain stays rigid. Smaller grains leave the surface a little higher and settle later. */
-export function bouncingCrystals(still: THREE.InstancedMesh, material: THREE.MeshStandardMaterial) {
+export function bouncingCrystals(still: THREE.InstancedMesh, material: THREE.MeshStandardMaterial, radius: number) {
   const geometry = still.geometry;
   const phase = new THREE.InstancedBufferAttribute(new Float32Array(still.instanceMatrix.count), 1).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute("aBounce", phase);
@@ -170,19 +169,69 @@ export function bouncingCrystals(still: THREE.InstancedMesh, material: THREE.Mes
   // the eye layer preserves the silhouette through the whole landing.
   still.layers.disable(0);
   moving.instanceMatrix = still.instanceMatrix;
+  const tint = new THREE.InstancedBufferAttribute(new Float32Array(still.instanceMatrix.count * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  moving.instanceColor = still.instanceColor = tint;
   moving.frustumCulled = moving.visible = false;
   moving.name = "bouncing-crystals";
-  return { moving, phase };
+
+  const falling = createGrains(radius);
+  const matrix = new THREE.Matrix4();
+  const scale = new THREE.Vector3();
+  const slots = Array.from({ length: still.instanceMatrix.count / GRAIN_COUNT }, () => ({
+    pile: undefined as GrainPile | undefined, version: -1, start: 0, end: 0, bounce: 0,
+  }));
+  let drops = 0, used = 0, previous = 0;
+  function place(x: number, y: number, z: number, spin: number, bounce: number, pile?: GrainPile) {
+    if (drops >= slots.length) return;
+    const slot = slots[drops++];
+    // Compact only the changed piles and those whose start moved. The hop
+    // changes a separate attribute, leaving settled transforms untouched.
+    const changed = !pile || slot.pile !== pile || slot.version !== pile.version || slot.start !== used;
+    if (changed) {
+      slot.pile = pile;
+      slot.version = pile?.version ?? -1;
+      slot.start = used;
+      const grains = pile?.grains ?? falling;
+      const c = pile ? 1 : Math.cos(spin), s = pile ? 0 : Math.sin(spin);
+      for (let i = 0; i < grains.length; i++) {
+        const g = grains[i];
+        if (!g.amount) continue;
+        matrix.makeRotationY(pile ? g.rotation : g.rotation + spin);
+        matrix.scale(scale.set(g.radius, g.height, g.radius));
+        matrix.setPosition(x + c * g.dx + s * g.dz, pile ? g.y : y, z + c * g.dz - s * g.dx);
+        still.setMatrixAt(used, matrix);
+        const shade = 0.85 + 0.15 * g.size / (0.22 * radius);
+        tint.setXYZ(used++, shade, shade + 0.08 * g.wet, shade + 0.24 * g.wet);
+      }
+      slot.end = used;
+      still.instanceMatrix.needsUpdate = tint.needsUpdate = true;
+    } else used = slot.end;
+    if (changed || slot.bounce !== bounce) {
+      phase.array.fill(bounce, slot.start, slot.end);
+      slot.bounce = bounce;
+      phase.needsUpdate = true;
+    }
+  }
+
+  function end() {
+    still.count = moving.count = used;
+    still.visible = moving.visible = used > 0;
+    for (let i = drops; i < previous; i++) slots[i].pile = undefined;
+    previous = drops;
+    drops = used = 0;
+  }
+  return { moving, place, end };
 }
 
 export function crystalMaterial(still: THREE.MeshStandardMaterial) {
   const material = still.clone();
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aBounce;\nattribute float aGrain;")
+      .replace("#include <common>", "#include <common>\nattribute float aBounce;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        float t = min(1.0, aBounce / (0.64 + 0.36 * aGrain));
-        transformed.y += (0.07 + 0.16 * aGrain) * (4.0 * t * (1.0 - t));`);
+        float small = 1.0 - smoothstep(0.08, 0.20, length(instanceMatrix[0].xyz));
+        float t = min(1.0, aBounce / (0.64 + 0.36 * small));
+        transformed.y += (0.07 + 0.16 * small) * (4.0 * t * (1.0 - t)) / instanceMatrix[1].y;`);
   };
   material.customProgramCacheKey = () => "grain-hop";
   return material;

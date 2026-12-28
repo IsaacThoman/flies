@@ -227,20 +227,22 @@ async function rewind(page: Page) {
 }
 
 async function depth(page: Page) {
-  const { heading, tab, audit } = controls(page);
+  const { heading, tab, activate, button, focused, audit } = controls(page);
   const slider = await tab(page.getByRole("slider", { name: "Depth" }));
   const scale: Record<string, string> = {
     "10 mm": "10 millimetres", "5 mm": "5 millimetres", "1 mm": "1 millimetre",
-    "500 µm": "500 micrometres", "100 µm": "100 micrometres",
+    "500 µm": "500 micrometres", "100 µm": "100 micrometres", "50 µm": "50 micrometres",
   };
   async function stop(value: number, name: string) {
     assert.equal(await slider.inputValue(), String(value));
     assert.equal(await slider.getAttribute("aria-valuetext"), name);
     const state = await waitWithin(page, `depth=${value}.00,screen=play`, 8);
-    if (value === 4) {
+    if (value === 5) {
+      assert.equal(state.view, "eyes");
       assert.equal(state.scale, "");
       assert.equal(await page.getByText(/^Scale\./).count(), 0);
     } else {
+      if (value === 4) assert.equal(state.view, "brain");
       assert.ok(scale[state.scale], state.scale);
       await page.getByText(`Scale. ${scale[state.scale]}`, { exact: true }).waitFor();
     }
@@ -254,7 +256,37 @@ async function depth(page: Page) {
   await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
   await audit("inside");
   await page.keyboard.press("ArrowRight");
-  await stop(4, "Eyes");
+  await stop(4, "Focus");
+  assert.ok(await focused(slider), "the row change leaves the slider under the keyboard");
+  await page.getByText(/^Nervous system\. Brain and nerve cord\. Brightness/).waitFor();
+  assert.equal(await page.getByText(/^Fly’s eyes\./).count(), 0);
+  assert.equal(await button("Sugar").count(), 0);
+  await aligned(page, await page.evaluate(() => {
+    const { inspectionStrip: strip } = (globalThis as unknown as { __fly: Game }).__fly;
+    return { "Pause fly": strip.playback, "Quarter speed": strip.speed, Rewind: strip.trace };
+  }));
+  await activate("Pause fly");
+  await waitWithin(page, "focusPaused=true", 4);
+  assert.ok(await focused(button("Resume fly")));
+  await activate("Quarter speed");
+  await waitWithin(page, "focusSpeed=0.25,focusPaused=true", 4);
+  assert.equal(await button("Quarter speed").getAttribute("aria-pressed"), "true");
+  await activate("Next structure");
+  await page.getByText(/^Medulla, left\. Average .* hertz/).waitFor();
+  assert.equal(await page.getByRole("status").textContent(), "Medulla, left");
+  await activate("Previous structure");
+  await page.getByText(/^Lamina, left\. Average .* hertz/).waitFor();
+  assert.equal(await page.getByRole("status").textContent(), "Lamina, left");
+  await audit("focus");
+  await activate("Resume fly");
+  await waitWithin(page, "focusPaused=false,focusSpeed=0.25", 4);
+  await activate("Overview");
+  await page.getByText("Choose a structure", { exact: true }).waitFor();
+  await tab(slider);
+  await page.keyboard.press("ArrowRight");
+  await stop(5, "Eyes");
+  assert.equal(await button("Quarter speed").count(), 0);
+  assert.equal(await button("Pause fly").count(), 0);
   await page.getByText(/^Fly’s eyes\. Light sampled by .* facets/).waitFor();
   await audit("eyes");
   await page.keyboard.press("Escape");

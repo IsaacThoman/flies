@@ -12,7 +12,7 @@ import type { Ring, V3 } from "./builder.ts";
 import { NerveBuilder, add, lerp3, scale, unit } from "./builder.ts";
 import { AMMC, BLOB_GRID, BRAIN_BLOBS, BRAIN_NERVES, BRAIN_RIND, BRAIN_RODS, CONNECTIVE_EXIT, CORD_BLOBS, CORD_NERVES, ELLIPSOID_BODY, LAMINA } from "./measured.ts";
 import type { Blob } from "./measured.ts";
-import { LEG_NAMES, SIDES } from "./parts.ts";
+import { LEG_NAMES, SIDES, partIndex } from "./parts.ts";
 import { SOMA_GROUPS } from "./somata.ts";
 
 type Sign = 1 | -1;
@@ -43,9 +43,9 @@ export function somaPlaces(): { rate: string; points: [number, number][] }[] {
   }));
 }
 
-export function buildNerves(rest: Float32Array = restFrames()): THREE.BufferGeometry {
-  const b = new NerveBuilder(rest);
-  b.backdrop();
+export function buildNerves(rest: Float32Array = restFrames(), detail = -1): THREE.BufferGeometry {
+  const b = new NerveBuilder(rest, detail);
+  if (detail < 0) b.backdrop();
   for (const [k, side] of SIDES.entries()) {
     const m: Sign = k === 0 ? 1 : -1;
     opticLobe(b, side, m);
@@ -68,6 +68,7 @@ export function buildNerves(rest: Float32Array = restFrames()): THREE.BufferGeom
       b.ellipsoid(group.id, neuron.cord ? J.thorax : J.head, p, [0.0015, 0.0015, 0.0015], { nu: 4, nv: 2, dot: true });
     }
   }
+  if (detail >= 0) return b.build();
   const missing = b.missing();
   if (missing.length) throw new Error(`Nerve parts with nothing drawn: ${missing.join(", ")}`);
   return b.build();
@@ -88,13 +89,37 @@ function between(grid: readonly number[], around: number, rows: number, u: numbe
   return a + (b - a) * fy;
 }
 
+function cubic(a: number, b: number, c: number, d: number, t: number) {
+  return b + 0.5 * t * ((c - a) + t * ((2 * a - 5 * b + 4 * c - d) + t * (3 * (b - c) + d - a)));
+}
+
+// Bilinear interpolation leaves a crease in the lighting at every sample
+// when seen up close. Interpolate through the measured radii, wrapping at
+// the meridian. All longitudes at a pole describe one physical point.
+function smoothRadius(grid: readonly number[], u: number, v: number) {
+  const { around, rows } = BLOB_GRID;
+  const x = (u + 1) * around, y = v * (rows - 1);
+  const i = Math.floor(x), j = Math.min(rows - 2, Math.floor(y));
+  const ring = (row: number) => {
+    const start = Math.max(0, Math.min(rows - 1, row)) * around;
+    if (row <= 0 || row >= rows - 1) {
+      let r = 0;
+      for (let k = 0; k < around; k++) r += grid[start + k];
+      return r / around;
+    }
+    return cubic(grid[start + (i - 1) % around], grid[start + i % around],
+      grid[start + (i + 1) % around], grid[start + (i + 2) % around], x - i);
+  };
+  return Math.max(0, cubic(ring(j - 1), ring(j), ring(j + 1), ring(j + 2), y - j));
+}
+
 /** A measured blob: its radius in each direction of its grid round its centre, placed by `place`. */
 function blob(b: NerveBuilder, id: string, joint: number, shape: Blob, place: Place, m: number) {
   const { around, rows } = BLOB_GRID;
   const [a0, a1, a2] = shape.axes;
   b.surface(id, joint, around, rows - 1, (u, v, out) => {
     const th = v * Math.PI, ph = u * Math.PI * 2;
-    const r = between(shape.r, around, rows, u, v);
+    const r = b.detail >= 0 ? smoothRadius(shape.r, u, v) : between(shape.r, around, rows, u, v);
     const s = Math.sin(th);
     const p = [0, 1, 2].map((k) => shape.centre[k] + r * (Math.cos(th) * a0[k] + s * (Math.cos(ph) * a1[k] + Math.sin(ph) * a2[k])));
     const q = place(p, m);
@@ -143,6 +168,15 @@ function retina(b: NerveBuilder, id: string, m: number) {
 
 /** A tube through brain-frame points [x, y, z] or [x, y, z, radius] (µm), on the head. */
 function brainTube(b: NerveBuilder, id: string, points: readonly (readonly number[])[], radius: number, m: number, sides = 4) {
+  if (b.detail >= 0) {
+    if (b.detail !== partIndex(id)) return;
+    const at = (i: number) => (points[i][3] ?? radius) * HEAD.scale;
+    b.tube(id, smoothPath(points.map(p => brainPoint(p, m)), 3, t => {
+      const x = t * (points.length - 1), i = Math.min(points.length - 2, Math.floor(x));
+      return at(i) + (at(i + 1) - at(i)) * (x - i);
+    }, () => J.head));
+    return;
+  }
   b.tube(id, points.map((p): Ring => ({ p: brainPoint(p, m), r: (p[3] ?? radius) * HEAD.scale, joint: J.head })), { sides });
 }
 

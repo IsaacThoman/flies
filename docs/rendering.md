@@ -13,10 +13,20 @@ The living fly and its diagram share the same nerve geometry and activity.
   camera from 8.5 to 5.5 mm, even if you reverse the move. It also fades out
   as the fly shrinks from 110 to 60 world pixels long. In Watch it comes and
   goes on occasional shots (`apps/web/src/nerves/xray.ts`).
-  Touching a structure at Inside projects the posed triangles on demand.
+  Touching a structure at Inside or Focus projects the posed triangles on demand.
   The nearest hit wins, giving the transparent rind lower priority. Just
   outside a triangle, a vertex within seven design units can still give a
   name and mean firing rate (`apps/web/src/nerves/region-at.ts`).
+- **Focus.** Past Inside the camera stays at its 5 mm orbit. The lens
+  magnifies up to 4×, centring the posed head. Pinch or Ctrl-scroll can pick a
+  vertex of the nerve under the pointer instead. The lens eases the pose
+  in body coordinates so it follows a moving fly without amplifying every
+  twitch. The ruler uses the current depth of the chosen tissue. A direct
+  trip from Inside to Eyes skips this magnification. A selected structure
+  tracks the posed centre of its joint bounds and is framed according to
+  its rest span. Only the selected surface is rebuilt at higher resolution.
+  Once the dark field covers the display we can skip drawing the hidden
+  world. The fly and its eyes continue to run.
 - **The bench.** In landscape on a touch screen at least 400 design units
   high, the world takes the left 60%. On the right, the brain and cord hold
   a fixed pose seen from above, head up, the fly's left on the left. The
@@ -283,9 +293,29 @@ the table's own beads and puddles are in its shader, as many as there are
 pixels for. The ripple round food that has just landed is one draw for under
 a second. Each visitor is one draw while it is about, the gull's shadow is
 in the table's and the fly's own shading, with reusable animation state.
-The footprints are one instanced draw while any are left (at most 128, two
-triangles each), multiplied into what they lie on, so they need no light; a
-print is written only when a foot is set down, and fades in the shader.
+
+Footprints, damp spots and the rings left by finished drops share one
+instanced draw while any marks remain (up to 192 marks, two triangles
+each). Each mark is written once. The shader multiplies it into the
+surface and handles shrinking and fading.
+
+Up to five sugar specks follow the fly's posed joints. They share one
+instanced draw with any specks still falling, hidden when empty. Like
+the surface marks, they stay out of the fly's eye pictures.
+
+`apps/web/src/scene/feeding-fx.ts` uses that same draw for saliva
+under sugar crystals. The followed fly's 5.3 Hz labellar pulses start
+small rings on liquid food. Six ring slots share one instanced draw,
+separate from the larger waves a place draws in its pools. A translucent
+sphere follows the mouth during crop bubbling. Both meshes stay hidden
+when idle and under Reduce Motion. Only the player's camera sees these
+effects.
+
+At Fly and Inside, 28 camera-facing dust motes share one instanced draw.
+They fade as the camera pulls back or the light goes. After dark the Lab
+bench's lamp can still catch them in its beam. Neither the marks nor the
+dust enter the fly's eye pictures.
+
 The overlay canvas uploads when dirty, normally at most 30 times a second
 between resizes. A resize permits an immediate redraw. The kit composites
 its cards from the atlas.

@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { FEET_REACH, FLY_HEIGHT, FLY_LENGTH, STEP_UP } from "@fly/body";
 import type { FlyBody } from "@fly/body";
+import type { FlyModelWithRig } from "@fly/fly";
 import { uiPreferences } from "@fly/ui";
 import { createSurface, prismSpan } from "@fly/world";
 import type { RayHit, World } from "@fly/world";
@@ -15,6 +16,8 @@ import { NEAREST, OrbitRig } from "./orbit.ts";
 import type { View } from "./orbit.ts";
 import type { Frame } from "./display.ts";
 import { FLY_DISTANCE, INSIDE_DISTANCE, depthLayout } from "./depth.ts";
+import { BRAIN } from "./instrument.ts";
+import { NerveFocus } from "./nerves/focus.ts";
 import { FLY_MIDDLE } from "./tools/aim.ts";
 
 export { FOLLOW, WALLPAPER } from "./cameraman.ts";
@@ -52,6 +55,10 @@ export class CameraDirector {
   #lensTime = 0;
   readonly #lensFrom = { x: 0, y: 0, scale: 0 };
   readonly #flyEye = new THREE.Vector3();
+  readonly #model?: FlyModelWithRig;
+  readonly #focus = new NerveFocus();
+  #lens = 0;
+  #rulerDepth = 0;
   readonly #world: World;
   readonly #sight = new THREE.Vector3();
   readonly #direction = new THREE.Vector3();
@@ -65,11 +72,12 @@ export class CameraDirector {
   #started = false;
   #bench = false;
   #depthRoom: { width: number; height: number; x: number; halfWidth: number; top: number; bottom: number } | null = null;
-  /** Horizontal design units per millimetre at the fly, in the final projection. */
+  /** Horizontal design units per millimetre in the plane under the lens. */
   duPerMm = 0;
 
-  constructor(world: World, aspect: number, scene: SceneCamera) {
+  constructor(world: World, aspect: number, scene: SceneCamera, model?: FlyModelWithRig) {
     this.#world = world;
+    this.#model = model;
     this.camera = new THREE.PerspectiveCamera(30, aspect, 0.5, 4000);
     this.#rig = new OrbitRig(this.camera, scene);
     this.#cameraman = new Cameraman(world, this.camera, scene);
@@ -100,8 +108,29 @@ export class CameraDirector {
     };
   }
 
-  setDepth(depth: number) {
+  setDepth(depth: number, lens = Math.max(0, Math.min(1, depth - 3))) {
+    if (!Number.isFinite(depth)) return;
+    if (depth <= 3 && this.#focus.part < 0) this.#focus.reset();
+    this.#lens = lens;
     this.#rig.setDepth(depth);
+  }
+
+  zoomAt(frame: Frame, x: number, y: number) {
+    if (this.#model) this.#focus.pick(this.#model, this.camera, frame, x, y);
+  }
+
+  centreBrain() {
+    this.#focus.centre();
+  }
+
+  get structure() { return this.#focus.bounds; }
+
+  focusPart(part: number) {
+    if (this.#model) this.#focus.select(this.#model, part);
+  }
+
+  zoomPart(factor: number) {
+    return this.#focus.magnify(factor);
   }
 
   depthAfterZoom(depth: number, factor: number) {
@@ -126,6 +155,7 @@ export class CameraDirector {
 
   /** The place's own shots, for a place the fly has just been carried to: the camera starts afresh there. */
   useScene(scene: SceneCamera) {
+    this.#focus.reset();
     this.#rig.useScene(scene);
     this.#cameraman.useScene(scene);
     this.#handing = null;
@@ -203,7 +233,9 @@ export class CameraDirector {
   }
 
   zoomBy(factor: number) {
-    this.#rig.zoomBy(factor);
+    // Past Inside a change of depth changes only the projection.
+    if (this.#rig.depth) this.setDepth(this.depthAfterZoom(this.#rig.depth, factor));
+    else this.#rig.zoomBy(factor);
   }
 
   /** Watch takes the camera, or moves on to its next shot. */
@@ -223,8 +255,8 @@ export class CameraDirector {
     this.#handing = this.#started ? "rig" : null;
   }
 
-  /** Moves the camera on by `dt` seconds. */
-  update(body: FlyBody, dt: number, inside = false) {
+  /** Camera gestures run in real time even when the subject is still. */
+  update(body: FlyBody, dt: number, inside = false, flyDt = dt) {
     const cam = this.camera;
     if (this.pinned) {
       cam.position.copy(this.pinned.eye);
@@ -245,7 +277,7 @@ export class CameraDirector {
       this.#cameraman.update(body, dt);
     } else {
       if (this.#handing === "rig") this.#rig.enter(body);
-      this.#rig.update(body, dt, this.#bench, this.#rewind);
+      this.#rig.update(body, dt, this.#bench, this.#rewind, flyDt);
       // Ease out from behind nearby scenery on the way to Fly. Waiting
       // until the first sliver of glass would cut straight through a wall.
       if (inside) this.#clearInside(body, 1);
@@ -262,12 +294,13 @@ export class CameraDirector {
     const cam = this.camera;
     const p = body.position;
     const eye = this.#flyEye.set(p.x, p.y + FLY_MIDDLE, p.z).applyMatrix4(cam.matrixWorldInverse);
+    this.#rulerDepth = -eye.z;
     if (this.pinned || this.wallpaper) this.#projection(0, 0, 1, dt);
     else if (this.#rewind) this.#frameRewind(dt);
     else if (this.#rig.depth && this.#depthRoom) this.#frameDepth(dt);
     else this.#projection(0, 0, 1);
     if (!this.#depthRoom) return;
-    this.duPerMm = -eye.z > cam.near ? this.#depthRoom.width * cam.projectionMatrix.elements[0] / (-2 * eye.z) : 0;
+    this.duPerMm = this.#rulerDepth > cam.near ? this.#depthRoom.width * cam.projectionMatrix.elements[0] / (2 * this.#rulerDepth) : 0;
   }
 
   #frameDepth(dt: number) {
@@ -275,8 +308,10 @@ export class CameraDirector {
     const { width, height, x, halfWidth, top, bottom } = this.#depthRoom!;
     // A fade keeps the orbit still. Its maps still need the top half of
     // the world whenever they aren't in the bench's separate right pane.
-    const fallback = this.#rig.eyesFallback && !this.#bench;
-    const eyes = fallback ? 1 : this.#rig.eyes;
+    const unfold = this.#rig.eyesFallback
+      ? THREE.MathUtils.smoothstep(this.#rig.depth - BRAIN, 0, 1)
+      : this.#rig.eyes;
+    const eyes = this.#bench ? 0 : unfold;
     const h = Math.max(1, bottom - top);
     const distance = cam.position.distanceTo(this.#rig.focus);
     const focal = height / (2 * Math.tan(cam.fov * Math.PI / 360));
@@ -302,7 +337,24 @@ export class CameraDirector {
     // In portrait the Inside detent and its name sit just below the legs.
     const raise = width < height ? Math.min(20, Math.max(0, h / 2 - (up + lift) * size)) : 0;
     const y = top + h * (0.5 + 0.18 * eyes) - (1 - eyes) * (lift * size + raise);
-    this.#projection(2 * x / width - 1, 1 - 2 * y / height, size * distance / focal, dt);
+    const zoom = size * distance / focal;
+    // Come back to the whole fly before the eye maps leave its face.
+    const lens = this.#lens * (1 - unfold);
+    if (lens <= 0 || this.#rig.depth <= 3) {
+      this.#projection(2 * x / width - 1, 1 - 2 * y / height, zoom, dt);
+      return;
+    }
+    const at = this.#model ? this.#focus.inCamera(this.#model, cam, dt, Math.min(2 * halfWidth, h), size, distance) : this.#flyEye;
+    const limit = this.#focus.zoom;
+    const magnify = limit ** lens;
+    // At Inside leave the whole fly in place. At Focus the chosen tissue
+    // lands in the centre. In between it glides there in a line.
+    const pan = Math.abs(limit - 1) < 1e-5 ? lens : (magnify - 1) / (limit - 1);
+    const shift = pan * limit * size * distance / Math.max(cam.near, -at.z);
+    const cx = x - at.x * shift;
+    const cy = y + (top + h / 2 - y) * pan + at.y * shift;
+    if (this.#model) this.#rulerDepth += (this.#focus.depth - this.#rulerDepth) * pan;
+    this.#projection(2 * cx / width - 1, 1 - 2 * cy / height, zoom * magnify, dt);
   }
 
   #frameRewind(dt: number) {
